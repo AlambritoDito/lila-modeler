@@ -19,22 +19,31 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { messages, type Locale } from '../messages/index.js';
 import {
-  decodeLila,
-  formatVersionOf,
+  decodeLilaArchive, formatVersionOf,
   nextScenarioRevisions,
   processesOf,
   processSlug,
   ProjectFormatError,
   runProblem,
+  versionCardPaths,
+  compareVersionCards,
+  readVersion,
+  VersionError,
+  type VersionCard,
+  type VersionContent,
+  type VersionRead,
   withProcesses,
   type ProcessDocument,
   type ProjectDocument,
+  type ProjectProblem,
   type ScenarioDocument,
+  versionFileReader,
+  type ReadVersionFile,
 } from '../project/index.js';
 import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { readLilaBytes, writeLilaFile } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
-import { ProjectIOError, readProjectFolder } from './projectIO.js';
+import { assertNotFrozen, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards } from './projectIO.js';
 import { readFile } from './read-file.js';
 
 const SCENARIO_SUFFIX = '.scenario.json';
@@ -61,6 +70,8 @@ export interface LilaProcess {
    * of `projectIO.ts`, so two writers in one process cannot vouch for each other.
    */
   readonly snapshot: LilaSnapshot;
+  /** The frozen files of the saved versions, which stay beside the document (RM-09 § 2.5). */
+  readonly readVersionFile: ReadVersionFile;
 }
 
 /** Identity of a file on disk for the "did it change?" check. */
@@ -112,11 +123,14 @@ export function lilaWritten(input: LilaProcess, written: ProjectDocument): { rea
   return { slug: processSlug(written.name), root: `${input.file}/` };
 }
 
+/** A whole project as read, before one of its processes is selected. */
+type ReadProject = Pick<LilaProcess, 'document' | 'snapshot' | 'readVersionFile'> & { readonly path: string };
+
 /** `file` read and decoded, with the snapshot taken before the bytes (see `openLilaProcess`). */
 async function readLila(
   file: string,
   locale: Locale,
-): Promise<{ path: string; document: ProjectDocument; snapshot: LilaSnapshot }> {
+): Promise<ReadProject> {
   const path = absolute(file);
   // Snapshot first, bytes second: if the file changes in between, the snapshot is the older one
   // and the write is refused, rather than the newer snapshot vouching for older bytes.
@@ -130,7 +144,10 @@ async function readLila(
     throw error;
   }
   try {
-    return { path, document: decodeLila(bytes), snapshot };
+    const { document, preserved } = decodeLilaArchive(bytes);
+    // Its cards are those this session read: a write may take their files out (RM-09 § 3.3).
+    rememberLilaCards(path, versionCardPaths(document));
+    return { path, document, snapshot, readVersionFile: versionFileReader(preserved) };
   } catch (error) {
     throw unreadableLila(error, path, locale);
   }
@@ -148,14 +165,14 @@ export function unreadableLila(error: unknown, path: string, locale: Locale): un
 }
 
 function lilaProcessOf(
-  read: { path: string; document: ProjectDocument; snapshot: LilaSnapshot },
+  read: ReadProject,
   process: ProcessDocument,
   slugs: readonly string[],
   locale: Locale | undefined,
 ): LilaProcess {
-  const { path, document, snapshot } = read;
+  const { path, document, snapshot, readVersionFile } = read;
   const root = isVersion2(document) ? `${path}/processes/${process.slug}/` : `${path}/`;
-  const lila = { file: path, document, process, slugs, root, modelPath: `${root}${MODEL_FILE}`, snapshot };
+  const lila = { file: path, document, process, slugs, root, modelPath: `${root}${MODEL_FILE}`, snapshot, readVersionFile };
   opened?.(lila, locale);
   return lila;
 }
@@ -190,7 +207,7 @@ export async function openLilaProcess(
 
 /** The process of `read` that `options.process` names, or its only one (see `openLilaProcess`). */
 function selectProcess(
-  read: { path: string; document: ProjectDocument; snapshot: LilaSnapshot },
+  read: ReadProject,
   options: { process?: string | undefined; locale?: Locale | undefined },
   all: readonly ProcessDocument[] = processesOf(read.document),
 ): LilaProcess {
@@ -217,23 +234,25 @@ function asArchived(process: ProcessDocument): ProcessDocument {
   };
 }
 
-/**
- * The input of the document and results exports (#745): `openLilaProcess`, or the same over a
- * project folder, given by itself or by its `lila-project.json` and read by `readProjectFolder`, so
- * it gives what its `.lila` would. A folder without a manifest, or with a broken one, is refused
- * rather than named after itself. For reading only: `file` is the folder and `snapshot` is empty.
- */
-export async function openExportSource(
-  file: string,
-  options: { process?: string | undefined; locale?: Locale | undefined } = {},
-): Promise<LilaProcess> {
-  const C = messages(options.locale ?? 'en').cli;
+/** The absolute path of the project folder `file` names, itself or its `lila-project.json`; `undefined` when it names no folder. */
+async function folderOf(file: string): Promise<string | undefined> {
   const given = absolute(file);
   const path = basename(given) === MANIFEST_FILE ? absolute(dirname(given)) : given;
-  if ((await stat(path).catch(() => null))?.isDirectory() !== true) {
-    if (isLilaPath(file)) return openLilaProcess(file, options);
-    throw new Error(C.exportNeedsLila(given));
-  }
+  return (await stat(path).catch(() => null))?.isDirectory() === true ? path : undefined;
+}
+
+/**
+ * The project folder at `path`, read by `readProjectFolder`, so it gives what its `.lila` would, with
+ * everything the reader reported. A folder without a manifest, or with a broken one, is refused
+ * rather than named after itself.
+ */
+async function readFolder(
+  path: string,
+  locale: Locale,
+): Promise<{ document: ProjectDocument; problems: readonly ProjectProblem[]; readVersionFile: ReadVersionFile }> {
+  const C = messages(locale).cli;
+  // First: a saved version has no manifest of its own, and that is not what is wrong with it.
+  await assertNotFrozen(path, locale);
   const info = await lstat(join(path, MANIFEST_FILE)).catch(() => null);
   if (info === null) throw new Error(C.exportNeedsLila(path));
   let manifest: { id?: unknown } | null = null;
@@ -242,21 +261,108 @@ export async function openExportSource(
   } catch {
     // not JSON
   }
-  let document: ProjectDocument;
   try {
     if (typeof manifest?.id !== 'string') throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
     const read = await readProjectFolder(path);
     // #726: how a model was decoded, for `lilaEncodingWarning`; an archive carries it the same way.
-    const decoded = read.problems.filter((p) => p.encoding !== undefined);
-    document = decoded.length === 0 ? read.document : { ...read.document, problems: decoded };
+    // With them, the excluded version cards the read put there (RM-09 § 2.4).
+    const kept = [...(read.document.problems ?? []), ...read.problems.filter((p) => p.encoding !== undefined)];
+    const document = kept.length === 0 ? read.document : { ...read.document, problems: kept };
     // `readProjectFolder` rebuilds a manifest it cannot use, with an id of its own.
     if (document.id !== manifest.id) throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
+    return { document, problems: read.problems, readVersionFile: folderVersionReader(path, read.kept) };
   } catch (error) {
     if (!(error instanceof ProjectIOError)) throw error;
     const reason = error.code === 'E-SIN-MODELO' ? 'model' : error.code === 'E-SYMLINK' ? 'link' : 'manifest';
     throw new Error(C.exportFolderUnreadable(path, error.code, reason));
   }
-  return selectProcess({ path, document, snapshot: { mtimeMs: 0, size: 0, ino: 0 } }, options, processesOf(document).map(asArchived));
+}
+
+/**
+ * The input of the document and results exports (#745): `openLilaProcess`, or the same over a
+ * project folder, given by itself or by its `lila-project.json` (`readFolder`). For reading only:
+ * `file` is the folder and `snapshot` is empty.
+ */
+export async function openExportSource(
+  file: string,
+  options: { process?: string | undefined; locale?: Locale | undefined } = {},
+): Promise<LilaProcess> {
+  const path = await folderOf(file);
+  if (path === undefined) {
+    if (isLilaPath(file)) return openLilaProcess(file, options);
+    throw new Error(messages(options.locale ?? 'en').cli.exportNeedsLila(absolute(file)));
+  }
+  const { document, readVersionFile } = await readFolder(path, options.locale ?? 'en');
+  return selectProcess({ path, document, readVersionFile, snapshot: { mtimeMs: 0, size: 0, ino: 0 } }, options, processesOf(document).map(asArchived));
+}
+
+/** A saved version opened to be exported (RM-09 §§ 3.2, 8). */
+export interface LilaVersion extends Pick<LilaProcess, 'file' | 'document' | 'slugs'> {
+  readonly card: VersionCard;
+  /** The working process it was made from, when the project still has it. */
+  readonly process?: ProcessDocument | undefined;
+  readonly content: VersionContent;
+  readonly integrity: Exclude<VersionRead['integrity'], 'missing'>;
+}
+
+/**
+ * The version `options.version` of a `.lila` or, with `folders`, of a project folder, for reading.
+ * `options.process`, a slug, is not needed: when given it must be the version's own. Opening tells
+ * `onLilaProcessOpened` nothing, as no working model is exported.
+ */
+export async function openVersion(
+  file: string,
+  options: { version: string; process?: string | undefined; locale?: Locale | undefined; folders?: boolean },
+): Promise<LilaVersion> {
+  const locale = options.locale ?? 'en';
+  const C = messages(locale).cli;
+  if (options.version === '') throw new Error(C.processMissingOption('--version <id>'));
+  const folder = options.folders === true ? await folderOf(file) : undefined;
+  if (folder === undefined && options.folders === true && !isLilaPath(file)) throw new Error(C.exportNeedsLila(absolute(file)));
+  const { path, document, readVersionFile }: Pick<ReadProject, 'path' | 'document' | 'readVersionFile'> =
+    folder === undefined ? await readLila(file, locale) : { path: folder, ...(await readFolder(folder, locale)) };
+  const all = processesOf(document);
+  const slugs = all.map((p) => p.slug);
+  const named = all.find((p) => p.slug === options.process);
+  if (options.process !== undefined && named === undefined) throw new Error(C.lilaUnknownProcess(path, options.process, slugs.join(', ')));
+  let read: VersionRead;
+  try {
+    read = await readVersion(document, readVersionFile, options.version);
+    const card = document.versions!.find((held) => held.id === options.version)!;
+    if (named !== undefined && card.process !== named.id) {
+      const own = (document.versions ?? []).filter((held) => held.process === named.id).sort(compareVersionCards);
+      throw new Error(C.exportVersionUnknown(card.id, named.slug, path, own.map((held) => held.id).join(', ')));
+    }
+    const { integrity, content } = read;
+    if (integrity === 'missing' || content === undefined) throw new VersionError('content-missing');
+    return { file: path, document, slugs, card, process: all.find((p) => p.id === card.process), content, integrity };
+  } catch (error) {
+    if (error instanceof VersionError) error.message = error.textIn(locale);
+    throw error;
+  }
+}
+
+/**
+ * A whole `.lila` or project folder, for a view that only reads it (the map commands, #1161):
+ * the document and everything its reader reported.
+ */
+export async function openReadableProject(
+  file: string,
+  options: { locale?: Locale | undefined } = {},
+): Promise<{ readonly file: string; readonly document: ProjectDocument; readonly problems: readonly ProjectProblem[] }> {
+  const locale = options.locale ?? 'en';
+  const path = await folderOf(file);
+  if (path === undefined) {
+    if (!isLilaPath(file)) throw new Error(messages(locale).cli.exportNeedsLila(absolute(file)));
+    const { file: path_, document } = await openLilaProject(file, options);
+    return { file: path_, document, problems: document.problems ?? [] };
+  }
+  const { document, problems, readVersionFile } = await readFolder(path, locale);
+  const read = { path, document, readVersionFile, snapshot: { mtimeMs: 0, size: 0, ino: 0 } };
+  const all = processesOf(document).map(asArchived);
+  // As for a `.lila`: each process opened is told to the listener, which warns about its model.
+  for (const process of all) lilaProcessOf(read, process, all.map((p) => p.slug), options.locale);
+  return { file: path, document, problems };
 }
 
 /**

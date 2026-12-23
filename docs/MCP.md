@@ -3,7 +3,7 @@
 > Read this in: [Español](es/MCP.md)
 
 `packages/mcp` (`@lila-modeler/mcp`) provides a stdio [MCP](https://modelcontextprotocol.io) server
-backed by `@lila-modeler/engine`. Its fifty-one tools reuse the CLI validation and simulation pipeline — see
+backed by `@lila-modeler/engine`. Its fifty-four tools reuse the CLI validation and simulation pipeline — see
 [`docs/CLI.md`](CLI.md) for the same pipeline driven from a terminal instead of an MCP client.
 
 For the whole flow an agent follows — interview, outline, scenario, run, document, and seeing the
@@ -30,7 +30,9 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   in a field of a catalog object), ids repeated in a list field and activities without a
   Responsible role (`W-REF-SIN-CATALOGO`, `W-REF-DUPLICADA`, `W-ACTIVIDAD-SIN-RESPONSABLE`,
   [SEMANTICS.md § 17](SEMANTICS.md#17-error-and-warning-catalog)); it leaves it out when the
-  process's model cannot be read without losing content.
+  process's model cannot be read without losing content. For [saved versions](VERSIONS.md) it also adds
+  `W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA` and `W-VERSION-LIBERADAS`, as `lila validate` does.
+  `patch_scenario` refuses to write in the folder of a saved version (`E-VERSION`).
 - **`describe_process({ path | xml, process?, scenario?, locale? })`** returns the IR and a readable
   `resumen`: node counts, gateway outputs, lanes, flattened subprocesses, ignored processes
   and validation status. An optional scenario path resolves `extends` and adds referenced
@@ -67,12 +69,12 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   revision, so its saved runs stay current (#627). `dryRun: true` validates the same way and
   writes nothing (`written: false`, with a note). For a `.lila` it is `lila scenario patch`.
 
-- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, saveTo?, overwrite?, locale? })`**
+- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, version?, saveTo?, overwrite?, locale? })`**
   draws the diagram of a process of a `.lila` or project folder (`project`), or of a `.bpmn`
   (`path`), as SVG with the engine's own renderer. Returns `{ process, svg }`, or with `saveTo` `{ process, file }`. With `overlay`
   (`"bottlenecks"` | `"heatmap"`, #669) it colours the diagram with a stored run, as `lila export
   diagram --overlay` does (`docs/CLI.md`), and the answer adds the `run` it used.
-- **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`**
+- **`export_document({ project, process?, run?, scenario?, version?, format, saveTo, overwrite?, locale? })`**
   writes the process document (`format`: `docx` or `html`) with the results of a stored run.
   Returns `{ file, format, project, process, run, notes }`.
 - **`export_manual({ project, processes?, persons?, format, saveTo, overwrite?, locale? })`** writes
@@ -100,7 +102,7 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   process of a `.lila`, all or none. Returns `{ file, slug, name, dryRun, summary, changes, removed,
   scenarioRemovals, notes, warnings, outline }`. See [Editing a process](#editing-a-process).
 
-- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`**
+- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, uses?, makes?, dryRun?, locale? })`**
   writes the description, RACI, catalog references and extended attributes of one element of a
   `.lila` process. Returns `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after, removedFromPools? }`.
 - **`define_attribute({ project, process?, id?, name?, type?, appliesTo?, options?, default?, remove?, dryRun?, locale? })`**
@@ -123,8 +125,9 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
 - **`get_scenario({ project, process?, scenario, resolved?, locale? })`** reads one scenario as
   stored, or resolved through `extends`, with the validator's notes, writing nothing. Returns
   `{ file, process, entry, revision, resolved, scenario, runnable, notes }`.
-- **`get_process_bpmn({ project, process?, locale? })`** reads the BPMN XML of one process as
-  stored, writing nothing. Returns `{ file, process, processId, revision, xml }`.
+- **`get_process_bpmn({ project, process?, version?, locale? })`** reads the BPMN XML of one process as
+  stored, writing nothing. Returns `{ file, process, processId, revision, xml }`; with `version`,
+  `{ file, process, version, xml }` ([a saved version](#app-free-exports)).
 - **`put_process_bpmn({ project, process?, bpmn, mode, name?, layout?, allowUnsimulatable?, dryRun?, locale? })`**
   adds a BPMN as a new process of an existing `.lila` (`mode: "add"`) or replaces the model of
   one (`mode: "replace"`). Returns `{ file, mode, slug, name, processId, revision, dryRun,
@@ -143,10 +146,10 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   nothing. Returns `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** reads one catalog object, writing
   nothing. Returns `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
-  creates a role, unit, system, document, position, person, risk scale, risk, control or KPI. Returns `{ file, dryRun, changed, written, object,
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+  creates a role, unit, system, document, position, person, risk scale, risk, control, KPI, product or data entity. Returns `{ file, dryRun, changed, written, object,
   created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   renames an object or changes its fields. Returns what `create_catalog_object` returns.
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   sets or clears the assessment of a risk. Returns what `create_catalog_object` returns.
@@ -411,7 +414,7 @@ the file was saved; `summary` says what happened in one line.
 ## The catalog
 
 The catalog of a repository (`docs/REPOSITORY_CONTRACT.md`, #672) holds the roles, units, systems
-and documents its models refer to, and positions, persons, risk scales, risks, controls and KPIs
+and documents its models refer to, and positions, persons, risk scales, risks, controls, KPIs, products and data entities
 ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md)). Models never hold a name, only an object's id:
 `annotate_element` writes it in `responsibilities[].roleRef` or in `refs`, and it keeps writing ids
 exactly as given, without checking them against the catalog. These eight tools manage the objects:
@@ -421,13 +424,23 @@ exactly as given, without checking them against the catalog. These eight tools m
   for a role, `parentRef` and `external` for a unit, `ownerRef` and `url` for a system or a document, `dependsOnRefs` for a system, `unitRef`,
   `roleRefs` and `head` for a position, `positionRefs` for a person, `likelihoodLevels`,
   `impactLevels` and `bands` for a risk scale, `ownerRef`, `controlRefs` and the assessment for a
-  risk, `ownerRef`, `kind`, `method`, `frequency`, `key` and `evidenceRefs` for a control, `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric` and `scenario` for a KPI). A
+  risk, `ownerRef`, `kind`, `method`, `frequency`, `key` and `evidenceRefs` for a control, `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric` and `scenario` for a KPI, `ownerRef` and `componentRefs` for a product, `ownerRef`, `dataFields` and `relatesTo` for a data entity). A
   `person` is personal data that travels with every copy of the file. Objects of types this
   build does not know (written by a newer build) are listed too, and are read-only.
 - The catalog tools take only the members listed above: any other one is an error that names it,
   and nothing is written. A list (`roleRefs`, `positionRefs`, `poolLinks`, `controlRefs`,
-  `evidenceRefs`, `bands`, `dependsOnRefs`) is replaced whole; `null`, or `[]`, removes it. The two level lists of a
+  `evidenceRefs`, `componentRefs`, `dataFields`, `relatesTo`, `bands`, `dependsOnRefs`) is replaced whole; `null`, or `[]`, removes it. The two level lists of a
   risk scale are required.
+- **`dataFields`** of a data entity are `[{ name, description? }]`, 1 to 100 in reading order, each one line of text of at
+  most 80 and 240 characters: what is known about each one, never a value. An entry with only those two members, equal to a
+  stored one, keeps the members of the stored one that this build does not know; an entry given with other members of its
+  own is written as given ([`docs/PRODUCTS_AND_DATA.md`](PRODUCTS_AND_DATA.md) § 3.4). A member named `__proto__` is not
+  taken from a call.
+- **`relatesTo`** of a data entity is `[{ ref, label? }]`, 1 to 100: the id of an entity it is related to, itself allowed,
+  and the words on the line, one line of at most 80 characters that nothing reads (`1..n` is text). Several entries may
+  name one entity with other labels; the same `ref` and `label` twice is refused. Other members follow the rule of
+  `dataFields`. On a delete, `removeReferences` takes every entry with that `ref`, and `replaceWith` changes the `ref`,
+  keeps the label, and drops an entry that would repeat another or name the entity that holds it.
 - **`create_catalog_object`** gives the object a generated id, `<type>-` and 12 random characters,
   and revision 1. Names are not unique and never a key; refer to the object by its id.
 - **`update_catalog_object`** takes `baseRevision`, the revision you read. If the object changed
@@ -435,9 +448,9 @@ exactly as given, without checking them against the catalog. These eight tools m
   `null` removes an optional one, and the revision goes up by one. A rename writes only the object's
   file (`catalog/<type>/<id>.json`): no model changes, because models hold the id. An update that
   changes nothing writes nothing.
-  A create or update that adds a reference (`unitRef`, `parentRef`, `ownerRef`, `roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`) to an id that names
+  A create or update that adds a reference (`unitRef`, `parentRef`, `ownerRef`, `roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`, `componentRefs`, `relatesTo`) to an id that names
   no object of the expected type is refused and writes nothing (create the unit before what points
-  at it); ids already stored are not re-checked. A system never adds itself to `dependsOnRefs`
+  at it), and so is a component that would make a product contain itself; ids already stored are not re-checked. A system never adds itself to `dependsOnRefs`
   (`self-reference`).
 - **`assess_risk`** is the one way to set the assessment of a risk (`scaleRef`, `inherent`,
   `residual`, `assessedOn`; `update_catalog_object` refuses these members). `inherent` and
@@ -502,8 +515,8 @@ person as a spreadsheet and take it back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHE
 - **`import_catalog_sheet`** reads the sheet (a `.csv` needs `type`; with an `.xlsx`, `type` reads
   only that sheet) and plans it: `rows`, each `create`, `update` (with the `fields` it changes) or
   `nothing`; `refused`, each `{ sheet, row, column, reason, message }` (`reason`: `cell-type`,
-  `unknown-id`, `no-reference`, `duplicate-reference`, `invalid`, `read-only`, `revision`, `parent-cycle`, `self-reference`; the message is
-  in English); `ignoredColumns`, `ignoredSheets`, `companionEdits` (name and attachment cells,
+  `unknown-id`, `no-reference`, `duplicate-reference`, `invalid`, `read-only`, `revision`, `parent-cycle`, `self-reference`, `component-cycle`; the message is
+  in English, but that of `component-cycle` follows `locale`); `ignoredColumns`, `ignoredSheets`, `companionEdits` (name and attachment cells,
   never imported) and `wouldUpgrade`. Call it with `dryRun: true` first and show that plan. Without
   `dryRun` the accepted rows are applied as one change and the `.lila` is saved once, with the
   write of the other catalog tools; refused rows do not stop the others, so read `refused` before
@@ -593,6 +606,13 @@ dry run answers (abridged):
   `export_results` also takes a project folder or its `lila-project.json`, as
   `lila export diagram|doc|results` does (`docs/CLI.md`). No
   file of the folder's project layout is a destination, with `overwrite` or not.
+- **A saved version** ([`docs/VERSIONS.md`](VERSIONS.md) § 11): `export_diagram`,
+  `export_document` and `get_process_bpmn` take `version`, the id of one, as `lila … --version` does
+  (`docs/CLI.md`). `process` of the answer is `null` when the project no longer has the process.
+  `get_process_bpmn` with `version` always returns `{ file, process, version, xml }`, without
+  `processId` and `revision`. When the content changed after the version was created, `export_document`
+  says it in the document and in `notes`, and the other two add `notes`. The text of an old version
+  reaches your model provider.
 - **Nothing is overwritten.** An existing file at `saveTo` (or, for CSV, any of its files in
   the directory) is `isError` and nothing is written, unless `overwrite: true`. The project (or
   `.bpmn`) being exported is never a destination, with `overwrite` or not. Writes are atomic
@@ -887,12 +907,15 @@ is refused and nothing is written.
   `dataObjects`; the columns are not related by row. `process` is a slug or the process id (when
   the slug of one process is the id of another, the id wins), implicit when the project holds one.
   `external` on a supplier or customer is the id of the nearest unit marked external, and
-  `checked: false` means ids were not looked up. No file is written; `lila insights sipoc` has
+  `checked: false` means ids were not looked up. An entry of `inputs` or `outputs` is
+  `{ type?, id, name?, resolved, uses }`: a document has no `type`; what the process uses is in
+  `inputs` and what it makes in `outputs`, with `type` `product`, `data-entity` or the text found
+  ([`docs/PRODUCTS_AND_DATA.md`](PRODUCTS_AND_DATA.md) § 5.4). No file is written; `lila insights sipoc` has
   `--xlsx` and `--csv`.
 
 - **`get_impact_report({ project, id, type?, section?, offset?, locale? })`** answers "if this
   changes, what does it reach?" ([`docs/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 6) for a
-  catalog object other than a person or a position, or a process (`type: "process"`, by its id or
+  catalog object other than a person, a position, a product or a data entity, or a process (`type: "process"`, by its id or
   slug; the id wins). Unlike `find_usages` (one step, ids only) and `get_object_card` (what the
   object is and where it is used, one step), it follows every step: a system also reaches the systems
   that depend on it. A row of `maps` has `process` (a node that shows a reached process) or `object`
@@ -935,6 +958,42 @@ runs the project could not read come in a second text item, `{ "problems": [...]
 
 ```json
 { "name": "get_repository_summary", "arguments": { "project": "hotel.lila", "section": "unusedObjects", "offset": 500 } }
+```
+
+## Maps
+
+Three read-only tools (`readOnlyHint: true`) that answer what `lila map list|show --json` and
+`lila export map` give ([`docs/CLI.md`](CLI.md), [MAP_KINDS.md](MAP_KINDS.md) § 14). `project` is a
+`.lila`, a project folder or its `lila-project.json`; no tool writes it. `map` is the map's id: a
+map is never found by name, and an unknown id is `LILA-NO-MAP`.
+
+- **`list_maps({ project, offset?, locale? })`** returns `{ file, maps, problems }`. `maps` is
+  `{ total, rows }` with at most 500 rows, by name then id, each `{ id, name, kind?, description?,
+  revision, nodes, links, warnings }` (the last three are numbers); `problems` lists the map files
+  that were not loaded.
+- **`get_map({ project, map, section?, offset?, locale? })`** returns `{ file, map, unreadable,
+  notListed, nodes, links, relations, warnings }`. The four lists are `{ total, rows }` with at most
+  500 rows: ask for the next ones with `section` + `offset` (the answer then has only that list).
+  Fewer rows come when a page would be too large. `notListed` is the number of relations over the
+  limit of 4000, which `total` does not count. Nodes have no geometry; which processes use an
+  object is in `find_usages`.
+- **`export_map({ project, map, saveTo?, overwrite?, locale? })`** returns `{ map, svg }`, the same
+  bytes as `lila export map` prints, or `{ map, file }` with `saveTo`. An existing file is refused
+  unless `overwrite`, and a file of the project always. An SVG over 9 MB is refused: pass `saveTo`.
+
+A person's id written where a process, a map or an object is expected reads
+`a person (name left out)`, as in the CLI.
+
+```json
+{ "name": "list_maps", "arguments": { "project": "hotel.lila" } }
+```
+
+```json
+{ "name": "get_map", "arguments": { "project": "hotel.lila", "map": "map-app1icat10n1", "section": "relations", "offset": 500 } }
+```
+
+```json
+{ "name": "export_map", "arguments": { "project": "hotel.lila", "map": "map-app1icat10n1", "saveTo": "applications.svg" } }
 ```
 
 ## KPIs
@@ -1011,7 +1070,13 @@ written. `dryRun: true` answers what would change and writes nothing.
   [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) replace that list of a process, named by itself
   or by its pool; `[]` clears it. An id the catalog does not have is written, as in `refs`; another
   `type` is refused unless the process already has that entry. Entries written by hand on the pool
-  are removed from it and `removedFromPools` says how many.
+  are removed from it and `removedFromPools` says how many. `uses` and `makes`
+  (`[{ "type": "product"|"data-entity", "ref": "<id>" }]`,
+  [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5) replace that list of the element named, a
+  process or a pool included; `[]` clears it, and `before` and `after` hold the element's `uses`
+  and `makes`. An empty `ref` is refused; an id the catalog does not have is written, as in `refs`;
+  another `type` is refused unless the element already has that entry in that list. As `refs`, they
+  are refused on a process inside a pool: name the pool.
 - **`define_attribute`** declares an extended attribute (#633), so `annotate_element` can fill it
   in: `get_project` lists what a process defines. Pass the whole definition every time: `name`,
   `type` (`text`, `number`, `list`, `date`), `appliesTo` (`task`, `gateway`, `event`,
@@ -1227,8 +1292,8 @@ answer with a summary unless `detail: "full"`).
 | `delete_scenario` | `lila scenario delete` | `dryRun` is `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
-| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `dependsOnRefs` is a repeated `--depends-on-ref`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`; `controlRefs`, `evidenceRefs` are a repeated `--control-ref`, `--evidence-ref`; `key` is `--key`/`--no-key`; `external` is `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` are `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (write a negative number as `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` are a repeated `--likelihood-level`, `--impact-level`, `--band from=name`. |
-| `update_catalog_object` | `lila catalog update` | `baseRevision` is `--base-revision`; `null` is `""`, and `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-depends-on-refs`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-bands` for the lists. |
+| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `dependsOnRefs` is a repeated `--depends-on-ref`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`; `controlRefs`, `evidenceRefs`, `componentRefs` are a repeated `--control-ref`, `--evidence-ref`, `--component-ref`; `dataFields` are a repeated `--data-field "name: description"`; `relatesTo` is a repeated `--relation "id: label"`; `key` is `--key`/`--no-key`; `external` is `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` are `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (write a negative number as `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` are a repeated `--likelihood-level`, `--impact-level`, `--band from=name`. |
+| `update_catalog_object` | `lila catalog update` | `baseRevision` is `--base-revision`; `null` is `""`, and `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-depends-on-refs`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-component-refs`, `--clear-data-fields`, `--clear-relations`, `--clear-bands` for the lists. |
 | `assess_risk` | `lila catalog assess` | `scaleRef` is `--scale`; `inherent` and `residual` are `--inherent L,I` and `--residual L,I`, their `null` `--clear-inherent` and `--clear-residual`; `assessedOn` is `--assessed-on`. |
 | `get_risk_heatmap` | `lila risk heatmap` | `scale` is `--scale`, `basis` is `--basis`; `--csv` is CLI only. |
 | `get_risk_control_matrix` | `lila risk matrix` | `--csv` is CLI only. |
@@ -1238,6 +1303,9 @@ answer with a summary unless `detail: "full"`).
 | `get_repository_summary` | `lila insights summary` | `persons` is `--persons`; `section` and `offset` page, which the CLI does not need; `--xlsx` is CLI only. |
 | `get_process_sipoc` | `lila insights sipoc` | `persons` is `--persons`; `--xlsx` and `--csv` are CLI only. |
 | `get_impact_report` | `lila insights impact` | `section` and `offset` page, which the CLI does not need; `--xlsx` and `--csv` are CLI only. |
+| `list_maps` | `lila map list` | `offset` pages, which the CLI does not need. |
+| `get_map` | `lila map show` | `section` and `offset` page, which the CLI does not need. |
+| `export_map` | `lila export map` | `saveTo` is `--out`, `overwrite` is `--force`. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. `deleteMeasurements` is `--delete-measurements`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | The CLI lists all; `limit` is MCP only. |

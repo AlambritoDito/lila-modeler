@@ -118,10 +118,13 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                   [--replications n] [--json resultado.json] [--xlsx libro.xlsx] [--all]
      lila export diagram <modelo.bpmn|proyecto.lila|carpeta> [--process slug] [--out archivo.svg] [--force]
                          [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario nombre]
+                         [--version id]
      lila export doc <proyecto.lila|carpeta> --out archivo.docx|archivo.html [--format docx|html]
                      [--process slug] [--run id|latest] [--scenario nombre] [--force]
+                     [--version id]
      lila export results <proyecto.lila|carpeta> --out libro.xlsx|directorio [--format xlsx|csv]
                          [--process slug] [--run id|latest] [--scenario nombre] [--force]
+     lila export map <proyecto.lila|carpeta> <id de mapa> [--out archivo.svg] [--force] [--locale en|es]
      lila export manual <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
                         [--process slug ...] [--persons] [--force] [--locale en|es]
      lila export risk-report <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
@@ -135,9 +138,11 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                            [--responsibility R|A|C|I:rol ...] [--clear-responsibilities]
                            [--ref tipo=id ...] [--attribute id=valor ...]
                            [--supplier unit=id|role=id ...|--clear-suppliers]
-                           [--customer unit=id|role=id ...|--clear-customers] [--dry-run] [--json]
+                           [--customer unit=id|role=id ...|--clear-customers]
+                           [--uses product=id|data-entity=id ...|--clear-uses]
+                           [--makes product=id|data-entity=id ...|--clear-makes] [--dry-run] [--json]
      lila process raci <proyecto.lila> [--process slug] [--json|--csv]
-     lila process export-bpmn -p <proyecto.lila> [--process slug] [--out archivo.bpmn] [--force]
+     lila process export-bpmn -p <proyecto.lila> [--process slug] [--version id] [--out archivo.bpmn] [--force]
      lila process import -p <proyecto.lila> --bpmn <archivo.bpmn> [--replace] [--process slug]
                          [--name nombre] [--no-layout] [--allow-unsimulatable] [--dry-run] [--json]
      lila process attribute define <proyecto.lila> --name nombre --type text|number|list|date
@@ -169,6 +174,9 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
                          [--depends-on-ref id ...]
                          [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
+                         [--component-ref id ...]
+                         [--data-field "nombre: descripción" ...]
+                         [--relation "id: etiqueta" ...]
                          [--control-ref id ...] [--evidence-ref id ...] [--kind clase] [--method método]
                          [--unit texto] [--target número] [--tolerance número] [--direction valor]
                          [--source valor] [--metric valor] [--scenario archivo]
@@ -181,6 +189,9 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
                          [--depends-on-ref id ...|--clear-depends-on-refs]
                          [--head|--no-head] [--position-ref id ...|--clear-position-refs]
+                         [--component-ref id ...|--clear-component-refs]
+                         [--data-field "nombre: descripción" ...|--clear-data-fields]
+                         [--relation "id: etiqueta" ...|--clear-relations]
                          [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
                          [--kind clase] [--method método] [--frequency frecuencia] [--key|--no-key]
                          [--unit texto] [--target número] [--tolerance número] [--direction valor]
@@ -212,6 +223,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila insights impact <proyecto.lila> --id id [--type tipo] [--csv salida.csv]
                         (todo subcomando de lila insights acepta además [--json]
                         [--xlsx salida.xlsx [--force]] [--locale en|es] y, salvo impact, [--persons])
+     lila map list <proyecto.lila|carpeta> [--json] [--locale en|es]
+     lila map show <proyecto.lila|carpeta> <id de mapa> [--json] [--locale en|es]
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
      lila kpi export <proyecto.lila> --out archivo.xlsx|archivo.csv [--force]
      lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv> [--replace] [--dry-run]
@@ -266,6 +279,9 @@ Comandos:
              proceso) e impact (lo que alcanza un cambio a un objeto o un proceso, paso a
              paso). Los nombres y ids de personas se omiten salvo con --persons; son datos
              personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.
+  map        Solo lectura: list muestra los mapas de un .lila o de una carpeta de proyecto y
+             show uno: sus nodos, conexiones, relaciones y avisos. export map lo dibuja como
+             SVG. Ver docs/es/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
 Un modelo puede ser un .bpmn o un proyecto .lila. Con un .lila, un escenario es una ruta .json o,
@@ -306,6 +322,9 @@ Opciones de export:
   --run id|latest   La corrida guardada: latest (por defecto) es la del modelo y escenario actuales;
                     el documento solo admite una corrida actual y, si no hay, va sin resultados.
   --scenario nombre Con latest, la corrida de ese escenario (necesario si varios tienen una).
+  --version id      diagram, doc: la versión guardada con ese id, tal como se congeló, en vez del
+                    borrador de trabajo; no con --run, --scenario ni --overlay. --process no hace
+                    falta, y uno que no sea el de la versión se rechaza.
   --overlay c       diagram: lo colorea con una corrida guardada del proyecto, como la app:
                     bottlenecks (el corte de cuellos del lienzo) o heatmap (el mapa de calor).
   --force           Reemplaza archivos existentes; sin él no se sobrescribe nada.
@@ -336,6 +355,9 @@ Opciones de process annotate:
   --supplier t=id   unit=<id> o role=<id>, repetible; reemplaza los proveedores del proceso
                     (nombra el proceso o su pool). --clear-suppliers los quita.
   --customer t=id   Lo mismo para sus clientes; --clear-customers los quita.
+  --uses t=id       product=<id> o data-entity=<id>, repetible; reemplaza lo que usa el elemento.
+                    --clear-uses lo quita.
+  --makes t=id      Lo mismo para lo que produce; --clear-makes lo quita.
   --dry-run         Muestra el resultado sin escribir.
 
 Opciones de process import:
@@ -389,7 +411,50 @@ Opciones generales:
 /** `count` con su sustantivo, en singular para uno: «1 paso», «2 pasos». */
 const n = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
+const VERSION_STATES = { draft: 'Borrador', 'in-review': 'En revisión', released: 'Liberada', archived: 'Archivada' };
+
 export const es: Catalog = {
+  versions: {
+    states: VERSION_STATES,
+    savedVersion: (name, state, date) => `Versión guardada «${name}». Estado: ${VERSION_STATES[state]}. Creada el ${date} (UTC).`,
+    releasedOn: (date) => `Liberada el ${date}.`,
+    validUntil: (date) => `Válida hasta el ${date}.`,
+    workingDraft: () => 'Borrador de trabajo, no una versión guardada.',
+    releasedVersion: (name) => `Versión liberada: «${name}».`,
+    fromDrafts: () => 'Hecho con los borradores de trabajo, no con versiones guardadas.',
+    stateNote: () => 'El estado es una etiqueta que cualquiera que tenga este archivo puede cambiar. No prueba una aprobación.',
+    textNote: () => 'Este texto viaja con cada copia del archivo. No escribas nombres de personas.',
+    listNote: () => 'Las versiones viven en este archivo. Dos copias editadas por separado no se juntan solas.',
+    beforeCreate: (bytes, packed) =>
+      `Agregará ${bytes} al proyecto (${packed} en un .lila). Cada copia del archivo llevará lo que el proceso dice ahora, aunque después lo borres.`,
+    created: (name, bytes, packed) => `Versión «${name}» creada: ${bytes} (${packed} en un .lila).`,
+    createdSave: () => 'Guarda el proyecto para conservarla.',
+    expired: (date) => `Vencida: fue válida hasta el ${date}.`,
+    changed: () => 'El contenido cambió después de crear la versión.',
+    missing: () => 'El contenido de esta versión no está en esta copia.',
+    deleteConfirm: () => 'Esto no se puede deshacer.',
+    deleteSave: () => 'La versión sale del archivo cuando guardas; hasta entonces, restaurar una copia de recuperación la trae de vuelta.',
+    namesToday: () => 'Los nombres de roles, sistemas y documentos son los de hoy.',
+    errors: {
+      'no-version': (id) => `no hay ninguna versión ${id}.`,
+      'unreadable-card': (file) => `el archivo de versión ${file} no se pudo leer; corrígelo antes a mano.`,
+      'no-process': (id) => `no hay ningún proceso ${id} en el proyecto.`,
+      invalid: (field) => `«${field}» no es válido.`,
+      'scenario-name': (name, other) =>
+        `el escenario «${name}» no se puede guardar en una versión: ${other === undefined ? 'su nombre es demasiado largo para una carpeta' : `es igual a «${other}» en muchos sistemas`}. Cámbiale el nombre antes.`,
+      'no-changes': (name, id) => `nada cambió desde la versión «${name}» (${id}).`,
+      transition: (from, to) => `una versión no puede pasar de ${VERSION_STATES[from]} a ${VERSION_STATES[to]}.`,
+      'content-changed': () => 'el contenido cambió después de crear la versión, así que no se puede liberar.',
+      'content-missing': () => 'el contenido de esta versión no está en esta copia.',
+      'released-exists': (name, id) => `«${name}» (${id}) está liberada; archívala en el mismo paso o antes.`,
+      released: () => 'una versión liberada no se puede eliminar; archívala antes.',
+      'draft-not-saved': () => 'el borrador actual no está guardado en ninguna versión; guárdalo como una o indica que se puede descartar.',
+      'unreadable-scenario': (file) => `${file} no se pudo leer y se sobrescribiría; corrígelo o quítalo antes a mano.`,
+      'other-process': () => 'las dos versiones son de procesos distintos.',
+      limit: (count, scope) => `${count} versiones como máximo ${scope === 'process' ? 'en este proceso' : 'en este repositorio'}.`,
+      frozen: (repository) => `este archivo es de una versión guardada de ${repository}; abre el repositorio.`,
+    },
+  },
   codes: {
     ...coreEs.codes,
 
@@ -470,6 +535,8 @@ export const es: Catalog = {
       `${element} (proceso ${process}): la referencia ${relation} "${ref}" no coincide con ningún objeto ${type} del catálogo; se conserva tal cual.`,
     'W-REF-SIN-CATALOGO/tipo': (process, element, relation, ref) =>
       `${element} (proceso ${process}): el tipo de la referencia ${relation} "${ref}" no es ni role ni unit, así que no apunta a ningún objeto; se conserva tal cual.`,
+    'W-REF-SIN-CATALOGO/tipo-objeto': (process, element, relation, ref) =>
+      `${element} (proceso ${process}): el tipo de la referencia ${relation} "${ref}" no es ni product ni data-entity, así que no apunta a ningún objeto; se conserva tal cual.`,
     'W-ACTIVIDAD-SIN-RESPONSABLE': (process, element) =>
       `${element} (proceso ${process}): la actividad no tiene ningún rol Responsable (lila:responsibility type="R").`,
     'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>
@@ -483,6 +550,7 @@ export const es: Catalog = {
     'W-UNIDAD-EXTERNA': (object) => `${object}: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.`,
     'W-SISTEMA-DEPENDENCIA': (object) => `${object}: dependsOnRefs no es una lista de ids de sistemas; se conserva tal cual.`,
     'W-SISTEMA-DEPENDENCIA/propio': (object) => `${object}: dependsOnRefs lista el propio sistema; se conserva tal cual y no se dibuja.`,
+    'W-PRODUCTO-CICLO': (object) => `${object}: se contiene a sí mismo, directamente o a través de sus componentes; componentRefs se conserva tal cual.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: el vínculo con el pool de recursos "${pool}" nombra el proceso ${process}, que no está en el repositorio; se conserva tal cual.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>
@@ -496,6 +564,11 @@ export const es: Catalog = {
     'W-KPI-METRICA/unidad': (kpi, unit, metric) => `kpi/${kpi}: la unidad "${unit}" no corresponde a la métrica ${metric}; no tiene valor.`,
     'W-KPI-METRICA/nivel': (kpi, metric, process, element) =>
       `kpi/${kpi}: la métrica ${metric} no aplica a ${element === undefined ? process : `${element} (proceso ${process})`}, donde está vinculado.`,
+
+    'W-VERSION-CAMBIADA': (file, name) => `${file}: ${name} cambió después de crear la versión.`,
+    'W-VERSION-INCOMPLETA': (file, name) => `${file}: falta ${name}; la versión no se puede abrir.`,
+    'W-VERSION-LIBERADAS': (count, process, ids) =>
+      `Hay ${count} versiones liberadas de ${process}: ${ids}. Ninguna cuenta como la liberada hasta archivar las demás.`,
 
     'W-MAPA-ELEMENTO/nodo': (map, item) =>
       `nodo ${item} (mapa ${map}): el nodo no es válido (un campo ausente o de tipo incorrecto, un tipo desconocido, un destino sin exactamente un miembro o un id que repite uno anterior); no se dibuja y se conserva en el archivo.`,
@@ -930,6 +1003,8 @@ export const es: Catalog = {
       `aviso: "${file}" tiene bytes que no son ${readAs} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo. Para rescatar lo demás: descomprime una copia, quita de la carpeta ese archivo y cualquier otro que unzip marque como dañado, y abre la carpeta como proyecto (si no se abre, prueba cada carpeta dentro de "processes").`,
     lilaInflated: () => 'el archivo dice que descomprimido ocuparía 2 GiB o más, el límite de un .lila. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
+    lilaNewerVersion: (file, version) =>
+      `no se escribió nada: ${file} declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Elige otro nombre.`,
     lilaUnreadable: (file, detail) => `${file} no se puede abrir como proyecto .lila: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `no existe el archivo "${name}" ni un escenario con ese nombre en el proceso "${slug}" de ${file}; ` +
@@ -954,6 +1029,12 @@ export const es: Catalog = {
 
     exportNeedsLila: (file) => `${file} no es un proyecto .lila ni una carpeta de proyecto (con lila-project.json): una exportación se lee de uno de ellos.`,
     reportNeedsLila: (file) => `${file} no es un proyecto .lila: el manual y el informe de riesgos se exportan de uno.`,
+    exportVersionUnknown: (id, slug, file, versions) =>
+      `el proceso "${slug}" de ${file} no tiene la versión "${id}"; ` + (versions === '' ? 'no tiene versiones.' : `sus versiones son: ${versions}.`),
+    exportVersionWithRun: () =>
+      'una versión guardada no tiene corridas: pasa --version sin --run, --scenario ni --overlay (`version` sin `run`, `scenario` ni `overlay` en MCP).',
+    exportVersionNeedsProject: () => 'una versión solo aplica a un proyecto .lila o a una carpeta de proyecto.',
+    exportVersionNeedsKind: () => '--version solo aplica a export diagram y export doc.',
     exportRunUnknown: (id, slug, file, runs) =>
       `el proceso "${slug}" de ${file} no tiene la corrida "${id}"; ` +
       (runs === '' ? 'no tiene corridas guardadas.' : `sus corridas son: ${runs}.`),
@@ -991,8 +1072,8 @@ export const es: Catalog = {
     exportAlreadyWritten: (files) => `Ya se escribió: ${files}.`,
     exportTargetExists: (target) => `${target} ya existe; no se escribió nada. Pasa --force (\`overwrite\` en MCP) para reemplazarlo.`,
     exportNotDirectory: (path) => `no se puede escribir dentro de ${path}: es un archivo, no un directorio.`,
-    exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc, results, manual o risk-report.`,
-    exportPaths: () => 'diagram|doc|results|manual|risk-report y un <modelo.bpmn|proyecto.lila>',
+    exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc, results, map, manual o risk-report.`,
+    exportPaths: () => 'diagram|doc|results|map|manual|risk-report y un <modelo.bpmn|proyecto.lila>',
     exportInvalidFormat: (value, accepted) =>
       value === '' ? `elige un formato con --format: ${accepted}.` : `--format solo acepta: ${accepted}; se recibió "${value}".`,
     exportOutRequired: (kind) => `lila export ${kind} necesita --out <ruta>.`,
@@ -1136,6 +1217,10 @@ export const es: Catalog = {
       `línea ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} escribe su lista "options" como atributo XML, que no se puede conservar; pon dentro un elemento <lila:option value="…"/> por cada opción`,
     lossOther: (detail) => `${detail} (el lector BPMN descartaría este contenido; quítalo o corrígelo en el archivo)`,
     prefixInUse: (prefix, iri) => `este archivo usa el prefijo "${prefix}" para ${iri}, así que no se puede escribir.`,
+    unreadableContentMissing: () => 'el contenido de esta versión no está en esta copia.',
+    unreadableNotXml: () => 'el diagrama no es XML, o está cortado.',
+    unreadableNoDefinitions: () => 'el archivo es XML pero no un diagrama BPMN.',
+    unreadableTooDeep: () => 'el diagrama tiene contenido anidado a más de 200 niveles.',
     editUnknownId: (id) => `"${id}" no es el id de un elemento del modelo.`,
     editNotAStep: (id, type) => `"${id}" es un ${type}, no un paso (tarea, gateway, evento o subproceso).`,
     editOtherProcess: (id, process) => `"${id}" no está en el proceso que se edita (${process}).`,

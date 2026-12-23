@@ -17,19 +17,21 @@ export {
   isRecordableProject,
   keptFromFolder,
   keptFromPreserved,
+  rememberLilaCards,
   listKeptEntries,
   occupiedSlugs,
   preservedFromFolder,
   ProjectIOError,
   readKeptEntry,
+  folderVersionReader,
   readProjectFolder,
   readQuietly,
   rememberSnapshot,
   writeProjectFolder,
   WindowsNamesError,
 } from './projectIO.js';
-export type { DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions } from './projectIO.js';
-export { asProjectIOError, readLilaFile, withLilaLock, writeLilaFile } from './lilaFile.js';
+export type { CheckedEntry, DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions, WriteReport } from './projectIO.js';
+export { asProjectIOError, NewerLilaError, readLilaFile, withLilaLock, writeLilaFile } from './lilaFile.js';
 export type { WriteLilaOptions } from './lilaFile.js';
 export { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 export {
@@ -141,6 +143,8 @@ export type { CatalogFieldSpec } from './catalog-fields.js';
 export { CATALOG_CODES, MAP_CODES } from './lilaFile.js';
 export { attributeDefinitionsOf, defineLilaAttribute, lilaAttributeList } from './attributes.js';
 export type { DefineAttributeRequest, DefineAttributeResult, LilaAttributeList, RemovedAttributeValue } from './attributes.js';
+export { lilaMapList, lilaMapShow, lilaMapSvg } from './map.js';
+export type { LilaMapHeader, LilaMapList, LilaMapNode, LilaMapRequest, LilaMapShow } from './map.js';
 export { editLilaProcess } from './edit.js';
 export { lilaProjectInventory, lilaScenarioView } from './inventory.js';
 export type { LilaProcessSummary, LilaProjectInventory, LilaRunSummary, LilaScenarioSummary, LilaScenarioView } from './inventory.js';

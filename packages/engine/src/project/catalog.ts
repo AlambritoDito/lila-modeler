@@ -6,7 +6,7 @@
  *
  * Objects of a type this build does not know (RM-01 § 2.4) are loaded with the envelope
  * checked and every field kept, and are read-only; so is an object of an RM-03 type (position,
- * person, risk scale, risk, control, KPI) with a type field it cannot read (§ 2.6, `catalogFieldProblems`). When the bytes they were read
+ * person, risk scale, risk, control, KPI) or of RM-08 (product, data entity) with a type field it cannot read (§ 2.6, `catalogFieldProblems`). When the bytes they were read
  * with travel too (`LilaPreserved.objects`), an unchanged object is written back with them;
  * otherwise (a browser reload) it is written canonically, with the same fields.
  */
@@ -16,8 +16,8 @@ import { RESERVED } from './repository.js';
 
 export { CONTROL_TOKENS, isDate, KPI_METRICS, KPI_TOKENS };
 
-/** The catalog types of lot A1 (owner, 2026-10-16) and of RM-03. Anything else is a type this build does not know. */
-export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control', 'kpi'] as const;
+/** The catalog types of lot A1 (owner, 2026-10-16), of RM-03 and of RM-08. Anything else is a type this build does not know. */
+export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control', 'kpi', 'product', 'data-entity'] as const;
 export type KnownCatalogType = (typeof CATALOG_TYPES)[number];
 
 /** A type token: the `<type>` folder of `catalog/<type>/<id>.json` (RM-01 § 2.4). */
@@ -60,6 +60,8 @@ export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> 
   risk: ['ownerRef', 'controlRefs', 'scaleRef', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn'],
   control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
   kpi: ['ownerRef', 'unit', 'target', 'tolerance', 'direction', 'frequency', 'source', 'metric', 'scenario'],
+  product: ['ownerRef', 'componentRefs'],
+  'data-entity': ['ownerRef', 'dataFields', 'relatesTo'],
 };
 
 /**
@@ -124,6 +126,30 @@ function areBands(value: unknown, scale: CatalogObject): boolean {
   });
 }
 
+/** Text of one line (RM-08 § 3.2: no control character but the tab), not empty, of at most `max` UTF-16 units. */
+const isLine = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value !== '' && value.length <= max && !/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/.test(value);
+
+const DATA_FIELDS: FieldRule = {
+  holds: (value) =>
+    Array.isArray(value) &&
+    value.length <= 100 &&
+    value.every(
+      (entry) =>
+        isPlainObject(entry) && isLine(entry.name, 80) && entry.name.trim() !== '' && (entry.description === undefined || isLine(entry.description, 240)),
+    ),
+  detail: 'must be a list of 1 to 100 { "name", "description" } entries: one line of text each, at most 80 and 240 characters.',
+};
+
+/** `ref` may be any text when read, an id outside the grammar being unresolved (RM-08 § 7). */
+const RELATIONS: FieldRule = {
+  holds: (value) =>
+    Array.isArray(value) &&
+    value.length <= 100 &&
+    value.every((entry) => isPlainObject(entry) && isText(entry.ref) && (entry.label === undefined || isLine(entry.label, 80))),
+  detail: 'must be a list of 1 to 100 { "ref", "label" } entries: an id, and one line of text of at most 80 characters.',
+};
+
 /**
  * The type-field rules of the types whose bad field makes an object read-only rather than excluded
  * (RM-03 § 2.6), by type and then field, in `TYPE_FIELDS` order. A later type adds its entry here.
@@ -175,6 +201,8 @@ const FIELD_RULES: Readonly<Record<string, Readonly<Record<string, FieldRule>>>>
       detail: 'must be the file name of a scenario, ending in .scenario.json, without "/".',
     },
   },
+  product: { ownerRef: ref, componentRefs: ID_LIST },
+  'data-entity': { ownerRef: ref, dataFields: DATA_FIELDS, relatesTo: RELATIONS },
 };
 
 /**
@@ -289,7 +317,7 @@ function isHttpUrl(value: unknown): boolean {
  * Why `value` is not a catalog object, or `null` when it is one (RM-01 § 2.1, § 2.2). `path`, when
  * given, is the entry it was read from: its `<type>` folder and file name must agree with `type`
  * and `id`. Type fields are checked for the four types of lot A1 only; an unknown type is the
- * envelope, and so is an RM-03 type, whose bad fields never exclude it (RM-03 § 2.6).
+ * envelope, and so is an RM-03 or RM-08 type, whose bad fields never exclude it (RM-03 § 2.6).
  */
 export function catalogObjectProblem(value: unknown, path?: { readonly type: string; readonly id: string }): string | null {
   if (!isPlainObject(value)) return 'the content is not a JSON object.';

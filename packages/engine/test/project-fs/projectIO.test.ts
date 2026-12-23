@@ -82,6 +82,9 @@ function documentoBase(overrides: Partial<ProjectDocument> = {}): ProjectDocumen
 
 /** `maps/m.json` of the fixtures holds `{}`, which is not a map (#775): it is explained and kept. */
 const NOT_A_MAP = { file: 'maps/m.json', message: '"formatVersion" must be a positive integer. Not loaded; kept as is.' };
+/** The `WriteReport` of a save that had nothing to say about attachments. */
+const NO_ATTACHMENTS = { attachmentsWritten: [], attachmentsRemoved: [], attachmentsNotIncluded: [], attachmentsDamaged: [] };
+
 describe('readProjectFolder / writeProjectFolder — ida y vuelta', () => {
   it('escribe y relee un documento completo, incluida una corrida', async () => {
     const run: StoredRun = {
@@ -267,7 +270,7 @@ describe('writeProjectFolder — corridas duplicadas', () => {
     };
     const doc = documentoBase({ runs: [run] });
     await writeProjectFolder(dir, doc);
-    await expect(writeProjectFolder(dir, doc)).resolves.toBeUndefined();
+    await expect(writeProjectFolder(dir, doc)).resolves.toEqual(NO_ATTACHMENTS);
   });
 
   it('misma corrida con otro contenido: E-RUN-DUPLICADO, no se sobrescribe', async () => {
@@ -456,13 +459,13 @@ describe('writeProjectFolder — "Guardar como" en carpeta ocupada (E-CARPETA-OC
 
   it('acepta una carpeta vacía con saveAs', async () => {
     const doc = documentoBase();
-    await expect(writeProjectFolder(dir, doc, { saveAs: true })).resolves.toBeUndefined();
+    await expect(writeProjectFolder(dir, doc, { saveAs: true })).resolves.toEqual(NO_ATTACHMENTS);
   });
 
   it('acepta una carpeta con el manifiesto del mismo proyecto con saveAs', async () => {
     const doc = documentoBase({ id: 'proyecto-1' });
     await writeProjectFolder(dir, doc);
-    await expect(writeProjectFolder(dir, doc, { saveAs: true })).resolves.toBeUndefined();
+    await expect(writeProjectFolder(dir, doc, { saveAs: true })).resolves.toEqual(NO_ATTACHMENTS);
   });
 
   it('sin saveAs, no bloquea guardar sobre una carpeta abierta con un model.bpmn puesto a mano', async () => {
@@ -470,7 +473,7 @@ describe('writeProjectFolder — "Guardar como" en carpeta ocupada (E-CARPETA-OC
     // normalmente no debe tratarse como "ocupada" — solo "Guardar como" hace esa comprobación.
     await writeFile(join(dir, 'model.bpmn'), XML_MINIMO, 'utf8');
     const doc = documentoBase();
-    await expect(writeProjectFolder(dir, doc)).resolves.toBeUndefined();
+    await expect(writeProjectFolder(dir, doc)).resolves.toEqual(NO_ATTACHMENTS);
   });
 });
 
@@ -502,7 +505,7 @@ describe('writeProjectFolder — cambios externos (E-CAMBIO-EXTERNO)', () => {
     await writeFile(join(dir, 'as-is.scenario.json'), JSON.stringify({ version: 1, name: 'EDITADO EXTERNAMENTE' }), 'utf8');
 
     const docNuevo = documentoBase({ name: 'Pedido v2' });
-    await expect(writeProjectFolder(dir, docNuevo, { overwrite: true })).resolves.toBeUndefined();
+    await expect(writeProjectFolder(dir, docNuevo, { overwrite: true })).resolves.toEqual(NO_ATTACHMENTS);
 
     const { document } = await readProjectFolder(dir);
     expect(document.name).toBe('Pedido v2');
@@ -513,7 +516,7 @@ describe('writeProjectFolder — cambios externos (E-CAMBIO-EXTERNO)', () => {
     const doc = documentoBase();
     await writeProjectFolder(dir, doc);
     await readProjectFolder(dir); // p.ej. reabrir el proyecto más tarde.
-    await expect(writeProjectFolder(dir, documentoBase({ name: 'Pedido v2' }))).resolves.toBeUndefined();
+    await expect(writeProjectFolder(dir, documentoBase({ name: 'Pedido v2' }))).resolves.toEqual(NO_ATTACHMENTS);
   });
 
   it('sin snapshot previo (nunca leído ni escrito en este proceso), no bloquea: no hay base para decir "cambió"', async () => {
@@ -521,7 +524,7 @@ describe('writeProjectFolder — cambios externos (E-CAMBIO-EXTERNO)', () => {
     // mano, nunca visto por este proceso, no debe tratarse como "cambio externo" — no hay un
     // snapshot anterior con el que compararlo.
     await writeFile(join(dir, 'model.bpmn'), XML_MINIMO, 'utf8');
-    await expect(writeProjectFolder(dir, documentoBase())).resolves.toBeUndefined();
+    await expect(writeProjectFolder(dir, documentoBase())).resolves.toEqual(NO_ATTACHMENTS);
   });
 });
 

@@ -362,6 +362,18 @@ export function limits(side: Side, window: WindowSize): { readonly min: number; 
   return { min: Math.min(LIMITS[side].min, max), max };
 }
 
+/**
+ * How far a separator goes in this layout: as `limits`, and for a side dock no further than leaves
+ * the centre its width, so that resizing never makes a dock give way.
+ */
+export function room(l: Layout, side: Side, window: WindowSize): { readonly min: number; readonly max: number } {
+  const { min, max } = limits(side, window);
+  if (side === 'bottom') return { min, max };
+  const taken = arrange(l, window)[side === 'left' ? 'right' : 'left'].size;
+  const most = Math.min(max, window.width - taken - CENTRE);
+  return { min: Math.min(min, most), max: most };
+}
+
 /** One dock as this window draws it. */
 export interface Region {
   /** `rail`: its rail or, at the bottom, its tab strip. `none`: it has no panel. */

@@ -31,7 +31,7 @@ All three read the same descriptor: `packages/engine/src/bpmn/lila.moddle.json` 
 drops an element whose namespace it knows and whose type it does not. The additive growth above
 therefore ended with 1.0.0 (ADR-039). New element types go in a **sibling namespace** with its own
 descriptor and a prefix that starts with `lila`; every older app keeps its elements on open, edit and
-save, except on an element that is copied, cut and pasted or changes its type there ([RM-08](PRODUCTS_AND_DATA.md) § 5.2). The first one is built (#1003, section 2); of the second, only the descriptor (#1243):
+save, except on an element that is copied, cut and pasted or changes its type there ([RM-08](PRODUCTS_AND_DATA.md) § 5.2). Both are built (#1003 and #1247, section 2):
 
 | Namespace | Prefix | Elements | Contract |
 |---|---|---|---|
@@ -221,17 +221,40 @@ and Lila's namespaces may have any other prefix. When a file binds that other pr
 to a second namespace, and an element of Lila or BPMN would change namespace with the write, the
 write is refused too, as content that cannot be written back.
 
-### What a task makes and uses: the descriptor (#1243)
+### What a task makes and uses (#1243, #1247)
 
-`lilaobjects:uses` and `lilaobjects:makes`, with the attributes `type` and `ref`, name the products and
-data entities an element uses and makes ([RM-08](PRODUCTS_AND_DATA.md) § 5). Today they only have their
-descriptor, `packages/engine/src/bpmn/lilaobjects.moddle.json`, exported as
-`@lila-modeler/engine/bpmn/lilaobjects.moddle.json`: nothing reads, writes or shows them yet.
+`lilaobjects:uses` and `lilaobjects:makes` name the products and data entities an element uses and makes
+([RM-08](PRODUCTS_AND_DATA.md) § 5), in the namespace `https://lila-modeler.org/schema/bpmn/objects/1`:
 
-- With it the canvas keeps the elements of a file on a task that is copied, cut and pasted or changes
-  type, and on a pool that is cut and pasted. An app without the descriptor drops them there.
-- A write of anything else keeps them. One written by hand with its attributes in another order comes
-  back with `type` and `ref` first.
+```xml
+<bpmn:task id="Task_Verify" name="Verify booking">
+  <bpmn:extensionElements>
+    <lilaobjects:uses type="data-entity" ref="data-entity-h0b00k1ng0a1" />
+    <lilaobjects:makes type="data-entity" ref="data-entity-h0b00k1ng0a1" />
+  </bpmn:extensionElements>
+</bpmn:task>
+```
+
+| Element | Attributes | What it documents | Points to |
+|---|---|---|---|
+| `lilaobjects:uses` | `type` (`product`\|`data-entity`), `ref` | What the element needs, works on or reads. | id of the `product` or `data-entity` object. |
+| `lilaobjects:makes` | `type` (`product`\|`data-entity`), `ref` | What it produces, delivers, creates, changes or deletes. | id of the `product` or `data-entity` object. |
+
+The descriptor is `packages/engine/src/bpmn/lilaobjects.moddle.json`, exported as
+`@lila-modeler/engine/bpmn/lilaobjects.moddle.json`.
+
+- They are catalog references: "where used", the unresolved-reference warning and safe delete see them.
+  The process document, the repository manual and the risk report do not list them, and a simulation
+  never reads them.
+- They go wherever `lila:input` may, a process and a pool included. The list belongs to the element that
+  has it: unlike a supplier's, one on a pool stays on the pool.
+- A write replaces one list of one element, `uses` or `makes`, and leaves the other as it was. New
+  elements go after `lilasipoc:customer` and before `lila:versionTag`, `uses` first. Each `type` and
+  `ref` is written once, and an entry that was there is written as it was, with any attribute of its own.
+- A write takes only the types `product` and `data-entity`, unless the element has that entry already. A
+  reader gives an unknown type as found, and it matches no object. An empty `ref` is refused.
+- The canvas keeps them on a task that is copied, cut and pasted or changes type, and on a pool that is
+  cut and pasted. An app without the descriptor drops them there; it keeps them everywhere else.
 - Without these elements a file does not declare the namespace, and its bytes are as before.
 
 ### What is NOT v1

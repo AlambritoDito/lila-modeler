@@ -279,6 +279,33 @@ describe('the catalog import (#825)', () => {
     expect(importar).not.toHaveBeenCalled();
   });
 
+  it('component-cycle is refused with the column and the worded reason (#1244)', async () => {
+    const { document: hotelDoc } = hotel();
+    const a = { type: 'product', id: 'product-a', name: 'Hotel stay', revision: 1, componentRefs: ['product-b'] };
+    const doc = { ...hotelDoc, catalog: [...hotelDoc.catalog!, a, { type: 'product', id: 'product-b', name: 'Room night', revision: 1 }] };
+    await montar(doc);
+    await abrirImportar();
+    await elegir('loop.xlsx', libro(doc, (poner) => { poner('product', 'product-b', { componentRefs: 'product-a' }); }));
+    expect(lineas()).toEqual([`product, row 3 | Not imported | Product Room night | Sheet product, row 3, column componentRefs: ${I.motivos.cicloComponentes}`]);
+  });
+
+  it('the relations of a data entity are listed by the name of each entity and its words, or as they are (#1246)', async () => {
+    const base = hotelTables();
+    const entidad = (id: string, name: string, relatesTo?: unknown): CatalogObject => ({ type: 'data-entity', id, name, revision: 1, ...(relatesTo === undefined ? {} : { relatesTo }) });
+    const doc = { ...base, catalog: [...base.catalog!, entidad('data-a', 'Booking', [{ ref: 'data-b', label: 'made by' }, { ref: 'data-a', n: 1 }]), entidad('data-b', 'Guest')] };
+    await montar(doc);
+    await abrirImportar();
+    await elegir('rel.xlsx', libro(doc, (poner) => {
+      poner('data-entity', 'data-a', { relatesTo: 'data-b: billing\ndata-b' });
+      poner('data-entity', 'data-b', { relatesTo: 'nobody: x\ndata-a: y' });
+    }));
+    expect(lineas()).toEqual([
+      `data-entity, row 3 | Not imported | Data entity Guest | Sheet data-entity, row 3, column relatesTo: ${I.motivos.sinReferencia('Relations', 'nobody')}`,
+      'data-entity, row 2 | Update | Data entity Booking | Relations: Guest: made by; {"ref":"data-a","n":1} → Guest: billing; Guest',
+    ]);
+    expect(dialogo()!.textContent).not.toContain('[object Object]');
+  });
+
   it('CSV: the type is asked, preselected to the tab; «@finance; back office» round-trips as unchanged', async () => {
     const { document: doc } = hotel();
     await montar(doc);
@@ -459,5 +486,47 @@ describe('KPIs in an import (#967)', () => {
     await elegir('kpis.xlsx', libro(doc, (poner) => poner('kpi', KPI.id, { name: 'Time to check in' })));
     expect(dialogo()!.textContent).toContain(I.cuentas(1, 0, 0, 0));
     expect(dialogo()!.textContent).not.toContain(T.kpi.sinMediciones);
+  });
+});
+
+describe('a repeated import without ids (#1050)', () => {
+  const aviso = (): HTMLElement | null => dialogo()!.querySelector('.importar-repetidos');
+
+  it('`,Night porter` over a role of that name: the hint before Apply; Apply still works', async () => {
+    const base = hotel().document;
+    const doc = { ...base, catalog: [...base.catalog!, { type: 'role', id: 'constructor', name: 'Night porter', revision: 1 }] };
+    const { app } = await montar(doc);
+    await pestana(T.catalogo.panel.tipos.role);
+    await abrirImportar();
+    await elegir('roles.csv', 'id,name\n,night PORTER \n,Valet\n,Valet\n');
+    expect(aviso()!.textContent).toBe(I.repetidos(1, 'night PORTER'));
+    expect(boton(I.aplicar)!.getAttribute('aria-describedby')).toBe(aviso()!.id);
+    act(() => setLocale('es'));
+    expect(aviso()!.textContent).toBe(ES.tablas.importacion.repetidos(1, 'night PORTER'));
+    act(() => setLocale('en'));
+    await pulsar(I.aplicar);
+    await esperar(() => { expect(dialogo()!.textContent).toContain(I.resumen(0, 3, 0)); });
+    expect(app.doc.catalog!.filter((o) => o.type === 'role' && /night porter/i.test(o.name))).toHaveLength(2);
+    expect(aviso()).toBeNull();
+  });
+
+  it('a name repeated in the sheet is said once, with the rows counted', async () => {
+    await montar(hotel().document);
+    await pestana(T.catalogo.panel.tipos.role);
+    await abrirImportar();
+    await elegir('roles.csv', 'id,name\n,Auditor\n,AUDITOR\n,Auditor\n');
+    expect(aviso()!.textContent).toBe(I.repetidos(3, 'Auditor'));
+  });
+
+  it('no hint for new names, the same name of another type, or a row with its id', async () => {
+    const { document: doc } = hotel();
+    await montar(doc);
+    await abrirImportar();
+    await elegir('nothing.xlsx', libro(doc, (poner) => {
+      poner('unit', null, { name: 'Auditor' });
+      poner('role', AUDITOR, { name: 'Auditor' });
+    }));
+    expect(boton(I.aplicar)).toBeDefined();
+    expect(aviso()).toBeNull();
   });
 });

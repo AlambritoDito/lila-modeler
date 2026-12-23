@@ -158,13 +158,19 @@ const NAME_START = 'A-Z_a-z\\u{C0}-\\u{D6}\\u{D8}-\\u{F6}\\u{F8}-\\u{2FF}\\u{370
   '\\u{2070}-\\u{218F}\\u{2C00}-\\u{2FEF}\\u{3001}-\\u{D7FF}\\u{F900}-\\u{FDCF}\\u{FDF0}-\\u{FFFD}\\u{10000}-\\u{EFFFF}';
 const NON_ASCII_NAME = new RegExp(`^(?=.*[^\\0-\\x7F])[${NAME_START}][${NAME_START}\\-.0-9\\u{B7}\\u{300}-\\u{36F}\\u{203F}\\u{2040}]*$`, 'u');
 
+/** Gets moddle-xml's root handler before a read, to watch the elements as they are read. */
+export type Observe = (rootHandler: object) => void;
+
 /** `unicodeIds`: for a reader that never writes the tree back, see `NON_ASCII_NAME`. */
-export function BpmnModdle(packages?: Record<string, unknown>, { unicodeIds = false } = {}): Moddle {
-  return idSafe(createModdle(packages), unicodeIds);
+export function BpmnModdle(
+  packages?: Record<string, unknown>,
+  { unicodeIds = false, observe }: { unicodeIds?: boolean; observe?: Observe } = {},
+): Moddle {
+  return idSafe(createModdle(packages), unicodeIds, observe);
 }
 
 /** Makes `moddle.fromXML` safe for those ids; bpmn-js reads with its own instance of moddle. */
-export function idSafe<T extends object>(moddle: T, unicodeIds = false): T {
+export function idSafe<T extends object>(moddle: T, unicodeIds = false, observe?: Observe): T {
   const target = moddle as unknown as Moddle;
   target.fromXML = (xml, typeName = 'bpmn:Definitions') => {
     // The same three steps as `BpmnModdle.prototype.fromXML`.
@@ -193,6 +199,7 @@ export function idSafe<T extends object>(moddle: T, unicodeIds = false): T {
         context = created;
       },
     });
+    observe?.(rootHandler as object);
     return reader.fromXML(xml, rootHandler) as ReturnType<Moddle['fromXML']>;
   };
   return moddle;

@@ -32,6 +32,7 @@ import { hotelTables, KEY_ENCODER } from './project/fixtures/hotel-tables.js';
 import { KEPT, keptSix } from './project/fixtures/kept-six.js';
 import { APPLICATIONS_MAP_ID, mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from './project/fixtures/map-kinds-hotel.js';
 import { GUEST_SATISFACTION, KPI_MISSING, kpiHotelLila } from './project/fixtures/kpi-hotel.js';
+import { BOOKING, BREAKFAST, GUEST, HOTEL_STAY, product, PRODUCT_MANAGER, productsHotelLila, RELATED_BOOKING, ROOM_NIGHT, WEEKEND_PACKAGE } from './project/fixtures/products-hotel.js';
 import { encodeLila as encodeLilaV1 } from './project/fixtures/lila-v1.js';
 
 const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29';
@@ -121,7 +122,7 @@ describe('lila catalog export', () => {
     writeFileSync(join(scratch, 'taken.xlsx'), 'mine');
     symlinkSync(file, join(scratch, 'link.xlsx'));
     const cases: [string[], string][] = [
-      [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi.'],
+      [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity.'],
       [['--out', join(scratch, 'x.xlsx'), '--type', 'goal'], '"goal" is not a catalog type'],
       [['--out', join(scratch, 'x.xlsx'), '--type', 'constructor'], '"constructor" is not a catalog type'],
       [['--out', join(scratch, 'x.xlsx'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
@@ -136,7 +137,7 @@ describe('lila catalog export', () => {
       expect(err).toContain(message);
     }
     const es = await lila('catalog', 'export', file, '--out', join(scratch, 'role.csv'), '--locale', 'es');
-    expect(es.err).toBe('lila catalog export: una hoja de catálogo CSV es una sola tabla: indica su tipo. falta --type role|unit|system|document|position|person|risk-scale|risk|control|kpi.');
+    expect(es.err).toBe('lila catalog export: una hoja de catálogo CSV es una sola tabla: indica su tipo. falta --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity.');
     expect(readFileSync(join(scratch, 'taken.xlsx'), 'utf8')).toBe('mine');
     expect(identity(file)).toEqual(before);
     mkdirSync(join(scratch, 'folder'));
@@ -339,7 +340,7 @@ describe('lila catalog import', () => {
       [[join(scratch, 'notes.txt')], 'give an .xlsx or a .csv file.'],
       [[big, '--type', 'role'], `${big} is too large to import.`],
       [[join(scratch, 'bad.xlsx')], 'cannot be read as a spreadsheet'],
-      [[join(scratch, 'role.csv')], 'lila catalog import: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi.'],
+      [[join(scratch, 'role.csv')], 'lila catalog import: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity.'],
       [[join(scratch, 'role.csv'), '--type', 'constructor'], '"constructor" is not a catalog type'],
       [[join(scratch, 'role.csv'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
       [[], 'expected <project.lila> <sheet.xlsx|sheet.csv>.'],
@@ -447,6 +448,115 @@ test('lila catalog --depends-on-ref (#1156): repeatable, replaces, clears, never
   const folder = join(scratch, 'depends-validate.lila');
   writeFileSync(folder, encodeLila({ ...tables, catalog: [...tables.catalog!, { ...system(pms, 'Property system'), dependsOnRefs: 'x' }] }));
   expect((await lila('validate', folder, '--process', 'check-in')).out).toContain(`W-SISTEMA-DEPENDENCIA  system/${pms}: dependsOnRefs is not a list of system ids`);
+});
+
+test('lila catalog on a product (#1244): create, components and their loops, safe delete, the sheet', async () => {
+  const file = join(scratch, 'products.lila');
+  writeFileSync(file, productsHotelLila(product(WEEKEND_PACKAGE, 'Weekend package', [HOTEL_STAY])));
+  const entry = (id: string): string => strFromU8(unzipSync(readFileSync(file))[`catalog/product/${id}.json`]!);
+  const loop = {
+    en: `product/${HOTEL_STAY} is product/${ROOM_NIGHT} or contains it: as its component it would close a loop of components.`,
+    es: `product/${HOTEL_STAY} es product/${ROOM_NIGHT} o lo contiene: como componente suyo cerraría un ciclo de componentes.`,
+  };
+  const before = identity(file);
+
+  const sheet = join(scratch, 'products.csv');
+  writeFileSync(sheet, `id,name,revision,componentRefs\n${ROOM_NIGHT},Room night,1,${HOTEL_STAY}\n`);
+  for (const locale of ['en', 'es'] as const) {
+    const refused = await lila('catalog', 'update', file, ROOM_NIGHT, '--type', 'product', '--base-revision', '1', '--component-ref', HOTEL_STAY, '--locale', locale);
+    expect([refused.code, refused.err]).toEqual([1, expect.stringContaining(loop[locale])]);
+    const imported = await lila('catalog', 'import', file, sheet, '--type', 'product', '--locale', locale);
+    expect([imported.code, imported.out + imported.err]).toEqual([1, expect.stringContaining(loop[locale])]);
+  }
+  const used = await lila('catalog', 'delete', file, ROOM_NIGHT, '--type', 'product');
+  expect([used.code, used.err]).toEqual([1, expect.stringMatching(new RegExp(`E-OBJETO-EN-USO[^]*${HOTEL_STAY}[^]*componentRefs`))]);
+  const owner = await lila('catalog', 'delete', file, PRODUCT_MANAGER, '--type', 'role');
+  expect([owner.code, owner.err]).toEqual([1, expect.stringMatching(new RegExp(`E-OBJETO-EN-USO[^]*${HOTEL_STAY}[^]*ownerRef`))]);
+  const looping = await lila('catalog', 'delete', file, BREAKFAST, '--type', 'product', '--replace-with', WEEKEND_PACKAGE);
+  expect([looping.code, looping.err]).toEqual([1, expect.stringContaining(`product/${WEEKEND_PACKAGE} is product/${HOTEL_STAY} or contains it`)]);
+  const missing = await lila('catalog', 'update', file, ROOM_NIGHT, '--type', 'product', '--base-revision', '1', '--component-ref', PRODUCT_MANAGER);
+  expect([missing.code, missing.err]).toEqual([1, expect.stringContaining(PRODUCT_MANAGER)]);
+  expect(identity(file)).toEqual(before);
+
+  const created = await lila('catalog', 'create', file, '--type', 'product', '--name', 'Late check-out', '--component-ref', ROOM_NIGHT, '--json');
+  expect(created.code, created.err).toBe(0);
+  const { object } = JSON.parse(created.out) as { object: { id: string } };
+  expect(entry(object.id)).toBe(`${JSON.stringify({ type: 'product', id: object.id, name: 'Late check-out', revision: 1, componentRefs: [ROOM_NIGHT] }, null, 2)}\n`);
+  expect(formatVersionOf(decodeLila(new Uint8Array(readFileSync(file))))).toBe(3);
+  expect((await lila('catalog', 'update', file, object.id, '--base-revision', '1', '--clear-component-refs')).code).toBe(0);
+  expect(JSON.parse(entry(object.id))).toEqual({ type: 'product', id: object.id, name: 'Late check-out', revision: 2 });
+  expect((await lila('catalog', 'delete', file, ROOM_NIGHT, '--replace-with', BREAKFAST)).code).toBe(0);
+  expect(JSON.parse(entry(HOTEL_STAY))).toMatchObject({ componentRefs: [BREAKFAST], revision: 2 });
+});
+
+test('lila catalog on a data entity (#1245): data fields as options, never JSON, and the refusals', async () => {
+  const file = join(scratch, 'entities.lila');
+  writeFileSync(file, productsHotelLila());
+  const entry = (id: string): string => strFromU8(unzipSync(readFileSync(file))[`catalog/data-entity/${id}.json`]!);
+  const created = await lila('catalog', 'create', file, '--type', 'data-entity', '--name', 'Booking', '--data-field', 'Arrival: The first night', '--data-field', 'Nights', '--json');
+  expect(created.code, created.err).toBe(0);
+  const { object } = JSON.parse(created.out) as { object: { id: string } };
+  expect(entry(object.id)).toBe(`${JSON.stringify({ type: 'data-entity', id: object.id, name: 'Booking', revision: 1, dataFields: [{ name: 'Arrival', description: 'The first night' }, { name: 'Nights' }] }, null, 2)}\n`);
+
+  const before = identity(file);
+  const update = (...argv: string[]) => lila('catalog', 'update', file, BOOKING, '--base-revision', '1', ...argv);
+  for (const [locale, text] of [['en', '--data-field is one entry: it cannot hold a line break'], ['es', '--data-field es una sola entrada: no puede tener un salto de línea']] as const) {
+    const broken = await update('--data-field', 'a\nb', '--locale', locale);
+    expect([broken.code, broken.err]).toEqual([1, expect.stringContaining(text)]);
+  }
+  for (const value of ['', 'n'.repeat(81), `a: ${'d'.repeat(241)}`]) {
+    const refused = await update('--data-field', value);
+    expect([refused.code, refused.err]).toEqual([1, expect.stringContaining('"dataFields" must be a list of 1 to 100')]);
+  }
+  expect((await update(...Array.from({ length: 101 }, () => '--data-field=a'))).code).toBe(1);
+  expect((await update('--data-field', 'a', '--clear-data-fields')).code).toBe(1);
+  expect(identity(file)).toEqual(before);
+
+  expect((await update('--data-field', '[VIP] flag')).code).toBe(0);
+  expect(JSON.parse(entry(BOOKING))).toMatchObject({ dataFields: [{ name: '[VIP] flag' }] });
+  expect((await lila('catalog', 'update', file, BOOKING, '--base-revision', '2', '--clear-data-fields')).code).toBe(0);
+  expect(JSON.parse(entry(BOOKING))).not.toHaveProperty('dataFields');
+});
+
+test('relations between data entities (#1246): written as § 3.1, checked, listed, freed by a delete, and `validate` tells their labels apart', async () => {
+  const file = join(scratch, 'relations.lila');
+  writeFileSync(file, productsHotelLila());
+  const stored = (): unknown => (JSON.parse(strFromU8(unzipSync(readFileSync(file))[`catalog/data-entity/${BOOKING}.json`]!)) as Record<string, unknown>)['relatesTo'];
+  const update = (revision: number, ...argv: string[]) => lila('catalog', 'update', file, BOOKING, '--base-revision', String(revision), ...argv);
+  expect((await update(1, '--relation', `${GUEST}: made by`)).code).toBe(0);
+  expect(stored()).toEqual([{ ref: GUEST, label: 'made by' }]);
+  expect((await lila('catalog', 'usages', file, GUEST)).out).toContain(`data-entity/${BOOKING} relatesTo`);
+
+  const before = identity(file);
+  for (const [text, ...values] of [
+    ['relatesTo lists', GUEST, GUEST],
+    ['matches no data-entity', 'nobody'],
+    ['(a product has that id)', HOTEL_STAY],
+    ['"relatesTo" must be a list of 1 to 100', `${GUEST}: ${'l'.repeat(81)}`],
+    ['--relation is one entry', `${GUEST}: a\nb`],
+  ] as const) {
+    const refused = await update(2, ...values.flatMap((value) => ['--relation', value]));
+    expect([refused.code, refused.err]).toEqual([1, expect.stringContaining(text)]);
+  }
+  expect((await update(2, '--relation', GUEST, '--clear-relations')).code).toBe(1);
+  expect(identity(file)).toEqual(before);
+
+  expect((await update(2, '--relation', `${GUEST}: billing`, '--relation', `${GUEST}: delivery`, '--relation', BOOKING)).code).toBe(0);
+  const warned = async (path: string): Promise<string[]> => {
+    const { out, err } = await lila('validate', path, '--process', 'check-in');
+    expect(err).toBe('');
+    return out.split('\n').filter((line) => line.includes('W-REF-DUPLICADA'));
+  };
+  expect(await warned(file)).toEqual([]);
+  const repeated = join(scratch, 'repeated.lila');
+  writeFileSync(repeated, productsHotelLila({ ...RELATED_BOOKING, relatesTo: [{ ref: GUEST, label: 'a' }, { ref: GUEST, label: 'a' }] }));
+  expect(await warned(repeated)).toEqual([expect.stringContaining(`data-entity/${BOOKING}: relatesTo lists "${GUEST}" more than once`)]);
+  const inUse = await lila('catalog', 'delete', file, GUEST);
+  expect([inUse.code, inUse.err]).toEqual([1, expect.stringContaining(`data-entity/${BOOKING} relatesTo`)]);
+  expect((await lila('catalog', 'delete', file, GUEST, '--remove-references')).code).toBe(0);
+  expect(stored()).toEqual([{ ref: BOOKING }]);
+  expect((await update(4, '--clear-relations')).code).toBe(0);
+  expect(stored()).toBeUndefined();
 });
 
 test('a text such as _x0041_ goes through catalog export and import unchanged (#1071)', async () => {

@@ -24,6 +24,11 @@ export interface AgentToolMessages {
   // Suppliers and customers (RM-06 § 7)
   notAProcess: (id: string) => string;
   partyType: (type: string) => string;
+  /** What an element uses or makes (RM-08 § 7). */
+  objectType: (type: string) => string;
+  /** The headings of what an element uses and makes (RM-08 § 10). */
+  usesList: () => string;
+  makesList: () => string;
   partyAndClear: (option: string, clear: string) => string;
   partiesRemovedFromPools: (count: number, dryRun: boolean) => string;
   sipocTable: () => string;
@@ -273,6 +278,9 @@ export interface AgentToolMessages {
   catalogAlreadyResolved: (key: string) => string;
   catalogEmptyRef: () => string;
   catalogParentCycle: (key: string, parentKey: string) => string;
+  /** RM-08 § 7, both texts fixed there. */
+  catalogComponentCycle: (componentKey: string, key: string) => string;
+  catalogEntryLineBreak: (option: string) => string;
   catalogNoReference: (field: string, id: string, type: string, found?: string) => string;
   catalogDuplicateReference: (field: string, id: string) => string;
   catalogScaleInUse: (key: string, risks: string) => string;
@@ -357,6 +365,19 @@ export interface AgentToolMessages {
   insightObjectUsesSheet: () => string;
   insightMapsSheet: () => string;
   insightGroup: () => string;
+  // `lila map` and the map tools (#1161)
+  /** After the `LILA-NO-MAP` code. */
+  mapUnknown: (id: string) => string;
+  mapNone: () => string;
+  mapRevision: (revision: number) => string;
+  mapCounts: (nodes: number, links: number, warnings: number) => string;
+  mapNodes: () => string;
+  mapLinks: () => string;
+  mapRelationsHeading: () => string;
+  mapWarnings: () => string;
+  mapNodeKind: (kind: 'group' | 'process' | 'object' | 'label') => string;
+  mapNoLine: () => string;
+  mapUnreadable: (processes: number, names: string) => string;
   insightOnMaps: () => string;
   insightUnreadableSheet: () => string;
   insightHoldersSheet: () => string;
@@ -502,13 +523,16 @@ const en: AgentToolMessages = {
   unknownElement: (id, slug, file) => `no element of process ${slug} in ${file} has the id "${id}"; nothing was written.`,
   contentLoss: (detail) =>
     `the model has content that cannot be written back without losing it, so it cannot be annotated: ${detail}`,
-  nothingToAnnotate: () => 'pass at least one of documentation, responsibilities, refs, attributes, suppliers or customers.',
+  nothingToAnnotate: () => 'pass at least one of documentation, responsibilities, refs, attributes, suppliers, customers, uses or makes.',
   raciType: (type) => `"${type}" is not a RACI type; use R, A, C or I.`,
   emptyRoleRef: () => 'every responsibility needs a roleRef.',
   unknownRefKind: (kind, accepted) => `"${kind}" is not a kind of reference; use one of ${accepted}.`,
   emptyRef: (kind) => `a ${kind} reference cannot be empty.`,
   notAProcess: (id) => `${id}: suppliers and customers go on a process, or on a pool that has one.`,
   partyType: (type) => `a supplier or customer is a role or a unit, not "${type}".`,
+  objectType: (type) => `an element makes or uses a product or a data-entity, not "${type}".`,
+  usesList: () => 'Uses',
+  makesList: () => 'Makes',
   partyAndClear: (option, clear) => `${option} and ${clear} cannot be used together.`,
   partiesRemovedFromPools: (count, dryRun) =>
     `${count} supplier or customer ${count === 1 ? 'entry' : 'entries'} written on a pool of the process ${dryRun ? 'would be' : count === 1 ? 'was' : 'were'} removed from it; the list is written on the process.`,
@@ -720,6 +744,19 @@ const en: AgentToolMessages = {
   insightObjectUsesSheet: () => 'Used by objects',
   insightMapsSheet: () => 'Maps',
   insightGroup: () => 'Group',
+  mapUnknown: (id) => `no loaded map has the id "${id}". A map is not found by its name: \`lila map list\` (\`list_maps\`) gives the ids.`,
+  mapNone: () => 'No maps.',
+  mapRevision: (revision) => `revision ${revision}`,
+  mapCounts: (nodes, links, warnings) =>
+    `${nodes} ${nodes === 1 ? 'node' : 'nodes'}, ${links} ${links === 1 ? 'link' : 'links'}, ${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`,
+  mapNodes: () => 'Nodes',
+  mapLinks: () => 'Links',
+  mapRelationsHeading: () => 'Relations',
+  mapWarnings: () => 'Warnings',
+  mapNodeKind: (kind) => kind,
+  mapNoLine: () => 'no line drawn',
+  mapUnreadable: (processes, names) =>
+    `${processes === 1 ? '1 process' : `${processes} processes`} cannot be read, so uses and relations are a minimum: ${names}.`,
   insightOnMaps: () => 'On maps',
   insightUnreadableSheet: () => 'Unreadable processes',
   insightHoldersSheet: () => 'Holders',
@@ -973,6 +1010,8 @@ const en: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} is already in the catalog: the reference resolves.`,
   catalogEmptyRef: () => 'the reference to adopt is empty.',
   catalogParentCycle: (key, parentKey) => `${parentKey} is ${key} or a unit under it: as its parent it would close a parentRef cycle.`,
+  catalogComponentCycle: (componentKey, key) => `${componentKey} is ${key} or contains it: as its component it would close a loop of components.`,
+  catalogEntryLineBreak: (option) => `${option} is one entry: it cannot hold a line break. Repeat the option.`,
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `the ${field} reference "${id}" matches no process of the repository.`
@@ -1065,13 +1104,16 @@ const es: AgentToolMessages = {
   unknownElement: (id, slug, file) => `ningún elemento del proceso ${slug} de ${file} tiene el id "${id}"; no se escribió nada.`,
   contentLoss: (detail) =>
     `el modelo tiene contenido que no se puede volver a escribir sin perderlo, así que no se puede anotar: ${detail}`,
-  nothingToAnnotate: () => 'pasa al menos uno de documentation, responsibilities, refs, attributes, suppliers o customers.',
+  nothingToAnnotate: () => 'pasa al menos uno de documentation, responsibilities, refs, attributes, suppliers, customers, uses o makes.',
   raciType: (type) => `"${type}" no es un tipo RACI; usa R, A, C o I.`,
   emptyRoleRef: () => 'cada responsabilidad necesita un roleRef.',
   unknownRefKind: (kind, accepted) => `"${kind}" no es un tipo de referencia; usa uno de ${accepted}.`,
   emptyRef: (kind) => `una referencia ${kind} no puede estar vacía.`,
   notAProcess: (id) => `${id}: los proveedores y clientes van en un proceso, o en un pool que tenga uno.`,
   partyType: (type) => `un proveedor o cliente es un rol o una unidad, no "${type}".`,
+  objectType: (type) => `un elemento produce o usa un product o una data-entity, no "${type}".`,
+  usesList: () => 'Usa',
+  makesList: () => 'Produce',
   partyAndClear: (option, clear) => `${option} y ${clear} no se pueden usar juntos.`,
   partiesRemovedFromPools: (count, dryRun) =>
     `${count} ${count === 1 ? 'entrada' : 'entradas'} de proveedores o clientes ${count === 1 ? 'escrita' : 'escritas'} en un pool del proceso ${dryRun ? (count === 1 ? 'se quitaría' : 'se quitarían') : count === 1 ? 'se quitó' : 'se quitaron'} de él; la lista se escribe en el proceso.`,
@@ -1283,6 +1325,19 @@ const es: AgentToolMessages = {
   insightObjectUsesSheet: () => 'Uso en objetos',
   insightMapsSheet: () => 'Mapas',
   insightGroup: () => 'Grupo',
+  mapUnknown: (id) => `ningún mapa cargado tiene el id "${id}". Un mapa no se busca por su nombre: \`lila map list\` (\`list_maps\`) da los ids.`,
+  mapNone: () => 'No hay mapas.',
+  mapRevision: (revision) => `revisión ${revision}`,
+  mapCounts: (nodes, links, warnings) =>
+    `${nodes} ${nodes === 1 ? 'nodo' : 'nodos'}, ${links} ${links === 1 ? 'conexión' : 'conexiones'}, ${warnings} ${warnings === 1 ? 'aviso' : 'avisos'}`,
+  mapNodes: () => 'Nodos',
+  mapLinks: () => 'Conexiones',
+  mapRelationsHeading: () => 'Relaciones',
+  mapWarnings: () => 'Avisos',
+  mapNodeKind: (kind) => ({ group: 'grupo', process: 'proceso', object: 'objeto', label: 'etiqueta' })[kind],
+  mapNoLine: () => 'sin línea dibujada',
+  mapUnreadable: (processes, names) =>
+    `${processes === 1 ? 'No se puede leer 1 proceso' : `No se pueden leer ${processes} procesos`}, así que los usos y las relaciones son un mínimo: ${names}.`,
   insightOnMaps: () => 'En mapas',
   insightUnreadableSheet: () => 'Procesos ilegibles',
   insightHoldersSheet: () => 'Titulares',
@@ -1537,6 +1592,8 @@ const es: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} ya está en el catálogo: la referencia se resuelve.`,
   catalogEmptyRef: () => 'la referencia que se quiere adoptar está vacía.',
   catalogParentCycle: (key, parentKey) => `${parentKey} es ${key} o una unidad bajo ella: como unidad padre cerraría un ciclo de parentRef.`,
+  catalogComponentCycle: (componentKey, key) => `${componentKey} es ${key} o lo contiene: como componente suyo cerraría un ciclo de componentes.`,
+  catalogEntryLineBreak: (option) => `${option} es una sola entrada: no puede tener un salto de línea. Repite la opción.`,
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `la referencia ${field} "${id}" no coincide con ningún proceso del repositorio.`

@@ -5,7 +5,7 @@
  * back byte for byte (`get_process_bpmn`); a model the simulator cannot run is refused, and kept for
  * documentation with `allowUnsimulatable`. Requires `dist/` (the root `pretest` and the CI build first).
  */
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,8 @@ import { decodeLila, processesOf } from '@lila-modeler/engine/project';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+
+import { RELEASED, frozenEntry, versionsHotel, versionsHotelLila } from '../../engine/test/project/fixtures/versions-hotel.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const lilaBin = join(repo, 'packages/engine/bin/lila.js');
@@ -167,4 +169,15 @@ test('#724: annotate_element and edit_process write the Bizagi exports that bpmn
   expect(rechazado.isError).toBe(true);
   expect(rechazado.text).toMatch(/línea \d+: <task> repite el id "Task_twice" de un elemento anterior/);
   expect(readFileSync(join(cwd, 'twice.lila')).equals(bytes)).toBe(true);
+}, 120_000);
+
+test('get_process_bpmn of a saved version: its frozen XML, and the description says where it goes (#1230)', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'lila-mcp-version-')), 'h.lila');
+  writeFileSync(file, await versionsHotelLila());
+  const read = await answer<{ xml: string; process: string; version: string }>('get_process_bpmn', { project: file, version: RELEASED });
+  expect(read).toMatchObject({ process: 'check-in', version: RELEASED });
+  expect(read.xml).toBe((await versionsHotel()).files[frozenEntry(RELEASED, 'model.bpmn')]);
+  const { tools } = await client.listTools();
+  expect(tools.find((t) => t.name === 'get_process_bpmn')!.description).toContain('reaches your model provider');
+  rmSync(join(file, '..'), { recursive: true, force: true });
 }, 120_000);

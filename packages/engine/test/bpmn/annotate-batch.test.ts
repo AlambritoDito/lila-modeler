@@ -20,6 +20,7 @@ import {
 import { AGENT_TOOL_MESSAGES } from '../../src/messages/index.js';
 import { processesOf, usageIndex, withProcesses, type ProcessDocument } from '../../src/project/index.js';
 import { AUDITOR, BILLING_CLERK, LEGACY_ROLE, RECEPTIONIST, SHIFT_SUPERVISOR } from '../project/fixtures/hotel.js';
+import { BOOKING } from '../project/fixtures/products-hotel.js';
 import { CHECK_IN_XML, GHOST_DOC, hotelTables, hotelTablesIds, PMS, REG_CARD } from '../project/fixtures/hotel-tables.js';
 
 const r = (type: string, roleRef: string): Responsibility => ({ type, roleRef });
@@ -148,6 +149,35 @@ describe('annotateElements (#804)', () => {
       [2, 'name', 'no-name'],
     ]);
     expect(result.refusals[3]!.detail).toBe(AGENT_TOOL_MESSAGES.es.noName('Defs_Process_CheckIn', 'bpmn:Definitions'));
+  });
+
+  test('uses and makes (RM-08 § 5) replace the element\'s own lists; refusals name the list', async () => {
+    const booking = { type: 'data-entity', ref: BOOKING };
+    const written = await annotateElements(CHECK_IN_XML, [{ elementId: 'Task_Verify', uses: [booking], makes: [booking] }]);
+    expect(written).toMatchObject({ changed: ['Task_Verify'], refusals: [] });
+    expect(written.xml).toMatch(new RegExp(`<lilaobjects:uses type="data-entity" ref="${BOOKING}" />\\s*<lilaobjects:makes type="data-entity" ref="${BOOKING}" />`));
+    expect((await readAnnotations((await annotateElements(written.xml, [{ elementId: 'Task_Verify', makes: [] }])).xml))['Task_Verify']).toMatchObject({ uses: [booking] });
+
+    const bad = await annotateElements(CHECK_IN_XML, [
+      { elementId: 'Task_Verify', uses: [{ type: 'document', ref: 'x' }], makes: [{ type: 'product', ref: ' ' }] },
+      { elementId: 'Process_CheckIn', uses: [booking] },
+    ]);
+    expect(bad.xml).toBe(CHECK_IN_XML);
+    expect(bad.refusals.map((x) => [x.index, x.field, x.reason])).toEqual([
+      [0, 'uses', 'object-type'], [0, 'makes', 'empty-ref'], [1, 'uses', 'process-raci-on-pool'],
+    ]);
+    expect(bad.refusals[0]!.detail).toBe('an element makes or uses a product or a data-entity, not "document".');
+  });
+
+  test('two edits of one element: an entry of an unknown type it had is carried, whatever the first drops', async () => {
+    const xml = (await annotateElements(CHECK_IN_XML, [{ elementId: 'Task_Verify', uses: [{ type: 'product', ref: 'p' }] }])).xml
+      .replace('type="product" ref="p"', 'type="service" ref="p" note="kept"');
+    const result = await annotateElements(xml, [
+      { elementId: 'Task_Verify', uses: [] },
+      { elementId: 'Task_Verify', uses: [{ type: 'service', ref: 'p' }, { type: 'product', ref: 'q' }] },
+    ]);
+    expect(result.refusals).toEqual([]);
+    expect(result.xml).toContain('<lilaobjects:uses type="service" ref="p" note="kept" />');
   });
 
   test('a foreign RACI type already on the element is carried through; a new one is refused', async () => {

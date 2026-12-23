@@ -13,7 +13,7 @@ import { readAnnotations, readElementLabels, readTextNotes, type ElementLabel } 
 import { NO_PROCESS, parseBpmn, type ParseResult } from './bpmn/parse.js';
 import { renderSvg } from './bpmn/render-svg.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
-import { build, catalogName, indexCatalog, pictureScale, storedValueText, WIDE, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
+import { build, catalogName, draftOriginLines, draftsLine, indexCatalog, pictureScale, storedValueText, WIDE, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
 import { readableField, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
 import { CONTROL_TOKENS, KPI_TOKENS, TIME_UNITS } from './project/catalog-values.js';
 import { personRule, withoutPersonValues } from './project/insights-persons.js';
@@ -766,6 +766,7 @@ export async function buildRepositoryManual(given: ProjectDocument, options: Rep
     { kind: 'title', text: title },
     { kind: 'paragraph', text: C.docDate(options.date) },
     { kind: 'paragraph', text: C.docGeneratedBy(ENGINE_VERSION) },
+    ...draftsLine(document.versions, locale),
     { kind: 'paragraph', text: C.manualProcessCount(chosen.length, all.length) },
   ];
   if (options.persons !== true) blocks.push({ kind: 'paragraph', text: C.manualPersonsLeftOut() });
@@ -795,7 +796,9 @@ export async function buildRepositoryManual(given: ProjectDocument, options: Rep
     await pause?.();
     const label = labels.get(process.slug)!;
     /** Lines of the chapter that say what is missing; each is a note too. */
-    const lines: string[] = [];
+    // The origin lines come first (RM-09 § 8), and take their room above the diagram.
+    const lines: string[] = draftOriginLines(document.versions, process.id, options.date, locale);
+    const origin = lines.length;
     const missing = (line: string, detail?: string): void => {
       lines.push(line);
       notes.push(C.manualNote(label, detail === undefined ? line : `${line} ${detail}`));
@@ -847,7 +850,7 @@ export async function buildRepositoryManual(given: ProjectDocument, options: Rep
     if (chosenPlace?.line !== undefined) lines.push(chosenPlace.line);
     const run = landscape ? { landscape } : {};
     blocks.push({ kind: 'heading', level: 1, text: label, anchor: anchors.get(process.slug)!, pageBreakBefore: true, ...run });
-    for (const text of lines) blocks.push({ kind: 'paragraph', text, ...run });
+    for (const [line, text] of lines.entries()) blocks.push({ kind: 'paragraph', text, ...(line < origin ? { wrap: true } : {}), ...run });
     // Above the diagram, so that the table never starts a page on its own.
     if (calls !== undefined) blocks.push({ kind: 'heading', level: 2, text: C.manualCallsHeading(), ...run }, { ...calls, ...run });
     if (picture !== undefined) {
