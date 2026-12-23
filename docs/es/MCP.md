@@ -1098,9 +1098,9 @@ El id de una persona escrito donde se espera un proceso, un mapa o un objeto se 
 
 Dos herramientas de solo lectura (`readOnlyHint: true`) sobre los
 [registros de calidad](QUALITY_RECORDS.md) de un `.lila` (auditorías, hallazgos y acciones), con las
-respuestas de `lila quality list|show --json` ([`docs/es/CLI.md`](CLI.md)). Ninguna herramienta
-escribe un registro ni el interruptor, y `project` es un `.lila`: una carpeta de proyecto o su
-`lila-project.json` se rechazan. `name`, `description` y `cause` son texto libre, se devuelven
+respuestas de `lila quality list|show --json` ([`docs/es/CLI.md`](CLI.md)), y una tercera que los
+escribe todos en un libro. Ninguna herramienta escribe un registro ni el interruptor, y `project` es
+un `.lila`: una carpeta de proyecto o su `lila-project.json` se rechazan. `name`, `description` y `cause` son texto libre, se devuelven
 tal como están escritos diga lo que diga `persons`, y llegan a tu proveedor del modelo. Un estado es
 lo que alguien anotó: no prueba nada, y un registro no demuestra que se cumpla ninguna norma.
 
@@ -1117,12 +1117,28 @@ lo que alguien anotó: no prueba nada, y un registro no demuestra que se cumpla 
 Una respuesta tiene como máximo 1.000 referencias; una lista recortada lleva `<miembro>NotListed` al
 lado.
 
+- **`export_quality_records({ project, saveTo, overwrite?, today?, persons?, locale? })`** escribe en
+  `saveTo` el libro de `lila quality export` y devuelve `{ file, project, today, rows, leftOut,
+  unreadable }`: cuántos registros tienen fila, los que quedan fuera porque una celda supera los
+  32.767 caracteres (100 como máximo, y después `leftOutNotListed`) y cuántos archivos de registro se
+  excluyeron. Solo acepta un `.lila`, nunca lo sobrescribe, y reemplaza otro archivo solo con
+  `overwrite`. Se rechaza (`E-REGISTRO`) con los registros desactivados, y se rechaza si el libro
+  tendría más de 50.000.000 de caracteres. Los caracteres que un libro no admite se quitan de su celda
+  ([RM-03](CATALOG_TYPES.md) § 10): solo entonces la respuesta lleva además `lossy`,
+  `[{ type, id, column }]` (100 como máximo, y después `lossyNotListed`; en la hoja `unreadable` el
+  `id` es el nombre del archivo, de 200 caracteres como máximo). Mientras falte un archivo de una
+  versión guardada, o su modelo no se pueda leer, su elemento se escribe con su id.
+
 ```json
 { "name": "list_quality_records", "arguments": { "project": "hotel.lila", "state": "pending", "today": "2027-01-05" } }
 ```
 
 ```json
 { "name": "get_quality_record", "arguments": { "project": "hotel.lila", "id": "quality-finding-b7x1n5t9c3ld" } }
+```
+
+```json
+{ "name": "export_quality_records", "arguments": { "project": "hotel.lila", "saveTo": "calidad.xlsx" } }
 ```
 
 ## KPI
@@ -1440,6 +1456,7 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `export_map` | `lila export map` | `saveTo` es `--out`, `overwrite` es `--force`. |
 | `list_quality_records` | `lila quality list` | `offset` y `limit` paginan; la CLI da todas las filas y hasta 50.000 referencias. |
 | `get_quality_record` | `lila quality show` | La CLI da todas las filas de `linked` y hasta 50.000 referencias. |
+| `export_quality_records` | `lila quality export` | `saveTo` es `--out`, `overwrite` es `--force`. |
 | ninguna | `lila catalog attach`, `detach`, `extract`, `attachments` | Archivos adjuntos: el servidor MCP no recibe rutas para adjuntar ni devuelve bytes. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. `deleteMeasurements` es `--delete-measurements`, `dropEvidence` es `--drop-evidence`. |
 | `get_kpi_status` | `lila kpi status` | |

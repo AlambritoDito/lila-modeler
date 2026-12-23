@@ -1130,12 +1130,12 @@ lila kpi export hotel.lila --out kpi.xlsx
 lila kpi import hotel.lila kpi.xlsx --dry-run
 ```
 
-## `quality` (#1297)
+## `quality` (#1297, #1298)
 
 Los [registros de calidad](QUALITY_RECORDS.md) de un `.lila` (auditorías, hallazgos y acciones,
 § 7.4): las mismas respuestas que las herramientas MCP `list_quality_records` y
-`get_quality_record`. Los dos subcomandos solo leen; ningún comando escribe los registros ni su
-interruptor. Una carpeta de proyecto o su `lila-project.json` se
+`get_quality_record`. Los subcomandos solo leen el proyecto; ningún comando escribe los registros ni
+su interruptor. Una carpeta de proyecto o su `lila-project.json` se
 rechazan. Son notas de tu propio trabajo y no demuestran que se cumpla ninguna norma.
 
 - `lila quality list <proyecto.lila>`: todos los registros, primero los pendientes por fecha de
@@ -1150,16 +1150,32 @@ rechazan. Son notas de tu propio trabajo y no demuestran que se cumpla ninguna n
   el id: un registro con su `description`, `cause` y, en una acción, lo que trata a través de sus
   hallazgos, y después `linked`: los hallazgos de una auditoría o las acciones de un hallazgo.
 
-Los dos aceptan `--today AAAA-MM-DD` (por omisión la fecha local, que la respuesta lleva),
+- `lila quality export <proyecto.lila> --out <archivo.xlsx> [--force]`: todos los registros como un
+  libro, el de § 7.3, que nada importa. Un archivo que ya existe necesita
+  `--force`, y el propio `.lila` nunca se sobrescribe. Hojas, en este orden: `summary` (`key`,
+  `value`: `today`, `audits`, `findings`, `actions`, `overdue`, `unreadable`, `note`),
+  `quality-audit`, `quality-finding`, `quality-action` (una fila por registro, en orden de id; a cada
+  columna de referencia le sigue `<campo>.name`, y `about` es su JSON compacto) y, solo cuando un
+  archivo de registro no se pudo leer, `unreadable` (`file`, `message`). Cada celda es texto o un
+  número, nunca una fórmula. Un registro con una celda de más de 32.767 caracteres no tiene fila; el
+  comando lo nombra. Una exportación de más de 50.000.000 de caracteres se rechaza. Los caracteres que
+  un libro no admite se quitan de su celda ([RM-03](CATALOG_TYPES.md) § 10); el comando nombra el
+  registro y la columna, y `--json` añade `lossy` (`[{ type, id, column }]`, 100 como máximo, con
+  `lossyNotListed`), solo cuando hay alguno. En la hoja `unreadable` el `id` es el nombre del archivo, de 200 caracteres como máximo. `--json` imprime
+  `{ file, project, today, rows, leftOut, unreadable }`: `leftOut` es `[{ type, id, field }]`, 100 como
+  máximo, con `leftOutNotListed`, y `unreadable` es un número.
+
+Los tres aceptan `--today AAAA-MM-DD` (por omisión la fecha local, que la respuesta lleva),
 `--persons`, `--locale en|es` y `--json`. Sin `--persons`, el id de una persona escrito donde se
 espera otra cosa se lee `una persona (nombre omitido)`; `name`, `description` y `cause` se imprimen
-tal como están escritos. Un elemento de una versión guardada toma su nombre del modelo congelado;
-mientras falte un archivo de la versión no se lee (`resolved: null`). Una respuesta tiene como máximo 50.000 referencias; una lista recortada
+tal como están escritos, también en el libro. Un elemento de una versión guardada toma su nombre del
+modelo congelado; mientras falte un archivo de la versión no se lee (`resolved: null`), y el libro
+escribe su id. Una respuesta tiene como máximo 50.000 referencias; una lista recortada
 dice cuántas quedan fuera (`aboutNotListed` y similares). Los rechazos terminan con `1` y
 `E-REGISTRO`.
 
 Con los registros desactivados, `list` solo da números (`counts`, con `overdue` en `null`), imprime
-que los registros están ocultos y termina con `0`; `show` se rechaza.
+que los registros están ocultos y termina con `0`; `show` y `export` se rechazan.
 
 El proyecto de ejemplo no tiene registros ni interruptor, así que el primer comando imprime esa
 línea, con 0, y el segundo rechaza:

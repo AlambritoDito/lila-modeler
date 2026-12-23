@@ -1099,11 +1099,11 @@ lila kpi export hotel.lila --out kpi.xlsx
 lila kpi import hotel.lila kpi.xlsx --dry-run
 ```
 
-## `quality` (#1297)
+## `quality` (#1297, #1298)
 
 The [quality records](QUALITY_RECORDS.md) of a `.lila` (audits, findings and actions, § 7.4): the
-same answers as the MCP tools `list_quality_records` and `get_quality_record`. Both subcommands only
-read; records and their switch are not written by any command. A project folder or its
+same answers as the MCP tools `list_quality_records` and `get_quality_record`. The subcommands only
+read the project; records and their switch are not written by any command. A project folder or its
 `lila-project.json` is refused. They are notes of your own work and
 do not show that a standard is met.
 
@@ -1118,16 +1118,30 @@ do not show that a standard is met.
   one record with its `description`, `cause` and, for an action, what it concerns through its
   findings, then `linked`: the findings of an audit or the actions of a finding.
 
-Both take `--today YYYY-MM-DD` (default the local date, which the answer carries), `--persons`,
+- `lila quality export <project.lila> --out <file.xlsx> [--force]`: every record as a workbook, the
+  records of § 7.3, which nothing imports. An existing file needs `--force`,
+  and the `.lila` itself is never written over. Sheets, in this order: `summary` (`key`, `value`:
+  `today`, `audits`, `findings`, `actions`, `overdue`, `unreadable`, `note`), `quality-audit`,
+  `quality-finding`, `quality-action` (one row per record, in id order; each reference column is
+  followed by `<field>.name`, and `about` is its compact JSON) and, only with a record file that could
+  not be read, `unreadable` (`file`, `message`). Every cell is text or a number, never a formula. A
+  record with a cell over 32,767 characters has no row; the command names it. An export of more than
+  50,000,000 characters is refused. Characters a workbook cannot hold are dropped from their cell
+  ([RM-03](CATALOG_TYPES.md) § 10); the command names the record and the column, and `--json` gains
+  `lossy` (`[{ type, id, column }]`, 100 at most, with `lossyNotListed`), only when there is one. On the
+  `unreadable` sheet the `id` is the name of the file, 200 characters at most. `--json` prints `{ file, project, today, rows, leftOut, unreadable }`: `leftOut` is
+  `[{ type, id, field }]`, 100 at most, with `leftOutNotListed`, and `unreadable` is a number.
+
+All three take `--today YYYY-MM-DD` (default the local date, which the answer carries), `--persons`,
 `--locale en|es` and `--json`. Without `--persons`, a person's id written where something else is
-expected reads `a person (name left out)`; `name`, `description` and `cause` are printed as written.
-An element of a saved version is named from its frozen model; while a file of the version is missing
-it is not read (`resolved: null`).
+expected reads `a person (name left out)`; `name`, `description` and `cause` are printed as written,
+in the workbook too. An element of a saved version is named from its frozen model; while a file of the
+version is missing it is not read (`resolved: null`), and the workbook writes its id.
 One answer holds at most 50,000 references; a list that is cut says how many are left
 (`aboutNotListed` and the like). Refusals exit `1` with `E-REGISTRO`.
 
 While the records are turned off, `list` gives only numbers (`counts`, `overdue` being `null`),
-prints that the records are hidden and exits `0`; `show` is refused.
+prints that the records are hidden and exits `0`; `show` and `export` are refused.
 
 The example project has no records and no switch, so the first command prints that line, with 0, and
 the second refuses:

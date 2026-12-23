@@ -1,11 +1,12 @@
 /**
- * `lila quality list|show` (#1297, RM-10 § 7.4): the CLI side of the MCP tools
- * `list_quality_records` and `get_quality_record`, over the same `@lila-modeler/engine/project-fs`
- * functions; `--json` prints the whole answer, the tools page it. Read only.
+ * `lila quality list|show|export` (#1297, #1298, RM-10 § 7.4): the CLI side of the MCP tools
+ * `list_quality_records`, `get_quality_record` and `export_quality_records`, over the same
+ * `@lila-modeler/engine/project-fs` functions; `--json` prints the whole answer, the tools page it.
+ * Read only: `export` writes the workbook, never the project.
  */
 import { parse } from './cli-catalog.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
-import { lilaQualityList, lilaQualityShow } from './project-fs/index.js';
+import { lilaQualityExport, lilaQualityList, lilaQualityShow, writeExportFile } from './project-fs/index.js';
 import type { QualityDetail, QualityReference, QualityRow, QualityTarget, RecordType } from './project/index.js';
 
 const COMMON = { json: { type: 'boolean' }, locale: { type: 'string' }, persons: { type: 'boolean' }, today: { type: 'string' } } as const;
@@ -118,9 +119,41 @@ async function showCommand(args: readonly string[], locale: Locale): Promise<num
   return 0;
 }
 
-function usageError(sub: 'list' | 'show', locale: Locale): number {
+async function exportCommand(args: readonly string[], locale: Locale): Promise<number> {
+  const { values, positionals, locale: lang } = parse(args, { ...COMMON, out: text, force: { type: 'boolean' } }, locale);
+  const C = messages(lang).cli;
+  if (positionals.length !== 1) return usageError('export', lang);
+  const out = values.out as string | undefined;
+  if (out === undefined) {
+    console.error(C.commandError('quality export', C.processMissingOption('--out <file.xlsx>')));
+    return 1;
+  }
+  const { data, file: source, ...answer } = await lilaQualityExport({
+    file: positionals[0]!,
+    today: values.today as string | undefined,
+    persons: values.persons === true,
+    locale: lang,
+  });
+  const file = writeExportFile(out, data, { overwrite: values.force === true, source, locale: lang });
+  if (values.json === true) {
+    console.log(JSON.stringify({ file, project: source, ...answer }, null, 2));
+    return 0;
+  }
+  const T = agentToolMessages(lang);
+  console.log(printable(T.qualityExported(file, answer.rows)));
+  for (const { type, id, field } of answer.leftOut) console.log(printable(`${C.warningLabel()} ${T.qualityRowLeftOut(`${type}/${id}`, field)}`));
+  if (answer.leftOutNotListed !== undefined) console.log(`  (+${answer.leftOutNotListed})`);
+  for (const { type, id, column } of answer.lossy ?? []) console.log(printable(`${C.warningLabel()} ${T.tableReportLossy(`${type}/${id}`, column)}`));
+  if (answer.lossyNotListed !== undefined) console.log(`  (+${answer.lossyNotListed})`);
+  if (answer.unreadable > 0) console.log(`${C.warningLabel()} ${T.qualityUnreadableInSheet(answer.unreadable)}`);
+  return 0;
+}
+
+const POSITIONALS = { list: '<project.lila>', show: '<project.lila> <record id>', export: '<project.lila>' } as const;
+
+function usageError(sub: keyof typeof POSITIONALS, locale: Locale): number {
   const C = messages(locale).cli;
-  console.error(C.commandError(`quality ${sub}`, C.expectedPositionals(sub === 'list' ? '<project.lila>' : '<project.lila> <record id>')));
+  console.error(C.commandError(`quality ${sub}`, C.expectedPositionals(POSITIONALS[sub])));
   return 1;
 }
 
@@ -133,6 +166,7 @@ export async function dispatchQualityTools(args: readonly string[], locale: Loca
   }
   if (sub === 'list') return listCommand(rest, locale);
   if (sub === 'show') return showCommand(rest, locale);
+  if (sub === 'export') return exportCommand(rest, locale);
   console.error(C.unknownCommand(`quality ${sub}`));
   console.error(C.usage());
   return 1;

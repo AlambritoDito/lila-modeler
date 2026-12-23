@@ -302,7 +302,8 @@ export function recordLookups(document: ProjectDocument, models: RecordModels) {
   };
 }
 
-function cut(text: string): string {
+/** @internal A name as an answer bounds it (§ 7.5). */
+export function cut(text: string): string {
   if (text.length <= MAX_TEXT) return text;
   const points = [...text];
   return points.length <= MAX_TEXT ? text : `${points.slice(0, MAX_TEXT - 1).join('')}…`;
@@ -319,8 +320,9 @@ function withoutVersionQuote(message: string): string {
   return `${start}…${message.slice(end)}`;
 }
 
-/** The rows of one answer: they share the references that are left (§ 7.5). */
-function answer(document: ProjectDocument, models: RecordModels, options: QualityAnswerOptions) {
+/** @internal The rows of one answer: they share the references that are left (§ 7.5). The workbook takes the names whole. */
+export function answer(document: ProjectDocument, models: RecordModels, options: QualityAnswerOptions & { readonly wholeNames?: boolean }) {
+  const short = options.wholeNames === true ? (text: string): string => text : cut;
   const lookups = recordLookups(document, models);
   const hidden = options.persons === true ? undefined : personRule(document);
   const label = agentToolMessages(options.locale ?? 'en').insightPersonHidden();
@@ -329,7 +331,7 @@ function answer(document: ProjectDocument, models: RecordModels, options: Qualit
   const printed = (type: string, id: string): string => (hidden?.(type, id) === true ? label : id);
   /** A reference to what has a `name`, or does not resolve: then a person's id in it is left out (§ 11). */
   const reference = (type: string, id: string, name: string | undefined): QualityReference =>
-    name === undefined ? { id: printed(type, id), name: null, resolved: false } : { id, name: cut(name), resolved: true };
+    name === undefined ? { id: printed(type, id), name: null, resolved: false } : { id, name: short(name), resolved: true };
   const recordReference = (type: RecordType, id: string): QualityReference => reference(type, id, lookups.record(type, id)?.name);
   const objectReference = (type: string, id: string): QualityReference => reference(type, id, lookups.object(type, id)?.name);
 
@@ -357,7 +359,7 @@ function answer(document: ProjectDocument, models: RecordModels, options: Qualit
       const at = here ? lookups.element(process!, version, id) : undefined;
       // Not found or not read, it may be a person's id.
       if (at === undefined || at === null) return { id: printed('', id), name: null, resolved: at === null ? null : false };
-      return { id, name: at === '' ? null : cut(at), resolved: true };
+      return { id, name: at === '' ? null : short(at), resolved: true };
     };
     return {
       process: { ...reference('process', process!, found?.name), ...(found === undefined ? {} : { slug: found.slug }) },
@@ -507,8 +509,8 @@ function filtered(
   });
 }
 
-/** The excluded record files (§ 2.4), by file. */
-function unreadableFiles(document: ProjectDocument): { file: string; message: string }[] {
+/** @internal The excluded record files (§ 2.4), by file. */
+export function unreadableFiles(document: ProjectDocument): { file: string; message: string }[] {
   const byFile = new Map<string, string>();
   for (const { file, message } of document.problems ?? []) {
     if (file !== undefined && qualityRecordEntry(file) !== null && !byFile.has(file)) byFile.set(file, message);
@@ -516,12 +518,22 @@ function unreadableFiles(document: ProjectDocument): { file: string; message: st
   return [...byFile].sort(([a], [b]) => (a < b ? -1 : 1)).map(([file, message]) => ({ file, message }));
 }
 
+/** @internal An excluded file with its `message` as an answer or the workbook prints it (§ 7.5). */
+export function unreadablePrinter(document: ProjectDocument, options: QualityAnswerOptions) {
+  const scrub = scrubber(document, options.persons, options.locale);
+  return ({ file, message }: { readonly file: string; readonly message: string }): { file: string; message: string } => ({
+    file,
+    message: cut(scrub(options.persons === true ? message : withoutVersionQuote(message))),
+  });
+}
+
 /** A number of rows: a whole one, zero or more. */
 function checkRows(field: string, rows: number | undefined): void {
   if (rows !== undefined && (!Number.isInteger(rows) || rows < 0)) refuseInvalid(field);
 }
 
-function checkToday(today: string): void {
+/** @internal */
+export function checkToday(today: string): void {
   if (!isDate(today)) throw new RangeError(`"today" must be a date (YYYY-MM-DD), not ${JSON.stringify(today)}.`);
 }
 
@@ -553,25 +565,26 @@ export function qualityList(document: ProjectDocument, models: RecordModels, opt
   checkRows('limit', options.limit);
   const offset = options.offset ?? 0;
   const page = ordered.slice(offset, options.limit === undefined ? undefined : offset + options.limit);
-  const scrub = scrubber(document, options.persons, options.locale);
   return {
     enabled,
     today,
     counts,
     total: ordered.length,
     records: page.map((record) => row(record, passed.get(record))),
-    unreadable: excluded.slice(0, MAX_UNREADABLE).map(({ file, message }) => ({
-      file,
-      message: cut(scrub(options.persons === true ? message : withoutVersionQuote(message))),
-    })),
+    unreadable: excluded.slice(0, MAX_UNREADABLE).map(unreadablePrinter(document, options)),
     ...notListed(excluded.length - MAX_UNREADABLE),
   };
 }
 
-/** The record that `ref`, `<id>` or `<type>/<id>`, names, or the refusal of § 9.2 that applies first. */
-function named(document: ProjectDocument, ref: string): QualityRecord {
+/** @internal The first two refusals of § 9.2, of what gives the content of records. */
+export function refuseHidden(document: ProjectDocument): void {
   if (document.problems?.some((p) => p.file === QUALITY_SETTINGS_FILE) === true) throw new RecordError({ reason: 'settings-unreadable' });
   if (!qualityEnabled(document)) throw new RecordError({ reason: 'off' });
+}
+
+/** The record that `ref`, `<id>` or `<type>/<id>`, names, or the refusal of § 9.2 that applies first. */
+function named(document: ProjectDocument, ref: string): QualityRecord {
+  refuseHidden(document);
   const at = ref.indexOf('/');
   const [type, id] = at < 0 ? [undefined, ref] : [ref.slice(0, at), ref.slice(at + 1)];
   const is = (name: string, of: string): boolean => name === id && (type === undefined || type === of);
