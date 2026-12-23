@@ -1,8 +1,6 @@
 /**
  * The writes of the quality records (#1292, `docs/QUALITY_RECORDS.md` §§ 3.2, 4, 5.1, 9.2): the switch,
  * create, update and delete. The files they end up in: `quality.test.ts`.
- *
- * Not here: an added `version` of `about`, which needs the version cards of #1222.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -24,12 +22,14 @@ import {
   type QualityRecord,
   type RecordProblem,
   type RecordType,
+  type VersionCard,
 } from '../../src/project/index.js';
 import { RECEPTIONIST } from './fixtures/hotel.js';
 import {
   ACTION_DONE,
   ACTION_OVERDUE,
   ACTION_VERIFIED,
+  BILLING,
   AUDIT_DONE,
   AUDIT_PLANNED,
   CHECK_IN,
@@ -41,6 +41,7 @@ import {
   QUALITY_FILES,
   QUALITY_RECORDS,
   qualityHotel,
+  SAVED_VERSION,
   SWITCH_ENTRY,
   withoutQuality,
 } from './fixtures/quality-hotel.js';
@@ -292,6 +293,35 @@ describe('added references (§§ 4.4, 5.1)', () => {
     expect(result.warnings).toEqual([{ code: 'element-not-checked', process: CHECK_IN, element: 'Task_Gone' }]);
     expect(recordWarningText(result.warnings[0]!)).toBe(`the element Task_Gone of process ${CHECK_IN} was not checked against its diagram.`);
     expect(find(result.document, FINDING_KEYS).about).toEqual(about);
+  });
+});
+
+describe('an added version (RM-09 § 12)', () => {
+  const card = (id: string, process: string): VersionCard => ({
+    formatVersion: 1, type: 'process-version', id, process, processName: 'Sample', name: '1.0', createdAt: '2026-11-01T00:00:00.000Z', state: 'draft', files: [],
+  });
+  const OF_BILLING = 'version-000000000001';
+  const OF_GONE = 'version-000000000002';
+  const GONE = 'process-000000000000';
+  const versioned = (): ProjectDocument => ({ ...hotel(), versions: [card(OF_BILLING, BILLING), card(OF_GONE, GONE), card(SAVED_VERSION, CHECK_IN)] });
+  const add = (document: ProjectDocument, target: { process: string; version: string; element?: string }) => update(document, FINDING_KEYS, { about: [target] });
+
+  it('is accepted with a loaded card of that process, also of one that is gone', () => {
+    expect(add(versioned(), { process: CHECK_IN, version: SAVED_VERSION }).warnings).toEqual([]);
+    expect(add(versioned(), { process: CHECK_IN, version: SAVED_VERSION, element: 'Task_Gone' }).warnings).toEqual([{ code: 'element-not-checked', process: CHECK_IN, element: 'Task_Gone' }]);
+    expect(add(versioned(), { process: GONE, version: OF_GONE }).changed).toHaveLength(1);
+  });
+
+  it.each([
+    ['of another process', { process: CHECK_IN, version: OF_BILLING }, `version ${OF_BILLING}`],
+    ['that is not there', { process: CHECK_IN, version: MISSING }, `version ${MISSING}`],
+    ['of a process that is not there', { process: GONE, version: MISSING }, `process ${GONE}`],
+  ])('%s is refused', (_what, target, missing) => {
+    expect(text(versioned(), (d) => add(d, target))).toBe(`E-REGISTRO: "about" names ${missing}, which is not in the repository.`);
+  });
+
+  it('a stored one without its card does not block another write', () => {
+    expect(update(hotel(), FINDING, { name: 'Renamed' }).changed).toHaveLength(1);
   });
 });
 

@@ -215,12 +215,9 @@ function applyDates(type: RecordType, old: Fields | undefined, given: Fields, ne
   }
 }
 
-/**
- * Whether the saved version that an added entry of `about` names is one of `process` (RM-09 § 12).
- * The document holds no version cards yet (#1222), so none is.
- */
-function versionResolves(_document: ProjectDocument, _process: string, _version: string): boolean {
-  return false;
+/** Whether a loaded card is the version `version` of `process` (RM-09 § 12); the process itself may be gone. */
+function versionResolves(document: ProjectDocument, process: string, version: string): boolean {
+  return document.versions?.some((card) => card.id === version && card.process === process) === true;
 }
 
 const hasObject = (document: ProjectDocument, type: string, id: string): boolean =>
@@ -233,8 +230,10 @@ function missingTarget(document: ProjectDocument, target: RecordTarget): string 
     const found = (object.type === 'risk' || object.type === 'control') && hasObject(document, object.type, object.id);
     return found ? null : `${object.type}/${object.id}`;
   }
+  if (version !== undefined && versionResolves(document, process!, version)) return null;
+  // The first part that does not resolve.
   if (!processesOf(document).some((p) => p.id === process)) return `process ${process}`;
-  return version === undefined || versionResolves(document, process!, version) ? null : `version ${version}`;
+  return version === undefined ? null : `version ${version}`;
 }
 
 /** Refuses a reference that the write adds and that does not resolve (§ 4.4); stored ones are not looked at. */
