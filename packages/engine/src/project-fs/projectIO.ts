@@ -217,18 +217,23 @@ const lastSeen = new Map<string, FileSnapshot>();
 const catalogObjectFiles = new Set<string>();
 
 /**
- * The version cards (entry names) this process last read or wrote in each `.lila`, by path: the only
- * ones whose frozen files a save in place may leave out (RM-09 § 3.3). A folder has its card files in
- * `catalogObjectFiles`.
+ * The records (entry names, `lilaRecordPaths`) this process last read or wrote in each `.lila`, by
+ * path: the only ones whose absence from a document is a deletion, and the only version cards whose
+ * frozen files a save in place may leave out (RM-09 § 3.3). A folder has them in `catalogObjectFiles`.
  */
-const lilaCards = new Map<string, ReadonlySet<string>>();
+const lilaRecords = new Map<string, ReadonlySet<string>>();
 
-export function rememberLilaCards(file: string, cards: ReadonlySet<string>): void {
-  if (quiet.getStore() !== true) lilaCards.set(file, cards);
+/** What `adoptDiskState` brought from another session, until the file is next read or written. */
+const adoptedRecords = new Map<string, readonly string[]>();
+
+export function rememberLilaCards(file: string, records: ReadonlySet<string>): void {
+  if (quiet.getStore() === true) return;
+  lilaRecords.set(file, new Set([...records, ...(adoptedRecords.get(file) ?? [])]));
+  adoptedRecords.delete(file);
 }
 
 export function seenLilaCards(file: string): ReadonlySet<string> {
-  return lilaCards.get(file) ?? new Set();
+  return new Set([...(lilaRecords.get(file) ?? []), ...(adoptedRecords.get(file) ?? [])]);
 }
 
 /**
@@ -297,16 +302,20 @@ export function readQuietly<T>(read: () => Promise<T>): Promise<T> {
   return quiet.run(true, read);
 }
 
-/** What this process knows about one file under a project: `[path relative to it, mtimeMs, size, owned object file]`. */
+/**
+ * What this process knows about one file under a project: `[path relative to it, mtimeMs, size, owned
+ * object file]`. A record of a `.lila` is a row `[NUL + entry name, 0, 0, false]`.
+ */
 export type DiskState = readonly (readonly [string, number, number, boolean])[];
 
 const under = (root: string, path: string): boolean => path === root || path.startsWith(root + sep);
 
 /** The snapshots and object ownership of the project at `root` (a folder or a `.lila`), for a recovery copy (#1002). */
 export function diskState(root: string): DiskState {
-  return [...lastSeen]
+  const files = [...lastSeen]
     .filter(([path]) => under(root, path))
     .map(([path, { mtimeMs, size }]) => [relative(root, path), mtimeMs, size, catalogObjectFiles.has(path)] as const);
+  return [...files, ...[...seenLilaCards(root)].map((entry) => [`\0${entry}`, 0, 0, false] as const)];
 }
 
 /**
@@ -317,11 +326,19 @@ export function diskState(root: string): DiskState {
 export function adoptDiskState(root: string, state: DiskState): void {
   for (const path of lastSeen.keys()) if (under(root, path)) lastSeen.delete(path);
   for (const path of catalogObjectFiles) if (under(root, path)) catalogObjectFiles.delete(path);
+  const records: string[] = [];
   for (const [name, mtimeMs, size, owned] of state) {
+    if (name.startsWith('\0')) {
+      // A version card is adopted only by the caller, which checks the recovery copy (RM-09 § 2.5).
+      if (!isVersionCardPath(name.slice(1))) records.push(name.slice(1));
+      continue;
+    }
     const path = join(root, name);
     lastSeen.set(path, { mtimeMs, size });
     if (owned) catalogObjectFiles.add(path);
   }
+  lilaRecords.delete(root);
+  adoptedRecords.set(root, records);
 }
 
 /**

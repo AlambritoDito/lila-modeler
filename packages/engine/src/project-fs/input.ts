@@ -26,7 +26,7 @@ import {
   processSlug,
   ProjectFormatError,
   runProblem,
-  versionCardPaths,
+  lilaRecordPaths,
   compareVersionCards,
   readVersion,
   VersionError,
@@ -147,8 +147,8 @@ async function readLila(
   }
   try {
     const { document, preserved } = decodeLilaArchive(bytes);
-    // Its cards are those this session read: a write may take their files out (RM-09 § 3.3).
-    rememberLilaCards(path, versionCardPaths(document));
+    // Its records are those this session read: only their absence is a deletion (#1338, RM-09 § 3.3).
+    rememberLilaCards(path, lilaRecordPaths(document));
     return { path, document, preserved, bytes, snapshot, readVersionFile: versionFileReader(preserved) };
   } catch (error) {
     throw unreadableLila(error, path, locale);
