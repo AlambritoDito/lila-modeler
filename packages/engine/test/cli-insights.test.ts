@@ -36,6 +36,7 @@ import {
 } from '../src/project/index.js';
 import { BEN_CARTER, INSIGHTS_CATALOG, insightsHotelLila, PROPERTY_SYSTEM } from './project/fixtures/insights-hotel.js';
 import { RECEPTIONIST } from './project/fixtures/hotel.js';
+import { GUEST, HOTEL_STAY, product, productsHotelLila, ROOM_NIGHT } from './project/fixtures/products-hotel.js';
 import { mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM as PMS } from './project/fixtures/map-kinds-hotel.js';
 import { leakyHotelRepository } from './project/fixtures/insights-leaky.js';
 import { PERSON_SUPPLIER, sipocHotelLila, sipocHotelRepository, SIPOC_CATALOG } from './project/fixtures/sipoc-hotel.js';
@@ -380,6 +381,18 @@ test('impact: a system dependency; an object row says its object in the text and
   expect(text).toContain(`→ system/${PAYMENT_GATEWAY}\n`);
   expect(text).toContain('→ check-in');
   expect(sha(file)).toBe(before);
+});
+
+test('impact: a product and a data entity; a loop of components in both languages (#1252)', async () => {
+  const file = join(scratch, 'products.lila');
+  writeFileSync(file, productsHotelLila(product(ROOM_NIGHT, 'Room night', [HOTEL_STAY])));
+  const report = await impactReport(read(file), { type: 'product', id: ROOM_NIGHT });
+  expect(await jsonOf('impact', file, '--id', ROOM_NIGHT)).toEqual(plain(report));
+  const text = (await insights('impact', file, '--id', ROOM_NIGHT)).out;
+  expect(text).toContain(`product Hotel stay (${HOTEL_STAY}) ← product/${ROOM_NIGHT} componentRefs`);
+  expect(text).toContain(`product: ${HOTEL_STAY} → ${ROOM_NIGHT}`);
+  expect((await insights('impact', file, '--id', ROOM_NIGHT, '--locale', 'es')).out).toContain(`producto: ${HOTEL_STAY} → ${ROOM_NIGHT}`);
+  expect((await insights('impact', file, '--id', GUEST)).code).toBe(0);
 });
 
 test('impact: an unreadable process makes it partial, said before the lists and named in the CSV', async () => {

@@ -378,9 +378,9 @@ describe('the sheet (§ 11) and the batch (§ 18)', () => {
   });
 });
 
-test('the impact report (#1012) has no walk for a product yet, and does not list one a role owns (RM-08 § 10)', async () => {
-  expect(await problemOf(() => impactReport(productsHotel(), { type: 'product', id: ROOM_NIGHT }))).toMatchObject({ reason: 'no-reference' });
-  expect((await impactReport(productsHotel(), { type: 'role', id: PRODUCT_MANAGER })).objects).toEqual([]);
+test('the impact report follows a product and lists one a role owns (RM-08 § 10, #1252)', async () => {
+  expect((await impactReport(productsHotel(), { type: 'product', id: ROOM_NIGHT })).objects.map((o) => o.id)).toEqual([HOTEL_STAY]);
+  expect((await impactReport(productsHotel(), { type: 'role', id: PRODUCT_MANAGER })).objects.map((o) => o.id)).toEqual([HOTEL_STAY]);
   const without: ProjectDocument = { ...productsHotel(), catalog: productsHotel().catalog!.filter((o) => o.type !== 'product') };
   expect(await impactReport(productsHotel(), { type: 'role', id: RECEPTIONIST })).toEqual(await impactReport(without, { type: 'role', id: RECEPTIONIST }));
 });
