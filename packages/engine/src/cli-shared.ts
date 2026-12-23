@@ -517,14 +517,20 @@ export function assertFolder(folder: string, locale: Locale = 'en'): void {
 
 /**
  * Refuses `target` as a destination, without opening it: a parent that is not a folder, or
- * something there that a `rename` must not replace (a folder, a device, a pipe, a socket). A
- * symlink passes, as the `rename` replaces the link and never writes through it.
+ * something there that a `rename` must not replace (a folder, a device, a pipe, a socket, or a
+ * symlink that leads to one of the last three). Any other symlink passes, as the `rename` replaces
+ * the link and never writes through it; not one directly in `/dev`, such as `/dev/stdout`
+ * redirected to a file, which is the system's.
  */
 export function assertReplaceableFile(target: string, locale: Locale = 'en'): void {
   assertFolder(dirname(target), locale);
-  if (!existsSync(target)) return;
-  const there = lstatSync(target);
-  if (there.isFile() || there.isSymbolicLink()) return;
+  const there = lstatSync(target, { throwIfNoEntry: false });
+  if (there === undefined || there.isFile()) return;
+  if (there.isSymbolicLink()) {
+    // Followed with `stat`, never opened; `undefined` when the link leads nowhere.
+    const end = existsSync(target) ? statSync(target) : undefined;
+    if ((end === undefined || end.isFile() || end.isDirectory()) && dirname(target) !== '/dev') return;
+  }
   const C = messages(locale).cli;
   throw new Error(there.isDirectory() ? C.cannotWrite(target) : C.exportNotRegular(target));
 }

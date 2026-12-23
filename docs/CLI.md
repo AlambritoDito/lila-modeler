@@ -194,8 +194,9 @@ lila export risk-report <repo.lila> --out f.docx|f.html [--format docx|html] [--
 not, by any path that reaches it. Every file is written to a temporary file next to it and then
 published at once, so an error never leaves half a file. With `--force` or without it, a
 destination that is there and is not a regular file (a folder, a device, a pipe, a socket) is
-refused and left as it is, and so is a path with a parent that is not a folder; a symbolic link at
-`--out` is replaced, not written through.
+refused and left as it is, and so is a path with a parent that is not a folder. A symbolic link at
+`--out` is replaced, not written through; one that leads to a device, a pipe or a socket, or that
+is directly in `/dev` (`/dev/stdout`), is refused.
 
 ```bash
 npx lila export diagram examples/pedido.lila --out results/pedido.svg

@@ -200,8 +200,9 @@ salvo con `--force`. El archivo que se exporta (el `.lila` o `.bpmn`) nunca es u
 `--force` o sin él, por ninguna ruta que llegue a él. Cada archivo se escribe en un temporal a su
 lado y se publica de una vez, así que un error nunca deja medio archivo. Con `--force` o sin él,
 un destino que ya existe y no es un archivo normal (una carpeta, un dispositivo, una tubería, un
-socket) se rechaza y queda como está, igual que una ruta con un padre que no es una carpeta; un
-enlace simbólico en `--out` se reemplaza, no se escribe a través de él.
+socket) se rechaza y queda como está, igual que una ruta con un padre que no es una carpeta. Un
+enlace simbólico en `--out` se reemplaza, no se escribe a través de él; se rechaza el que lleva a
+un dispositivo, una tubería o un socket, y el que está directamente en `/dev` (`/dev/stdout`).
 
 ```bash
 npx lila export diagram examples/pedido.lila --out results/pedido.svg

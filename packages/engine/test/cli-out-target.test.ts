@@ -4,7 +4,7 @@
  * `main()`, on FIFOs and sockets made in a temporary folder.
  */
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
+import { assertReplaceableFile } from '../src/cli-shared.js';
 import { attachmentsHotel } from './project/fixtures/attachments-hotel.js';
 
 const example = (name: string): string => fileURLToPath(new URL(`../../../examples/${name}`, import.meta.url));
@@ -106,10 +107,9 @@ describe.skipIf(process.platform === 'win32')('a destination that is not a regul
   });
 
   test('a symlink is replaced by --force, never written through', async () => {
-    execFileSync('mkfifo', [at('pipe')]);
     writeFileSync(at('kept.txt'), 'kept');
     mkdirSync(at('dir'));
-    for (const target of ['pipe', 'kept.txt', 'dir', 'nowhere']) {
+    for (const target of ['kept.txt', 'dir', 'nowhere']) {
       const link = at(`to-${target}.svg`);
       symlinkSync(at(target), link);
       expect((await lila('export', 'diagram', example('pedido.lila'), '--out', link)).err).toContain('already exists');
@@ -117,9 +117,32 @@ describe.skipIf(process.platform === 'win32')('a destination that is not a regul
       expect((await lila('export', 'diagram', example('pedido.lila'), '--out', link, '--force')).code).toBe(0);
       expect(lstatSync(link).isFile()).toBe(true);
     }
-    expect(lstatSync(at('pipe')).isFIFO()).toBe(true);
     expect(readFileSync(at('kept.txt'), 'utf8')).toBe('kept');
     expect(readdirSync(at('dir'))).toEqual([]);
+  });
+
+  test.each(WRITERS)('%s refuses a symlink that leads to a FIFO or a socket', async (writer, argv) => {
+    execFileSync('mkfifo', [at('pipe')]);
+    server = createServer();
+    await new Promise<void>((done) => server!.listen(at('sock'), done));
+    for (const target of ['pipe', 'sock']) {
+      const link = at(`${target}-${nameFor(writer)}`);
+      symlinkSync(at(target), link);
+      for (const force of [false, true]) {
+        const { code, err } = await lila(...argv(link, force));
+        expect(code).toBe(1);
+        // `project create` without --force says that the path is taken, as for any symlink.
+        expect(err).toContain(writer === 'project create' && !force ? 'already exists' : 'it is not a regular file');
+        expect(readlinkSync(link)).toBe(at(target));
+      }
+    }
+    expect(lstatSync(at('pipe')).isFIFO()).toBe(true);
+    expect(lstatSync(at('sock')).isSocket()).toBe(true);
+  });
+
+  // The check alone, which writes nothing: an export is never run on a path of the system.
+  test('a symlink directly in /dev is refused whatever it leads to', () => {
+    expect(() => assertReplaceableFile('/dev/stderr')).toThrow('it is not a regular file');
   });
 
   test('project create, which follows a symlink, refuses one that leads to a FIFO', async () => {
