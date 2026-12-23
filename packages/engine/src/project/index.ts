@@ -217,6 +217,7 @@ export {
   adoptReference,
   CatalogError,
   catalogNames,
+  evidenceText,
   componentCycles,
   createCatalogObject,
   deleteCatalogObject,

@@ -150,6 +150,9 @@ process document prints it under the element. Calling `define_attribute` again w
 definition changes nothing; retyping it or taking options away removes the values that no longer
 fit, and `removedValues` says which.
 
+A `document` that is evidence of a quality record refuses its delete (`delete_catalog_object`) until
+you pass `dropEvidence`. Ask the person first: what the record was based on is lost.
+
 ### 5. The scenario
 
 The base scenario `as-is.scenario.json` starts with the app's defaults (20 cases, one a minute, a

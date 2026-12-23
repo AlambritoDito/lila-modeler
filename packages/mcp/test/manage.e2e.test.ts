@@ -19,6 +19,7 @@ import { unzipSync } from 'fflate';
 
 import { decodeLila, encodeLila, type ProcessDocument, type ProjectDocument } from '../../engine/src/project/index.js';
 import { HOTEL_MAP_ENTRY, hotelWithMaps } from '../../engine/test/project/fixtures/maps-hotel.js';
+import { PHOTO, qualityHotel } from '../../engine/test/project/fixtures/quality-hotel.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const lilaBin = join(repo, 'packages/engine/bin/lila.js');
@@ -158,3 +159,21 @@ test('delete_process of a process map nodes target: E-PROCESO-EN-USO, then remov
   expect(JSON.parse(deleted.text)).toMatchObject({ written: true, detached: ['map-h0t3lm4pr00t/node-ch3ck0ut0001'], slugs: ['check-in', 'billing', 'archive'] });
   expect(sha(unzipSync(new Uint8Array(readFileSync(file)))[HOTEL_MAP_ENTRY]!)).toBe('f2eeb8b17d1e5a838793d62913244638a0346dfd44ae79ce62206b93fd2315c3');
 }, 120_000);
+
+test('delete_catalog_object keeps a document that is evidence of a quality record, unless dropEvidence (RM-10 § 5.3)', async () => {
+  const file = join(temp, 'evidence.lila');
+  writeFileSync(file, encodeLila(qualityHotel()));
+  const before = readFileSync(file);
+  const args = { project: 'evidence.lila', id: PHOTO };
+  for (const extra of [{}, { dryRun: true }]) {
+    const refused = await call('delete_catalog_object', { ...args, ...extra });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toBe(
+      `delete_catalog_object: document/${PHOTO}: nothing was changed. It is evidence of 1 quality records. To go on, pass dropEvidence (CLI: --drop-evidence).`,
+    );
+  }
+  expect(readFileSync(file)).toEqual(before);
+  const done = await call('delete_catalog_object', { ...args, dropEvidence: true });
+  expect(done.isError, done.text).toBe(false);
+  expect(decodeLila(readFileSync(file)).qualityRecords).toEqual(qualityHotel().qualityRecords);
+});

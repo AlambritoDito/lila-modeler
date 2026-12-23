@@ -88,16 +88,22 @@ async function readSource(path: string, document: ProjectDocument): Promise<{ na
 
 /** `lila catalog attach`: the file at `path` becomes the file of the document `id`. */
 export async function attachLilaFile(
-  request: LilaCatalogTarget & { readonly id: string; readonly baseRevision: number; readonly path: string; readonly dryRun?: boolean | undefined },
+  request: LilaCatalogTarget & {
+    readonly id: string;
+    readonly baseRevision: number;
+    readonly path: string;
+    readonly dryRun?: boolean | undefined;
+    readonly dropEvidence?: boolean | undefined;
+  },
 ): Promise<LilaCatalogWrite> {
-  const { id, baseRevision, path } = request;
+  const { id, baseRevision, path, dropEvidence } = request;
   const staged = new Map<string, Uint8Array>();
   const { write, report } = await writeOperation(
     request,
     async (document, preserved) => {
       const { name, bytes } = await readSource(path, document);
       const entries = Object.keys(preserved.entries).map((file) => ({ file, size: preserved.entries[file]!.length }));
-      const result = attachFile(document, entries, { id, baseRevision, name, size: bytes.length, sha256: await sha256Hex(bytes) });
+      const result = attachFile(document, entries, { id, baseRevision, name, size: bytes.length, sha256: await sha256Hex(bytes), dropEvidence });
       staged.set(result.entry.file, bytes);
       return result;
     },
@@ -108,10 +114,10 @@ export async function attachLilaFile(
 
 /** `lila catalog detach`: removes the field; the save removes the entry when § 4.3 allows. */
 export async function detachLilaFile(
-  request: LilaCatalogTarget & { readonly id: string; readonly baseRevision: number; readonly dryRun?: boolean | undefined },
+  request: LilaCatalogTarget & { readonly id: string; readonly baseRevision: number; readonly dryRun?: boolean | undefined; readonly dropEvidence?: boolean | undefined },
 ): Promise<LilaCatalogWrite> {
-  const { id, baseRevision } = request;
-  const { write, report } = await writeOperation(request, async (document) => detachFile(document, { id, baseRevision }));
+  const { id, baseRevision, dropEvidence } = request;
+  const { write, report } = await writeOperation(request, async (document) => detachFile(document, { id, baseRevision, dropEvidence }));
   return { ...write, attachmentsWritten: report.attachmentsWritten, attachmentsRemoved: report.attachmentsRemoved };
 }
 
