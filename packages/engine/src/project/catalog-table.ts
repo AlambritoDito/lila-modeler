@@ -109,8 +109,8 @@ function columnsOf(typeColumns: readonly TableColumn[]): readonly TableColumn[] 
 export interface TableExportReport {
   /** Cells with characters `escapeXml` drops (XLSX only); the row is still exported. */
   readonly lossy: readonly { readonly id: string; readonly column: string }[];
-  /** Cells over 32,767 characters; their row is not exported (never truncated). */
-  readonly tooLong: readonly { readonly id: string; readonly column: string; readonly length: number }[];
+  /** Cells over 32,767 characters, or nested too deeply to be written (no `length`); their row is not exported (never truncated). */
+  readonly tooLong: readonly { readonly id: string; readonly column: string; readonly length?: number }[];
 }
 
 /** `TableExportReport` plus the objects a catalog export leaves out (RM-03 § 10). */
@@ -138,14 +138,37 @@ export interface CatalogTable extends CatalogTableInput {
 /** The limit of a spreadsheet cell. */
 export const MAX_CELL = 32_767;
 
-/** `value` as compact JSON; one nested past what can be written is a text no cell holds, so its row is reported. */
+/**
+ * The cell of a value nested too deeply to be written: longer than any cell, so its row is reported,
+ * and marked (a noncharacter first), so that the report gives it no length (#1416).
+ * @internal
+ */
+export const TOO_DEEP = `\uFFFF${'…'.repeat(MAX_CELL)}`;
+
+/** `value` as compact JSON, `TOO_DEEP` when it cannot be written. */
 function jsonCell(value: unknown): string {
   try {
     return JSON.stringify(value);
   } catch {
-    return '…'.repeat(MAX_CELL + 1);
+    return TOO_DEEP;
   }
 }
+
+/**
+ * `value` as text, handed to `word`. One with no text form (an object with its own `toString`, a list
+ * nested past the stack) is `[its JSON]` (#1274): only `String` throws, `word` does not.
+ * @internal
+ */
+export function textForm(value: unknown, word: (text: string) => string = (text) => text): string {
+  try {
+    return word(String(value));
+  } catch {
+    return `[${jsonCell(value)}]`;
+  }
+}
+
+/** The `length` of a too-long cell; none for one holding a value that was never written. @internal */
+export const tooLongLength = (cell: string): { length?: number } => (cell.includes(TOO_DEEP) ? {} : { length: cell.length });
 
 /** A stored value as a cell: text and numbers as they are, anything else as compact JSON. */
 function plainCell(value: unknown): CellValue {
@@ -164,11 +187,11 @@ export function inspect(input: CatalogTableInput, xlsx: boolean): { rows: (reado
   const idAt = input.columns.indexOf(input.type === 'kpi-observation' ? 'kpi' : 'id');
   const rows: (readonly CellValue[])[] = [];
   const lossy: { id: string; column: string }[] = [];
-  const tooLong: { id: string; column: string; length: number }[] = [];
+  const tooLong: { id: string; column: string; length?: number }[] = [];
   for (const row of input.rows) {
     const id = idAt < 0 || row[idAt] === null || row[idAt] === undefined ? '' : String(row[idAt]);
     const long = row.flatMap((cell, at) =>
-      typeof cell === 'string' && cell.length > MAX_CELL ? [{ id, column: input.columns[at] ?? '', length: cell.length }] : [],
+      typeof cell === 'string' && cell.length > MAX_CELL ? [{ id, column: input.columns[at] ?? '', ...tooLongLength(cell) }] : [],
     );
     if (long.length > 0) {
       tooLong.push(...long);
@@ -219,15 +242,8 @@ export function tableCell(type: string, column: TableColumn, value: unknown, nam
   switch (column.kind) {
     case 'companion': {
       const reference = REFERENCE_FIELDS[type]?.[column.field];
-      // An entry with no text form (an object with its own `toString`, a list nested past the stack)
-      // names nothing, so it is `[its JSON]` (#1274): only `String` throws, `name` does not.
-      const one = (id: unknown): string => {
-        try {
-          return name(reference?.type ?? '', String(id));
-        } catch {
-          return `[${jsonCell(id)}]`;
-        }
-      };
+      // An entry with no text form names nothing.
+      const one = (id: unknown): string => textForm(id, (text) => name(reference?.type ?? '', text));
       if (reference?.many === 'entries') {
         const refs = Array.isArray(value) ? value.map(refOfEntry).filter((id) => typeof id === 'string') : [];
         return refs.length > 0 ? namesOf(refs, one) : null;

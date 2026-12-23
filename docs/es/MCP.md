@@ -515,7 +515,9 @@ los objetos:
   riesgo, `ownerRef`, `kind`, `method`, `frequency`, `key` y `evidenceRefs` en un control, `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric` y `scenario` en un KPI, `ownerRef` y `componentRefs` en un producto, `ownerRef`, `dataFields` y `relatesTo` en una entidad de datos). Una
   persona (`person`) es un dato personal que viaja con cada copia del archivo. Los objetos de tipos
   que esta versión no conoce (escritos por una versión más nueva) también se listan, y son de solo
-  lectura.
+  lectura. Un valor de unos miles de niveles no se puede escribir: `list_catalog` omite
+  ese objeto y lo nombra en `leftOut` (`{ type, id, message }`, presente solo entonces), y
+  `get_catalog_object` lo rechaza nombrándolo.
 - Las tools de catálogo solo reciben los miembros listados arriba: cualquier otro es un error que
   lo nombra, y no se escribe nada. Una lista (`roleRefs`, `positionRefs`, `poolLinks`, `controlRefs`,
   `evidenceRefs`, `componentRefs`, `dataFields`, `relatesTo`, `bands`, `dependsOnRefs`) se reemplaza entera; `null`, o `[]`, la quita. Las dos listas de niveles
@@ -616,7 +618,8 @@ una persona como hoja de cálculo y lo recogen de vuelta ([`docs/es/CATALOG_SHEE
   propio `.lila` nunca. `report` da `unknownTypes` (objetos de tipos sin hoja: los que esta
   versión no conoce; no se exportan; todo tipo conocido tiene la suya, y la hoja `person` son datos personales), `excluded` (archivos del catálogo que no se pudieron leer, cuenta archivos), las
   celdas `lossy` (se quitaron caracteres que un libro de Excel no admite) y las `tooLong` (sus filas
-  se omiten), cada una como `<tipo>/<id>`.
+  se omiten), cada una como `<tipo>/<id>`, con su `length`; una celda con un valor anidado demasiado
+  para escribirse no lo tiene.
 - **`import_catalog_sheet`** lee la hoja (un `.csv` necesita `type`; con un `.xlsx`, `type` lee solo
   esa hoja) y la planifica: `rows`, cada una `create`, `update` (con los `fields` que cambia) o
   `nothing`; `refused`, cada una `{ sheet, row, column, reason, message }` (`reason`: `cell-type`,

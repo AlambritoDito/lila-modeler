@@ -319,6 +319,8 @@ describe('a list entry or a field with no text form (#1274)', () => {
       const document = withObjects(doc(), { type, id: 'deep', name: 'Deep', revision: 1, [field]: [deep] });
       const { report } = catalogWorkbook(document, [type]);
       expect(report.tooLong.map((entry) => entry.id)).toContain('deep');
+      // It was never written, so it has no length (#1416).
+      expect(report.tooLong.filter((entry) => Object.hasOwn(entry, 'length'))).toEqual([]);
       expect(catalogCsv(document, type).text).not.toContain('Deep');
     }
   });

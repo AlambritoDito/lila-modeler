@@ -27,7 +27,9 @@ import {
   isListKind,
   lilaAttachmentList,
   lilaCatalogList,
+  lilaCatalogListJson,
   lilaCatalogObject,
+  lilaCatalogObjectJson,
   lilaUsages,
   printableVersionText,
   pruneLilaAttachments,
@@ -39,6 +41,7 @@ import {
 } from './project-fs/index.js';
 import { deleteQualityLines } from './project-fs/quality.js';
 import { ENTRY_KEYS } from './project/catalog-cells.js';
+import { textForm, TOO_DEEP } from './project/catalog-table.js';
 import { CATALOG_TYPES, parseEntryLine, REFERENCE_FIELDS, type CatalogObject, type CatalogUse } from './project/index.js';
 
 /** The subcommands of `lila catalog`, in the order the help lists them. */
@@ -178,6 +181,16 @@ function useText(use: CatalogUse, locale: Locale): string {
 /** The types `show` prints list fields of one entry per line (#772); the older types print as before. */
 const LISTED: ReadonlySet<string> = new Set(['risk-scale', 'risk', 'control']);
 
+/** A stored value as compact JSON, or what says that it is nested too deeply to be written (#1416). */
+function compact(value: unknown, locale: Locale): string {
+  try {
+    return JSON.stringify(value);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return agentToolMessages(locale).valueTooDeep();
+  }
+}
+
 /**
  * A list field of those types, one entry per line: an id with the name of its object, a level label,
  * or a band as `Name ≥ from`. `names` maps `<type>/<id>` to the object's name.
@@ -190,8 +203,11 @@ function listLines(object: CatalogObject, field: string, value: readonly unknown
       return name === undefined ? messages(locale).cli.docNotInCatalog(entry) : `${entry}  ${name}`;
     }
     const band = entry as { name?: unknown; from?: unknown } | null;
-    if (field === 'bands' && typeof band?.name === 'string') return `${band.name} ≥ ${String(band.from)}`;
-    return typeof entry === 'string' ? entry : JSON.stringify(entry);
+    if (field === 'bands' && typeof band?.name === 'string') {
+      const from = textForm(band.from);
+      return `${band.name} ≥ ${from.includes(TOO_DEEP) ? agentToolMessages(locale).valueTooDeep() : from}`;
+    }
+    return typeof entry === 'string' ? entry : compact(entry, locale);
   });
 }
 
@@ -210,7 +226,7 @@ function printObject(object: CatalogObject, locale: Locale, names?: ReadonlyMap<
       console.log(`  ${field}:`);
       for (const line of listLines(object, field, value, names, locale)) console.log(`    ${line}`);
     } else {
-      console.log(`  ${field}: ${typeof value === 'string' ? value : JSON.stringify(value)}`.trimEnd());
+      console.log(`  ${field}: ${typeof value === 'string' ? value : compact(value, locale)}`.trimEnd());
     }
   }
 }
@@ -247,8 +263,8 @@ function printWrite(
   if (result.note !== undefined) console.log(`${messages(locale).cli.warningLabel()} ${result.note}`);
 }
 
-function output(json: boolean, result: unknown, print: () => void): number {
-  if (json) console.log(JSON.stringify(result, null, 2));
+function output(json: boolean, result: unknown, print: () => void, toJson = (): string => JSON.stringify(result, null, 2)): number {
+  if (json) console.log(toJson());
   else print();
   return 0;
 }
@@ -261,7 +277,7 @@ async function listCommand(argv: readonly string[], locale: Locale): Promise<num
     const T = agentToolMessages(lang);
     console.log(T.catalogListHeader(list.file, list.objects.length, list.formatVersion));
     for (const object of list.objects) console.log(`  ${T.catalogObjectLine(`${object.type}/${object.id}`, object.name, object.revision)}`);
-  });
+  }, () => lilaCatalogListJson(list, lang));
 }
 
 async function showCommand(argv: readonly string[], locale: Locale): Promise<number> {
@@ -275,7 +291,7 @@ async function showCommand(argv: readonly string[], locale: Locale): Promise<num
   return output(json, read, () => {
     printObject(read.object, lang, names);
     if (read.attachmentState !== undefined) console.log(`  attachmentState: ${read.attachmentState}`);
-  });
+  }, () => lilaCatalogObjectJson(read, lang));
 }
 
 async function createCommand(argv: readonly string[], locale: Locale): Promise<number> {

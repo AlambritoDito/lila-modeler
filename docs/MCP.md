@@ -490,7 +490,9 @@ exactly as given, without checking them against the catalog. These eight tools m
   `impactLevels` and `bands` for a risk scale, `ownerRef`, `controlRefs` and the assessment for a
   risk, `ownerRef`, `kind`, `method`, `frequency`, `key` and `evidenceRefs` for a control, `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric` and `scenario` for a KPI, `ownerRef` and `componentRefs` for a product, `ownerRef`, `dataFields` and `relatesTo` for a data entity). A
   `person` is personal data that travels with every copy of the file. Objects of types this
-  build does not know (written by a newer build) are listed too, and are read-only.
+  build does not know (written by a newer build) are listed too, and are read-only. A value some
+  thousand levels deep cannot be written: `list_catalog` leaves that object out and names it in
+  `leftOut` (`{ type, id, message }`, present only then), and `get_catalog_object` refuses it by name.
 - The catalog tools take only the members listed above: any other one is an error that names it,
   and nothing is written. A list (`roleRefs`, `positionRefs`, `poolLinks`, `controlRefs`,
   `evidenceRefs`, `componentRefs`, `dataFields`, `relatesTo`, `bands`, `dependsOnRefs`) is replaced whole; `null`, or `[]`, removes it. The two level lists of a
@@ -587,7 +589,8 @@ person as a spreadsheet and take it back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHE
   `.lila` itself never. `report` gives `unknownTypes` (objects of types without a sheet: those this
   build does not know; not exported; every known type has one, and the `person` sheet is personal data), `excluded` (catalog files that could not be read, a count of files), `lossy`
   cells (characters a workbook cannot hold were dropped) and `tooLong` cells (their rows are left
-  out), each named `<type>/<id>`.
+  out), each named `<type>/<id>`, with its `length`; a cell holding a value nested too deeply to be
+  written has none.
 - **`import_catalog_sheet`** reads the sheet (a `.csv` needs `type`; with an `.xlsx`, `type` reads
   only that sheet) and plans it: `rows`, each `create`, `update` (with the `fields` it changes) or
   `nothing`; `refused`, each `{ sheet, row, column, reason, message }` (`reason`: `cell-type`,

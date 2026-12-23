@@ -839,3 +839,21 @@ test('the cards and the summary include products and data (#1250)', async () => 
   expect(JSON.stringify(summary)).not.toContain('old-person-zz');
   expect(summary.unresolvedReferences.rows).toContainEqual(expect.objectContaining({ type: 'product', relation: 'uses:product' }));
 }, 120_000);
+
+test('a value nested too deeply to be written stops neither list_catalog nor the other objects (#1416)', async () => {
+  const entries = unzipSync(encodeLila(hotelTables()));
+  const deep = `${'['.repeat(200_000)}${']'.repeat(200_000)}`;
+  entries['catalog/position/position-deep.json'] = strToU8(`{"type":"position","id":"position-deep","name":"Deep","revision":1,"roleRefs":${deep}}`);
+  writeFileSync(join(temp, 'deep.lila'), zipSync(entries));
+
+  const listed = await call('list_catalog', { project: 'deep.lila' });
+  expect(listed.isError, listed.text.slice(0, 500)).toBe(false);
+  const ids = (JSON.parse(listed.text) as { objects: { id: string }[] }).objects.map((object) => object.id);
+  expect(ids).toHaveLength(hotelTables().catalog!.length);
+  expect(ids).not.toContain('position-deep');
+  // Refused by name, never a stack overflow.
+  const one = await call('get_catalog_object', { project: 'deep.lila', id: 'position-deep' });
+  expect(one.isError).toBe(true);
+  expect(one.text).toContain('position-deep');
+  expect(one.text).not.toContain('call stack');
+});
