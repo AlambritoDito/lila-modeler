@@ -50,6 +50,9 @@ export function sanitizeIds(ids: readonly string[]): Map<string, string> {
   // pisar a un id original que no necesitó sanitizarse.
   const used = new Set<string>(ids.filter(isNCName));
 
+  /** The next suffix to try for each candidate, so that equal candidates cost one try each. */
+  const next = new Map<string, number>();
+
   for (const original of ids) {
     if (isNCName(original)) continue;
 
@@ -59,11 +62,12 @@ export function sanitizeIds(ids: readonly string[]): Map<string, string> {
     }
 
     let sanitized = candidate;
-    let attempt = 2;
+    let attempt = next.get(candidate) ?? 2;
     while (used.has(sanitized)) {
       sanitized = `${candidate}_${attempt}`;
       attempt += 1;
     }
+    next.set(candidate, attempt);
 
     used.add(sanitized);
     sanitizedToOriginal.set(sanitized, original);
@@ -125,9 +129,16 @@ export function sanitizeXmlIds(xml: string): {
     return `${prefix}${quote}${sanitized}${quote}`;
   });
 
-  for (const [candidate, original] of sanitizedToOriginal) {
+  const replaceOne = (candidate: string, original: string): void => {
     const escaped = original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     out = out.replace(new RegExp(`>${escaped}<`, 'g'), `>${candidate}<`);
+  };
+  if ([...originalToSanitized.keys()].some((original) => /[<>]/.test(original))) {
+    // Only an id with `<` or `>` needs a pass of its own, and then the order of the passes counts.
+    for (const [candidate, original] of sanitizedToOriginal) replaceOne(candidate, original);
+  } else {
+    // All text contents in one pass: one pass per id took minutes with thousands of them.
+    out = out.replace(/(?<=>)[^<>]*(?=<)/g, (text) => originalToSanitized.get(text) ?? text);
   }
 
   return { xml: out, sanitizedToOriginal };

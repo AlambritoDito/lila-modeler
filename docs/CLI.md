@@ -140,6 +140,8 @@ the app uses:
   (another engine version or platform), they are left out and a note on stderr says why
   (`docs/RESULTS_FORMAT.md` § 12).
 
+`lila export map <project.lila|folder> <map id>` draws a map; see [`map`](#map-1161).
+
 **A project folder** (#745, `docs/PROJECT_FORMAT.md`) is taken by `diagram`, `doc` and `results` in place of
 the `.lila`, named by itself or by its `lila-project.json`, and gives the same files as the `.lila`
 of those contents, byte order marks included (`docs/PROJECT_FORMAT.md`). A folder without that manifest is refused, and so is one whose manifest is broken
@@ -857,6 +859,73 @@ without an impact report) exits `1`.
 npx lila insights summary examples/pedido.lila
 ```
 Exit code: `0`.
+
+## `map` (#1161)
+
+Read-only views of the maps of a `.lila` or a project folder (named by itself or by its
+`lila-project.json`): the same answers as the MCP tools `list_maps`, `get_map` and `export_map`
+([MAP_KINDS.md](MAP_KINDS.md) § 14). Maps are created and edited in the app. No command writes the
+project.
+
+- `lila map list <project.lila> [--json]`: the maps by name, then id, each with its `id`, `name`,
+  `kind` (absent for a process map), `description`, `revision` and how many `nodes`, `links` and
+  `warnings` it has. The map files that were not loaded are warnings on stderr, or `problems` in
+  `--json`. A project without maps prints `No maps.` and exits `0`.
+- `lila map show <project.lila> <map id> [--json]`: one map. `--json` prints `{ file, map,
+  unreadable, notListed, nodes, links, relations, warnings }`: `nodes` in file order, without
+  geometry, with `name` as the box shows it, `parent`, `target` (`type`, `id`, `slug` for a
+  process, `resolved`) and, for an object, `usedBy`, the number of processes that use it;
+  `relations` (`depends-on`, `uses`) are read from the catalog and the processes, never from the
+  map, and name node ids. At most 4000 are listed; `notListed` counts the rest, and the text says
+  `N relations are left out (limit 4,000).` A process that cannot be read is in `unreadable`, and
+  then `usedBy` and `relations` are a minimum.
+- `lila export map <project.lila> <map id> [--out file.svg] [--force]`: the map as SVG, paper look,
+  with its relations and uses. Without `--out` it prints the SVG on stdout, with nothing added.
+  With it, an existing file is not replaced without `--force`, and no file of the project ever is.
+
+Each takes `--locale en|es`, the language of the warnings and texts. A map is named by its id,
+never by its name: an unknown id exits `1` with `LILA-NO-MAP`. In a box, its target or a warning, a
+person's id written where a process, a map or an object is expected reads
+`a person (name left out)`; no option prints it.
+
+```bash
+npx lila map list examples/pedido.lila
+```
+Exit code: `0`.
+
+The example project has no maps, so these two refuse the id:
+
+```bash
+npx lila map show examples/pedido.lila map-app1icat10n1
+```
+Exit code: `1`.
+
+```bash
+npx lila export map examples/pedido.lila map-app1icat10n1
+```
+Exit code: `1`.
+
+`lila map show hotel.lila map-app1icat10n1 --json`, shortened:
+
+```text
+{
+  "file": "/work/hotel.lila",
+  "map": { "id": "map-app1icat10n1", "name": "Applications", "kind": "applications", "revision": 1 },
+  "unreadable": [],
+  "notListed": 0,
+  "nodes": [
+    { "id": "node-pms000000001", "kind": "object", "name": "Property system",
+      "target": { "type": "system", "id": "system-h0pms00000a1", "resolved": true }, "usedBy": 1 },
+    …
+  ],
+  "links": [],
+  "relations": [
+    { "relation": "depends-on", "from": "node-pms000000001", "to": "node-pay000000001", "drawn": true },
+    …
+  ],
+  "warnings": []
+}
+```
 
 ## `kpi` (#965, #966)
 

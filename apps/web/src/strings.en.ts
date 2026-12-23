@@ -1764,7 +1764,7 @@ export const en = {
     /** The five failures of the `.lila` CONTAINER (ADR-027), as opposed to the document's. */
     errorZip: 'This file is not a readable .lila (it could not be decompressed).',
     errorArchivoDanado: 'This .lila file is damaged: its records do not match its content. It was not changed.',
-    errorSumaArchivo: (entry: string) => `This .lila file is damaged: ${entry} does not match its checksum. It was not changed. Open a backup or a recovery copy, or ask for the file again.`,
+    errorSumaArchivo: (entry: string) => `This .lila file is damaged: ${entry} does not match its checksum. It was not changed. Open a backup or a recovery copy, or ask for the file again. To rescue the other files: unzip a copy, remove from the folder that file and any other that unzip reports as damaged, and open the folder as a project in the desktop app (if it does not open, try each folder inside "processes").`,
     errorSinManifiesto: 'The file has no "lila-project.json": it is not a .lila project.',
     errorManifiesto: 'The file\u2019s "lila-project.json" is invalid or of an unsupported version.',
     errorSinModelo: 'The file has no "model.bpmn": it is not a .lila project.',

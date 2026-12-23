@@ -76,6 +76,7 @@ import { dispatchProcessTools, dispatchProjectTools, dispatchScenarioTools, isPr
 import { dispatchCatalogTools } from './cli-catalog.js';
 import { dispatchInsightsTools } from './cli-insights.js';
 import { dispatchKpiTools } from './cli-kpi.js';
+import { dispatchMapExport, dispatchMapTools } from './cli-map.js';
 import { dispatchReportExport } from './cli-report.js';
 import { dispatchRiskTools } from './cli-risk.js';
 
@@ -956,7 +957,7 @@ function exportFormat<K extends 'doc' | 'results'>(
 }
 
 /**
- * `lila export diagram|doc|results` (#538; `manual|risk-report` in `cli-report.ts`): the same engine functions as the MCP export tools
+ * `lila export diagram|doc|results` (#538; `manual|risk-report` in `cli-report.ts`, `map` in `cli-map.ts`): the same engine functions as the MCP export tools
  * (`@lila-modeler/engine/project-fs`), printing the paths written and any note on stderr.
  */
 async function dispatchExport(argv: readonly string[], locale: Locale): Promise<number> {
@@ -969,6 +970,11 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
     strict: false,
   });
   const report = kindOnly.positionals[0];
+  if (report === 'map') {
+    if (kindOnly.values['help'] !== true) return dispatchMapExport(argv, locale);
+    console.log(messages(locale).cli.usage());
+    return 0;
+  }
   if (report === 'manual' || report === 'risk-report') {
     if (kindOnly.values['help'] !== true) return dispatchReportExport(report, argv, locale);
     console.log(messages(locale).cli.usage());
@@ -1281,6 +1287,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     if (command === 'risk') return await dispatchRiskTools(args, locale);
     if (command === 'insights') return await dispatchInsightsTools(args, locale);
     if (command === 'kpi') return await dispatchKpiTools(args, locale);
+    if (command === 'map') return await dispatchMapTools(args, locale);
     if (command === 'mcp') return await dispatchMcp(args, locale);
     if (command === 'process') return await dispatchProcess(args, locale);
     console.error(C.unknownCommand(command));

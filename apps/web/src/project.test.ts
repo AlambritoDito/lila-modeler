@@ -148,3 +148,11 @@ it('mapsToken (#793): a map created, renamed, deleted or detached changes it; a 
   expect(mapsToken(encodeAndRead(creado))).toBe(mapsToken(creado));
 });
 const encodeAndRead = (doc: ProjectDocument): ProjectDocument => readLila(encodeProject(doc));
+
+it('a damaged entry is refused with the way to rescue the other files, in both languages (#951)', () => {
+  const refused = new ProjectFormatError('LILA-ARCHIVE-DAMAGED', 'damaged', undefined, 'notes.md');
+  setLocale('en');
+  expect(() => localizado(refused)).toThrow(/"notes\.md".*unzip a copy.*in the desktop app.*"processes"/);
+  setLocale('es');
+  expect(() => localizado(refused)).toThrow(/"notes\.md".*descomprime una copia.*en la app de escritorio.*"processes"/);
+});
