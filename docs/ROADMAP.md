@@ -26,7 +26,7 @@ Evidence keys:
 - **B3:** [view identifiers](../apps/web/src/ids.ts), [results view](../apps/web/src/ResultsView.tsx) and [process document](../packages/engine/src/process-document.ts): simulation results with charts, a Word/HTML process document (#454) and a per-process RACI matrix (#99) exist; model-table and organizational Insights views do not.
 - **B4:** [scenario schema](../packages/engine/src/scenario.ts) and [resource simulation tests](../packages/engine/test/core/resources-sim.test.ts): capacity, costs and calendars belong to simulation, not an organizational directory.
 - **B5:** [store interfaces](../apps/web/src/store/ProjectStore.ts) and [browser store](../apps/web/src/store/BrowserStore.ts): local adapters that open and save the whole project document; per-object lazy loading and the remote store are planned.
-- **B6:** [Bizagi comparison](BIZAGI_PARITY.md), [MCP contract](MCP.md) and [CLI](CLI.md): simulation foundations and eighteen MCP tools that create, edit, annotate, simulate and export one process of a `.lila` (epic #527, still open), with documented limits.
+- **B6:** [Bizagi comparison](BIZAGI_PARITY.md), [MCP contract](MCP.md) and [CLI](CLI.md): simulation foundations and MCP tools that create, edit, annotate, simulate and export one process of a `.lila` (epic #527, still open), with documented limits.
 - **B7:** [ADR-029](DECISIONS.md#adr-029--the-repository-one-lila-can-hold-a-whole-organization) and [backlog](../BACKLOG.md): accepted direction, not implementation evidence.
 
 Status vocabulary: **Implemented** means the stated foundation exists in source; **Partial**
