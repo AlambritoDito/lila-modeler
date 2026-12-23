@@ -264,11 +264,11 @@ describe('the KPIs of the Properties panel (#972)', () => {
     await esperar(() => { expect(p.lineas()[0]!.textContent).toContain(K.procesoSinLeer); });
   });
 
-  it('a linked id without KPI object has no line', async () => {
-    const d = await conXml(medido, (xml) => annotateElement(xml, 'Task_Greet', { refs: { kpiRef: [KPI_MISSING, '__proto__'] } }));
+  it('a linked id without KPI object has no line; the KPI `constructor` has its own', async () => {
+    const d = await conXml(medido, (xml) => annotateElement(xml, 'Task_Greet', { refs: { kpiRef: [KPI_MISSING, '__proto__', 'constructor'] } }));
     const p = await panel(d);
     await p.elegir('Task_Greet');
     expect(p.contenedor.querySelectorAll('.fila').length).toBeGreaterThanOrEqual(2);
-    expect(p.lineas()).toHaveLength(0);
+    await esperar(() => { expect(p.lineas().map((l) => l.textContent!.includes(K.motivos['no-measurement']))).toEqual([true]); });
   });
 });
