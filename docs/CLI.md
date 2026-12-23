@@ -969,9 +969,10 @@ lila kpi import hotel.lila kpi.xlsx --dry-run
 
 ## `quality` (#1297, #1298)
 
-The [quality records](QUALITY_RECORDS.md) (audits, findings and actions, § 7.4) of a `.lila` or a
-project folder (named by itself or by its `lila-project.json`): the same answers as the MCP tools `list_quality_records` and `get_quality_record`. Both subcommands only
-read the project; records and their switch are not written by any command. They are notes of your own work and
+The [quality records](QUALITY_RECORDS.md) of a `.lila` (audits, findings and actions, § 7.4): the
+same answers as the MCP tools `list_quality_records` and `get_quality_record`. The subcommands only
+read the project; records and their switch are not written by any command. A project folder or its
+`lila-project.json` is refused. They are notes of your own work and
 do not show that a standard is met.
 
 - `lila quality list <project.lila>`: every record, pending ones first by due date, then the others by
@@ -986,7 +987,7 @@ do not show that a standard is met.
   findings, then `linked`: the findings of an audit or the actions of a finding.
 
 - `lila quality export <project.lila> --out <file.xlsx> [--force]`: every record as a workbook, the
-  records of § 7.3, which nothing imports. It takes a `.lila` only. An existing file needs `--force`,
+  records of § 7.3, which nothing imports. An existing file needs `--force`,
   and the `.lila` itself is never written over. Sheets, in this order: `summary` (`key`, `value`:
   `today`, `audits`, `findings`, `actions`, `overdue`, `unreadable`, `note`), `quality-audit`,
   `quality-finding`, `quality-action` (one row per record, in id order; each reference column is

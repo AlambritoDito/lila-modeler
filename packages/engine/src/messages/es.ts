@@ -217,10 +217,10 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                         [--xlsx salida.xlsx [--force]] [--locale en|es] y, salvo impact, [--persons])
      lila map list <proyecto.lila|carpeta> [--json] [--locale en|es]
      lila map show <proyecto.lila|carpeta> <id de mapa> [--json] [--locale en|es]
-       lila quality list <proyecto.lila|carpeta> [--type t] [--kind k] [--state s] [--overdue]
+       lila quality list <proyecto.lila> [--type t] [--kind k] [--state s] [--overdue]
                           [--process slug [--element id] [--version id]] [--object tipo/id]
                           [--audit id] [--finding id]
-       lila quality show <proyecto.lila|carpeta> <id de registro | tipo/id>
+       lila quality show <proyecto.lila> <id de registro | tipo/id>
        lila quality export <proyecto.lila> --out archivo.xlsx [--force]
                           (todos los subcomandos de lila quality aceptan también [--today YYYY-MM-DD]
                           [--json] [--persons] [--locale en|es])
@@ -281,9 +281,9 @@ Comandos:
   map        Solo lectura: list muestra los mapas de un .lila o de una carpeta de proyecto y
              show uno: sus nodos, conexiones, relaciones y avisos. export map lo dibuja como
              SVG. Ver docs/es/CLI.md.
-  quality    Solo lectura: list muestra los registros de calidad de un .lila o de una carpeta de
-             proyecto (auditorías, hallazgos y acciones), show uno y export los escribe todos en un libro
-             (solo de un .lila). El proyecto solo se lee. Son notas de tu propio trabajo. Ver docs/es/CLI.md.
+  quality    El proyecto solo se lee: list muestra los registros de calidad de un .lila
+             (auditorías, hallazgos y acciones), show uno y export los escribe todos en un libro. Son
+             notas de tu propio trabajo. No demuestran que se cumpla ninguna norma. Ver docs/es/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
 Un modelo puede ser un .bpmn o un proyecto .lila. Con un .lila, un escenario es una ruta .json o,

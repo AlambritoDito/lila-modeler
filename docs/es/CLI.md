@@ -988,11 +988,11 @@ lila kpi import hotel.lila kpi.xlsx --dry-run
 
 ## `quality` (#1297, #1298)
 
-Los [registros de calidad](QUALITY_RECORDS.md) (auditorías, hallazgos y acciones, § 7.4) de un
-`.lila` o de una carpeta de proyecto (indicada ella misma o su `lila-project.json`): las mismas
-respuestas que las herramientas MCP `list_quality_records` y
-`get_quality_record`. Los subcomandos solo leen el proyecto; ningún comando escribe los registros ni su
-interruptor. Son notas de tu propio trabajo y no demuestran que se cumpla ninguna norma.
+Los [registros de calidad](QUALITY_RECORDS.md) de un `.lila` (auditorías, hallazgos y acciones,
+§ 7.4): las mismas respuestas que las herramientas MCP `list_quality_records` y
+`get_quality_record`. Los subcomandos solo leen el proyecto; ningún comando escribe los registros ni
+su interruptor. Una carpeta de proyecto o su `lila-project.json` se
+rechazan. Son notas de tu propio trabajo y no demuestran que se cumpla ninguna norma.
 
 - `lila quality list <proyecto.lila>`: todos los registros, primero los pendientes por fecha de
   vencimiento y luego los demás por su fecha más reciente. Filtros, que se combinan:
@@ -1007,7 +1007,7 @@ interruptor. Son notas de tu propio trabajo y no demuestran que se cumpla ningun
   hallazgos, y después `linked`: los hallazgos de una auditoría o las acciones de un hallazgo.
 
 - `lila quality export <proyecto.lila> --out <archivo.xlsx> [--force]`: todos los registros como un
-  libro, el de § 7.3, que nada importa. Solo acepta un `.lila`. Un archivo que ya existe necesita
+  libro, el de § 7.3, que nada importa. Un archivo que ya existe necesita
   `--force`, y el propio `.lila` nunca se sobrescribe. Hojas, en este orden: `summary` (`key`,
   `value`: `today`, `audits`, `findings`, `actions`, `overdue`, `unreadable`, `note`),
   `quality-audit`, `quality-finding`, `quality-action` (una fila por registro, en orden de id; a cada

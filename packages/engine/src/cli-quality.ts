@@ -142,7 +142,7 @@ async function exportCommand(args: readonly string[], locale: Locale): Promise<n
   return 0;
 }
 
-const POSITIONALS = { list: '<project.lila|folder>', show: '<project.lila|folder> <record id>', export: '<project.lila>' } as const;
+const POSITIONALS = { list: '<project.lila>', show: '<project.lila> <record id>', export: '<project.lila>' } as const;
 
 function usageError(sub: keyof typeof POSITIONALS, locale: Locale): number {
   const C = messages(locale).cli;

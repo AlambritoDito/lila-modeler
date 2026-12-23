@@ -12,6 +12,7 @@ import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
+import { agentToolMessages } from '../src/messages/index.js';
 import { readWorkbook } from '../src/xlsx-read.js';
 import {
   ACTION_DONE, ACTION_OVERDUE, ACTION_VERIFIED, AUDIT_DONE, AUDIT_PLANNED, BILLING, CHECK_IN, entryOf, fileText, FINDING, FINDING_KEYS,
@@ -218,26 +219,39 @@ test('§ 7.5: the references of one answer are 50,000 at most, the rest counted'
   expect(answer.records[1000].aboutNotListed).toBe(50);
 });
 
-test('a project folder: the same rows, and its excluded files are counted, listed and refused', async () => {
-  const bad = entryOf('quality-audit', 'bad');
+test('a project folder and its lila-project.json are refused (§ 7.4)', async () => {
   const folder = join(scratch, 'folder');
-  for (const [name, bytes] of Object.entries(unzipSync(await qualityHotelLila({ ...QUALITY_FILES, [bad]: '{' })))) {
+  for (const [name, bytes] of Object.entries(unzipSync(await qualityHotelLila()))) {
     mkdirSync(dirname(join(folder, name)), { recursive: true });
     writeFileSync(join(folder, name), bytes);
   }
-  for (const given of [folder, join(folder, 'lila-project.json')]) {
-    const answer = await json('list', given, '--today', TODAY);
-    expect(ids(answer)).toEqual(ORDER);
-    expect([answer.counts.unreadable, answer.unreadable]).toEqual([1, [{ file: bad, message: expect.any(String) }]]);
+  mkdirSync(join(scratch, 'folder.lila'));
+  for (const given of [folder, join(folder, 'lila-project.json'), join(scratch, 'folder.lila')]) {
+    for (const args of [['list', given], ['show', given, FINDING], ['export', given, '--out', join(scratch, 'no.xlsx')]]) {
+      const run = await lila('quality', ...args);
+      expect([run.code, run.out, run.err]).toEqual([1, '', `lila quality: ${given.replaceAll('\\', '/')} is not a .lila file.`]);
+    }
   }
-  const shown = await lila('quality', 'show', folder, 'bad');
-  expect([shown.code, shown.err]).toEqual([1, `lila quality: E-REGISTRO: ${bad} could not be read; fix it by hand first.`]);
-  expect((await json('show', folder, FINDING)).record.id).toBe(FINDING);
+});
+
+test('the note of § 3.3 is in the help of both languages, and no text claims that a standard is met', async () => {
+  const claims = /compli|certif|\bconform|cumple|cumplimiento|conforme/i;
+  for (const locale of ['en', 'es'] as const) {
+    const T = agentToolMessages(locale);
+    const out = join(scratch, `${locale}.xlsx`);
+    const help = (await lila('quality', '--help', '--lang', locale)).out.replace(/\s+/g, ' ');
+    expect(help).toContain(T.qualityOwnNotes());
+    const said = [JSON.stringify(T.qualityLabels()), JSON.stringify(T.qualityStateLabels()), T.qualityHidden(7), T.qualityCounts(1, 1, 1, 1, 1)];
+    for (const args of [['list', file], ['show', file, FINDING], ['list', file, '--json'], ['show', file, FINDING, '--json'], ['export', file, '--out', out]]) {
+      said.push((await lila('quality', ...args, '--locale', locale)).out);
+    }
+    for (const text of said) expect(text).not.toMatch(claims);
+  }
 });
 
 test('usage: an unknown subcommand, a missing file and no paging flags', async () => {
   expect((await lila('quality', 'remove', file)).err).toContain('quality remove');
-  expect((await lila('quality', 'show', file)).err).toContain('<project.lila|folder> <record id>');
+  expect((await lila('quality', 'show', file)).err).toContain('<project.lila> <record id>');
   // Paging is the MCP tool's (§ 7.4): the CLI gives every row.
   for (const flag of ['--offset=1', '--limit=1']) {
     const run = await lila('quality', 'list', file, flag);
