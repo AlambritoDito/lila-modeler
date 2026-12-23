@@ -8,6 +8,7 @@
  * `en.ts`/`es.ts` keeps the main catalog to the problems of a model or a scenario.
  * `test/project-fs/agent-tools.test.ts` checks that both languages declare the same entries.
  */
+import { printable } from '../format.js';
 import type { AttachmentRefusal } from '../project/attachments.js';
 import type { Locale } from './types.js';
 
@@ -591,6 +592,13 @@ export interface AgentToolMessages {
   qualityOpenActions: (finding: string, state: string, actions: readonly string[]) => string;
   qualityInUse: (id: string, records: readonly string[]) => string;
   qualityLimit: (limit: number) => string;
+  // The sentences of the refusal that protects evidence (§ 5.3).
+  evidenceNothingChanged: (key: string) => string;
+  evidenceOfRecords: (count: number) => string;
+  evidenceUnreadableFiles: (files: readonly string[]) => string;
+  evidenceFileLeaves: () => string;
+  evidenceRecordsOff: () => string;
+  evidenceConfirm: () => string;
   /** The label of each state, by record type and token (§ 4.1). */
   qualityStateLabels: () => Readonly<Record<'quality-audit' | 'quality-finding' | 'quality-action', Readonly<Record<string, string>>>>;
   // The normative texts of § 3.3.
@@ -1241,6 +1249,13 @@ const en: AgentToolMessages = {
   qualityInUse: (id, records) =>
     `${id} is named by ${records.length} records: ${twentyIds(records, (k) => `and ${k} more`)}. Say that the reference may be removed.`,
   qualityLimit: (limit) => `${limit} quality records at most in a repository.`,
+  evidenceNothingChanged: (key) => `${key}: nothing was changed.`,
+  evidenceOfRecords: (count) => `It is evidence of ${count} quality records.`,
+  evidenceUnreadableFiles: (files) =>
+    `${files.length} files of quality records could not be read and may name it: ${twentyIds(files.map(printable), (k) => `and ${k} more`)}.`,
+  evidenceFileLeaves: () => 'Its file will leave the project unless another document uses it.',
+  evidenceRecordsOff: () => 'Quality records are hidden; they are turned on in the view "Quality records" of the app.',
+  evidenceConfirm: () => 'To go on, pass dropEvidence (CLI: --drop-evidence).',
   qualityStateLabels: () => ({
     'quality-audit': { planned: 'Planned', done: 'Done', cancelled: 'Cancelled' },
     'quality-finding': { open: 'Open', closed: 'Closed', dismissed: 'Dismissed (it was not a finding)' },
@@ -1888,6 +1903,13 @@ const es: AgentToolMessages = {
   qualityInUse: (id, records) =>
     `${id} está nombrado en ${records.length} registros: ${twentyIds(records, (k) => `y ${k} más`)}. Indica que se puede quitar la referencia.`,
   qualityLimit: (limit) => `${limit} registros de calidad como máximo en un repositorio.`,
+  evidenceNothingChanged: (key) => `${key}: no se cambió nada.`,
+  evidenceOfRecords: (count) => `Es evidencia de ${count} registros de calidad.`,
+  evidenceUnreadableFiles: (files) =>
+    `${files.length} archivos de registros de calidad no se pudieron leer y podrían nombrarlo: ${twentyIds(files.map(printable), (k) => `y ${k} más`)}.`,
+  evidenceFileLeaves: () => 'Su archivo saldrá del proyecto salvo que lo use otro documento.',
+  evidenceRecordsOff: () => 'Los registros de calidad están ocultos; se encienden en la vista «Registros de calidad» de la app.',
+  evidenceConfirm: () => 'Para seguir, pasa dropEvidence (CLI: --drop-evidence).',
   qualityStateLabels: () => ({
     'quality-audit': { planned: 'Planeada', done: 'Hecha', cancelled: 'Cancelada' },
     'quality-finding': { open: 'Abierto', closed: 'Cerrado', dismissed: 'Descartado (no era un hallazgo)' },

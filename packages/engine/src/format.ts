@@ -205,3 +205,9 @@ export function xmlSafe(text: string): string {
 export function escapeMarkup(text: string): string {
   return xmlSafe(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
+
+/** A name that came from a file, as a terminal can take it: controls escaped, cut at 100. */
+export function printable(text: string): string {
+  const cut = text.length > 100 ? `${text.slice(0, 100)}…` : text;
+  return cut.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+}

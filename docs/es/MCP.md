@@ -207,7 +207,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   [El catálogo](#el-catálogo)).
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   (#772) — fija o quita la evaluación de un riesgo. Devuelve lo mismo que `create_catalog_object`.
-- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
+- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dropEvidence?, dryRun?, locale? })`**
   (#672) — borra un objeto; uno en uso, solo con `replaceWith` o `removeReferences`, y un `kpi` con
   mediciones, solo con `deleteMeasurements`, y entonces `deletedMeasurements` dice cuántas. Devuelve lo
   mismo que `create_catalog_object`, más `maps`, los ids de los mapas reescritos, solo cuando los hay,
@@ -541,6 +541,10 @@ los objetos:
   que muestren el otro objeto (un nombre escrito en un nodo se queda), en la misma escritura; `maps`
   lista los mapas reescritos. Un mapa que pasaría de 2 MiB rechaza el borrado entero. Los mapas que
   esta versión no pudo leer no mantienen nada en uso y no se tocan.
+  Un documento que es evidencia de un registro de calidad ([registros de calidad](QUALITY_RECORDS.md)
+  § 5.3), o uno con archivo adjunto mientras haya un archivo de registro que no se pudo leer, se
+  rechaza después de esas comprobaciones, también en un simulacro y con los registros apagados, salvo
+  con `dropEvidence: true`. Ningún registro cambia.
 - **Archivos adjuntos** ([adjuntos](ATTACHMENTS.md)). Ninguna tool recibe una ruta para adjuntar un
   archivo ni devuelve sus bytes: adjuntar, quitar y extraer son [órdenes de la
   CLI](CLI.md#archivos-adjuntos-936). Un create o update con un miembro `attachment`, sea cual sea su
@@ -1392,7 +1396,7 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `get_map` | `lila map show` | `section` y `offset` paginan, que la CLI no necesita. |
 | `export_map` | `lila export map` | `saveTo` es `--out`, `overwrite` es `--force`. |
 | ninguna | `lila catalog attach`, `detach`, `extract`, `attachments` | Archivos adjuntos: el servidor MCP no recibe rutas para adjuntar ni devuelve bytes. |
-| `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. `deleteMeasurements` es `--delete-measurements`. |
+| `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. `deleteMeasurements` es `--delete-measurements`, `dropEvidence` es `--drop-evidence`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | La CLI las lista todas; `limit` es solo de MCP. |
 | `record_kpi_measurements` | `lila kpi measure` | Una fila por llamada; `process`, `replace`, `dryRun` son `--process`, `--replace`, `--dry-run`. |

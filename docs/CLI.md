@@ -630,6 +630,11 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   object (a name typed on a node stays), in the same write; one line per map, `map <id>: N nodes
   became placeholders` or `map <id>: N nodes now show <type>/<id>`, and `maps` in `--json`, only when
   there are any.
+- A document that is **evidence of a quality record** ([quality records](QUALITY_RECORDS.md) § 5.3)
+  is not lost in silence: `catalog delete`, `detach`, and `attach` of other bytes over its file are
+  refused with `document/<id>: nothing was changed.` and why, unless `--drop-evidence`, also with
+  `--dry-run` and with the records turned off. While a record file could not be read, the same holds
+  for every document with a file. No record changes.
 - `lila catalog usages <project.lila> [<id>]` is "where used" (`find_usages`): the uses of that
   object, each `slug element relation` or `object field`, or, when no object has that id, the
   references to it that do not resolve. Without `<id>`: the uses of every object, every unresolved

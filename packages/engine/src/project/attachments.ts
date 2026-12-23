@@ -9,7 +9,7 @@
  * (§ 3, #762), and nothing costs more than the size of the container (65,534 entries, 2 GiB).
  */
 import { canonicalCatalogObject, catalogObjectPath, compareCatalogObjects, isEditableCatalogObject, isKnownCatalogType, type CatalogObject } from './catalog.js';
-import { CatalogError, changeOf, getCatalogObject, type CatalogOperationResult } from './catalog-ops.js';
+import { assertNotEvidence, CatalogError, changeOf, getCatalogObject, type CatalogOperationResult } from './catalog-ops.js';
 import { isPlainObject } from './document.js';
 import type { LilaPreserved } from './lila.js';
 import type { ProjectDocument, ProjectProblem } from './types.js';
@@ -600,11 +600,19 @@ function withField(document: ProjectDocument, current: CatalogObject, attachment
  * are those in the container or staged. `entry.isNew` says that none has that name; when `false`
  * there may still be something to write, over a damaged entry (§ 6.1, step 4). The revision goes up
  * even when the same file is attached again, so that the save which repairs it is not skipped.
+ * Other bytes over the file of a document that is evidence need `dropEvidence` (`assertNotEvidence`).
  */
 export function attachFile(
   document: ProjectDocument,
   entries: Iterable<AttachmentEntry>,
-  request: { readonly id: string; readonly baseRevision: number; readonly name: string; readonly size: number; readonly sha256: string },
+  request: {
+    readonly id: string;
+    readonly baseRevision: number;
+    readonly name: string;
+    readonly size: number;
+    readonly sha256: string;
+    readonly dropEvidence?: boolean | undefined;
+  },
 ): CatalogOperationResult & { readonly entry: { readonly file: string; readonly isNew: boolean } } {
   const current = targetDocument(document, request.id, request.baseRevision);
   const name = attachmentName(request.name);
@@ -624,13 +632,20 @@ export function attachFile(
     const { repositoryBytes } = limitsOf(document);
     if (total > repositoryBytes) throw new AttachmentError({ reason: 'repository-full', limit: repositoryBytes });
   }
+  // The same bytes again replace nothing (RM-10 § 5.3).
+  const had = current['attachment'];
+  if (had !== undefined && namedBy(had).sha256 !== sha256) assertNotEvidence(document, current, request.dropEvidence);
   return { ...withField(document, current, ref), entry: { file, isNew } };
 }
 
-/** Removes the field of the document `id`, whatever it holds (§ 6.2). The entry stays until a save. */
-export function detachFile(document: ProjectDocument, request: { readonly id: string; readonly baseRevision: number }): CatalogOperationResult {
+/** Removes the field of the document `id`, whatever it holds (§ 6.2). The entry stays until a save. Evidence needs `dropEvidence`. */
+export function detachFile(
+  document: ProjectDocument,
+  request: { readonly id: string; readonly baseRevision: number; readonly dropEvidence?: boolean | undefined },
+): CatalogOperationResult {
   const current = targetDocument(document, request.id, request.baseRevision);
   if (!Object.hasOwn(current, 'attachment') || current['attachment'] === undefined) throw new AttachmentError({ reason: 'no-attachment' });
+  assertNotEvidence(document, current, request.dropEvidence);
   return withField(document, current);
 }
 

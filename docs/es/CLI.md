@@ -650,6 +650,11 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   otro objeto (un nombre escrito en un nodo se queda), en la misma escritura; una línea por mapa,
   `mapa <id>: N nodos pasaron a ser marcadores` o `mapa <id>: N nodos muestran ahora <tipo>/<id>`, y
   `maps` en `--json`, solo cuando los hay.
+- Un documento que es **evidencia de un registro de calidad** ([registros de calidad](QUALITY_RECORDS.md) § 5.3)
+  no se pierde en silencio: `catalog delete`, `detach` y `attach` de otros bytes sobre su archivo se
+  rechazan con `document/<id>: no se cambió nada.` y el motivo, salvo con `--drop-evidence`, también
+  con `--dry-run` y con los registros apagados. Mientras haya un archivo de registro que no se pudo
+  leer, lo mismo vale para todo documento con archivo. Ningún registro cambia.
 - `lila catalog usages <proyecto.lila> [<id>]` es «dónde se usa» (`find_usages`): los usos de ese
   objeto, cada uno `slug elemento relación` u `objeto campo`, o, si ningún objeto tiene ese id, las
   referencias a él que no se resuelven. Sin `<id>`: los usos de cada objeto, cada referencia sin
