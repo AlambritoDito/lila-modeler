@@ -3,8 +3,9 @@
  * writer that takes its stale lock over removes its temporary, so it fails instead of replacing the
  * newer save. In-process with a wrapped `node:fs/promises`, and with real stopped processes.
  */
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +13,8 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { messages } from '../../src/messages/index.js';
 import type { ProjectDocument } from '../../src/project/index.js';
-import { readLilaFile, writeLilaFile } from '../../src/project-fs/index.js';
+import { lilaWriteError } from '../../src/project-fs/input.js';
+import { copyLilaProject, readLilaFile, withLilaLock, writeLilaFile, type ProjectIOError } from '../../src/project-fs/index.js';
 
 type Hook = (path: string) => Promise<void>;
 const none: Hook = async () => {};
@@ -20,11 +22,37 @@ let beforeRename: Hook = none;
 let afterList: Hook = none;
 let beforeUnlink: Hook = none;
 let afterUnlink: Hook = none;
+let beforeRead: Hook = none;
+/** Before a lock is written over, by its path (`writeFile`) or through a handle (`open` `r+`). */
+let beforeLockWrite: Hook = none;
+let onOpen: (path: string, flags: unknown) => Promise<void> = none;
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   const list = fs.readdir as (...args: unknown[]) => Promise<unknown>;
+  const read = fs.readFile as (...args: unknown[]) => Promise<unknown>;
+  const write = fs.writeFile as (...args: unknown[]) => Promise<void>;
   return {
     ...fs,
+    readFile: async (...args: unknown[]) => {
+      await beforeRead(String(args[0]));
+      return read(...args);
+    },
+    writeFile: async (...args: unknown[]) => {
+      if (String(args[0]).endsWith('.lock')) await beforeLockWrite(String(args[0]));
+      return write(...args);
+    },
+    open: async (path: string, flags?: string) => {
+      await onOpen(String(path), flags);
+      const handle = await fs.open(path, flags);
+      if (flags === 'r+') {
+        const through = handle.writeFile.bind(handle);
+        handle.writeFile = async (data) => {
+          await beforeLockWrite(String(path));
+          await through(data);
+        };
+      }
+      return handle;
+    },
     rename: async (from: string, to: string) => {
       await beforeRename(String(from));
       return fs.rename(from, to);
@@ -47,7 +75,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'lila-1340-'));
 });
 afterEach(async () => {
-  beforeRename = afterList = beforeUnlink = afterUnlink = none;
+  beforeRename = afterList = beforeUnlink = afterUnlink = beforeRead = beforeLockWrite = onOpen = none;
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -140,6 +168,8 @@ describe('taking over a stale lock of a .lila (#1340)', () => {
       'a?.lila.tmp-2026-12',
       'a?.lila.tmp-1-0',
       `a?.lila.prev-${UUID}`,
+      `a?.lila.tmp-old${UUID}`,
+      `a?.lila.lock.stale-note`,
     ];
     for (const name of kept) await writeFile(join(dir, name), name);
     const folder = `a?.lila.tmp-${UUID.replace('0', '1')}`;
@@ -213,7 +243,8 @@ describe('taking over a stale lock of a .lila (#1340)', () => {
       beforeUnlink = async (path) => {
         if (path.includes('.tmp-')) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
       };
-      await expect(save(file, 'B')).rejects.toMatchObject({ code: 'EPERM' });
+      const temporary = (await readdir(dir)).find((entry) => entry.includes('.tmp-'))!;
+      await expect(save(file, 'B')).rejects.toMatchObject({ code: 'E-DESTINO-INVALIDO', path: join(dir, temporary), reason: 'EPERM' });
       beforeUnlink = none;
       expect(await nameIn(file)).toBe('first');
       // The lock stays, so it goes stale again and is taken over like any other.
@@ -226,37 +257,260 @@ describe('taking over a stale lock of a .lila (#1340)', () => {
   });
 });
 
-/** Saves in a process of its own, built engine. With `stop`, it stops itself at the named call. */
+/** Another writer takes the stale lock over, as it does: the old file removed and its own made. */
+const takeOver = async (file: string): Promise<void> => {
+  await rm(`${file}.lock`);
+  await writeFile(`${file}.lock`, 'live holder');
+  await writeFile(`${file}.tmp-${UUID}`, 'theirs');
+};
+/** `takeOver` ran and the writer that lost the lock touched nothing of it. */
+async function expectUntouched(file: string, result: Promise<unknown>): Promise<void> {
+  await expect(result).rejects.toMatchObject({ code: 'E-ARCHIVO-OCUPADO' });
+  expect(await readFile(`${file}.lock`, 'utf8')).toBe('live holder');
+  expect(await readFile(`${file}.tmp-${UUID}`, 'utf8')).toBe('theirs');
+}
+
+describe('a writer suspended while it takes a lock over (#1340)', () => {
+  const OLD = UUID.replace('0', '9');
+
+  it('at the removal of a temporary: the newer holder keeps its lock and temporary', async () => {
+    const file = join(dir, 'a.lila');
+    await writeFile(`${file}.tmp-${OLD}`, 'left by a crash');
+    await staleLock(file);
+    beforeUnlink = async (path) => {
+      if (path !== `${file}.tmp-${OLD}`) return;
+      beforeUnlink = none;
+      await takeOver(file);
+    };
+    await expectUntouched(file, save(file, 'A'));
+  }, 10_000);
+
+  it('right after it wrote its token: it does not take the newer one for its own', async () => {
+    const file = join(dir, 'a.lila');
+    await staleLock(file);
+    beforeRead = async (path) => {
+      if (path !== `${file}.lock` || readFileSync(path, 'utf8') === 'gone') return;
+      beforeRead = none;
+      await takeOver(file);
+    };
+    await expectUntouched(file, save(file, 'A'));
+  }, 10_000);
+
+  it('right before it writes its token: the write does not reach the newer lock', async () => {
+    const file = join(dir, 'a.lila');
+    await staleLock(file);
+    beforeLockWrite = async () => {
+      beforeLockWrite = none;
+      await takeOver(file);
+    };
+    await expectUntouched(file, save(file, 'A'));
+  }, 10_000);
+
+  it('right before it opens the lock: the newer one is not written over', async () => {
+    const file = join(dir, 'a.lila');
+    await staleLock(file);
+    onOpen = async (_path, flags) => {
+      if (flags !== 'r+') return;
+      onOpen = none;
+      await takeOver(file);
+    };
+    await expectUntouched(file, save(file, 'A'));
+  }, 10_000);
+
+  it('still takes over a lock it may not write, as another user\'s', async () => {
+    const file = join(dir, 'a.lila');
+    await writeFile(`${file}.tmp-${OLD}`, 'left by a crash');
+    await staleLock(file);
+    onOpen = async (_path, flags) => {
+      if (flags === 'r+') throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+    };
+    // Its own claim is kept until the old lock is gone.
+    let claims: string[] | undefined;
+    beforeUnlink = async (path) => {
+      if (path === `${file}.lock`) claims ??= (await readdir(dir)).filter((name) => name.includes('.stale-'));
+    };
+    await save(file, 'B');
+    expect(claims).toHaveLength(1);
+    expect(await readdir(dir)).toEqual(['a.lila']);
+  });
+
+  it('goes on when a temporary is gone by the time it removes it', async () => {
+    const file = join(dir, 'a.lila');
+    await writeFile(`${file}.tmp-${OLD}`, 'left by a crash');
+    await staleLock(file);
+    beforeUnlink = async (path) => {
+      if (!path.includes('.tmp-')) return;
+      beforeUnlink = none;
+      await rm(path);
+    };
+    await save(file, 'B');
+    expect(await readdir(dir)).toEqual(['a.lila']);
+  });
+
+  it('removes the claim files a crashed takeover left, of this file only', async () => {
+    const file = join(dir, 'a.lila');
+    const dead = `a.lila.lock.stale-${'0'.repeat(16)}`;
+    for (const name of [`${dead}-0`, `${dead}-1`, `b.lila.lock.stale-${'0'.repeat(16)}-0`]) await writeFile(join(dir, name), '');
+    await staleLock(file);
+    await save(file, 'B');
+    expect((await readdir(dir)).sort()).toEqual(['a.lila', `b.lila.lock.stale-${'0'.repeat(16)}-0`]);
+  });
+});
+
+describe('what is said (#1340)', () => {
+  const fail = (code: string) => async (): Promise<never> => {
+    throw Object.assign(new Error(code), { code });
+  };
+
+  it.each(['ENOSPC', 'EACCES'])('keeps the %s of a rename: not every failure is a busy file', async (code) => {
+    const file = join(dir, 'a.lila');
+    beforeRename = fail(code);
+    await expect(save(file, 'A')).rejects.toMatchObject({ code });
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it('is busy when the rename of a lost lock fails in another way, as on Windows', async () => {
+    const file = join(dir, 'a.lila');
+    beforeRename = async () => {
+      await writeFile(`${file}.lock`, 'somebody else');
+      await fail('EPERM')();
+    };
+    await expect(save(file, 'A')).rejects.toMatchObject({ code: 'E-ARCHIVO-OCUPADO' });
+  });
+
+  it('keeps the ENOENT of a folder that is gone', async () => {
+    const file = join(dir, 'sub', 'a.lila');
+    await mkdir(join(dir, 'sub'));
+    beforeRename = async () => rm(join(dir, 'sub'), { recursive: true });
+    await expect(save(file, 'A')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it.each(['en', 'es'] as const)('names what is in the way of a takeover, in %s', async (locale) => {
+    const file = join(dir, 'a.lila');
+    const temporary = `${file}.tmp-${UUID}`;
+    await writeFile(temporary, 'left');
+    await staleLock(file);
+    beforeUnlink = async (path) => {
+      if (path === temporary) await fail('EBUSY')();
+    };
+    const error = await save(file, 'B').then(
+      () => null,
+      (thrown: unknown) => thrown as ProjectIOError,
+    );
+    expect(lilaWriteError(error!, file, locale).message).toBe(messages(locale).cli.lilaLeftover(file, temporary, 'file', 'EBUSY'));
+    expect(error!.message).toContain(temporary);
+  });
+
+  it('names the folder that cannot be listed', async () => {
+    const file = join(dir, 'a.lila');
+    await staleLock(file);
+    afterList = fail('EACCES');
+    await expect(save(file, 'B')).rejects.toMatchObject({ code: 'E-DESTINO-INVALIDO', kind: 'folder', path: dir });
+    afterList = none;
+    expect((await readdir(dir)).filter((name) => name.endsWith('.lila'))).toEqual([]);
+  });
+
+  it('keeps the ENOENT of a folder deleted during a takeover', async () => {
+    const file = join(dir, 'sub', 'a.lila');
+    await mkdir(join(dir, 'sub'));
+    await staleLock(file);
+    onOpen = async (_path, flags) => {
+      if (flags === 'r+') await rm(join(dir, 'sub'), { recursive: true });
+    };
+    await expect(save(file, 'B')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('leaves the takeover of a folder lock as it was: nothing listed', async () => {
+    const manifest = join(dir, 'lila-project.json');
+    await staleLock(manifest);
+    afterList = fail('EACCES');
+    await withLilaLock(manifest, async () => {});
+  });
+
+  it('says it for a copy too', async () => {
+    const source = join(dir, 'source.lila');
+    await save(source, 'source');
+    const file = join(dir, 'a.lila');
+    await staleLock(file);
+    afterList = fail('EACCES');
+    await expect(copyLilaProject({ file: source, out: file })).rejects.toThrow(messages('en').cli.lilaLeftover(file, dir, 'folder', 'EACCES'));
+  });
+});
+
+/** Saves in a process of its own, built engine. With `stop`, it stops itself once at that call. */
 const WRITER = `
 import fs from 'node:fs';
 import promises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 const [dist, how, file, source, stop] = process.argv.slice(2);
 if (stop) {
-  const on = stop.endsWith('Sync') ? fs : promises;
-  const real = on[stop];
-  on[stop] = (from, to) => {
-    if (String(from).includes('.tmp-')) {
+  const call = stop === 'readback' ? 'readFile' : stop;
+  const on = call.endsWith('Sync') ? fs : promises;
+  const real = on[call];
+  let stopped = false;
+  on[call] = (from, ...rest) => {
+    const here = stop === 'readback'
+      ? String(from).endsWith('.lock') && fs.readFileSync(from, 'utf8') !== 'gone'
+      : String(from).includes('.tmp-');
+    if (here && !stopped) {
+      stopped = true;
       fs.writeSync(1, 'STOPPED\\n');
       process.kill(process.pid, 'SIGSTOP');
     }
-    return real(from, to);
+    return real(from, ...rest);
   };
   syncBuiltinESMExports();
 }
 const engine = await import(dist);
 const document = ${JSON.stringify(doc('A'))};
+document.name = how === 'copy' ? 'A' : how;
 try {
   if (how === 'copy') await engine.copyLilaProject({ file: source, out: file, overwrite: stop !== 'linkSync' });
   else await engine.writeLilaFile(file, document, { overwrite: true });
   console.log('SAVED');
 } catch (error) {
-  console.log('REFUSED ' + error.message);
+  console.log('REFUSED ' + (error.code ?? '') + ' ' + error.message);
 }
 `;
 
 describe.skipIf(process.platform === 'win32')('a stopped process (#1340)', () => {
   const dist = pathToFileURL(join(import.meta.dirname, '../../dist/project-fs/index.js')).href;
+  const running: ChildProcess[] = [];
+  afterEach(() => {
+    for (const child of running.splice(0)) child.kill('SIGKILL');
+  });
+
+  /** A writer of its own, already stopped at `stop`; `resume` returns everything it said. */
+  async function stoppedAt(how: string, file: string, source: string, stop: string): Promise<{ resume: () => Promise<string> }> {
+    const script = join(dir, 'writer.mjs');
+    await writeFile(script, WRITER);
+    const child = spawn(process.execPath, [script, dist, how, file, source, stop]);
+    running.push(child);
+    let said = '';
+    child.stdout.on('data', (chunk) => (said += String(chunk)));
+    child.stderr.on('data', (chunk) => (said += String(chunk)));
+    const closed = once(child, 'close');
+    while (!said.includes('STOPPED')) {
+      await Promise.race([once(child.stdout, 'data'), closed]);
+      if (child.exitCode !== null) throw new Error(said);
+    }
+    return {
+      resume: async () => {
+        child.kill('SIGCONT');
+        await closed;
+        return said;
+      },
+    };
+  }
+
+  /** A source to copy from and an empty folder for the file written. */
+  async function places(): Promise<{ source: string; out: string; file: string }> {
+    const source = join(dir, 'source.lila');
+    await save(source, 'source');
+    const out = join(dir, 'out');
+    await mkdir(out);
+    return { source, out, file: join(out, 'a.lila') };
+  }
 
   it.each([
     ['a save', 'save', 'rename', true],
@@ -264,34 +518,44 @@ describe.skipIf(process.platform === 'win32')('a stopped process (#1340)', () =>
     ['a copy to a new file', 'copy', 'linkSync', false],
     ['a copy that has no temporary yet', 'copy', 'openSync', true],
   ])('%s resumes after a newer save and does not replace it', async (_name, how, stop, existing) => {
-    const script = join(dir, 'writer.mjs');
-    await writeFile(script, WRITER);
-    const out = join(dir, 'out');
-    await mkdir(out);
-    const file = join(out, 'a.lila');
-    const source = join(dir, 'source.lila');
-    await save(source, 'source');
+    const { source, out, file } = await places();
     if (existing) await save(file, 'first');
-    const writer = spawn(process.execPath, [script, dist, how, file, source, stop]);
-    let said = '';
-    writer.stdout.on('data', (chunk) => (said += String(chunk)));
-    writer.stderr.on('data', (chunk) => (said += String(chunk)));
-    const closed = once(writer, 'close');
-    try {
-      while (!said.includes('STOPPED')) {
-        await Promise.race([once(writer.stdout, 'data'), closed]);
-        if (writer.exitCode !== null) throw new Error(said);
-      }
-      await age(file);
-      await save(file, 'B');
-      writer.kill('SIGCONT');
-      await closed;
-    } finally {
-      writer.kill('SIGKILL');
-    }
+    const writer = await stoppedAt(how, file, source, stop);
+    await age(file);
+    await save(file, 'B');
+    const said = await writer.resume();
     // Told as a busy file, never as a raw `ENOENT`.
     expect(said).toContain(how === 'copy' ? messages('en').cli.lilaBusy(file) : 'no se guardó nada');
     expect(await nameIn(file)).toBe('B');
+    expect(await readdir(out)).toEqual(['a.lila']);
+  }, 30_000);
+
+  it.each(['unlink', 'readback'])('a takeover stopped at %s resumes while a newer one saves: one of them saves', async (stop) => {
+    const { source, out, file } = await places();
+    await save(file, 'first');
+    await writeFile(`${file}.tmp-${UUID}`, 'left by a crash');
+    await staleLock(file);
+    const first = await stoppedAt('A', file, source, stop);
+    await age(file);
+    const second = await stoppedAt('B', file, source, 'rename');
+    expect(await first.resume()).toContain('REFUSED E-ARCHIVO-OCUPADO');
+    expect(await second.resume()).toContain('SAVED');
+    expect(await nameIn(file)).toBe('B');
+    expect(await readdir(out)).toEqual(['a.lila']);
+  }, 30_000);
+
+  it('a copy whose folder is deleted while it is stopped does not call it busy', async () => {
+    const { source, out, file } = await places();
+    const writer = await stoppedAt('copy', file, source, 'renameSync');
+    await rm(out, { recursive: true });
+    expect(await writer.resume()).toContain('ENOENT');
+  }, 30_000);
+
+  it('a copy that finds its destination taken at the last moment leaves no temporary', async () => {
+    const { source, out, file } = await places();
+    const writer = await stoppedAt('copy', file, source, 'linkSync');
+    await writeFile(file, 'made by another program');
+    expect(await writer.resume()).toContain('already exists');
     expect(await readdir(out)).toEqual(['a.lila']);
   }, 30_000);
 });

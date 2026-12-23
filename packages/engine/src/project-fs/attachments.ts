@@ -33,11 +33,11 @@ import {
 import type { AttachmentIndex, Evidence, LilaPreserved, ProjectDocument } from '../project/index.js';
 import { guarded, writeOperation, type LilaCatalogTarget, type LilaCatalogWrite } from './catalog.js';
 import { assertExportTarget, stageExportFile, writeExportFile } from './exports.js';
-import { openLilaProject, writeLilaProject } from './input.js';
+import { lilaWriteError, openLilaProject, writeLilaProject } from './input.js';
 import { errorCode } from './lock.js';
 import { asProjectIOError, assertWritable, attachmentIndexOf, NewerLilaError, planLilaWrite, readLilaBytes, withLilaLock } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
-import { ProjectIOError, writeReport } from './projectIO.js';
+import { LeftoverError, ProjectIOError, writeReport } from './projectIO.js';
 
 export interface LilaAttachmentSummary {
   /** The entries of § 2.2 the file holds, unreferenced ones included. */
@@ -304,6 +304,7 @@ export async function copyLilaProject(request: {
     if (error instanceof NewerLilaError) throw new Error(`${error.code}: ${C.lilaNewerVersion(target, error.version)}`);
     if (error instanceof ProjectIOError && error.code === 'E-ARCHIVO-OCUPADO') throw new Error(C.lilaBusy(target));
     if (error instanceof ProjectIOError && error.code === 'E-SOLO-LECTURA') throw new Error(C.lilaReadOnly(target));
+    if (error instanceof LeftoverError) throw lilaWriteError(error, target, locale);
     throw error;
   }
   const answer = { file: target, attachmentsNotIncluded: report.attachmentsNotIncluded, attachmentsDamaged: report.attachmentsDamaged };

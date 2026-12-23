@@ -592,8 +592,9 @@ Antes de borrar un bloqueo así de un `.lila`, quien escribe borra los temporale
 (`<archivo>.lila.tmp-<id aleatorio>`, y ningún otro). Así, un programa que estuvo suspendido más de
 10 segundos (un equipo que se duerme) no puede reemplazar un guardado más nuevo al despertar: su
 guardado se rechaza con `E-ARCHIVO-OCUPADO`. Si no se pueden borrar (o no se puede listar la carpeta),
-no se escribe nada y el bloqueo se queda: los guardados se rechazan hasta que vuelva a cumplir 10
-segundos, y entonces se intenta borrarlos otra vez. Un temporal borrado así es de un guardado que
+no se escribe nada y la respuesta es `E-DESTINO-INVALIDO`, que nombra el archivo o la carpeta que lo
+impide. El bloqueo se queda: los guardados se rechazan hasta que vuelva a cumplir 10 segundos, y
+entonces se intenta borrarlos otra vez. Un temporal borrado así es de un guardado que
 nunca terminó: el `.lila` conserva el último que sí.
 
 Guardar un `.lila` que es un enlace simbólico escribe el archivo al que apunta, así que el enlace
