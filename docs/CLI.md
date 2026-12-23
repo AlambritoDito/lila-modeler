@@ -806,6 +806,20 @@ npx lila catalog attachments hotel.lila --verify
   copied as found and printed. `--json` prints `{ file, attachmentsNotIncluded, attachmentsDamaged }`
   (entry names): the files a document names that the copy does not hold, and those that are not what
   their document says.
+- `--without-records` leaves out the [quality records](QUALITY_RECORDS.md) (§ 8.2) and their switch:
+  every entry under `records/quality-audit/`, `records/quality-finding/` and `records/quality-action/`
+  at any depth, and `records/quality.json`, in any letter case, so the copy has them turned off.
+  Measurements, versions, maps, the catalog, runs and attached files stay. A document that a record
+  names as evidence stays too, unless `--without-evidence` (only with `--without-records`): it leaves
+  out the documents that are only evidence, with the files no other document refers to. A document is
+  only evidence when no process, catalog object, map or saved version holds its id, whatever the
+  member or the element; when one of those, or a file in their places, could not be read, none is
+  left out.
+- With `--without-records` the answer also has `recordsLeftOut` (a count of entries) and, each only
+  when not empty or 0, `evidenceLeftOut` (a count of documents), `evidenceOnly` (ids, left out or
+  not), `evidenceKept` (`[{ id, reason }]`, `used` or `unknown`), `recordsUnreadable` (record files
+  whose evidence is therefore not listed) and `unreferencedAttachments` (how many attached files in
+  the copy no document refers to). No name or text of a record is given.
 - `lila project limits <project.lila>` prints the limits in effect, in bytes: `attachmentBytes` (one
   file, 20 MiB unless set) and `repositoryBytes` (all files, 200 MiB). `--attachment-bytes n` and
   `--repository-bytes n` write them into the manifest; each is a whole number from 1 to 1073741824

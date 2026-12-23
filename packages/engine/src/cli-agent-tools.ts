@@ -17,6 +17,7 @@ import { parseArgs } from 'node:util';
 import { type Annotations, type AttributeDefinition, type ObjectList, type Party, type PartyList, type Responsibility } from './bpmn/index.js';
 import { readJsonFile } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
+import { printable } from './format.js';
 import { elementTableCsv, elementTableWorkbook, MAX_LIMIT } from './project/index.js';
 import {
   annotateLilaElement,
@@ -753,15 +754,27 @@ async function projectCopyCommand(argv: readonly string[], locale: Locale): Prom
   const C = messages(locale).cli;
   const { values, positionals } = parseArgs({
     args: [...argv],
-    options: { out: { type: 'string' }, 'without-attachments': { type: 'boolean' }, force: { type: 'boolean' }, json: { type: 'boolean' } },
+    options: {
+      out: { type: 'string' },
+      'without-attachments': { type: 'boolean' },
+      'without-records': { type: 'boolean' },
+      'without-evidence': { type: 'boolean' },
+      force: { type: 'boolean' },
+      json: { type: 'boolean' },
+    },
     allowPositionals: true,
   });
   if (positionals.length !== 1) return usageError('project copy', C.expectedPositionals('<project.lila>'), locale);
   if (values.out === undefined) return usageError('project copy', C.processMissingOption('--out <file.lila>'), locale);
+  const withoutRecords = values['without-records'] === true;
+  const withoutEvidence = values['without-evidence'] === true;
+  if (withoutEvidence && !withoutRecords) return usageError('project copy', T.evidenceNeedsNoRecords(), locale);
   const result = await copyLilaProject({
     file: positionals[0]!,
     out: values.out,
     withoutAttachments: values['without-attachments'] === true,
+    withoutRecords,
+    withoutEvidence,
     overwrite: values.force === true,
     locale,
   });
@@ -772,6 +785,13 @@ async function projectCopyCommand(argv: readonly string[], locale: Locale): Prom
   console.log(T.projectCopied(result.file));
   for (const entry of result.attachmentsNotIncluded) console.log(T.projectCopyNotIncluded(entry));
   for (const entry of result.attachmentsDamaged) console.log(T.projectCopyDamaged(entry));
+  const { recordsLeftOut, evidenceLeftOut, evidenceOnly, evidenceKept, recordsUnreadable, unreferencedAttachments } = result;
+  if (recordsLeftOut !== undefined) console.log(T.projectCopyRecordsLeftOut(recordsLeftOut));
+  if (evidenceLeftOut !== undefined) console.log(T.projectCopyEvidenceLeftOut(evidenceLeftOut));
+  if (evidenceOnly !== undefined) console.log(T.projectCopyEvidenceOnly(evidenceOnly.join(', ')));
+  for (const { id, reason } of evidenceKept ?? []) console.log(T.projectCopyEvidenceKept(id, reason));
+  if (recordsUnreadable !== undefined) console.log(T.projectCopyRecordsUnread(recordsUnreadable.map(printable).join(', ')));
+  if (unreferencedAttachments !== undefined) console.log(T.projectCopyUnreferenced(unreferencedAttachments));
   return 0;
 }
 

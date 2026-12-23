@@ -178,7 +178,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila project show <proyecto.lila> [--json]
      lila project create <ruta.lila> --name nombre --bpmn <archivo.bpmn>
                          [--scenario nombre=archivo.json ...] [--force] [--allow-unsimulatable] [--json]
-     lila project copy <proyecto.lila> --out copia.lila [--without-attachments] [--force] [--json]
+     lila project copy <proyecto.lila> --out copia.lila [--without-attachments]
+                       [--without-records [--without-evidence]] [--force] [--json]
      lila project limits <proyecto.lila> [--attachment-bytes n] [--repository-bytes n] [--dry-run]
                          [--json]
      lila catalog list <proyecto.lila> [--type tipo] [--json]
@@ -434,6 +435,9 @@ Opciones de project create:
 Opciones de project copy:
   --out copia.lila  La copia. Lleva cada entrada tal cual, sin mezclarse con un archivo existente.
   --without-attachments  Deja fuera todos los archivos adjuntos; los documentos conservan sus campos.
+  --without-records  Deja fuera los registros de calidad y su interruptor.
+  --without-evidence  Con --without-records, deja fuera los documentos que son solo evidencia, con
+                    los archivos a los que ningún otro documento se refiere.
   --force           Reemplaza un archivo que ya existe (nunca el propio proyecto).
 
 Opciones de project limits:

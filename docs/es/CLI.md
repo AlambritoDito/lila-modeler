@@ -834,6 +834,22 @@ npx lila catalog attachments hotel.lila --verify
   copia tal cual y se imprime. `--json` imprime `{ file, attachmentsNotIncluded, attachmentsDamaged }`
   (nombres de entrada): los archivos que un documento nombra y la copia no tiene, y los que no son lo
   que dice su documento.
+- `--without-records` deja fuera los [registros de calidad](../QUALITY_RECORDS.md) (§ 8.2) y su
+  interruptor: cada entrada bajo `records/quality-audit/`, `records/quality-finding/` y
+  `records/quality-action/` a cualquier profundidad, y `records/quality.json`, con cualquier
+  combinación de mayúsculas, así que en la copia quedan apagados. Las mediciones, las versiones, los
+  mapas, el catálogo, las corridas y los archivos adjuntos se quedan. Un documento que un registro
+  nombra como evidencia también se queda, salvo con `--without-evidence` (solo junto con
+  `--without-records`): deja fuera los documentos que son solo evidencia, con los archivos a los que
+  ningún otro documento se refiere. Un documento es solo evidencia cuando ningún proceso, objeto del
+  catálogo, mapa ni versión guardada contiene su id, sea cual sea el miembro o el elemento; si alguno
+  de ellos, o un archivo en su lugar, no se pudo leer, no se deja fuera ninguno.
+- Con `--without-records` la respuesta tiene además `recordsLeftOut` (cuántas entradas) y, cada uno
+  solo si no está vacío ni es 0, `evidenceLeftOut` (cuántos documentos), `evidenceOnly` (ids, se
+  dejen fuera o no), `evidenceKept` (`[{ id, reason }]`, `used` o `unknown`), `recordsUnreadable`
+  (archivos de registros, cuya evidencia por eso no aparece) y `unreferencedAttachments` (cuántos
+  archivos adjuntos de la copia no tienen documento que se refiera a ellos). No se da ningún nombre
+  ni texto de un registro.
 - `lila project limits <proyecto.lila>` imprime los límites vigentes, en bytes: `attachmentBytes` (un
   archivo, 20 MiB si no se fija) y `repositoryBytes` (todos, 200 MiB). `--attachment-bytes n` y
   `--repository-bytes n` los escriben en el manifiesto; cada uno es un número entero de 1 a

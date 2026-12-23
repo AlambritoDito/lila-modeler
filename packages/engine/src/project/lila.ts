@@ -69,7 +69,19 @@ import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, run
 import { JsonBoundsError, parseProjectJson } from './json-bounds.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
-import { compareQualityRecords, isQualityEntry, qualityFileBytes, qualityFiles, readQualityFile, refusedQualityFile, type QualityRecord, type QualitySettings, type QualityWriteRefusal } from './quality.js';
+import {
+  compareQualityRecords,
+  isQualityEntry,
+  qualityFileBytes,
+  qualityFiles,
+  readQualityFile,
+  refusedQualityFile,
+  type QualityRecord,
+  type QualitySettings,
+  type QualityWriteRefusal,
+  QUALITY_DIRS,
+  QUALITY_SETTINGS_FILE,
+} from './quality.js';
 import { isProcessSlug, processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from './types.js';
 import { asVersion3, formatVersionOf } from './upgrade.js';
@@ -618,23 +630,45 @@ const UNDER_ATTACHMENTS = /^(?:\.?\/)*attachments\//;
  * The `.lila` `bytes`, which the caller has decoded, written again for a copy (RM-04 § 9.1): every
  * entry with its content untouched, in its order, so no file is re-serialized. Litter and folder
  * records stay behind, as in every write. `withoutAttachments` also leaves out all of
- * `attachments/` (§ 9.3). `entries`: what the copy holds.
+ * `attachments/` (§ 9.3). `withoutRecords` leaves out the quality records and their switch (RM-10
+ * § 8.2), and counts them in `recordsLeftOut`. `without` names further entries to leave out, in any
+ * spelling a folder takes for theirs. `entries`: what the copy holds.
  */
 export function copyLilaEntries(
   bytes: Uint8Array,
-  options: { readonly withoutAttachments?: boolean | undefined } = {},
-): { readonly bytes: Uint8Array<ArrayBuffer>; readonly entries: Readonly<Record<string, Uint8Array>> } {
+  options: {
+    readonly withoutAttachments?: boolean | undefined;
+    readonly withoutRecords?: boolean | undefined;
+    readonly without?: Iterable<string> | undefined;
+  } = {},
+): { readonly bytes: Uint8Array<ArrayBuffer>; readonly entries: Readonly<Record<string, Uint8Array>>; readonly recordsLeftOut: number } {
   const source = unzip(bytes);
   const { files, put } = archiveFiles();
   const entries = Object.create(null) as Record<string, Uint8Array>;
+  const without = new Set(Array.from(options.without ?? [], folderNameKey));
+  let recordsLeftOut = 0;
   for (const name of Object.keys(source)) {
     // By the name the copy will be read by.
     const read = strFromU8(strToU8(name));
     if (isLitter(read) || read.endsWith('/') || (options.withoutAttachments === true && UNDER_ATTACHMENTS.test(read))) continue;
+    if (options.withoutRecords === true && isUnderQuality(read)) {
+      recordsLeftOut++;
+      continue;
+    }
+    if (without.size > 0 && without.has(folderNameKey(read))) continue;
     put(name, source[name]!);
     entries[name] = source[name]!;
   }
-  return { bytes: zipWithinLimits(files), entries };
+  return { bytes: zipWithinLimits(files), entries, recordsLeftOut };
+}
+
+/** The switch and the three folders of the quality records, as `folderNameKey` compares names. */
+const QUALITY_PLACES = [QUALITY_SETTINGS_FILE, ...QUALITY_DIRS.values()].map(folderNameKey);
+
+/** `true` for an entry that a folder would store as the switch, or as or under a folder of records. */
+function isUnderQuality(name: string): boolean {
+  const key = folderNameKey(name);
+  return QUALITY_PLACES.some((place) => key === place || key.startsWith(`${place}/`));
 }
 
 /**

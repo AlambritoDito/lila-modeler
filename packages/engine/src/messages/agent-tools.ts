@@ -413,6 +413,14 @@ export interface AgentToolMessages {
   projectCopied: (file: string) => string;
   projectCopyNotIncluded: (entry: string) => string;
   projectCopyDamaged: (entry: string) => string;
+  // `lila project copy --without-records [--without-evidence]` (#1299)
+  evidenceNeedsNoRecords: () => string;
+  projectCopyRecordsLeftOut: (count: number) => string;
+  projectCopyEvidenceLeftOut: (count: number) => string;
+  projectCopyEvidenceOnly: (ids: string) => string;
+  projectCopyEvidenceKept: (id: string, reason: 'used' | 'unknown') => string;
+  projectCopyRecordsUnread: (files: string) => string;
+  projectCopyUnreferenced: (count: number) => string;
   badLimit: (option: string, value: string, max: number) => string;
   limits: (attachmentBytes: number, repositoryBytes: number) => string;
   limitsSaved: (file: string) => string;
@@ -1279,6 +1287,14 @@ const en: AgentToolMessages = {
   projectCopied: (file) => `Copied to ${file}.`,
   projectCopyNotIncluded: (entry) => `  not included: ${entry}`,
   projectCopyDamaged: (entry) => `  damaged, copied as found: ${entry}`,
+  evidenceNeedsNoRecords: () => '--without-evidence needs --without-records.',
+  projectCopyRecordsLeftOut: (count) => `Entries of quality records left out: ${count}.`,
+  projectCopyEvidenceLeftOut: (count) => `Documents left out that were only evidence: ${count}.`,
+  projectCopyEvidenceOnly: (ids) => `Only evidence: ${ids}.`,
+  projectCopyEvidenceKept: (id, reason) =>
+    `  evidence that stays: ${id} (${reason === 'used' ? 'something else uses it' : 'something could not be read and may use it'})`,
+  projectCopyRecordsUnread: (files) => `Record files that could not be read, so their evidence is not listed: ${files}.`,
+  projectCopyUnreferenced: (count) => `Attached files in the copy that no document refers to: ${count}.`,
   badLimit: (option, value, max) => `${option} must be a whole number of bytes from 1 to ${max}; got ${JSON.stringify(value)}.`,
   limits: (attachmentBytes, repositoryBytes) => `attachmentBytes: ${attachmentBytes} (one file), repositoryBytes: ${repositoryBytes} (all files)`,
   limitsSaved: (file) => `Saved the limits in ${file}.`,
@@ -1989,6 +2005,14 @@ const es: AgentToolMessages = {
   projectCopied: (file) => `Copiado en ${file}.`,
   projectCopyNotIncluded: (entry) => `  no incluido: ${entry}`,
   projectCopyDamaged: (entry) => `  dañado, copiado tal cual: ${entry}`,
+  evidenceNeedsNoRecords: () => '--without-evidence necesita --without-records.',
+  projectCopyRecordsLeftOut: (count) => `Entradas de registros de calidad que se dejaron fuera: ${count}.`,
+  projectCopyEvidenceLeftOut: (count) => `Documentos que eran solo evidencia y se dejaron fuera: ${count}.`,
+  projectCopyEvidenceOnly: (ids) => `Solo evidencia: ${ids}.`,
+  projectCopyEvidenceKept: (id, reason) =>
+    `  evidencia que se queda: ${id} (${reason === 'used' ? 'la usa algo más' : 'algo no se pudo leer y puede usarla'})`,
+  projectCopyRecordsUnread: (files) => `Archivos de registros que no se pudieron leer, así que su evidencia no aparece en la lista: ${files}.`,
+  projectCopyUnreferenced: (count) => `Archivos adjuntos en la copia a los que ningún documento se refiere: ${count}.`,
   badLimit: (option, value, max) => `${option} debe ser un número entero de bytes entre 1 y ${max}; se recibió ${JSON.stringify(value)}.`,
   limits: (attachmentBytes, repositoryBytes) => `attachmentBytes: ${attachmentBytes} (un archivo), repositoryBytes: ${repositoryBytes} (todos los archivos)`,
   limitsSaved: (file) => `Límites guardados en ${file}.`,

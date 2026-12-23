@@ -32,16 +32,19 @@ export function hasVersions(document: ProjectDocument): boolean {
   return (document.versions?.length ?? 0) > 0 || (document.problems ?? []).some(({ file }) => CARD_FILE.test(file));
 }
 
+/** @internal `xml` with its numeric character references decoded as the reader does it, `String.fromCharCode` included. */
+export function decodedCharacterReferences(xml: string): string {
+  return xml.replace(/&#(?:(\d+)|x([0-9a-f]+));/gi, (_, decimal: string | undefined, hex: string) =>
+    String.fromCharCode(decimal === undefined ? parseInt(hex, 16) : Number(decimal)),
+  );
+}
+
 /** `false` only when no reference of `xml` can be `id`: a character reference could spell it. */
 function mayName(xml: string, id: string): boolean {
   // Another character could be written as a named entity or be normalized: then every model is parsed.
   if (!/^[\w.-]+$/.test(id) || xml.includes(id)) return true;
   if (!xml.includes('&#')) return false;
-  // Decoded as the reader does it, `String.fromCharCode` included.
-  const decoded = xml.replace(/&#(?:(\d+)|x([0-9a-f]+));/gi, (_, decimal: string | undefined, hex: string) =>
-    String.fromCharCode(decimal === undefined ? parseInt(hex, 16) : Number(decimal)),
-  );
-  return decoded.includes(id);
+  return decodedCharacterReferences(xml).includes(id);
 }
 
 /** The ids of the cards that are there and were not loaded, by id. */
