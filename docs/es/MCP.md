@@ -913,7 +913,10 @@ se rechaza y no se escribe nada.
   `dataObjects`; las columnas no se relacionan por fila. `process` es un slug o el id del proceso
   (cuando el slug de un proceso es el id de otro, gana el id), implícito cuando el proyecto tiene
   uno. `external` en un proveedor o cliente es el id de la unidad marcada como externa más cercana,
-  y `checked: false` significa que los ids no se buscaron. No escribe archivos;
+  y `checked: false` significa que los ids no se buscaron. Una entrada de `inputs` u `outputs` es
+  `{ type?, id, name?, resolved, uses }`: un documento no tiene `type`; lo que el proceso usa va en
+  `inputs` y lo que produce en `outputs`, con `type` `product`, `data-entity` o el texto encontrado
+  ([`docs/es/PRODUCTS_AND_DATA.md`](PRODUCTS_AND_DATA.md) § 5.4). No escribe archivos;
   `lila insights sipoc` tiene `--xlsx` y `--csv`.
 
 - **`get_impact_report({ project, id, type?, section?, offset?, locale? })`** — responde «si esto

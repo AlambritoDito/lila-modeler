@@ -897,7 +897,10 @@ is refused and nothing is written.
   `dataObjects`; the columns are not related by row. `process` is a slug or the process id (when
   the slug of one process is the id of another, the id wins), implicit when the project holds one.
   `external` on a supplier or customer is the id of the nearest unit marked external, and
-  `checked: false` means ids were not looked up. No file is written; `lila insights sipoc` has
+  `checked: false` means ids were not looked up. An entry of `inputs` or `outputs` is
+  `{ type?, id, name?, resolved, uses }`: a document has no `type`; what the process uses is in
+  `inputs` and what it makes in `outputs`, with `type` `product`, `data-entity` or the text found
+  ([`docs/PRODUCTS_AND_DATA.md`](PRODUCTS_AND_DATA.md) § 5.4). No file is written; `lila insights sipoc` has
   `--xlsx` and `--csv`.
 
 - **`get_impact_report({ project, id, type?, section?, offset?, locale? })`** answers "if this

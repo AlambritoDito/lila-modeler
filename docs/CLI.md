@@ -698,7 +698,9 @@ and the element table of the processes — the MCP tools `export_catalog_sheet` 
   wouldUpgrade, written, applied, created, updated, note? }`.
 - `lila process elements <project.lila>` prints the element table (one row per element, the
   columns of RM-03 § 10) of every process, or of `--process slug`, as CSV on stdout; `--out
-  file.csv|file.xlsx` writes it instead (`--force` to replace a file). A process whose model
+  file.csv|file.xlsx` writes it instead (`--force` to replace a file). When some row uses or makes
+  a product or a data entity, the columns `uses`, `uses.name`, `makes` and `makes.name` follow
+  `output.name` ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 11). A process whose model
   cannot be read is named on stderr with the reason and the command exits `1`; the rows of the
   other processes are still printed. `--json` prints `{ file, columns, rows, unreadable }`.
 
@@ -811,7 +813,8 @@ and a project folder is refused.
 - `lila insights sipoc <project.lila> [--process slug] [--csv out.csv]`: the SIPOC table of one
   process ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): a block per `bpmn:process` of its model
   with suppliers, inputs, tasks (in reading order), outputs and customers. The columns are not
-  related by row. `--process` also takes the process id, and when the slug of one process is the id
+  related by row. Inputs also lists the products and data entities the process uses, and Outputs
+  those it makes, each with its type in front ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5.4). `--process` also takes the process id, and when the slug of one process is the id
   of another, the id wins. It says how many data objects are drawn and not listed, how many
   references are on no process and, for a project without a catalog (version 1 or 2), that ids were
   not looked up. An unreadable model prints the reason instead of a table and exits `0`, as
