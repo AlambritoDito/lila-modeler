@@ -1,11 +1,9 @@
 /**
- * The quality records of a `.lila`, read (#1297, RM-10 § 7.4): `lila quality list|show` and the MCP
+ * The quality records of a `.lila` or a project folder, read (#1297, RM-10 § 7.4): `lila quality list|show` and the MCP
  * tools `list_quality_records` and `get_quality_record`. Thin layers over `qualityList` and
  * `qualityShow` of `@lila-modeler/engine/project`; nothing here writes. A command names a process by
  * its slug; the records store its id.
  */
-import { stat } from 'node:fs/promises';
-
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { isDate } from '../project/catalog-values.js';
 import {
@@ -20,7 +18,7 @@ import {
 import { RecordError, recordProblemText } from '../project/quality-ops.js';
 import { processesOf } from '../project/repository.js';
 import { today as localToday } from './exports.js';
-import { openLilaProject } from './input.js';
+import { openReadableProject } from './input.js';
 
 /** The options of `qualityList` but `today`, optional here, and `process`, a slug or the id of a process that is gone. */
 export interface LilaQualityListRequest extends Omit<QualityListOptions, 'today'> {
@@ -36,10 +34,11 @@ export interface LilaQualityShowRequest extends Omit<QualityShowOptions, 'today'
 }
 
 async function open(file: string, today: string | undefined, locale: Locale) {
-  if ((await stat(file).catch(() => null))?.isDirectory() === true) throw new Error(agentToolMessages(locale).qualityLilaOnly(file));
   const day = today ?? localToday();
   if (!isDate(day)) throw new Error(agentToolMessages(locale).kpiBadDate(day));
-  const { file: path, document } = await openLilaProject(file, { locale });
+  const { file: path, document: read, problems } = await openReadableProject(file, { locale });
+  // A folder gives what its reader reported beside the document, and the list and the refusals read it there.
+  const document = { ...read, problems };
   // #1224: `readVersion` goes here, as the second argument.
   const models = await recordModels(document);
   return { path, document, models, today: day };

@@ -3,9 +3,11 @@
  * on the Hotel of `quality-hotel.ts` written to disk. What the list and the record hold is tested in
  * `project/quality-list.test.ts`; here, what the command adds.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+
+import { unzipSync } from 'fflate';
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -215,9 +217,29 @@ test('§ 7.5: the references of one answer are 50,000 at most, the rest counted'
   expect(answer.records[1000].aboutNotListed).toBe(50);
 });
 
-test('usage: an unknown subcommand, a missing file and a folder', async () => {
+test('a project folder: the same rows, and its excluded files are counted, listed and refused', async () => {
+  const bad = entryOf('quality-audit', 'bad');
+  const folder = join(scratch, 'folder');
+  for (const [name, bytes] of Object.entries(unzipSync(await qualityHotelLila({ ...QUALITY_FILES, [bad]: '{' })))) {
+    mkdirSync(dirname(join(folder, name)), { recursive: true });
+    writeFileSync(join(folder, name), bytes);
+  }
+  for (const given of [folder, join(folder, 'lila-project.json')]) {
+    const answer = await json('list', given, '--today', TODAY);
+    expect(ids(answer)).toEqual(ORDER);
+    expect([answer.counts.unreadable, answer.unreadable]).toEqual([1, [{ file: bad, message: expect.any(String) }]]);
+  }
+  const shown = await lila('quality', 'show', folder, 'bad');
+  expect([shown.code, shown.err]).toEqual([1, `lila quality: E-REGISTRO: ${bad} could not be read; fix it by hand first.`]);
+  expect((await json('show', folder, FINDING)).record.id).toBe(FINDING);
+});
+
+test('usage: an unknown subcommand, a missing file and no paging flags', async () => {
   expect((await lila('quality', 'remove', file)).err).toContain('quality remove');
-  expect((await lila('quality', 'show', file)).err).toContain('<project.lila> <record id>');
-  const folder = await lila('quality', 'list', scratch);
-  expect([folder.code, folder.err]).toEqual([1, `lila quality: ${scratch} is a folder: the quality commands open a .lila file only.`]);
+  expect((await lila('quality', 'show', file)).err).toContain('<project.lila|folder> <record id>');
+  // Paging is the MCP tool's (§ 7.4): the CLI gives every row.
+  for (const flag of ['--offset=1', '--limit=1']) {
+    const run = await lila('quality', 'list', file, flag);
+    expect([run.code, run.out], flag).toEqual([1, '']);
+  }
 });

@@ -534,7 +534,6 @@ export interface AgentToolMessages {
   qualityFreeText: () => string;
   qualityEvidenceAdded: () => string;
   /** The text of `lila quality list|show` (#1297). */
-  qualityLilaOnly: (file: string) => string;
   qualityHeader: (file: string, today: string) => string;
   qualityCounts: (audits: number, findings: number, actions: number, overdue: number, unreadable: number) => string;
   qualityMatches: (total: number) => string;
@@ -1151,7 +1150,6 @@ const en: AgentToolMessages = {
   qualityHidden: (count) => `This project holds ${count} quality records that are hidden. They travel with every copy.`,
   qualityFreeText: () => 'This text travels with every copy of the file. Leave out the names of people.',
   qualityEvidenceAdded: () => 'The file travels with every copy of the project. Check whether it names people.',
-  qualityLilaOnly: (file) => `${file} is a folder: the quality commands open a .lila file only.`,
   qualityHeader: (file, today) => `Quality records of ${file} on ${today}:`,
   qualityCounts: (audits, findings, actions, overdue, unreadable) =>
     `audits: ${audits} · findings: ${findings} · actions: ${actions} · overdue: ${overdue} · unreadable files: ${unreadable}`,
@@ -1767,7 +1765,6 @@ const es: AgentToolMessages = {
   qualityHidden: (count) => `Este proyecto contiene ${count} registros de calidad que están ocultos. Viajan con cada copia.`,
   qualityFreeText: () => 'Este texto viaja con cada copia del archivo. No escribas nombres de personas.',
   qualityEvidenceAdded: () => 'El archivo viaja con cada copia del proyecto. Revisa si nombra a personas.',
-  qualityLilaOnly: (file) => `${file} es una carpeta: los comandos de calidad solo abren un archivo .lila.`,
   qualityHeader: (file, today) => `Registros de calidad de ${file} al ${today}:`,
   qualityCounts: (audits, findings, actions, overdue, unreadable) =>
     `auditorías: ${audits} · hallazgos: ${findings} · acciones: ${actions} · vencidos: ${overdue} · archivos ilegibles: ${unreadable}`,

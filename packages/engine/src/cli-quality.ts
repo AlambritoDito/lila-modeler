@@ -115,7 +115,7 @@ async function showCommand(args: readonly string[], locale: Locale): Promise<num
 
 function usageError(sub: 'list' | 'show', locale: Locale): number {
   const C = messages(locale).cli;
-  console.error(C.commandError(`quality ${sub}`, C.expectedPositionals(sub === 'list' ? '<project.lila>' : '<project.lila> <record id>')));
+  console.error(C.commandError(`quality ${sub}`, C.expectedPositionals(sub === 'list' ? '<project.lila|folder>' : '<project.lila|folder> <record id>')));
   return 1;
 }
 

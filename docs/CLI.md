@@ -969,8 +969,8 @@ lila kpi import hotel.lila kpi.xlsx --dry-run
 
 ## `quality` (#1297)
 
-The [quality records](QUALITY_RECORDS.md) of a `.lila` (audits, findings and actions, § 7.4): the
-same answers as the MCP tools `list_quality_records` and `get_quality_record`. Both subcommands only
+The [quality records](QUALITY_RECORDS.md) (audits, findings and actions, § 7.4) of a `.lila` or a
+project folder (named by itself or by its `lila-project.json`): the same answers as the MCP tools `list_quality_records` and `get_quality_record`. Both subcommands only
 read; records and their switch are not written by any command. They are notes of your own work and
 do not show that a standard is met.
 

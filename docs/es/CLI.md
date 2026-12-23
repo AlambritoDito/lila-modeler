@@ -988,8 +988,9 @@ lila kpi import hotel.lila kpi.xlsx --dry-run
 
 ## `quality` (#1297)
 
-Los [registros de calidad](QUALITY_RECORDS.md) de un `.lila` (auditorías, hallazgos y acciones,
-§ 7.4): las mismas respuestas que las herramientas MCP `list_quality_records` y
+Los [registros de calidad](QUALITY_RECORDS.md) (auditorías, hallazgos y acciones, § 7.4) de un
+`.lila` o de una carpeta de proyecto (indicada ella misma o su `lila-project.json`): las mismas
+respuestas que las herramientas MCP `list_quality_records` y
 `get_quality_record`. Los dos subcomandos solo leen; ningún comando escribe los registros ni su
 interruptor. Son notas de tu propio trabajo y no demuestran que se cumpla ninguna norma.
 

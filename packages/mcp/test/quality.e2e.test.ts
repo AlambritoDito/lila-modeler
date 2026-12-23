@@ -3,13 +3,14 @@
  * through the official MCP client, against the CLI's `--json` on the same `.lila`. Requires `dist/`.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
 import { createServer } from '../src/server.js';
@@ -75,7 +76,9 @@ test('list: 100 rows from offset unless limit, 500 at most; references 1,000', a
   expect([big.records.length, big.total]).toEqual([500, 600]);
   const references = big.records.reduce((n: number, r: { about?: unknown[] }) => n + (r.about?.length ?? 0), 0);
   expect([references, big.records[499].about, big.records[499].aboutNotListed]).toEqual([1000, [], 3]);
+  expect((await answer('list_quality_records', { limit: 501 })).records).toHaveLength(500);
   for (const limit of [0, -1, 1.5]) expect((await call('list_quality_records', { limit })).isError, String(limit)).toBe(true);
+  for (const offset of [-1, 1.5]) expect((await call('list_quality_records', { offset })).isError, String(offset)).toBe(true);
 });
 
 test('show: linked holds 100, and its rows share the 1,000 references', async () => {
@@ -109,6 +112,31 @@ test('persons (§ 11) and get_project problems: left out unless asked', async ()
   for (const name of ['list_quality_records', 'get_project']) expect((await call(name, {})).text).not.toContain('person-ana');
   expect((await answer('get_quality_record', { id: FINDING })).record.owner.id).toBe('a person (name left out)');
   expect((await answer('get_quality_record', { id: FINDING, persons: true })).record.owner.id).toBe('person-ana');
+});
+
+test('a project folder with an excluded file, hidden ids and a long message: as the CLI', async () => {
+  const folder = join(scratch, 'folder');
+  const about = [{ process: CHECK_IN, element: 'person-x' }, { object: { type: 'person', id: 'ana' } }];
+  const files = {
+    ...QUALITY_FILES,
+    ...Object.fromEntries([entry({ ...record(FINDING), about })]),
+    [entryOf('quality-audit', 'bad')]: `{"formatVersion": "${'x'.repeat(500)}"}`,
+  };
+  for (const [name, bytes] of Object.entries(unzipSync(await qualityHotelLila(files)))) {
+    mkdirSync(dirname(join(folder, name)), { recursive: true });
+    writeFileSync(join(folder, name), bytes);
+  }
+  for (const persons of [false, true]) {
+    const listed = await answer('list_quality_records', { project: folder, today: TODAY, persons });
+    expect(listed).toEqual(cli('list', folder, '--today', TODAY, ...(persons ? ['--persons'] : [])));
+    expect([listed.counts.unreadable, listed.unreadable.length]).toEqual([1, 1]);
+    expect(await answer('get_quality_record', { project: folder, id: FINDING, today: TODAY, persons })).toEqual(
+      cli('show', folder, FINDING, '--today', TODAY, ...(persons ? ['--persons'] : [])),
+    );
+  }
+  expect((await call('get_quality_record', { project: folder, id: 'bad' })).text).toBe(
+    `get_quality_record: E-REGISTRO: ${entryOf('quality-audit', 'bad')} could not be read; fix it by hand first.`,
+  );
 });
 
 test('the descriptions say where the texts go and what a state is worth', async () => {
