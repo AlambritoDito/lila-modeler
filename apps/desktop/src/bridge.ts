@@ -30,8 +30,11 @@
  *   valida). El mapa `LILA-…` del motor → `E-…` de aquí es explícito en `lilaFile.ts`.
  * - Del propio puente (validación de argumentos IPC): `E-ARGUMENTO`, `E-NO-AUTORIZADO`,
  *   `E-RUTA-FUERA`.
+ * - `lila:stageAttachment` (#938): `E-ADJUNTO (<reason>[ <limit>]): <text>`, the reasons of RM-04
+ *   § 2.6; a system failure while copying keeps its own code (`ENOSPC`…) and names no path.
  */
 import type { EncodingNote } from '@lila-modeler/engine/bpmn';
+import type { AttachmentEntry, AttachmentRef } from '@lila-modeler/engine/project';
 import type { ProjectDocument, ProjectProblem } from './projectTypes.js';
 
 /** Valor fijo de `LilaBridge.platform`: distingue esta modalidad de `BrowserStore`/`RemoteStore`. */
@@ -60,6 +63,11 @@ export interface LilaProjectDocument extends ProjectDocument {
    * is rewritten whole. Never part of the saved document.
    */
   readonly occupiedSlugs?: readonly string[];
+  /**
+   * The entries under `attachments/` that the container holds, names and sizes (RM-04 § 5.2). No
+   * bytes, and never part of the saved document. Optional: test doubles of the bridge are partial.
+   */
+  readonly attachments?: readonly AttachmentEntry[];
 }
 
 /** Result of a close-time save. Only `saved` permits closing the window. */
@@ -103,6 +111,14 @@ export interface LilaBridge {
    * `options.overwrite` (`E-CAMBIO-EXTERNO`, OP-14 incremento 2).
    */
   writeProject(dir: string, document: ProjectDocument, options?: WriteProjectOptions): Promise<void>;
+
+  /**
+   * #938 (RM-04 § 14): main shows the native open dialog, checks the file and copies it into the
+   * staging folder of `project` for the document `id`. `dir` is the open container, `null` for a
+   * repository never saved. Resolves to the `attachment` metadata, never a path or the bytes;
+   * `null` if the dialog was cancelled.
+   */
+  stageAttachment?(request: { readonly project: string; readonly dir: string | null; readonly id: string }): Promise<AttachmentRef | null>;
 
   /**
    * Informa a main si el documento activo tiene cambios sin guardar (OP-14, issue #74): decide si

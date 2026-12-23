@@ -227,6 +227,16 @@ describe('watchProject on a project folder (#539)', () => {
     expect(relevantProjectFile('diagrama.png')).toBe(false);
   });
 
+  it('counts attached files by the entry grammar only (RM-04 § 2.2, #938)', () => {
+    const hash = 'a'.repeat(64);
+    expect(relevantProjectFile(join('attachments', `${hash}.pdf`))).toBe(true);
+    expect(relevantProjectFile(`attachments\\${hash}`)).toBe(true);
+    for (const name of ['notes.txt', `${hash}.PDF`, `${hash}.pdf.tmp-1`, `.${hash}.pdf`, join('2026', `${hash}.pdf`)]) {
+      expect(relevantProjectFile(join('attachments', name)), name).toBe(false);
+    }
+    expect(relevantProjectFile(`${hash}.pdf`)).toBe(false);
+  });
+
   it('counts the maps of a repository, one level deep (RM-02 § 1.1, #775)', () => {
     expect(relevantProjectFile(join('maps', 'map-h0t3lm4pr00t.json'))).toBe(true);
     expect(relevantProjectFile('maps\\map-h0t3lm4pr00t.json')).toBe(true);
@@ -474,6 +484,15 @@ describe.runIf(process.platform === 'linux')('watchProject on a project folder o
     await espera(() => appendFile(join(dir, 'model.bpmn'), '\n'));
     for (const watcher of abiertos.splice(0)) watcher.close();
     expect(watched.size).toBe(0);
+  }, 30_000);
+
+  it('offers the reload for a file added to attachments/ from outside (#938)', async () => {
+    const { dir, espera, calla } = await proyecto();
+    const entry = join(dir, 'attachments', `${'b'.repeat(64)}.pdf`);
+    await espera(async () => { await mkdir(join(dir, 'attachments'), { recursive: true }); await writeFile(entry, 'x'); });
+    await rememberSnapshot(entry);
+    await calla(() => writeFile(join(dir, 'attachments', 'notes.txt'), 'x'));
+    await espera(() => writeFile(join(dir, 'attachments', `${'c'.repeat(64)}.txt`), 'y'));
   }, 30_000);
 
   it('a folder over the inotify limit is left out, and the rest is still watched', async () => {

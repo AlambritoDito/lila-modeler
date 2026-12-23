@@ -112,6 +112,18 @@ export const en = {
     tipoXlsx: 'Excel workbook',
     tipoCsv: 'CSV file',
     tipoJson: 'JSON file',
+    adjuntar: 'Attach a file',
+    adjuntables: 'Files that can be attached',
+  },
+  /** `lila:stageAttachment` (#938): why a file was not attached. */
+  adjunto: {
+    demasiadoGrande: (bytes: number) => `The file is too large (at most ${bytes} bytes).`,
+    tipoNoPermitido: 'Files with this extension cannot be attached.',
+    sinExtension: 'The file name has no extension.',
+    vacio: 'The file is empty.',
+    nombre: 'The file name is too long or holds characters it cannot have.',
+    ilegible: 'The file could not be read.',
+    noPreparado: 'The file could not be copied; nothing was attached.',
   },
   /** Close-with-unsaved-changes dialogs (`closeGuard.ts`, shown by `main.ts`). */
   cierre: {

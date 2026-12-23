@@ -19,6 +19,8 @@
  *   a theme's JSON — is written to that exact path, as is (no extension added), instead of asking
  *   with the native save dialog; `cancel` simulates cancelling it. Each export overwrites the
  *   previous one.
+ * - `LILA_E2E_ATTACH_FILE=<absolute path>` (#938): the file `stageAttachment` takes, instead of the
+ *   native open dialog; `cancel` simulates cancelling it.
  * - `LILA_E2E_CLOSE=save|discard|cancel`: el diálogo nativo Guardar/Descartar/Cancelar del cierre
  *   se resuelve con esa opción sin mostrarse. Cualquier otro valor es inválido y se ignora (se
  *   sigue mostrando el diálogo real, como si la variable no existiera).
@@ -52,6 +54,8 @@ export interface E2EOverrides {
   readonly importFile?: string | null;
   /** The same as `folder`, for `exportar()`'s save dialog (`LILA_E2E_EXPORT_FILE`, #564). */
   readonly exportFile?: string | null;
+  /** The same as `folder`, for the open dialog of `stageAttachment` (`LILA_E2E_ATTACH_FILE`, #938). */
+  readonly attachFile?: string | null;
   readonly close?: E2ECloseChoice;
   readonly recovery?: RecoveryChoice;
   readonly logPath?: string;
@@ -85,6 +89,11 @@ export function e2eOverrides(env: Readonly<Record<string, string | undefined>>):
   const exportFile = env.LILA_E2E_EXPORT_FILE;
   if (typeof exportFile === 'string' && exportFile.length > 0) {
     result.exportFile = exportFile === 'cancel' ? null : exportFile;
+  }
+
+  const attachFile = env.LILA_E2E_ATTACH_FILE;
+  if (typeof attachFile === 'string' && attachFile.length > 0) {
+    result.attachFile = attachFile === 'cancel' ? null : attachFile;
   }
 
   const close = env.LILA_E2E_CLOSE;
