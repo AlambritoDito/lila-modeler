@@ -277,11 +277,16 @@ export function objectCardWithoutPersons(card: ObjectCard, locale: Locale = 'en'
     Array.isArray(value) ? value.map((item) => referenced(type, item))
       : typeof value !== 'object' || value === null ? part(type, value)
         : Object.fromEntries(Object.entries(value).map(([key, item]) => [part(type, key), referenced(type, item)]));
+  /** An entry of `relatesTo`: its label is the author's text and no reference, and the names of its two members are Lila's. */
+  const relation = (type: string, entry: unknown): unknown =>
+    typeof entry !== 'object' || entry === null || Array.isArray(entry) ? referenced(type, entry)
+      : Object.fromEntries(Object.entries(entry).map(([key, item]) =>
+          key === 'label' ? [key, scrubbed(item, hidden, label)] : [key === 'ref' ? key : part(type, key), referenced(type, item)]));
   const field = (name: string, value: unknown): unknown => {
     if (name === 'type' || name === 'id' || name === 'name') return value;
     if (Object.hasOwn(fields, name)) {
-      const { type } = fields[name]!;
-      return referenced(type, value);
+      const { type, many } = fields[name]!;
+      return many === 'entries' && Array.isArray(value) ? value.map((entry) => relation(type, entry)) : referenced(type, value);
     }
     if (name === 'poolLinks' && Array.isArray(value)) {
       return value.map((item: unknown) =>

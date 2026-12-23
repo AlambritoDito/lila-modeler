@@ -1256,11 +1256,15 @@ export function registerAgentTools(
     .array(z.strictObject({ name: z.string(), value: z.string() }))
     .describe('Free extended attributes, { name, value } text pairs, in order.');
   const descriptionSchema = z.string().describe('Plain text.');
-  const valueSchemaOf = ({ kind, tokens }: CatalogFieldSpec) => {
+  const valueSchemaOf = ({ field, kind, tokens }: CatalogFieldSpec) => {
     if (kind === 'token') return z.enum(tokens!);
     if (kind === 'ids' || kind === 'labels') return z.array(z.string());
     // Loose: an entry given with other members of its own is written as given (RM-08 § 3.4).
-    if (kind === 'entries') return z.array(z.looseObject({ name: z.string(), description: z.string().optional() }));
+    if (kind === 'entries') {
+      return field === 'relatesTo'
+        ? z.array(z.looseObject({ ref: z.string(), label: z.string().optional() }))
+        : z.array(z.looseObject({ name: z.string(), description: z.string().optional() }));
+    }
     if (kind === 'bands') return z.array(z.strictObject({ from: z.number().int(), name: z.string() }));
     if (kind === 'boolean') return z.boolean();
     if (kind === 'number') return z.number();
