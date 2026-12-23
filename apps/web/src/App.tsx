@@ -3121,7 +3121,6 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.registroRiesgos.abrir, elegir: abrirRegistroRiesgos },
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.mapaRiesgos.abrir, elegir: abrirMapaRiesgos },
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.matrizRiesgos.abrir, elegir: abrirMatrizRiesgos },
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.tableroKpi.abrir, elegir: abrirKpis },
       accion('imprimir', modelador !== null),
       accion('ejecutar', libre && !corriendo), accion('cancelar', corriendo),
       accion('zoomMas', conLienzo), accion('zoomMenos', conLienzo), accion('ajustarVista', conLienzo), accion('renombrar', conLienzo),
@@ -3132,6 +3131,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.c5.validarRutas, elegir: () => { elegirModo('modelar'); setRutasActivas(true); } },
       accion('ajustes'),
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.fichaProceso.abrir, elegir: abrirFicha },
+      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.tableroKpi.abrir, elegir: abrirKpis },
       // #929: one card per catalog object that has one; listed only when searched for.
       ...(suelto || modelador === null ? [] : (extras.catalog ?? []).filter((o) => OBJECT_CARD_TYPES.has(o.type)).map((o): Comando => ({
         grupo: 'objetos', nombre: S.fichaObjeto.comando(o.name), id: o.id, tipo: S.catalogo.panel.tipo[o.type as keyof typeof S.catalogo.panel.tipo], elegir: () => abrirFichaObjeto(o),

@@ -163,6 +163,15 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
 
   useFocoDentro(dialogo, titulo, [filas, borrando]);
 
+  // #1045: what was being confirmed is gone (its KPI came back, another project): said, not dropped.
+  const perdido = borrando !== null && documento !== undefined
+    && (documento.id !== borrando.project || !huerfanas.some((f) => f.id === borrando.kpi));
+  useEffect(() => {
+    if (!perdido) return;
+    setBorrando(null);
+    setAviso({ texto: K.yaNoEsta, fin: true });
+  }, [perdido]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** Closes and puts the focus back where it was; a File menu entry is hidden by now, so its menu button takes it. */
   function cerrar(): void {
     dialogo.current?.close();

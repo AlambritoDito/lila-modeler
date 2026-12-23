@@ -2564,7 +2564,7 @@ export const es: Strings = {
       `¿Eliminar ${n === 1 ? 'la medición' : `las ${n} mediciones`} de ${id}? Puedes recuperar${n === 1 ? 'la' : 'las'} con «Deshacer último cambio de catálogo».`,
     borrarSi: 'Eliminar mediciones',
     cambiado: 'Las mediciones cambiaron. Revísalas y confirma de nuevo.',
-    yaNoEsta: 'No se eliminó nada: estas mediciones ya no están sin KPI.',
+    yaNoEsta: 'No se eliminó nada: el proyecto cambió y ya no existen esas mediciones sin KPI.',
     avisos: (n: number): string => `Avisos (${n})`,
   },
   /** The risk register (#782): a dialog from the File menu and ⌘K, all risks or those of the process on the canvas. */

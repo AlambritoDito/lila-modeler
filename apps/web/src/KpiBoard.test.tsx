@@ -193,7 +193,7 @@ describe('measurements without a KPI', () => {
     expect(vista.borrar.mock.results[0]!.value).toMatchObject({ state: 'deleted', result: { change: { deleted: [`kpi/${KPI_MISSING}`] } } });
   });
 
-  it('asks again when they changed behind the confirmation, and deletes nothing once their KPI is back', async () => {
+  it('asks again when they changed behind the confirmation, and another project is not touched', async () => {
     const doc = await measured([TIME_FILE, GHOST]);
     const vista = await montar(doc);
     await pulsar(boton(K.borrarDe(KPI_MISSING)));
@@ -203,9 +203,21 @@ describe('measurements without a KPI', () => {
     expect(dialogo().textContent).toContain(K.cambiado);
     expect(dialogo().textContent).toContain(K.confirmar(1, KPI_MISSING));
     await vista.cambiar({ ...doc, id: 'another-project' });
-    await pulsar(boton(K.borrarSi));
-    expect(vista.borrar.mock.results[1]!.value).toEqual({ state: 'gone' });
+    expect(boton(K.borrarSi)).toBeUndefined();
     expect(dialogo().textContent).toContain(K.yaNoEsta);
+    expect(vista.borrar).toHaveBeenCalledOnce();
+    // The guard of the write itself, whatever the board shows.
+    expect(attemptDeleteOrphan(doc, { project: 'another-project', kpi: KPI_MISSING, measurements: GHOST.measurements })).toEqual({ state: 'gone' });
+  });
+
+  it('says so when their KPI comes back behind the confirmation', async () => {
+    const doc = await measured([TIME_FILE, GHOST]);
+    const vista = await montar(doc);
+    await pulsar(boton(K.borrarDe(KPI_MISSING)));
+    await vista.cambiar({ ...doc, catalog: [...doc.catalog!, { type: 'kpi', id: KPI_MISSING, name: 'Back', revision: 1 }] });
+    expect(dialogo().textContent).toContain(K.yaNoEsta);
+    expect(fila('Back')).toBeDefined();
+    expect(vista.borrar).not.toHaveBeenCalled();
   });
 });
 

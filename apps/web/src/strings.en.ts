@@ -2661,7 +2661,7 @@ export const en = {
       `Delete ${n === 1 ? 'the 1 measurement' : `the ${n} measurements`} of ${id}? «Undo last catalog change» brings ${n === 1 ? 'it' : 'them'} back.`,
     borrarSi: 'Delete measurements',
     cambiado: 'The measurements changed. Check them and confirm again.',
-    yaNoEsta: 'Nothing was deleted: these measurements are no longer without a KPI.',
+    yaNoEsta: 'Nothing was deleted: the project changed and there are no such measurements without a KPI any more.',
     avisos: (n: number): string => `Warnings (${n})`,
   },
   /** The risk register (#782): a dialog from the File menu and ⌘K, all risks or those of the process on the canvas. */
