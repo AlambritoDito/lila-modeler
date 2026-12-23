@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
-import { wrapText } from '../../src/bpmn/render-svg.js';
+import { textWidth as measured, wrapText } from '../../src/bpmn/render-svg.js';
 import {
   decodeLilaArchive,
   MAP_LINKS,
@@ -558,6 +558,14 @@ function wrapTextBefore(text: string, max: number, size: number): string[] {
 }
 
 describe('wrapText, made linear, wraps exactly as before', () => {
+  it('gives every character the advance it had (#1186)', () => {
+    for (let code = 0; code <= 0x17f; code++) {
+      const ch = String.fromCharCode(code);
+      expect(measured(ch, 1), `U+${code.toString(16)}`).toBe(charWidth(ch));
+    }
+    expect(measured('😀', 1)).toBe(charWidth('😀'));
+  });
+
   it('agrees with the previous implementation on 20,000 random texts', () => {
     // A fixed linear congruential generator: the same texts on every run.
     let seed = 783;

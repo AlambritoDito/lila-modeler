@@ -62,7 +62,13 @@ function paletteOf(node: MapNode): MapPaletteEntry | undefined {
 /** `<text>` lines from `top`, each anchored at `x`. */
 function textLines(lines: readonly string[], x: number, top: number, colour: string, middle: boolean, size = FONT_SIZE): string {
   if (lines.length === 0) return '';
-  const tspans = lines.map((line, i) => `<tspan x="${n(x)}" y="${n(top + i * size * 1.2 + size * 0.9)}">${escapeXml(line)}</tspan>`).join('');
+  const left = n(x);
+  const tspan = (line: string, i: number): string => `<tspan x="${left}" y="${n(top + i * size * 1.2 + size * 0.9)}">${escapeXml(line)}</tspan>`;
+  // In blocks: two million small strings alive at once cost more to collect than to write (#1186).
+  let tspans = '';
+  for (let from = 0; from < lines.length; from += 1000) {
+    tspans += lines.slice(from, from + 1000).map((line, i) => tspan(line, from + i)).join('');
+  }
   return `<text font-family="${FONT}" font-size="${size}" fill="${escapeXml(colour)}"${middle ? ' text-anchor="middle"' : ''}>${tspans}</text>`;
 }
 
