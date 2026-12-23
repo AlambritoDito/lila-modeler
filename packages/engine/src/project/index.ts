@@ -37,6 +37,7 @@ export {
   withAttachments,
 } from './attachments.js';
 export type { AttachmentEntry, AttachmentIndex, AttachmentProblem, AttachmentRef, AttachmentRefusal, AttachmentState, UnloadedCatalogFile } from './attachments.js';
+export { formatEntryLines, parseEntryLine, parseEntryLines } from './entry-lines.js';
 export {
   CATALOG_TYPES,
   CONTROL_TOKENS,

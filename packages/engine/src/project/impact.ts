@@ -93,8 +93,8 @@ const GOES_ON: ReadonlyMap<string, boolean> = new Map([
   ['risk.scaleRef', true],
 ]);
 
-/** No report of these: positions and persons (RM-06 § 6.1), and products until the walk has their steps (RM-08 § 10, #1252). */
-const NO_REPORT: ReadonlySet<string> = new Set(['person', 'position', 'product']);
+/** No report of these: positions and persons (RM-06 § 6.1), and products and data entities until the walk has their steps (RM-08 § 10, #1252). */
+const NO_REPORT: ReadonlySet<string> = new Set(['person', 'position', 'product', 'data-entity']);
 
 /** key → the values added to it, each once, in the order they came. */
 type Through = Map<string, Set<string>>;

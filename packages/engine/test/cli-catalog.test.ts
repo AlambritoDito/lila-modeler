@@ -31,7 +31,7 @@ import { hotelDocument } from './project/fixtures/catalog-hotel.js';
 import { hotelTables, KEY_ENCODER } from './project/fixtures/hotel-tables.js';
 import { KEPT, keptSix } from './project/fixtures/kept-six.js';
 import { GUEST_SATISFACTION, KPI_MISSING, kpiHotelLila } from './project/fixtures/kpi-hotel.js';
-import { BREAKFAST, HOTEL_STAY, product, PRODUCT_MANAGER, productsHotelLila, ROOM_NIGHT, WEEKEND_PACKAGE } from './project/fixtures/products-hotel.js';
+import { BOOKING, BREAKFAST, HOTEL_STAY, product, PRODUCT_MANAGER, productsHotelLila, ROOM_NIGHT, WEEKEND_PACKAGE } from './project/fixtures/products-hotel.js';
 import { encodeLila as encodeLilaV1 } from './project/fixtures/lila-v1.js';
 
 const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29';
@@ -121,7 +121,7 @@ describe('lila catalog export', () => {
     writeFileSync(join(scratch, 'taken.xlsx'), 'mine');
     symlinkSync(file, join(scratch, 'link.xlsx'));
     const cases: [string[], string][] = [
-      [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product.'],
+      [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity.'],
       [['--out', join(scratch, 'x.xlsx'), '--type', 'goal'], '"goal" is not a catalog type'],
       [['--out', join(scratch, 'x.xlsx'), '--type', 'constructor'], '"constructor" is not a catalog type'],
       [['--out', join(scratch, 'x.xlsx'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
@@ -136,7 +136,7 @@ describe('lila catalog export', () => {
       expect(err).toContain(message);
     }
     const es = await lila('catalog', 'export', file, '--out', join(scratch, 'role.csv'), '--locale', 'es');
-    expect(es.err).toBe('lila catalog export: una hoja de catálogo CSV es una sola tabla: indica su tipo. falta --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product.');
+    expect(es.err).toBe('lila catalog export: una hoja de catálogo CSV es una sola tabla: indica su tipo. falta --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity.');
     expect(readFileSync(join(scratch, 'taken.xlsx'), 'utf8')).toBe('mine');
     expect(identity(file)).toEqual(before);
     mkdirSync(join(scratch, 'folder'));
@@ -339,7 +339,7 @@ describe('lila catalog import', () => {
       [[join(scratch, 'notes.txt')], 'give an .xlsx or a .csv file.'],
       [[big, '--type', 'role'], `${big} is too large to import.`],
       [[join(scratch, 'bad.xlsx')], 'cannot be read as a spreadsheet'],
-      [[join(scratch, 'role.csv')], 'lila catalog import: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product.'],
+      [[join(scratch, 'role.csv')], 'lila catalog import: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity.'],
       [[join(scratch, 'role.csv'), '--type', 'constructor'], '"constructor" is not a catalog type'],
       [[join(scratch, 'role.csv'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
       [[], 'expected <project.lila> <sheet.xlsx|sheet.csv>.'],
@@ -486,6 +486,35 @@ test('lila catalog on a product (#1244): create, components and their loops, saf
   expect(JSON.parse(entry(object.id))).toEqual({ type: 'product', id: object.id, name: 'Late check-out', revision: 2 });
   expect((await lila('catalog', 'delete', file, ROOM_NIGHT, '--replace-with', BREAKFAST)).code).toBe(0);
   expect(JSON.parse(entry(HOTEL_STAY))).toMatchObject({ componentRefs: [BREAKFAST], revision: 2 });
+});
+
+test('lila catalog on a data entity (#1245): data fields as options, never JSON, and the refusals', async () => {
+  const file = join(scratch, 'entities.lila');
+  writeFileSync(file, productsHotelLila());
+  const entry = (id: string): string => strFromU8(unzipSync(readFileSync(file))[`catalog/data-entity/${id}.json`]!);
+  const created = await lila('catalog', 'create', file, '--type', 'data-entity', '--name', 'Booking', '--data-field', 'Arrival: The first night', '--data-field', 'Nights', '--json');
+  expect(created.code, created.err).toBe(0);
+  const { object } = JSON.parse(created.out) as { object: { id: string } };
+  expect(entry(object.id)).toBe(`${JSON.stringify({ type: 'data-entity', id: object.id, name: 'Booking', revision: 1, dataFields: [{ name: 'Arrival', description: 'The first night' }, { name: 'Nights' }] }, null, 2)}\n`);
+
+  const before = identity(file);
+  const update = (...argv: string[]) => lila('catalog', 'update', file, BOOKING, '--base-revision', '1', ...argv);
+  for (const [locale, text] of [['en', '--data-field is one entry: it cannot hold a line break'], ['es', '--data-field es una sola entrada: no puede tener un salto de línea']] as const) {
+    const broken = await update('--data-field', 'a\nb', '--locale', locale);
+    expect([broken.code, broken.err]).toEqual([1, expect.stringContaining(text)]);
+  }
+  for (const value of ['', 'n'.repeat(81), `a: ${'d'.repeat(241)}`]) {
+    const refused = await update('--data-field', value);
+    expect([refused.code, refused.err]).toEqual([1, expect.stringContaining('"dataFields" must be a list of 1 to 100')]);
+  }
+  expect((await update(...Array.from({ length: 101 }, () => '--data-field=a'))).code).toBe(1);
+  expect((await update('--data-field', 'a', '--clear-data-fields')).code).toBe(1);
+  expect(identity(file)).toEqual(before);
+
+  expect((await update('--data-field', '[VIP] flag')).code).toBe(0);
+  expect(JSON.parse(entry(BOOKING))).toMatchObject({ dataFields: [{ name: '[VIP] flag' }] });
+  expect((await lila('catalog', 'update', file, BOOKING, '--base-revision', '2', '--clear-data-fields')).code).toBe(0);
+  expect(JSON.parse(entry(BOOKING))).not.toHaveProperty('dataFields');
 });
 
 test('a text such as _x0041_ goes through catalog export and import unchanged (#1071)', async () => {

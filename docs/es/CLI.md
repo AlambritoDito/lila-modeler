@@ -531,7 +531,7 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `{ file, formatVersion, objects }`.
 - `lila catalog show <proyecto.lila> <id>` imprime un objeto entero, con su revisión (pásala como
   `--base-revision` a `update`). `--json` imprime lo de `get_catalog_object`, `{ file, object }`.
-- `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product --name <nombre>` crea un
+- `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity --name <nombre>` crea un
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
   `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),
   `--parent-ref id` (una unidad), `--external`/`--no-external` (una unidad que está fuera de la
@@ -550,7 +550,11 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `--source manual|simulated|observed`, `--metric valor`
   ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 5.1) y `--scenario nombre.scenario.json`; un número
   negativo se escribe `--target=-1`. Para un producto (`product`): `--owner-ref` (un rol) y
-  `--component-ref id` (un producto del que está hecho; repetible, en orden). Para una escala de
+  `--component-ref id` (un producto del que está hecho; repetible, en orden). Para una entidad de
+  datos (`data-entity`): `--owner-ref` y `--data-field "nombre: descripción"` (lo que se sabe de cada una, nunca un valor;
+  repetible, en orden). Cada opción es un solo campo, cortado en sus primeros dos puntos seguidos de un espacio o del
+  final, y nunca se lee como JSON; un salto de línea en ella es un error, y un nombre con dos puntos y un espacio necesita
+  MCP o una hoja ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 4). Para una escala de
   riesgo (`risk-scale`): `--likelihood-level etiqueta` e `--impact-level etiqueta` (repetibles, de
   menor a mayor, de 2 a 10 de cada una, las dos obligatorias) y `--band desde=nombre` (repetible;
   `desde` es la puntuación mínima de la banda, probabilidad por impacto, la primera `1`, en orden
@@ -562,7 +566,7 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   guarda el MCP); `--attribute` reemplaza la lista entera y `--clear-attributes` la quita. Igual `--role-ref`,
   `--position-ref` y `--pool-link` con sus listas, que quitan `--clear-role-refs`,
   `--clear-position-refs` y `--clear-pool-links`; `--depends-on-ref` también reemplaza su lista, que quita `--clear-depends-on-refs`; `--no-head` quita `head` y `--no-external` quita `external`. Lo mismo con
-  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--component-ref`/`--clear-component-refs`, `--band`/`--clear-bands`
+  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--component-ref`/`--clear-component-refs`, `--data-field`/`--clear-data-fields`, `--band`/`--clear-bands`
   y `--no-key`; las dos listas de niveles de una escala son obligatorias, así que quitarlas se
   rechaza. Una revisión distinta de la del objeto sale con `1` y
   `E-REVISION`: vuelve a leerlo.
@@ -680,7 +684,7 @@ RM-03 § 10), y la tabla de elementos de los procesos — las tools MCP `export_
 `import_catalog_sheet` ([`docs/es/MCP.md`](MCP.md#el-catálogo)) sobre las mismas funciones del motor:
 
 - `lila catalog export <proyecto.lila> --out <archivo.xlsx|archivo.csv>` escribe el catálogo: un
-  libro con una hoja por tipo (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`, `product`), o solo `--type t`; un `.csv`
+  libro con una hoja por tipo (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`, `product`, `data-entity`), o solo `--type t`; un `.csv`
   es un solo tipo, así que necesita `--type`. Imprime el archivo y el informe: `tipos desconocidos: 0`, o, cuando se dejan objetos fuera,
   `tipos sin hoja` (tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
   catálogo que no se pudieron leer: cuenta archivos), cada celda que perdió caracteres que un libro
@@ -816,7 +820,7 @@ proyecto se rechaza.
   dos conteos, así que el comando los imprime.
 - `lila insights impact <proyecto.lila> --id id [--type tipo] [--csv salida.csv]`: «si esto cambia,
   ¿a qué llega?» ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 6), de un objeto del catálogo que no
-  sea una persona, una posición ni un producto, o de un proceso (`--type process`, por su id o slug; cuando el
+  sea una persona, una posición, un producto ni una entidad de datos, o de un proceso (`--type process`, por su id o slug; cuando el
   slug de un proceso es el id de otro, gana el id). `--type` solo hace falta cuando el id es de
   objetos de dos tipos, procesos incluidos, y el error los nombra. Lista los objetos, elementos,
   procesos y nodos de mapa alcanzados, directos e indirectos por separado, y luego los ciclos y

@@ -203,7 +203,7 @@ function etiqueta(S: ReturnType<typeof useStrings>, key: string): string {
 /** The element columns the diagram owns (#807): shown, never edited in the table. */
 const DEL_DIAGRAMA = new Set(['process', 'id', 'type', 'lane', 'subprocess', 'calls', 'next']);
 /** The multi-line columns (#807): edited in a textarea. */
-const MULTILINEA = new Set(['description', 'documentation']);
+const MULTILINEA = new Set(['description', 'documentation', 'dataFields']);
 
 /** Entries a report names before «and N more». */
 const EN_INFORME = 5;
