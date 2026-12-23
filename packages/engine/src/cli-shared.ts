@@ -511,8 +511,14 @@ export function assertFolder(folder: string, locale: Locale = 'en'): void {
       path = dirname(path);
     }
   }
-  // `existsSync` is false for a symlink that leads nowhere or in a circle.
-  if (!existsSync(path) || !statSync(path).isDirectory()) throw new Error(messages(locale).cli.exportNotDirectory(path));
+  try {
+    if (statSync(path).isDirectory()) return;
+  } catch (error) {
+    // A symlink that leads nowhere, below a file or in a circle is no folder; anything else is the write's to report.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'ELOOP') return;
+  }
+  throw new Error(messages(locale).cli.exportNotDirectory(path));
 }
 
 /**
@@ -524,8 +530,14 @@ export function assertFolder(folder: string, locale: Locale = 'en'): void {
  */
 export function assertReplaceableFile(target: string, locale: Locale = 'en'): void {
   assertFolder(dirname(target), locale);
-  const there = lstatSync(target, { throwIfNoEntry: false });
-  if (there === undefined || there.isFile()) return;
+  let there;
+  try {
+    there = lstatSync(target);
+  } catch {
+    // Nothing there, or a path the system will not take: the write says so, as it did before.
+    return;
+  }
+  if (there.isFile()) return;
   if (there.isSymbolicLink()) {
     // Followed with `stat`, never opened; `undefined` when the link leads nowhere.
     const end = existsSync(target) ? statSync(target) : undefined;

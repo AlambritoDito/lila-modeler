@@ -163,7 +163,8 @@ describe('a parent that is not a folder', () => {
       const { code, err } = await lila(...argv(join(at('report.txt'), ...below, nameFor(writer)), true));
       expect(code).toBe(1);
       expect(err).toContain(`cannot write into ${at('report.txt')}: it is a file, not a directory.`);
-      expect(err).not.toMatch(/E[A-Z]{3,}|mkdir/);
+      // Without the paths: the name of the temporary folder is random.
+      expect(err.replaceAll(scratch, '')).not.toMatch(/\b(EACCES|EEXIST|EISDIR|ELOOP|ENAMETOOLONG|ENOENT|ENOTDIR)\b|mkdir/);
     }
     expect(readdirSync(scratch)).toEqual(before);
     expect(readFileSync(at('report.txt'), 'utf8')).toBe('kept');
