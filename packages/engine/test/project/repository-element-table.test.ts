@@ -13,6 +13,7 @@ import {
   type ProcessDocument,
   type ProjectDocument,
 } from '../../src/project/index.js';
+import { BOOKING, productsHotel, withMakesAndUses } from './fixtures/products-hotel.js';
 import { readWorkbook } from '../../src/xlsx-read.js';
 import { hotelDocument, HAND_TYPED } from './fixtures/catalog-hotel.js';
 import { hotelTables, hotelTablesIds } from './fixtures/hotel-tables.js';
@@ -92,5 +93,20 @@ describe('repositoryElementTable (#821)', () => {
     expect(table.rows.find((r) => r.process === 'check-out' && r.id === 'Call_Partner')!.calls).toEqual({ slug: 'check-out', name: 'Check-out' });
     expect(processesOf(document)).toHaveLength(4);
     expect(table.rows).toHaveLength(6 + 4 + 5 + 5);
+  });
+});
+
+describe('uses and makes in the repository table (#1249)', () => {
+  test('one process with them gives every row the four columns; what the process makes is in no row', async () => {
+    const table = await repositoryElementTable(withMakesAndUses(productsHotel()));
+    expect(table.columns).toContain('makes.name');
+    const cells = elementTableCells(table);
+    const at = table.rows.findIndex((r) => r.id === 'Task_Verify');
+    expect(['uses', 'uses.name', 'makes', 'makes.name'].map((key) => cell(table, cells[at]!, key))).toEqual([`data-entity/${BOOKING}`, 'Booking', `data-entity/${BOOKING}`, 'Booking']);
+    expect(table.rows.filter((r) => r.uses !== undefined || r.makes !== undefined)).toHaveLength(1);
+    expect(cells.every((row) => row.length === table.columns.length)).toBe(true);
+    // Without the references the columns are those of before; only other processes asked for: the same.
+    expect((await repositoryElementTable(productsHotel())).columns).not.toContain('uses');
+    expect((await repositoryElementTable(withMakesAndUses(productsHotel()), { processes: ['billing'] })).columns).not.toContain('uses');
   });
 });

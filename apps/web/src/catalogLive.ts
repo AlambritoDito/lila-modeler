@@ -1,6 +1,7 @@
 /**
  * Catalog references on the live canvas (#675): sets the `lila:responsibility` / `lila:*Ref` /
- * `lilasipoc:supplier` / `customer` values of an element's business object to a given list, **outside the command stack**. A catalog delete
+ * `lilasipoc:supplier` / `customer` / `lilaobjects:uses` / `makes` values of an element's business
+ * object to a given list, **outside the command stack**. A catalog delete
  * (*replace with*, *remove references*), an adopt that rewrites and their undo change the process
  * on the canvas this way, so its ⌘Z history is neither extended nor emptied (RM-01 § 3.4: the
  * catalog change is one operation of its own, undone by «Undo last catalog change»).
@@ -28,8 +29,10 @@ const RELATION_OF: Readonly<Record<string, string>> = {
   'lila:RiskRef': 'riskRef', 'lila:ControlRef': 'controlRef', 'lila:KpiRef': 'kpiRef',
 };
 const TYPE_OF: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(RELATION_OF).map(([type, relation]) => [relation, type]));
-/** The elements with a `type` and a `ref` (RM-06 § 2.1), listed as `<name>:<type>`. */
-const PARTY_OF: Readonly<Record<string, string>> = { 'lilasipoc:Supplier': 'supplier', 'lilasipoc:Customer': 'customer' };
+/** The elements with a `type` and a `ref` (RM-06 § 2.1, RM-08 § 5.1), listed as `<name>:<type>`. */
+const TYPED: ReadonlyMap<string, string> = new Map([
+  ['lilasipoc:Supplier', 'supplier'], ['lilasipoc:Customer', 'customer'], ['lilaobjects:Uses', 'uses'], ['lilaobjects:Makes', 'makes'],
+]);
 
 /**
  * What a change took out of each element, so that its undo puts back the same objects, with the
@@ -42,7 +45,8 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 /** The reference a moddle value is, as the engine's usage index lists it, or `null` when it is none. */
 export function referenceOf(value: ModdleNode): ElementReference | null {
   if (value.$type === RESPONSIBILITY) return { relation: `responsibility:${text(value['type'])}`, id: text(value['roleRef']) };
-  if (Object.hasOwn(PARTY_OF, value.$type)) return { relation: `${PARTY_OF[value.$type]}:${text(value['type'])}`, id: text(value['ref']) };
+  const typed = TYPED.get(value.$type);
+  if (typed !== undefined) return { relation: `${typed}:${text(value['type'])}`, id: text(value['ref']) };
   const relation = Object.hasOwn(RELATION_OF, value.$type) ? RELATION_OF[value.$type] : undefined;
   return relation === undefined ? null : { relation, id: text(value['ref']) };
 }
@@ -53,10 +57,11 @@ function moddleOf(reference: ElementReference): { type: string; attributes: Reco
     const raci = reference.relation.slice('responsibility:'.length);
     return { type: RESPONSIBILITY, attributes: { type: raci !== '' ? raci : undefined, roleRef: reference.id } };
   }
-  // The type of a supplier or customer is any text of the file: it is all that follows the first colon.
-  const party = /^(supplier|customer):(.*)$/s.exec(reference.relation);
-  if (party !== null) {
-    return { type: party[1] === 'supplier' ? 'lilasipoc:Supplier' : 'lilasipoc:Customer', attributes: { type: party[2] !== '' ? party[2] : undefined, ref: reference.id } };
+  // The type is any text of the file: it is all that follows the first colon.
+  for (const [type, name] of TYPED) {
+    if (!reference.relation.startsWith(`${name}:`)) continue;
+    const said = reference.relation.slice(name.length + 1);
+    return { type, attributes: { type: said !== '' ? said : undefined, ref: reference.id } };
   }
   const type = Object.hasOwn(TYPE_OF, reference.relation) ? TYPE_OF[reference.relation] : undefined;
   return type === undefined ? null : { type, attributes: { ref: reference.id } };

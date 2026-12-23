@@ -335,7 +335,7 @@ La extensión `lila:` no cambia. Los atributos que existen hoy (`packages/engine
 | `lila:documentRef ref`, `lila:input ref`, `lila:output ref` | `document` |
 | `lila:riskRef ref`, `lila:controlRef ref`, `lila:kpiRef ref` | `risk`, `control`, `kpi` ([CATALOG_TYPES.md](CATALOG_TYPES.md)) |
 | `lilasipoc:supplier type ref`, `lilasipoc:customer type ref`, planeados, en el `bpmn:process` | `role` o `unit`, según diga `type` ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) |
-| `lilaobjects:makes type ref`, `lilaobjects:uses type ref`, planeados | `product` o `data-entity`, según diga `type` ([RM-08](PRODUCTS_AND_DATA.md) § 5) |
+| `lilaobjects:makes type ref`, `lilaobjects:uses type ref` | `product` o `data-entity`, según diga `type` ([RM-08](PRODUCTS_AND_DATA.md) § 5) |
 
 El BPMN nunca guarda el nombre de un objeto de catálogo ni ninguna otra copia de sus campos. El
 documento del proceso (Word/HTML) y todas las vistas resuelven los nombres al pintar. Hoy el panel
@@ -453,7 +453,8 @@ Asocia cada `(tipo, id)` con sus usos, en el orden de los procesos y luego del d
 - `{ "process": <id de proceso>, "element": <id BPMN>, "relation": "responsibility:R" | "systemRef"
   | "documentRef" | "input" | "output" | "riskRef" | "controlRef" | "kpiRef" }`; con
   [RM-06](SIPOC_AND_IMPACT.md) § 5.1 también `"supplier:role"`, `"supplier:unit"`, `"customer:role"` y
-  `"customer:unit"`;
+  `"customer:unit"`, y con [RM-08](PRODUCTS_AND_DATA.md) § 6 `"uses:product"`, `"uses:data-entity"`,
+  `"makes:product"` y `"makes:data-entity"`;
 - `{ "object": <tipo>/<id>, "field": "unitRef" | "parentRef" | "ownerRef" | "roleRefs" |
   "positionRefs" | "controlRefs" | "evidenceRefs" | "scaleRef" | "dependsOnRefs" }`; un campo de lista da un uso por
   cada id distinto ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.3).

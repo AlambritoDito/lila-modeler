@@ -38,8 +38,13 @@ export interface SipocParty {
   readonly person?: true;
 }
 
-/** An input or an output, with the elements that name it: the process itself first, then in document order. */
+/**
+ * An input or an output, a document or a product or data entity (RM-08 § 5.4), with the elements that
+ * name it: the process itself first, then in document order.
+ */
 export interface SipocDocument {
+  /** Absent for a document; else `product`, `data-entity`, or the text found for an unknown type (`''` without one). */
+  readonly type?: string;
   readonly id: string;
   readonly name?: string;
   readonly resolved: boolean;
@@ -143,7 +148,16 @@ const byParty = (a: SipocParty, b: SipocParty): number =>
   byEntry(a, b) || rank(a.type) - rank(b.type) || (a.type < b.type ? -1 : a.type > b.type ? 1 : 0);
 
 const PARTY_ELEMENTS: ReadonlySet<string> = new Set(['lilasipoc:Supplier', 'lilasipoc:Customer']);
-const DOCUMENT_ELEMENTS: ReadonlySet<string> = new Set(['lila:Input', 'lila:Output']);
+/** What each element puts in Inputs or Outputs: documents, and what is used and made (RM-08 § 5.4). */
+const COLUMN_OF: ReadonlyMap<string, 'inputs' | 'outputs'> = new Map([
+  ['lila:Input', 'inputs'], ['lila:Output', 'outputs'], ['lilaobjects:Uses', 'inputs'], ['lilaobjects:Makes', 'outputs'],
+]);
+const isDocument = (value: ModdleElement): boolean => value.$type.startsWith('lila:');
+
+/** A document (no `type`), a product, a data entity, then any other type by its text. */
+const entryRank = ({ type }: SipocDocument): number => (type === undefined ? 0 : type === 'product' ? 1 : type === 'data-entity' ? 2 : 3);
+const byDocument = (a: SipocDocument, b: SipocDocument): number =>
+  byEntry(a, b) || entryRank(a) - entryRank(b) || ((a.type ?? '') < (b.type ?? '') ? -1 : (a.type ?? '') > (b.type ?? '') ? 1 : 0);
 
 const valuesOf = (element: ModdleElement): readonly ModdleElement[] => element.extensionElements?.values ?? [];
 
@@ -155,7 +169,7 @@ function outsideOf(root: ModdleElement, inside: ReadonlySet<ModdleElement>, hold
       const ref = value.ref ?? '';
       if (PARTY_ELEMENTS.has(value.$type)) {
         if (!holders.has(element) && ref.trim() !== '') count++;
-      } else if (DOCUMENT_ELEMENTS.has(value.$type)) {
+      } else if (COLUMN_OF.has(value.$type)) {
         if (!inside.has(element) && ref !== '') count++;
       }
     }
@@ -224,8 +238,9 @@ export async function processSipoc(
     const { pools, suppliers, customers } = parties.get(el)!;
     const contents = [...walkAnnotatable(el)].filter((element) => element !== el);
     for (const holder of [el, ...pools]) holders.add(holder);
-    /** Per column: document id → element id → its use. A pool counts as its process. */
-    const columns = { 'lila:Input': new Map<string, Map<string, SipocDocument['uses'][number]>>(), 'lila:Output': new Map<string, Map<string, SipocDocument['uses'][number]>>() };
+    /** Per column: entry (its type, `null` for a document, and id) → element id → its use. A pool counts as its process. */
+    type Column = Map<string, { type: string | undefined; id: string; uses: Map<string, SipocDocument['uses'][number]> }>;
+    const columns: Record<'inputs' | 'outputs', Column> = { inputs: new Map(), outputs: new Map() };
     let dataObjects = 0;
     for (const element of [el, ...pools, ...contents]) {
       inside.add(element);
@@ -233,28 +248,32 @@ export async function processSipoc(
       const processLevel = element === el || pools.includes(element);
       const place = processLevel ? el : element;
       for (const value of valuesOf(element)) {
-        if (!DOCUMENT_ELEMENTS.has(value.$type) || (value.ref ?? '') === '') continue;
-        const column = columns[value.$type as keyof typeof columns];
-        let uses = column.get(value.ref!);
-        if (uses === undefined) column.set(value.ref!, (uses = new Map()));
-        const id = place.id ?? '';
-        if (!uses.has(id)) uses.set(id, { element: id, elementName: place.name ?? '', processLevel });
+        const name = COLUMN_OF.get(value.$type);
+        const id = value.ref ?? '';
+        if (name === undefined || id === '') continue;
+        const type = isDocument(value) ? undefined : (value.type ?? '');
+        const key = JSON.stringify([type, id]);
+        let entry = columns[name].get(key);
+        if (entry === undefined) columns[name].set(key, (entry = { type, id, uses: new Map() }));
+        const at = place.id ?? '';
+        if (!entry.uses.has(at)) entry.uses.set(at, { element: at, elementName: place.name ?? '', processLevel });
       }
     }
-    const documents = (column: Map<string, Map<string, SipocDocument['uses'][number]>>): SipocDocument[] =>
-      [...column]
-        .map(([id, uses]): SipocDocument => {
-          const found = objects.get(catalogKey({ type: 'document', id }));
-          return { id, ...(found === undefined ? {} : { name: found.name }), resolved: found !== undefined, uses: [...uses.values()] };
+    const documents = (column: Column): SipocDocument[] =>
+      [...column.values()]
+        .map(({ type, id, uses }): SipocDocument => {
+          const expected = type === undefined ? 'document' : expectedTypeOf({ kind: 'uses', type });
+          const found = expected === undefined ? undefined : objects.get(catalogKey({ type: expected, id }));
+          return { ...(type === undefined ? {} : { type }), id, ...(found === undefined ? {} : { name: found.name }), resolved: found !== undefined, uses: [...uses.values()] };
         })
-        .sort(byEntry);
+        .sort(byDocument);
     return {
       bpmnProcess: el.id ?? '',
       name: el.name ?? '',
       suppliers: [...suppliers.values()].map(party).sort(byParty),
-      inputs: documents(columns['lila:Input']),
+      inputs: documents(columns.inputs),
       tasks: readingOrder(el).filter(({ node }) => ACTIVITY_TYPES.has(node.$type)).map(taskOf),
-      outputs: documents(columns['lila:Output']),
+      outputs: documents(columns.outputs),
       customers: [...customers.values()].map(party).sort(byParty),
       dataObjects,
     };
@@ -290,7 +309,7 @@ function entryRows(sipoc: ProcessSipoc): string[][] {
       for (const p of list) row(column, [p.type, p.id, p.name ?? '', p.external === undefined ? '' : 'TRUE', resolved(p.resolved), '', '', '']);
     };
     const documents = (column: string, list: readonly SipocDocument[]): void => {
-      for (const d of list) row(column, ['document', d.id, d.name ?? '', '', resolved(d.resolved), d.uses.map((u) => u.element).join('; '), '', '']);
+      for (const d of list) row(column, [d.type ?? 'document', d.id, d.name ?? '', '', resolved(d.resolved), d.uses.map((u) => u.element).join('; '), '', '']);
     };
     parties('supplier', table.suppliers);
     documents('input', table.inputs);

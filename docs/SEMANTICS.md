@@ -1559,6 +1559,9 @@ version 1 or 2 project: a warning never makes validation fail.
   `customer:role` or `customer:unit`, and its `type` attribute says the type expected. With any other
   `type`, or none, the relation is `supplier:` or `customer:` plus the text found, the entry's `type`
   is that text, and it matches no object, whatever has that type and id; its message says so.
+  The `ref` of a `lilaobjects:uses` or `makes` is one in the same way (#1247,
+  [RM-08](PRODUCTS_AND_DATA.md) § 7): `uses:product`, `uses:data-entity`, `makes:product` or
+  `makes:data-entity`.
   A reference field of a catalog object (`unitRef`, `parentRef`, `ownerRef`) whose id matches
   no object of the type it expects gets the same code, with `found` when another type has the id.
 - `W-REF-DUPLICADA`: a list field of a catalog object names an id more than once (it counts once).
@@ -1608,6 +1611,7 @@ version 1 or 2 project: a warning never makes validation fail.
 ```
 W-REF-SIN-CATALOGO: <element> (process <process>): the <relation> reference "<id>" matches no <type> object in the catalog; it is kept as it is.
 W-REF-SIN-CATALOGO: <element> (process <process>): the type of the <relation> reference "<ref>" is neither role nor unit, so it points at no object; it is kept as it is.
+W-REF-SIN-CATALOGO: <element> (process <process>): the type of the <relation> reference "<ref>" is neither product nor data-entity, so it points at no object; it is kept as it is.
 W-ACTIVIDAD-SIN-RESPONSABLE: <element> (process <process>): the activity has no Responsible role (lila:responsibility type="R").
 W-REF-SIN-CATALOGO: <type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog; it is kept as it is.
 W-REF-SIN-CATALOGO: <type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog (a <found> has that id); it is kept as it is.
@@ -1636,6 +1640,7 @@ W-VERSION-LIBERADAS: <n> versions of <process> are released: <ids>. None counts 
 ```
 W-REF-SIN-CATALOGO: <element> (proceso <process>): la referencia <relation> "<id>" no coincide con ningún objeto <type> del catálogo; se conserva tal cual.
 W-REF-SIN-CATALOGO: <element> (proceso <process>): el tipo de la referencia <relation> "<ref>" no es ni role ni unit, así que no apunta a ningún objeto; se conserva tal cual.
+W-REF-SIN-CATALOGO: <element> (proceso <process>): el tipo de la referencia <relation> "<ref>" no es ni product ni data-entity, así que no apunta a ningún objeto; se conserva tal cual.
 W-ACTIVIDAD-SIN-RESPONSABLE: <element> (proceso <process>): la actividad no tiene ningún rol Responsable (lila:responsibility type="R").
 ```
 

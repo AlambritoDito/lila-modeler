@@ -20,6 +20,7 @@ import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
 import { App, temaClaro } from './App';
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST as RECEPTIONIST_HOTEL, SHIFT_SUPERVISOR } from './RaciView.fixture';
+import { MODELOS_ILEGIBLES } from './modelosIlegibles.fixture';
 import { ARCHIVE_LOST, DATA_LEAK, KEY_CARD_AUDIT, LOST_KEYS, NO_SHOW, OVERBOOKING, RECONCILIATION, RISK_CATALOG, riskHotelRepository, SCALE_5X5, TOKENISATION } from './RiskHotel.fixture';
 import { HOTEL_POOLS_CATALOG } from './catalogPools.fixture';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
@@ -9516,4 +9517,39 @@ describe('the notice of a deleted only pool (#1030)', () => {
     await act(async () => diagramas('.pestana-proceso', 'Check-in').click());
     expect(aviso()).toBeDefined();
   });
+});
+
+it('a delete refused by one process that cannot be rewritten names it and the task in words, in EN and ES (#1050)', async () => {
+  lienzoQueRecuerda();
+  const doc = await riskHotelRepository();
+  await abrirRepositorio(withProcesses(doc, processesOf(doc).map((p) => (p.slug === 'archive'
+    ? { ...p, id: 'constructor', model: { ...p.model, xml: p.model.xml.replaceAll('Task_File', '1-Task_File') } } : p))));
+  await asentarReparse();
+  await abrirCatalogo();
+  await borrarEnCatalogo('Auditor');
+  const aviso = (): string => panelCatalogo()!.querySelector('.catalogo-error')!.textContent!;
+  await vi.waitFor(() => { expect(aviso()).toMatch(/^The catalog was not changed: Archive cannot be rewritten: line \d+: the id "1-Task_File" of <bpmn:task> is not an XML name/); });
+  expect(aviso()).not.toContain('{');
+  act(() => setLocale('es'));
+  await pulsarEnCatalogo(campoCatalogo(ES.catalogo.panel.borrarDe('Auditor')));
+  await vi.waitFor(() => { expect(aviso()).toMatch(/No se puede reescribir Archive: línea \d+: el id "1-Task_File"/); });
+  expect(aviso()).not.toContain('{');
+  act(() => setLocale('en'));
+});
+
+it.each(MODELOS_ILEGIBLES)('a delete refused by %s says why in words, in EN and ES (#1050)', async (_nombre, romper, razon) => {
+  lienzoQueRecuerda();
+  const doc = await riskHotelRepository();
+  await abrirRepositorio(withProcesses(doc, processesOf(doc).map((p) => (p.slug === 'archive'
+    ? { ...p, model: { ...p.model, xml: romper(p.model.xml) } } : p))));
+  await asentarReparse();
+  await abrirCatalogo();
+  await borrarEnCatalogo('Auditor');
+  const aviso = (): string => panelCatalogo()!.querySelector('.catalogo-error')?.textContent ?? '';
+  const dicho = (S: typeof T | typeof ES): string => S.catalogo.error(S.catalogo.procesoRechazado('Archive', S.catalogo[razon]));
+  await vi.waitFor(() => { expect(aviso()).toBe(dicho(T)); });
+  act(() => setLocale('es'));
+  await pulsarEnCatalogo(campoCatalogo(ES.catalogo.panel.borrarDe('Auditor')));
+  await vi.waitFor(() => { expect(aviso()).toBe(dicho(ES)); });
+  act(() => setLocale('en'));
 });

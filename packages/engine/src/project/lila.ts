@@ -1239,7 +1239,12 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
  * ones (#725), so a writer can carry them through (`writeLilaFile`) without building the document again. Throws a
  * `ProjectFormatError` where `decodeLilaArchive` would on the container and the manifest.
  */
-export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; readonly preserved: LilaPreserved } {
+export function readLilaPreserved(bytes: Uint8Array): {
+  readonly id: string;
+  readonly preserved: LilaPreserved;
+  /** The entries that do not match their CRC-32: what they say is not to be trusted. */
+  readonly damaged: readonly string[];
+} {
   const damaged: string[] = [];
   const entries = unzip(bytes, damaged);
   // Only then is the document built: to refuse exactly what `decodeLilaArchive` refuses (#951).
@@ -1288,7 +1293,7 @@ export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; rea
     }
     readOtherEntry(name, raw, extras);
   }
-  return { id: parsed.id, preserved: preservedOf(extras) };
+  return { id: parsed.id, preserved: preservedOf(extras), damaged };
 }
 
 /**

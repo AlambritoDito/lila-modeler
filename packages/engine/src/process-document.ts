@@ -537,6 +537,9 @@ export interface SectionDetails {
   readonly documentation?: string;
   /** The element's `lila:*Ref` ids, raw (`Annotations.refs`). */
   readonly refs: Refs;
+  /** What it uses and makes (RM-08 § 5), as `Annotations` has them; no section of the document says it. */
+  readonly uses?: Annotations['uses'];
+  readonly makes?: Annotations['makes'];
   /** Its extended attributes, as the document lists them. */
   readonly attributes: readonly { readonly name: string; readonly value: string }[];
 }
@@ -772,6 +775,8 @@ export function build(
       ...(hostName === undefined ? {} : { attachedTo: hostName }),
       ...(notes.documentation === undefined ? {} : { documentation: notes.documentation }),
       refs: notes.refs ?? {},
+      ...(notes.uses === undefined ? {} : { uses: notes.uses }),
+      ...(notes.makes === undefined ? {} : { makes: notes.makes }),
       attributes: attributesOf(original(id), bpmnType === undefined ? fallback : categoryOf(bpmnType)),
     });
   };
