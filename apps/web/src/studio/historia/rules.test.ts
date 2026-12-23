@@ -20,6 +20,7 @@ const run = async (w: World, ...steps: (() => unknown)[]): Promise<void> => {
 const undo = async (w: World): Promise<void> => { const before = w.history.back.length; await run(w, () => w.undo()); expect(w.history.back.length).toBe(before - 1); };
 const redo = async (w: World): Promise<void> => { const before = w.history.forward.length; await run(w, () => w.redo()); expect(w.history.forward.length).toBe(before - 1); };
 const reasons = (w: World): string[] => w.said.map((n) => n.reason);
+const str = JSON.stringify;
 
 /** Left and opened again in Classic: the modeler the entry names is set aside, and a new one is at its version. */
 async function twoAtOneVersion(): Promise<{ w: World; named: number; fresh: number }> {
@@ -457,6 +458,24 @@ describe('a change that lands while the history waits', () => {
     expect(w.content(B)).toBe(text);
   });
 
+  it('a ⌘Z of Classic between the end of an export and the modeler going is not lost', async () => {
+    for (let gap = 0; gap < 12; gap += 1) {
+      const w = await idleB();
+      await run(w, () => w.edit(B));
+      w.history.record('text', null, [{ on: 'text', file: A, before: 'a', after: 'b' }]);
+      meanwhile(w, 'export', () => {
+        let later = Promise.resolve();
+        for (let k = 0; k < gap; k += 1) later = later.then(() => {});
+        void later.then(() => { const id = w.history.current(B); if (id !== undefined && w.canvases.has(id)) w.classicUndoNow(w.canvases.get(id)!); });
+      });
+      const undone = w.said.length;
+      await w.history.close(B);
+      for (let k = 0; k < 20; k += 1) await Promise.resolve();
+      expect(w.said.length, `gap ${gap}`).toBeGreaterThan(undone); // it was in time
+      expect(JSON.parse(w.content(B)!).ed, `gap ${gap}`).toEqual([]);
+    }
+  });
+
   it('a file rewritten while it is being opened again is what is opened', async () => {
     const w = await idleB();
     let text = '';
@@ -527,15 +546,179 @@ describe('a change that lands while the history waits', () => {
     w.fail = { write: true };
     await run(w, () => w.undo());
     expect([w.fail.write, w.content(file) === null]).toEqual([false, false]); // it threw
+    expect(w.runs).toHaveLength(1);
     expect(inside.texts.bytes).toBe(bytes);
     expect([...inside.waiting.values()].flatMap((m) => [...m.keys()])).toEqual([]);
   });
 });
 
+describe('a public call that comes while the history waits', () => {
+  /** What is on the disk is a text that no modeler and no entry has. */
+  const disk = async (): Promise<World> => {
+    const w = await idleB();
+    await run(w, () => w.edit(B), () => w.save(), () => w.edit(B));
+    return w;
+  };
+  it.each([
+    ['close', 'export', (w: World) => w.history.close(B)],
+    ['a failed modeler', 'recover', (w: World) => w.history.failed(w.history.current(B)!)],
+    ['an accepted loss', 'export', (w: World) => w.history.leaveWithLoss(w.history.current(B)!)],
+    ['an undo', 'undo', (w: World) => w.history.undo()],
+  ] as const)('the project read again: %s writes nothing over it', async (_, call, job) => {
+    const w = await disk();
+    meanwhile(w, call, () => w.rereadNow());
+    await job(w);
+    await w.quiet();
+    expect(w.content(B)).toContain('"ed":[1]');
+    expect(w.history.back).toEqual([]);
+    w.check();
+  });
+
+  it('the project read again: an entry under way goes with the rest, and what it had left is not put back', async () => {
+    const w = await studio();
+    const before = w.content(A)!;
+    await run(w, () => w.edit(B));
+    const text = str({ ed: [], rf: [7] });
+    w.files.set(A, { c: text, rev: 2 });
+    w.history.record('both', null, [{ on: 'text', file: A, before, after: text }, { on: 'canvas', modeler: w.history.current(B)! }]);
+    const other = str({ ed: [9], rf: [] });
+    meanwhile(w, 'undo', () => { w.files.set(A, { c: other, rev: 1 }); void w.history.reread(); });
+    expect(await w.history.undo()).toEqual({ entry: null, why: 'failed' });
+    expect(w.files.get(A)!.c).toBe(other);
+    expect(w.said).toEqual([{ reason: 'reread', undo: 2, redo: 0, label: 'both' }]);
+  });
+
+  it.each(['rewritten', 'opened again'] as const)('a crossing asked for before its diagram was %s takes the modeler of now', async (how) => {
+    const w = await idleB();
+    const old = w.history.current(B)!;
+    meanwhile(w, 'import', () => { w.calls.push(w.history.visit([[old, B]])); if (how === 'rewritten') rewrite(w, B); });
+    await w.history.open(how === 'rewritten' ? diagram('C') : B, { fresh: true });
+    await w.quiet();
+    const now = w.history.current(B)!;
+    expect(now).not.toBe(old);
+    await w.history.visit([[old, B]]); // nor one gone long ago
+    expect(w.history.current(B)).toBe(now);
+    expect([w.canvases.has(now), w.canvases.has(old)]).toEqual([true, false]);
+  });
+
+  it('a change that cannot be taken in during the import of a redo: the entry under way goes too, and is said', async () => {
+    const w = await studio();
+    rewrite(w, A);
+    await w.open(A);
+    await w.history.undo();
+    w.said.length = 0;
+    meanwhile(w, 'import', () => { w.fail.call = 'ids'; rewrite(w, B); });
+    expect(await w.history.redo()).toEqual({ entry: null, why: 'failed' });
+    expect(w.said).toMatchObject([{ reason: 'history-failed', undo: 0, redo: 1 }]);
+    expect([w.history.back, w.history.forward, w.weight()]).toEqual([[], [], 0]);
+    expect(await w.history.undo()).toEqual({ entry: null, why: 'end' });
+  });
+
+  it('a command that threw is recovered also when everything has to go', async () => {
+    const w = await studio();
+    await run(w, () => w.edit(B), () => w.edit(A));
+    const failed = w.history.current(A)!;
+    const text = w.content(A);
+    w.late = true;
+    meanwhile(w, 'undo', () => { w.classicUndoNow(canvasOf(w, B)); w.fail.command = true; });
+    expect((await w.history.undo()).entry).toBeNull();
+    expect([w.canvases.has(failed), w.content(A), w.history.back, w.history.forward]).toEqual([false, text, [], []]);
+  });
+
+  it('a ⌘Z of Classic elsewhere during an undo: the undo is finished, and then everything goes', async () => {
+    const w = await studio();
+    await run(w, () => w.edit(A), () => w.edit(B), () => w.edit(A));
+    meanwhile(w, 'undo', () => w.classicUndoNow(canvasOf(w, B)));
+    expect(await w.history.undo()).toEqual({ entry: null, why: 'failed' });
+    expect([w.content(A), w.content(B)]).toEqual([str({ ed: [1], rf: [] }), str({ ed: [], rf: [] })]);
+    expect([w.history.back, w.history.forward, reasons(w).at(-1)]).toEqual([[], [], 'history-failed']);
+  });
+
+  /** A text of B and a command on A, in one change; the command is undone first. */
+  const both = async (): Promise<{ w: World; before: (string | null)[]; after: (string | null)[]; now: () => (string | null)[] }> => {
+    const w = await studio();
+    const now = () => [w.content(A), w.content(B)];
+    const before = now();
+    const canvas = canvasOf(w, A);
+    canvas.st.push({ before: [], after: [5] });
+    canvas.i = 1;
+    canvas.c = str({ ed: [5], rf: [] });
+    const text = str({ ed: [6], rf: [] });
+    w.files.set(B, { c: text, rev: 2 });
+    w.history.record('both', null, [{ on: 'text', file: B, before: before[1]!, after: text }, { on: 'canvas', modeler: canvas.id }]);
+    return { w, before, after: now(), now };
+  };
+
+  it('a write that throws: the command undone before it is done again', async () => {
+    const { w, before, after, now } = await both();
+    w.fail = { write: true };
+    expect(await w.history.undo()).toEqual({ entry: null, why: 'failed' });
+    expect(now()).toEqual(after);
+    expect((await w.history.undo()).entry).not.toBeNull();
+    expect(now()).toEqual(before);
+  });
+
+  it('a change that cannot be put back either: everything goes, and the modeler that threw too', async () => {
+    const { w } = await both();
+    const failed = w.history.current(A)!;
+    w.fail = { write: true, call: 'redo' };
+    expect(await w.history.undo()).toEqual({ entry: null, why: 'failed' });
+    expect([w.history.back, w.history.forward, w.canvases.has(failed)]).toEqual([[], [], false]);
+    expect(w.said).toMatchObject([{ reason: 'history-failed', undo: 1 }]);
+  });
+
+  it('a file rewritten while the part before it is undone is not written over', async () => {
+    const { w } = await both();
+    let text = '';
+    meanwhile(w, 'undo', () => { text = rewrite(w, B); });
+    expect(await w.history.undo()).toEqual({ entry: null, why: 'failed' });
+    expect([w.content(A), w.content(B)]).toEqual([str({ ed: [5], rf: [] }), text]);
+    expect(w.history.back.map((e) => e.label)).toEqual(['both', 'write']); // made whole again, under the later one
+    await w.history.undo();
+    await w.history.undo();
+    expect([w.content(A), w.content(B)]).toEqual([str({ ed: [], rf: [] }), str({ ed: [], rf: [] })]);
+  });
+
+  it('a change recorded during a redo comes after it', async () => {
+    const w = await studio();
+    await run(w, () => w.edit(A), () => w.undo());
+    meanwhile(w, 'redo', () => { rewrite(w, B); });
+    expect((await w.history.redo()).entry).not.toBeNull();
+    expect(w.history.back.map((e) => e.label)).toEqual(['edit', 'write']);
+  });
+
+  it('a command that takes effect after everything went leaves no version that stands for something else', async () => {
+    const w = await studio();
+    await run(w, () => w.edit(A));
+    w.late = true;
+    let text: string | null = null;
+    meanwhile(w, 'undo', () => {
+      w.fail.call = 'ids';
+      rewrite(w, B); // cannot be taken in: everything goes
+      text = w.content(A);
+      w.writeNow(A, null); // and this is taken in after it, over what the command has not done yet
+    });
+    await w.history.undo();
+    expect(w.history.back).toEqual([]);
+    expect([text, w.content(A)]).toEqual([str({ ed: [1], rf: [] }), null]);
+  });
+});
+
+it('a recovery that loses something is a new version, and is said', async () => {
+  const w = await idleB();
+  await run(w, () => w.edit(B), () => w.edit(B));
+  const version = w.history.version(B);
+  canvasOf(w, B).lossy = true;
+  await run(w, () => w.lose(B));
+  expect(w.content(B)).toBe(str({ ed: [1], rf: [] }));
+  expect(w.history.version(B)).toBeGreaterThan(version);
+  expect(reasons(w)).toEqual(['work-lost', 'modeler-failed']);
+});
+
 /** A port over a few texts, for what needs exact sizes and counts. */
 function small(limits: { entries?: number; bytes?: number; modelers?: number } = {}) {
   const log = { discarded: [] as number[], imported: [] as string[], emptied: 0, undone: 0 };
-  const hooks: { settle?: () => void; undo?: (() => Promise<void>) | undefined } = {};
+  const hooks: { settle?: () => void; import?: () => void; undo?: (() => Promise<void>) | undefined } = {};
   const lossy = new Set<string>();
   const files = new Map<number, string>();
   let next = 100;
@@ -545,8 +728,8 @@ function small(limits: { entries?: number; bytes?: number; modelers?: number } =
     settle: async () => { hooks.settle?.(); return true; },
     undo: async () => { log.undone += 1; await hooks.undo?.(); }, redo: async () => {}, apply: async () => {},
     export: async (id) => ({ text: `text of ${files.get(id)!}`, loses: lossy.has(files.get(id)!) }),
-    recover: async () => '',
-    import: async (f) => { log.imported.push(f); files.set((next += 1), f); return next; },
+    recover: async () => ({ text: '', loses: false }),
+    import: async (f) => { hooks.import?.(); log.imported.push(f); files.set((next += 1), f); return next; },
     show: () => {}, shown: () => false, discard: (id) => { log.discarded.push(id); }, say: () => {},
   };
   const history = new History(port, { entries: 100, bytes: 1e9, modelers: 12, ...limits });
@@ -605,12 +788,31 @@ describe('the rules a review could break unnoticed', () => {
     expect(s.labels()).toEqual([[], []]);
   });
 
+  it('room: the modeler that a fresh one replaces does not count', async () => {
+    const s = small({ modelers: 2 });
+    await s.history.visit([]);
+    for (const f of ['a', 'b']) await s.history.open(f);
+    s.edit('a');
+    await s.history.open('b', { fresh: true });
+    expect(s.labels()).toEqual([['a'], []]);
+  });
+
   it('back in Classic, what Studio opened from no longer pins', async () => {
     const s = small();
     s.files.set(1, 'a');
     await s.history.visit([[1, 'a']]);
     await s.history.classic(['b']);
     expect(s.log.discarded).toContain(1);
+  });
+
+  it('a crossing to Classic that could not open its diagram leaves waiting what waited', async () => {
+    const s = small();
+    s.files.set(1, 'a');
+    await s.history.visit([[1, 'a']]);
+    s.hooks.import = () => { throw new Error('unreadable'); };
+    await expect(s.history.classic(['b'])).rejects.toThrow('unreadable');
+    await s.history.close('a');
+    expect(s.log.discarded).toEqual([]);
   });
 
   it('a ⌘Z of Classic on the whole last entry moves the position back', async () => {

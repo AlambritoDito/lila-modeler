@@ -34,8 +34,8 @@ export type Part =
 
 /**
  * The history waits on `settle`, `undo`, `redo`, `apply`, `export`, `recover` and `import`, and a
- * change may be recorded during any of those waits. A call that throws is allowed for; see
- * `historia.ts`.
+ * change may be recorded, or the project read again, during any of those waits. A call that throws is
+ * allowed for; see `historia.ts`.
  *
  * A modeler number names a bpmn-js modeler or the canvas of a map; it is never used twice.
  */
@@ -71,21 +71,28 @@ export interface Port {
   apply(modeler: number, changes: InPlace): void | Promise<void>;
   /** The text of what the modeler holds; `loses` when it would not keep all of it. */
   export(modeler: number): Promise<{ readonly text: string; readonly loses: boolean }>;
-  /** After a failure: takes the command back and exports. Rejects when it cannot. Asked again when a
-   *  change landed while it ran. */
-  recover(modeler: number): Promise<string>;
+  /** After a failure: takes the command back and exports, also when something is lost, which is then
+   *  said as lost work. Rejects when it cannot. Asked again when a change landed while it ran. */
+  recover(modeler: number): Promise<{ readonly text: string; readonly loses: boolean }>;
   /** A new modeler with that text. */
   import(file: ProjectFile, text: string): Promise<number>;
   /** It is the modeler of `file` now: attach it where the file is shown, if it is. */
   show(file: ProjectFile, modeler: number): void;
   /** Whether it is on screen now. */
   shown(modeler: number): boolean;
+  /** It is gone. After `reread` it can come while a call on that modeler is pending: what that call
+   *  answers, or that it throws, is not used. */
   discard(modeler: number): void;
 
   say(notice: Notice): void;
 }
 
-/** What `undo` and `redo` did. `value`: a value being typed is not valid, so nothing moved. */
+/**
+ * What `undo` and `redo` did. `value`: a value being typed is not valid, so nothing moved. `failed`:
+ * the entry is not offered the other way; it is not always that nothing happened. When everything
+ * had to be given up (after a ⌘Z of Classic during the move, for one) the change may have been
+ * undone, and the notice `history-failed` says what there is to say.
+ */
 export type Moved =
   | { readonly entry: HistoryEntry }
   | { readonly entry: null; readonly why: 'value' | 'end' | 'failed' };

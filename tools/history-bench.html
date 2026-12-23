@@ -63,7 +63,7 @@
         stack._currentExecution.actions.length = 0;
         stack._currentExecution.atomic = false;
         while (stack._stackIdx > at) stack.undo();
-        return xmlOf(m);
+        return { text: await xmlOf(m), loses: false };
       },
       import: async (file, text) => {
         const id = (count += 1);

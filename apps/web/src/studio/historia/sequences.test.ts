@@ -20,19 +20,30 @@ const pick = <T>(d: Dice, list: readonly T[]): T => list[d(list.length)]!;
 const slugOf = (path: string): string => path.split('/')[1]!;
 const canvasFiles = (w: World): string[] => [...w.paths('d'), ...w.paths('m')];
 
-/** One thing Classic does, which waits for nothing, while the history waits on the port. */
-function meanwhile(w: World, d: Dice): void {
-  if (!w.visited) return;
-  const live = w.live();
-  switch (d(7)) {
-    case 0: case 1: if (live.length) w.gesture(pick(d, live)); return;
-    case 2: if (live.length) w.classicUndoNow(pick(d, live)); return;
-    case 3: { const path = pick(d, canvasFiles(w)); w.writeNow(path, JSON.parse(w.content(path)!)); return; }
-    case 4: w.writeNow(role(1 + d(3)), d(2) ? { x: 0, link: null } : null); return;
-    case 5: { const list = w.paths('s').filter((p) => !p.endsWith('as-is.json')); if (list.length) w.writeNow(pick(d, list), null); return; }
-    default: if (w.content(mapFile(2)) !== null) w.writeNow(mapFile(2), null); return;
-  }
-}
+/** Half of the times, one of the files being undone or redone, when it is among these. */
+const near = (w: World, d: Dice, files: string[]): string => {
+  const under = w.underWayFiles().filter((f) => files.includes(f));
+  return pick(d, under.length && d(2) ? under : files);
+};
+/** One thing that waits for nothing, while the history waits on the port: what Classic does, or any public call. */
+const MEANWHILE: Record<string, (w: World, d: Dice) => void> = {
+  gesture: (w, d) => w.gesture(pick(d, w.live())),
+  '⌘Z': (w, d) => w.classicUndoNow(pick(d, w.live())),
+  rewrite: (w, d) => { const path = near(w, d, canvasFiles(w)); w.writeNow(path, JSON.parse(w.content(path)!)); },
+  catalog: (w, d) => w.writeNow(near(w, d, [1, 2, 3].map(role)), d(2) ? { x: 0, link: null } : null),
+  delete: (w, d) => w.writeNow(pick(d, [mapFile(2), ...w.paths('s').filter((p) => !p.endsWith('as-is.json'))]), null),
+  visit: (w) => w.visitNow(),
+  classic: (w, d) => w.classicNow(pick(d, canvasFiles(w))),
+  open: (w, d) => w.openNow(pick(d, canvasFiles(w)), d(2) === 0),
+  close: (w, d) => w.closeNow(pick(d, canvasFiles(w))),
+  undo: (w) => w.moveNow('undo'),
+  redo: (w) => w.moveNow('redo'),
+  failed: (w, d) => w.failNow(pick(d, [...w.canvases.values()])),
+  leaveWithLoss: (w, d) => w.leaveNow(pick(d, w.live())),
+  reread: (w) => w.rereadNow(),
+};
+const NEEDS_MODELER = new Set(['gesture', '⌘Z', 'failed', 'leaveWithLoss']);
+const PENDING = ['settle', 'undo', 'redo', 'apply', 'export', 'recover', 'import'];
 
 /** A change both interfaces can make. */
 function project(w: World, d: Dice, k: number): Promise<void> {
@@ -71,16 +82,27 @@ async function play(seed: number): Promise<Failure | null> {
     if (calm) { /* to the end, undisturbed */ }
     else if (chance(12) === 0) w.fail.call = pick(chance, CALLS);
     call = w.fail.call;
-    if (!calm && chance(5) === 0) {
-      let after = chance(3); // at this wait, or a later one of the same step
-      w.during = (pending) => { if (after-- === 0) { meanwhile(w, chance); note(`meanwhile: ${pending}`); log.push(`(during ${pending})`); } };
+    w.late = chance(2) === 0;
+    const busy = /everything|undo|redo|fails/.test(name); // where the waits that matter most are
+    if (!calm && chance(busy ? 2 : 6) === 0) {
+      let left = 1 + chance(3); // at the waits of this step, and at those of what is asked for in them
+      w.during = (pending) => {
+        if (!w.visited || left === 0 || chance(pending === 'settle' ? 8 : 2)) return; // almost every step settles
+        left -= 1;
+        const what = pick(chance, Object.keys(MEANWHILE));
+        if (NEEDS_MODELER.has(what) && !w.live().length) return;
+        log.push(`(${what} during ${pending})`);
+        note(`${what} during ${pending}`);
+        MEANWHILE[what]!(w, chance);
+      };
     }
     log.push(call ? `${name} [${call} throws]` : name);
     try { await run(); }
     catch (error) {
       if (!(error instanceof Injected)) throw error;
-      await w.history.settled();
     }
+    await w.quiet();
+    await w.history.settled();
     if (call && !w.fail.call) note(`threw: ${call}`);
     w.fail.call = undefined;
     w.during = null;
@@ -115,6 +137,18 @@ async function play(seed: number): Promise<Failure | null> {
         w.fail = { [what]: true, recover: what === 'command' && d(3) === 0 };
         await act(`${way} with a ${what} that throws`, () => w[way]());
         w.fail = {};
+        continue;
+      }
+      if (w.studio && d(40) === 0) { // One change on two canvases and two texts, undone and redone with something in the way.
+        const [x, y] = w.slugs() as [string, string | undefined];
+        for (const s of [x, y ?? x]) await act('show or hide', () => w.show(diagram(s)));
+        await act('edit', () => w.edit(diagram(x)));
+        await act('catalog', () => w.catalog([[role(1), 'put'], [role(2), 'put']], w.slugs()));
+        for (const way of ['undo', 'undo', 'redo', 'redo'] as const) {
+          if (chance(4) === 0) w.fail = pick(chance, [{ command: true }, { write: true }, { command: true, write: true }]);
+          await act(`${way} everything`, () => w[way]());
+          w.fail = {};
+        }
         continue;
       }
       if (d(60) === 0) { // The catalog of before has a link that the catalog of now does not, and its process goes and returns.
@@ -263,8 +297,8 @@ if (HISTORY_SEED) {
       for (const failure of [await play(seed), seed <= pairs ? await twins(seed) : null]) if (failure) wrong.push({ ...failure, log: failure.log.slice(-14) });
     }
     expect(wrong).toEqual([]);
-    // A change landed in each wait, and each call of the port threw.
-    for (const pending of ['settle', 'undo', 'redo', 'apply', 'export', 'recover', 'import']) expect(seen.get(`meanwhile: ${pending}`) ?? 0, pending).toBeGreaterThan(0);
+    // Everything that can be asked for was, in each wait, and each call of the port threw.
+    for (const pending of PENDING) for (const what of Object.keys(MEANWHILE)) expect(seen.get(`${what} during ${pending}`) ?? 0, `${what} during ${pending}`).toBeGreaterThan(0);
     for (const call of CALLS) expect(seen.get(`threw: ${call}`) ?? 0, call).toBeGreaterThan(0);
     // Each way an entry can leave, and each failure, did happen.
     for (const reason of ['entries', 'memory', 'modelers', 'reread', 'modeler-failed', 'classic-undo', 'export-loss', 'history-failed', 'work-lost']) expect(seen.get(`left: ${reason}`) ?? 0, reason).toBeGreaterThan(0);
