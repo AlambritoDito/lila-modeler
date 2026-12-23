@@ -9,7 +9,7 @@
  * por su nombre.
  */
 import type { Moddle, ModdleElement } from './moddle.js';
-import { BpmnModdle } from './moddle.js';
+import { BpmnModdle, renameReferences } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
 import type { AttributeDefinition, AttributeValue } from './attributes.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
@@ -343,7 +343,9 @@ export interface ElementLabel {
  */
 export async function readElementLabels(xml: string): Promise<ReadonlyMap<string, ElementLabel>> {
   const { xml: clean, sanitizedToOriginal } = sanitizeXmlIds(xml);
-  const { rootElement: definitions } = await BpmnModdle(LILA_MODDLE).fromXML(clean);
+  const moddle = BpmnModdle(LILA_MODDLE);
+  renameReferences(moddle, sanitizedToOriginal);
+  const { rootElement: definitions } = await moddle.fromXML(clean);
   const labels = new Map<string, ElementLabel>();
   for (const el of walk(definitions)) {
     const flow = el.$type === 'bpmn:SequenceFlow' || el.$type === 'bpmn:MessageFlow';

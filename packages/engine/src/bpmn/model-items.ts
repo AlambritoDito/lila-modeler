@@ -10,7 +10,7 @@ import { messages, type Locale } from '../messages/index.js';
 import { relationOf } from '../project/usage.js';
 import { KIND_OF } from './annotate.js';
 import { sanitizeXmlIds, unescapeXml } from './ids.js';
-import { BpmnModdle, type ModdleElement } from './moddle.js';
+import { BpmnModdle, renameReferences, type ModdleElement } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
 
 /** Why a side of a comparison cannot be read (§ 6.1); `content-missing` is of a version, not of a text. */
@@ -290,7 +290,7 @@ class Namespaces {
 }
 
 /** The reader over `xml`, with every element it takes, in file order. */
-async function read(xml: string): Promise<{ records: Rec[]; references: Map<ModdleElement, Map<string, string[]>>; lost: string[] }> {
+async function read(xml: string, rewritten: ReadonlyMap<string, string>): Promise<{ records: Rec[]; references: Map<ModdleElement, Map<string, string[]>>; lost: string[] }> {
   const records: Rec[] = [];
   const namespaces = new Namespaces();
 
@@ -343,6 +343,7 @@ async function read(xml: string): Promise<{ records: Rec[]; references: Map<Modd
     },
   });
 
+  renameReferences(moddle, rewritten);
   const packages = moddle.getPackages();
   for (const { prefix, uri } of [...packages, { prefix: 'xsi', uri: XSI }, { prefix: 'xml', uri: 'http://www.w3.org/XML/1998/namespace' }]) {
     namespaces.preset(prefix, uri);
@@ -645,7 +646,7 @@ export async function modelItems(text: string): Promise<ModelItems> {
 
   let found: Awaited<ReturnType<typeof read>>;
   try {
-    found = await read(xml);
+    found = await read(xml, sanitizedToOriginal);
   } catch (error) {
     // moddle-xml's words for a text it read to the end and found no `bpmn:definitions` in.
     const complete = error instanceof Error && error.message.startsWith('failed to parse document as');

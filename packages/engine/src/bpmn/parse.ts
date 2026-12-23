@@ -11,10 +11,10 @@
 import { messages } from '../messages/index.js';
 import type { Locale } from '../messages/types.js';
 import type { ModdleElement, ModdleWarning } from 'bpmn-moddle';
-import { BpmnModdle } from './moddle.js';
+import { BpmnModdle, renameReferences } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { assertPrefixesFree, namespacesKept, shieldIris } from './preserve.js';
-import { newId, sanitizeXmlIds } from './ids.js';
+import { collapseSpace, newId, sanitizeXmlIds } from './ids.js';
 import type { Flow, MultiInstance, Node, NodeType, ProcessIR, SourceWarning, SubprocessIR } from '../core/ir.js';
 import type { ConstructionId } from '../messages/constructions.js';
 
@@ -1200,7 +1200,8 @@ function toSourceWarning(
 export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): Promise<ParseResult> {
   const { xml, sanitizedToOriginal } = sanitizeXmlIds(xmlIn);
   const moddle = BpmnModdle(LILA_MODDLE);
-  const { rootElement: definitions, warnings: moddleWarnings } = await moddle.fromXML(xml);
+  renameReferences(moddle, sanitizedToOriginal);
+  const { rootElement: definitions, warnings: moddleWarnings, elementsById } = await moddle.fromXML(xml);
 
   // #762: without its process or its definitions there is no model: say which id did it.
   const reserved = moddleWarnings
@@ -1329,7 +1330,14 @@ export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): 
         exporter: definitions.exporter ?? '',
         exporterVersion: definitions.exporterVersion ?? '',
         originalIds,
-        warnings: moddleWarnings.map((w) => toSourceWarning(w, locateProcess)),
+        warnings: [
+          ...moddleWarnings.map((w) => toSourceWarning(w, locateProcess)),
+          // #1316: one notice per blank id an element has, not one only written in a comment or a
+          // note; the other rewritten ids are silent.
+          ...[...sanitizedToOriginal]
+            .filter(([sanitized, original]) => collapseSpace(original) === '' && elementsById[sanitized] !== undefined)
+            .map(([sanitized]) => ({ message: `empty ID read as <${sanitized}>`, elementId: sanitized })),
+        ],
       },
     },
     ignoredProcessIds: processes.filter((el) => el !== main).map((el) => el.id),
@@ -1378,8 +1386,9 @@ function poolOf(definitions: ModdleElement, main: ModdleElement, sanitizedToOrig
 export async function roundTripXml(xmlIn: string): Promise<string> {
   assertPrefixesFree(xmlIn);
   const iris = shieldIris(xmlIn);
-  const { xml } = sanitizeXmlIds(iris.xml);
+  const { xml, sanitizedToOriginal } = sanitizeXmlIds(iris.xml);
   const moddle = BpmnModdle(LILA_MODDLE);
+  renameReferences(moddle, sanitizedToOriginal);
   const { rootElement } = await moddle.fromXML(xml);
   const { xml: out } = await moddle.toXML(rootElement);
   return namespacesKept(moddle, iris.restore(out), rootElement);

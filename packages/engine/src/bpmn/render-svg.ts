@@ -22,7 +22,7 @@
  * add the missing markers here as they are needed; real metrics would need a font file.
  */
 import type { ModdleElement } from 'bpmn-moddle';
-import { BpmnModdle } from './moddle.js';
+import { BpmnModdle, renameReferences } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { sanitizeXmlIds } from './ids.js';
 import { escapeXml } from '../xlsx.js';
@@ -645,7 +645,9 @@ function sourceOf(el: ModdleElement): ModdleElement | undefined {
  */
 export async function renderSvg(xmlIn: string, options: RenderSvgOptions = {}): Promise<string> {
   const { xml, sanitizedToOriginal } = sanitizeXmlIds(xmlIn);
-  const { rootElement: definitions } = await BpmnModdle(LILA_MODDLE).fromXML(xml);
+  const moddle = BpmnModdle(LILA_MODDLE);
+  renameReferences(moddle, sanitizedToOriginal);
+  const { rootElement: definitions } = await moddle.fromXML(xml);
   const diagrams = definitions.diagrams ?? [];
   const diagram = options.diagram === undefined ? diagrams[0] : diagrams.find((d) => (sanitizedToOriginal.get(d.id) ?? d.id) === options.diagram);
   if (diagram === undefined) {
