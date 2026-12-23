@@ -886,7 +886,7 @@ no viene en el JSON. Los escenarios o corridas que no se pudieron leer son aviso
 **Personas.** Por defecto la salida (texto, JSON y libro) no lleva el nombre de ninguna persona: los
 titulares de un rol son sus posiciones y cuántas personas las ocupan, y una fila del resumen sobre
 una persona no tiene nombre ni id. El id de una persona escrito donde se espera otra cosa (un
-riesgo cuyo dueño es una persona) se lee `una persona (nombre omitido)`. En las referencias de productos y datos
+riesgo cuyo dueño es una persona) se lee `una persona (nombre omitido)`. En las fichas y el resumen, en las referencias de productos y datos
 (`uses`, `makes` y los campos de un producto o una entidad de datos), la que no resuelve a nada, y
 un tipo desconocido, se leen así con el id o el nombre de una persona, o `person-`, en cualquier
 parte y en cualquier combinación de mayúsculas. `--persons` los añade. Son datos personales: un agente que lee
