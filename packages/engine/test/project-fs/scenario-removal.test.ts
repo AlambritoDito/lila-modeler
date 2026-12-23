@@ -227,25 +227,21 @@ it.each(LAYOUTS)('%s: one changed outside refuses the save, and goes only with o
   expect(await files(folder)).toEqual([A]);
 });
 
-it.each(LAYOUTS)('%s: a failure after the removal puts the scenario back', async (_layout, document) => {
+it.each(LAYOUTS)('%s: a failure after a removal puts the scenario back', async (_layout, document) => {
   const { path, scenarios: folder } = await theirs(document());
   const opened = await read(path);
-  const before = await readFile(join(folder, B), 'utf8');
-  let moved = false;
+  const contents = (): Promise<string[]> => Promise.all([A, B].map((name) => readFile(join(folder, name), 'utf8')));
+  const before = await contents();
+  let removals = 0;
   const failing = async (from: string, to: string): Promise<void> => {
+    // A removal moves the file aside: the first one goes through and the second fails.
+    if (to.includes('.scenario.json.prev-') && ++removals === 2) throw new Error('disk gone');
     await rename(from, to);
-    if (from === join(folder, B)) {
-      moved = true;
-      // The removal is the last step: fail right after it has moved the file aside.
-      throw new Error('disk gone');
-    }
   };
-  await expect(writeProjectFolder(path, edit(opened, without(B)), {}, { rename: failing })).rejects.toThrow('disk gone');
-  expect(moved).toBe(true);
-  // The step that threw is in the journal without having been marked done: its copy stays beside it.
-  const left = await files(folder);
-  const kept = left.includes(B) ? B : left.find((f) => f.startsWith(`${B}.prev-`))!;
-  expect(await readFile(join(folder, kept), 'utf8')).toBe(before);
+  await expect(writeProjectFolder(path, edit(opened, () => ({})), {}, { rename: failing })).rejects.toThrow('disk gone');
+  expect(removals).toBe(2);
+  expect(await contents()).toEqual(before);
+  expect((await readdir(folder)).filter((name) => name.includes('.prev-'))).toEqual([]);
 });
 
 it.each(LAYOUTS)('%s: removed before a crash, it goes at the first save of the restored project', async (_layout, document) => {
