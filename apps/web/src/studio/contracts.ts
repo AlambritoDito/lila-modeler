@@ -9,7 +9,7 @@ import type { MapCanvasHandle } from '../mapa/MapCanvas';
 import type { ScenarioPanelProps } from '../ScenarioPanel';
 
 export type ObjectType = (typeof CATALOG_TYPES)[number];
-// 'role' | 'unit' | 'system' | 'document' | 'position' | 'person' | 'risk-scale' | 'risk' | 'control' | 'kpi'
+// 'role' | 'unit' | 'system' | 'document' | 'position' | 'person' | 'risk-scale' | 'risk' | 'control' | 'kpi' | 'product' | 'data-entity'
 // Read from the engine: a new type reaches the addresses, the lists and the inspector without touching this file.
 
 /** Something with an identity. */

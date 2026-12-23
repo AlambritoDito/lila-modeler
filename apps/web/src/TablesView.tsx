@@ -208,7 +208,7 @@ function etiqueta(S: ReturnType<typeof useStrings>, key: string): string {
 /** The element columns the diagram owns (#807): shown, never edited in the table. */
 const DEL_DIAGRAMA = new Set(['process', 'id', 'type', 'lane', 'subprocess', 'calls', 'next']);
 /** The multi-line columns (#807): edited in a textarea. */
-const MULTILINEA = new Set(['description', 'documentation']);
+const MULTILINEA = new Set(['description', 'documentation', 'dataFields']);
 
 /** Entries a report names before «and N more». */
 const EN_INFORME = 5;
@@ -874,6 +874,7 @@ export function TablesView({
         return M.otro(r.message);
       case 'no-reference': return destino === undefined ? M.otro(r.message) : M.sinReferencia(tipo(destino), texto);
       case 'parent-cycle': return M.ciclo(objeto?.name ?? r.id, doc.catalog?.find((o) => o.type === 'unit' && o.id === texto)?.name ?? texto);
+      case 'component-cycle': return M.cicloComponentes;
       case 'read-only': return soloLectura(r.type, r.id);
       case 'read-only-column':
         return r.token === 'identity' ? S.tabla.identidad : r.token === 'attachment' ? S.tabla.adjuntoEnPanel

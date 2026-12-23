@@ -29,6 +29,7 @@ import { isTrustedSender, permiteVentanaHija } from './ipcGuards.js';
 import {
   CopySourceError,
   copySourceMessage,
+  diskErrorMessage,
   projectHash,
   readProjectKeeping,
   restoreSource,
@@ -41,6 +42,7 @@ import { parseMenuState } from './menuState.js';
 import { findBpmnArg, isBpmnPath, isLilaPath, openPathRequest, withLilaExtension } from './openPath.js';
 import {
   asProjectIOError,
+  WindowsNamesError,
   diskState,
   isOwnSnapshot,
   isRecordableProject,
@@ -411,10 +413,9 @@ function strings(): Strings {
   return desktopStrings(desktopLocale);
 }
 
-/** A disk refusal as the renderer gets it; a damaged archive is said in the app's language (#951). */
+/** A disk refusal as the renderer gets it, said as `diskErrorMessage` says it. */
 function ioError(error: ProjectIOError): Error {
-  const message = error.damagedEntry === undefined ? error.message : strings().archivoDanado(JSON.stringify(error.damagedEntry));
-  return new Error(`${error.code}: ${message}`);
+  return new Error(`${error.code}: ${diskErrorMessage(strings(), error)}`);
 }
 
 /** Re-resolves `desktopLocale` from the persisted preference and the system language. */
@@ -727,6 +728,11 @@ function registerIpcHandlers(win: BrowserWindow): void {
         // The folder writer refuses a name clash or a limit with the engine's `ProjectFormatError`:
         // it reaches the renderer with its `E-…` code, like every other refusal (#817).
         let error = raw;
+        if (raw instanceof WindowsNamesError) {
+          // #977: said in the app's language, with the names and the way out.
+          await e2eLog('writeProject', { dir, ok: false, code: 'E-ENTRY-PATH' });
+          throw new Error(`E-ENTRY-PATH: ${strings().nombresWindows(raw.listed, raw.more)}`);
+        }
         try {
           asProjectIOError(raw);
         } catch (mapped) {

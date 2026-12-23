@@ -818,6 +818,16 @@ This contract constrains the sessions that build tables, Excel import and typed 
   five digits), and a segment of 256 bytes in the middle of a name leaves the folders it had created
   behind, empty (ran). An attachment entry is never affected: its name has at
   most 75 bytes after `attachments/`.
+- **Names Windows cannot hold** (#977). On Windows only, every write of a project to a folder, a
+  copy, a save in place and the scenario `patch_scenario` creates, is refused before anything is
+  written, `LILA-ENTRY-PATH`, when a part of a name it would create is a reserved device name (`con`,
+  `prn`, `aux`, `nul`, `conin$`, `conout$`, `com` or `lpt` followed by `0`–`9`, `¹`, `²` or `³`;
+  also with an extension, and with spaces before it; any letter case), ends in a dot or a space, or
+  holds `< > : " | ? *` or a control character (U+0000–U+001F). This covers kept entries and the
+  files named by the document (scenarios, process slugs, catalog, map and KPI ids, runs). The
+  message lists up to ten names, counts the rest and says that saving as `.lila` works and keeps
+  them. A name the folder already lists is not refused, so saving an existing project does not start
+  to fail. On macOS and Linux nothing changes, and a `.lila` holds these names everywhere.
 - **"Without attached files"** (§ 9.3) is the copy rule minus exactly the entries under
   `attachments/` — referenced, V5 and V6 alike — and nothing else. "Without quality records" is the
   copy rule minus what [RM-10](QUALITY_RECORDS.md) § 8.2 lists.
@@ -977,7 +987,10 @@ attachments. 1.0.x still does. The rules below are built (#814), except where th
   nothing. Only a save **in place** of the open archive refuses this way: a Save As onto an
   existing file that cannot be read or is not a ZIP, once the user confirmed replacing it,
   **replaces** it — it is a destination, not this project's archive, and the copy carries the open
-  repository's own kept entries (§ 9.1).
+  repository's own kept entries (§ 9.1). The one exception (#1056): a `.lila` whose manifest
+  declares a format version this build cannot read is never replaced by saving, creating or editing
+  a project (`E-MANIFEST`; [project format](PROJECT_FORMAT.md)). Paths named for exports and results,
+  and the browser's «Save as», are not checked.
 - **An archive whose records do not match each other or their content is refused** with
   `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`), never read truncated: #845 owns that rule (a wrapped
   entry count, a size that lies, a directory that is not where the end record says). A file cut
@@ -1019,7 +1032,8 @@ attachments. 1.0.x still does. The rules below are built (#814), except where th
 
 - **A refusal on read never touches the file**, whoever opened it: the app, a command that writes, an
   MCP tool. The text for `inflated` is not the save's ("nothing was written… save it as a folder").
-  It says that the file is intact, and that it can be unzipped and the folder opened as a project,
+  It says that the file was not changed, that it says it would take that much unpacked, and that it
+  can be unzipped and the folder opened as a project,
   which has no such limit; the browser adds that this needs the desktop app (#933, #940).
 - **The writer keeps to the same bound:** `encodeLila` refuses, with the same code and the save's
   text, when the sizes of the entries before compression add up to `ARCHIVE_BYTES` or more. An
@@ -1682,7 +1696,6 @@ it; *inferred* is our reading; "not found" means not found in the pages read.
 - Drag and drop of files onto the desktop window.
 - Attaching from the MCP server (owner decision 2).
 - Carrying a folder's other foreign files (a `README.md`, `.git/`) into a copy (§ 9.1).
-- Names only Windows refuses in kept entries that are not attachments (§ 20).
 - Everything orchestrator decision 4 excludes from the whole plan: multi-user, accounts,
   permissions, portal, server, comments, release workflow. Nothing here blocks them: entries are
   content-addressed and immutable, which is what a server store wants.
@@ -1771,7 +1784,6 @@ archives. What is left:
 | Requirement | Missing mechanism | Size |
 | --- | --- | --- |
 | Files under `catalog/` or `processes/` that a folder does not know it keeps are carried by a copy (§ 9.1) | A folder reader that lists them; until then the gap is documented in `PROJECT_FORMAT.md` | S |
-| A copy into a folder on Windows keeps every V6 or unknown name | A rule for the names only Windows refuses or changes: reserved devices, a final dot or space, `< > : " \| ? *`. On macOS they are written as they are (ran); on Windows it was not tried. Attachment entries cannot have such names. To decide before a 2.0 desktop build for Windows is published | S |
 | A reserved folder in another letter case (`Attachments/<sha256>.pdf`, `Catalog/document/x.json`; only a hand-made archive has one) stays a kept entry after a copy into a folder on macOS | A rule in the copy plan. Today it raises no clash, and the folder is read back with it as an attachment, or as a loaded object (ran by the reviewer of this contract) | S |
 | A `.lila` of 2 GiB or more | An archive reader that takes the file in pieces, and its browser counterpart | L |
 | RM-01 § 9.3: 400 MB of renderer memory with the repository open, in the browser — at risk by reading, not measured (§ 5.3) | If the measurement fails: lazy reading of the archive (keep the `File`, read entries by slice) and a writer that reuses untouched entries | L |

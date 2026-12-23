@@ -1764,7 +1764,7 @@ export const en = {
     /** The five failures of the `.lila` CONTAINER (ADR-027), as opposed to the document's. */
     errorZip: 'This file is not a readable .lila (it could not be decompressed).',
     errorArchivoDanado: 'This .lila file is damaged: its records do not match its content. It was not changed.',
-    errorSumaArchivo: (entry: string) => `This .lila file is damaged: ${entry} does not match its checksum. It was not changed. Open a backup or a recovery copy, or ask for the file again.`,
+    errorSumaArchivo: (entry: string) => `This .lila file is damaged: ${entry} does not match its checksum. It was not changed. Open a backup or a recovery copy, or ask for the file again. To rescue the other files: unzip a copy, remove from the folder that file and any other that unzip reports as damaged, and open the folder as a project in the desktop app (if it does not open, try each folder inside "processes").`,
     errorSinManifiesto: 'The file has no "lila-project.json": it is not a .lila project.',
     errorManifiesto: 'The file\u2019s "lila-project.json" is invalid or of an unsupported version.',
     errorSinModelo: 'The file has no "model.bpmn": it is not a .lila project.',
@@ -2323,7 +2323,7 @@ export const en = {
   /** #93: the catalog pickers of the properties panel, the version 3 confirmation and «Undo last catalog change». */
   catalogo: {
     /** What an empty picker field invites, by the catalog type it expects: short, it shares a row in a narrow panel. */
-    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', risk: 'Pick a risk', 'risk-scale': 'Pick a scale', kpi: 'Pick a KPI' },
+    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', risk: 'Pick a risk', 'risk-scale': 'Pick a scale', kpi: 'Pick a KPI', product: 'Pick a product', 'data-entity': 'Pick a data entity' },
     /** A value that matches no object of a version 3 repository (RM-01 § 3.4): kept and shown with its id. */
     noEnCatalogo: (id: string): string => `${id} — not in catalog`,
     /** The listbox of a picker, named after its field («Role 1»). */
@@ -2365,8 +2365,8 @@ export const en = {
       pistaBuscar: 'Search by name or id',
       objetos: 'Catalog objects',
       /** The heading of each group; a type this build does not know is listed under its token. */
-      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents', position: 'Positions', person: 'Persons', control: 'Controls', 'risk-scale': 'Risk scales', risk: 'Risks', kpi: 'KPIs' },
-      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document', position: 'Position', person: 'Person', control: 'Control', 'risk-scale': 'Risk scale', risk: 'Risk', kpi: 'KPI' },
+      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents', position: 'Positions', person: 'Persons', control: 'Controls', 'risk-scale': 'Risk scales', risk: 'Risks', kpi: 'KPIs', product: 'Products', 'data-entity': 'Data entities' },
+      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document', position: 'Position', person: 'Person', control: 'Control', 'risk-scale': 'Risk scale', risk: 'Risk', kpi: 'KPI', product: 'Product', 'data-entity': 'Data entity' },
       vacio: 'None yet',
       sinResultados: 'Nothing in the catalog matches',
       /** The usage count of an object; `pendiente` until the index is built — never «0 uses» before. */
@@ -2393,8 +2393,9 @@ export const en = {
       id: 'Id',
       tipoCampo: 'Type',
       descripcion: 'Description',
+      sinFormulario: 'This version lists these objects here but has no form for them yet. Edit them in Tables.',
       soloLectura: (tipo: string): string => `This object is of a type (${tipo}) from a newer version of Lila. It is shown as it is and cannot be edited here.`,
-      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', dependsOnRefs: 'Depends on', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
+      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', dependsOnRefs: 'Depends on', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', componentRefs: 'Components', dataFields: 'Data fields', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
       /** #773: the fixed tokens of a control (RM-03 § 4.6), shown translated. */
       opciones: {
         kind: { preventive: 'Preventive', detective: 'Detective', corrective: 'Corrective' },
@@ -2950,12 +2951,13 @@ export const en = {
     nadaQueDeshacerLienzo: 'There is nothing to undo on the diagram.',
     nadaQueRehacerLienzo: 'There is nothing to redo on the diagram.',
     /** #809: why a catalog cell was not written, per refusal reason (RM-03 § 10). `tipos` names a type inside a sentence. */
-    tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document', position: 'position', person: 'person', 'risk-scale': 'risk scale', risk: 'risk', control: 'control', kpi: 'KPI' } as Record<string, string>,
+    tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document', position: 'position', person: 'person', 'risk-scale': 'risk scale', risk: 'risk', control: 'control', kpi: 'KPI', product: 'product', 'data-entity': 'data entity' } as Record<string, string>,
     motivo: {
       revision: (nombre: string, esperada: number, actual: number): string =>
         `${nombre} changed since you started editing (revision ${esperada} → ${actual}). Your text is kept: Enter applies it to the current version, Esc discards it.`,
       noEsId: (tipo: string, columna: string): string => `Not an id: pick the ${tipo} by name in the ${columna} column.`,
       sinReferencia: (tipo: string, id: string): string => `No ${tipo} has the id ${id}.`,
+      cicloComponentes: 'A component of this product is the product itself or contains it: it would close a loop of components.',
       ciclo: (unidad: string, padre: string): string => `${padre} is ${unidad} or under it: as its parent it would close a cycle.`,
       sinOpcion: (texto: string): string => `Nothing matches «${texto}»: pick an option from the list.`,
       noExiste: 'This object is no longer in the catalog.',
@@ -3081,6 +3083,7 @@ export const en = {
         sinProceso: (ids: string): string => `A resource pool link names a process this repository does not have: ${ids}.`,
         revision: (exportada: string, actual: string): string =>
           `This row was exported at revision ${exportada}, but the object is now at revision ${actual}: export again and redo the change.`,
+        cicloComponentes: 'A component of this product is the product itself or contains it: it would close a loop of components.',
         cicloPadre: (unidad: string): string => `The new parent unit, ${unidad}, is this unit or one under it: it would close a cycle of units.`,
       },
     },
@@ -3100,7 +3103,7 @@ export const en = {
       poolLinks: 'Resource pools', likelihoodLevels: 'Likelihood levels', impactLevels: 'Impact levels', bands: 'Bands',
       controlRefs: 'Controls (id)', 'controlRefs.name': 'Controls', scaleRef: 'Scale (id)', 'scaleRef.name': 'Scale',
       inherentLikelihood: 'Inherent likelihood', inherentImpact: 'Inherent impact', residualLikelihood: 'Residual likelihood', residualImpact: 'Residual impact',
-      assessedOn: 'Assessed on', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence (id)', 'evidenceRefs.name': 'Evidence',
+      assessedOn: 'Assessed on', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence (id)', 'evidenceRefs.name': 'Evidence', componentRefs: 'Components (id)', 'componentRefs.name': 'Components', dataFields: 'Data fields',
       unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario',
     },
   },

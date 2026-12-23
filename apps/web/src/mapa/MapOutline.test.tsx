@@ -61,7 +61,7 @@ function esperado(items: readonly MapOutlineItem[]): { nodos: Leido[]; enlaces: 
         : [`${n.name}${n.category === undefined ? '' : ` (${n.category})`}`, n.children.map(nodo)]);
   return {
     nodos: items.filter((i): i is MapOutlineNode => !('from' in i)).map(nodo),
-    enlaces: items.flatMap((i) => ('from' in i ? [`${i.from.name} → ${i.to.name}${i.name === undefined ? '' : ` (${i.name})`}`] : [])),
+    enlaces: items.flatMap((i) => ('from' in i && 'id' in i ? [`${i.from.name} → ${i.to.name}${i.name === undefined ? '' : ` (${i.name})`}`] : [])),
   };
 }
 

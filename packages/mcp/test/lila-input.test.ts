@@ -362,7 +362,7 @@ test('a .lila that takes 2 GiB or more once unpacked is refused, and its file is
   ] as const) {
     const { isError, text } = await call(name, { project: file, ...args });
     expect(isError, name).toBe(true);
-    expect(text, name).toMatch(/E-LIMITE-ARCHIVO: the file is intact.*unzipped.*folder opened as a project/);
+    expect(text, name).toMatch(/E-LIMITE-ARCHIVO: the file says it would take.*not changed.*unzipped.*folder opened as a project/);
     expect(text, name).not.toMatch(/nothing was written/i);
     expect(readFileSync(file).equals(bytes), name).toBe(true);
   }

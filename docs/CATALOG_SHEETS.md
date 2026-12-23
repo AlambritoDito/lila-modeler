@@ -3,7 +3,7 @@
 > Read this in: [Español](es/CATALOG_SHEETS.md)
 
 A catalog kept in a spreadsheet (roles, units, systems, documents, positions, persons, risk scales,
-risks, controls) can be imported in one step
+risks, controls, KPIs, products, data entities) can be imported in one step
 instead of typing it object by object. The file has the layout of the catalog export
 ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 10), so the usual round trip is: export, edit in Excel,
 LibreOffice, Numbers or Google Sheets, import.
@@ -24,7 +24,7 @@ From the terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 
 ## Layout
 
-- A workbook has one sheet per type, named exactly by the type: `role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`. Any other sheet (`Notes`, `Summary`, a type this build does not know)
+- A workbook has one sheet per type, named exactly by the type: `role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`, `product`, `data-entity`. Any other sheet (`Notes`, `Summary`, a type this build does not know)
   and hidden sheets are ignored and listed. A sheet whose name is a type renamed by the spreadsheet
   (`role (2)`) or a second sheet of one type is refused: rename it to the type it holds.
 - A CSV is one table: you say which type it holds when you import it.
@@ -47,6 +47,8 @@ The type columns, in the export's order ([CATALOG_TYPES.md](CATALOG_TYPES.md) §
 | `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
 | `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
+| `product` | `ownerRef`, `ownerRef.name`, `componentRefs`, `componentRefs.name` |
+| `data-entity` | `ownerRef`, `ownerRef.name`, `dataFields` |
 
 The `risk`, `control` and `risk-scale` sheets of the risk register workbook have the same columns
 and import the same way; its summary sheet is ignored.
@@ -56,13 +58,21 @@ with every copy of the file ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 4.3).
 
 ## Cells
 
-- **Lists of ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`): the ids separated by
+- **Lists of ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`, `componentRefs`): the ids separated by
   `; `, or the JSON text of the list (a cell that starts with `[`). An id listed twice is refused
   (`duplicate-reference`).
   A `dependsOnRefs` that is not a list of text ([MAP_KINDS.md](MAP_KINDS.md) § 5) is exported as its
   JSON text (`"x"`, quotes included, or `["a",3]`): that same text back changes nothing, and any other
   text is read as a list of ids. A system added to its own list is refused (`self-reference`). A sheet
   without the column changes no `dependsOnRefs`.
+- **`dataFields`**: one line per field, `name: description`, in the one cell (Alt+Enter in a spreadsheet and in the app's
+  table). A line is cut at its first colon that a space or the end of the line follows, both parts are trimmed and empty
+  lines dropped. A cell that starts with `[` is read as JSON, a list of `{ "name", "description" }`; the export writes it
+  so when lines would not give the stored value back (a name such as `Address: street`, a leading space, a member this
+  build does not know), so an untouched export changes nothing. A first name such as `[VIP] flag` is refused (`invalid`):
+  write the list as JSON, or put another entry first. A number is its text; a date-typed cell is refused (`cell-type`); an
+  empty cell removes the list. A stored field with the same name and description keeps its other members
+  ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) §§ 3.4, 4).
 - **`head`, `key`, `external`**: `TRUE`, `true` or `1`; empty, `FALSE`, `false` or `0` mean no.
   An `external` stored by another tool as something that is not true or false is exported as its
   JSON text (`"yes"`, quotes included): that same text back changes nothing, a value of the list
@@ -107,9 +117,10 @@ its JSON is left out without notice. A stored one keeps its members.
   must name an object of the right type once the whole import is applied, so a row may point at an
   object another row creates. Otherwise the row is refused (`no-reference`), and so are the rows
   that pointed at the refused one. A new `parentRef` that would close a cycle of units is refused
-  (`parent-cycle`). A reference you did not change is never re-checked. A sheet where thousands
-  of rows undo the parent of one another is not checked to the end: the rows left are refused
-  (`invalid`) and the import applies nothing; import the units in smaller sheets.
+  (`parent-cycle`), and so is a `componentRefs` with a new id that would make a product contain itself,
+  directly or through others (`component-cycle`). A reference you did not change is never re-checked. A sheet where thousands
+  of rows undo the parent, or the components, of one another is not checked to the end: the rows left are refused
+  (`invalid`) and the import applies nothing; import the units, or the products, in smaller sheets.
 - **Read-only objects** (a field this build cannot read) are exported like any other; a row that
   would change one is refused (`read-only`).
 - **Companion columns** (`unitRef.name`, `roleRefs.name`…) and **attachment columns**

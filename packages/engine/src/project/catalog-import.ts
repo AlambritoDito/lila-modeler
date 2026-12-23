@@ -23,12 +23,15 @@ import { type CellValue } from '../xlsx.js';
 import { type ReadCell, type ReadSheet } from '../xlsx-read.js';
 import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
 import { hasMalformedDependsOn, hasMalformedExternal, isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
+import { agentToolMessages, type Locale } from '../messages/index.js';
 import {
   addedReferences,
   assessmentProblem,
   assertPoolLinkProcesses,
   CatalogError,
   changeOf,
+  componentGraph,
+  componentsOf,
   editedCatalogObject,
   freshIdAmong,
   newCatalogObject,
@@ -41,10 +44,11 @@ import {
 import { CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, isTableCatalogType, MAX_CELL, tableCell, tableOf, type TableColumn, type TableCatalogType } from './catalog-table.js';
 import type { ProjectDocument } from './types.js';
 import { withCatalog } from './upgrade.js';
+import { components } from './map-index.js';
 import { catalogKey } from './usage.js';
 
 /** Why a row is refused (RM-03 § 10, § 12): all of them `LILA-CATALOG`, except `revision` (`LILA-REVISION`). */
-export type CatalogImportReason = 'cell-type' | 'unknown-id' | 'no-reference' | 'duplicate-reference' | 'invalid' | 'read-only' | 'revision' | 'parent-cycle' | 'self-reference';
+export type CatalogImportReason = 'cell-type' | 'unknown-id' | 'no-reference' | 'duplicate-reference' | 'invalid' | 'read-only' | 'revision' | 'parent-cycle' | 'self-reference' | 'component-cycle';
 
 /** A refused row: nothing of it is applied. `row` is the spreadsheet row (the header is row 1). */
 export interface RefusedRow {
@@ -53,7 +57,7 @@ export interface RefusedRow {
   /** The column key the refusal is about, when it is about one. */
   readonly column?: string;
   readonly reason: CatalogImportReason;
-  /** In English, the text of `CatalogError` where there is one; front ends may word `reason` themselves. */
+  /** In English (`component-cycle`: in the caller's language), the text of `CatalogError` where there is one; front ends may word `reason` themselves. */
   readonly message: string;
 }
 
@@ -98,6 +102,8 @@ export interface CatalogImportOptions {
   /** The catalog type of a CSV (one table, no sheet name): required for `format: 'csv'`. */
   readonly type?: string | undefined;
   readonly format: 'xlsx' | 'csv';
+  /** The language of a `component-cycle` message, whose two texts RM-08 § 7 fixes; the others are in English. */
+  readonly locale?: Locale | undefined;
 }
 
 export interface CatalogBatchResult {
@@ -134,6 +140,8 @@ export function exportedCell(format: 'xlsx' | 'csv', value: CellValue): ReadCell
  * and `\r` into `\n`, so a text that differs from the stored one only there is unchanged.
  */
 function same(a: unknown, b: unknown): boolean {
+  // Lists of different lengths are told apart without a look at their entries (a hostile cell may hold millions).
+  if (Array.isArray(a) !== Array.isArray(b) || (Array.isArray(a) && a.length !== (b as unknown[]).length)) return false;
   const lines = (value: unknown): unknown =>
     typeof value === 'string'
       ? value.replace(/\r\n?/g, '\n')
@@ -182,6 +190,8 @@ function refusalOf(row: PlannedRow, problem: CatalogProblem, message: string): R
     case 'read-only':
     case 'parent-cycle':
       return { sheet: row.sheet, row: row.row, ...at(problem.reason === 'parent-cycle' ? 'parentRef' : undefined), reason: problem.reason, message };
+    case 'component-cycle':
+      return { sheet: row.sheet, row: row.row, column: 'componentRefs', reason: 'component-cycle', message };
     case 'no-reference':
       return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'no-reference', message };
     case 'duplicate-reference':
@@ -214,6 +224,9 @@ const LEVEL_FIELDS = ['inherentLikelihood', 'inherentImpact', 'residualLikelihoo
 /** The steps `runBatch` may climb looking for new cycles after its first look (see `climb`). */
 const CYCLE_CLIMB_BUDGET = 3_000_000;
 
+/** The products and list entries `runBatch` may visit looking for new loops of components after its first look (see `closingLoops`). */
+const LOOP_VISIT_BUDGET = 3_000_000;
+
 /** The ids of the units that are on a `parentRef` cycle. Each unit is walked once. */
 function unitsOnCycles(catalog: Iterable<CatalogObject>): Set<string> {
   const parents = new Map<string, string | undefined>();
@@ -236,7 +249,7 @@ function unitsOnCycles(catalog: Iterable<CatalogObject>): Set<string> {
 }
 
 /** The batch, with what happened to each row (`outcomes[i]` for `rows[i]`). */
-function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { document: ProjectDocument; change: CatalogChange; outcomes: Outcome[] } {
+function runBatch(document: ProjectDocument, rows: readonly PlannedRow[], locale: Locale = 'en'): { document: ProjectDocument; change: CatalogChange; outcomes: Outcome[] } {
   const catalog = document.catalog ?? [];
   const byKey = new Map(catalog.map((o) => [catalogKey(o), o]));
   const excluded = excludedIds(document);
@@ -428,8 +441,17 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
         moving.delete(s.before.id);
         result.set(catalogKey(s.after), s.before);
         if (s.before.type === 'unit') reverted.push(s.before.id);
+        if (s.before.type === 'product') {
+          const list = componentsOf(s.before);
+          graph.set(s.before.id, list);
+          // Only a component that comes back can close a loop.
+          const kept = new Set(componentsOf(s.after));
+          if (list.some((id) => !kept.has(id))) restored.push(s.before.id);
+        }
       } else {
         result.delete(catalogKey(s.after));
+        // What a row that leaves would have contained closes no loop for the rows that stay.
+        if (s.after.type === 'product') graph.delete(s.after.id);
         for (const [d, a] of dependents.get(catalogKey(s.after)) ?? []) again.set(d, a);
       }
     }
@@ -486,6 +508,33 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     const parent = s.after.type === 'unit' ? s.after['parentRef'] : undefined;
     return typeof parent === 'string' && parent !== s.before?.['parentRef'] ? [[s.after.id, s] as const] : [];
   }));
+  /** By product id, the rows that add components to it, with the ids added. */
+  const composed = new Map(staged.flatMap((s) => {
+    const ids = s.added.flatMap((a) => (s.after.type === 'product' && a.field === 'componentRefs' ? [a.id] : []));
+    return ids.length === 0 ? [] : [[s.after.id, { row: s, ids }] as const];
+  }));
+  /** The components of every product as the batch leaves them: kept up to date by `drop`, never rebuilt. */
+  const graph = componentGraph(composed.size === 0 ? [] : result.values());
+  /** Products whose stored list was put back since the last look for loops: a loop that is new since then passes through one. */
+  let restored: string[] = [...composed.keys()];
+  /** What the later looks may still visit, as `climb` for the units. */
+  let visits = LOOP_VISIT_BUDGET;
+  /**
+   * The live rows that add a component which is, or contains, the product of the row (RM-08 § 2): the
+   * two are then in one strongly connected component. The first look starts at every row that adds
+   * one, the later ones at `restored`; each visits a product and a list entry once.
+   */
+  const closingLoops = (): { readonly row: Staged; readonly component: string }[] => {
+    if (composed.size === 0 || restored.length === 0) return [];
+    const loop = components(restored, graph);
+    if (walked) for (const id of loop.keys()) visits -= 1 + (graph.get(id)?.length ?? 0);
+    restored = [];
+    return [...loop].flatMap(([id, at]) => {
+      const adds = composed.get(id);
+      const component = adds !== undefined && live.has(adds.row) ? adds.ids.find((c) => loop.get(c) === at) : undefined;
+      return component === undefined ? [] : [{ row: adds!.row, component }];
+    });
+  };
   let candidates = new Map<Staged, Staged['added'][number]>();
   for (const s of staged) {
     const lacking = s.added.find((a) => !result.has(catalogKey(a)));
@@ -505,11 +554,17 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     // A new parent may not be the unit itself or one under it (#746), in the catalog as it would
     // be: with its new parent, such a unit is on a cycle.
     // The first look walks every unit; after it, only what a refusal put back can close a new cycle.
+    const loops = closingLoops();
     const looping = walked ? cyclesThrough(reverted) : unitsOnCycles(result.values());
     walked = true;
     reverted = [];
     if (climb < 0) {
       for (const s of live) refuse(s.index, 'invalid', 'too many rows of this import undo the parent of one another to check them all: import the units in smaller sheets.', reparented.has(s.after.id) ? 'parentRef' : undefined);
+      live.clear();
+      break;
+    }
+    if (visits < 0) {
+      for (const s of live) refuse(s.index, 'invalid', 'too many rows of this import undo the components of one another to check them all: import the products in smaller sheets.', composed.has(s.after.id) && s.after.type === 'product' ? 'componentRefs' : undefined);
       live.clear();
       break;
     }
@@ -521,6 +576,11 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     for (const s of cycles) {
       const problem: CatalogProblem = { reason: 'parent-cycle', id: s.after.id, parentRef: s.after['parentRef'] as string };
       outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
+    }
+    for (const { row: s, component } of loops) {
+      const text = agentToolMessages(locale).catalogComponentCycle(`product/${component}`, `product/${s.after.id}`);
+      outcomes[s.index] = refusalOf(rows[s.index]!, { reason: 'component-cycle', id: s.after.id, component }, text);
+      cycles.push(s);
     }
     if (cycles.length > 0) {
       candidates = drop(cycles);
@@ -556,13 +616,14 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
  * **adds** are checked against the resulting catalog (RM-03 § 8.2), so a row may reference an object
  * another row creates. A reference to nothing, or to another type, refuses its row (`no-reference`),
  * and refusing it re-checks the rows that referenced it, to a fixed point; a new `parentRef` that
- * would close a cycle refuses its row (`parent-cycle`). Assessments and scales that change their
+ * would close a cycle refuses its row (`parent-cycle`), and so does an added component that would
+ * close a loop (`component-cycle`, RM-08 § 2). Assessments and scales that change their
  * number of levels are checked last, against the catalog as the batch leaves it (RM-03 § 6). The
  * other rows still apply (#822 default).
  * `nothing` rows are skipped. Returns the input document and an empty change when nothing applies.
  */
-export function applyCatalogBatch(document: ProjectDocument, rows: readonly CatalogBatchRow[]): CatalogBatchResult {
-  const { document: after, change, outcomes } = runBatch(document, rows);
+export function applyCatalogBatch(document: ProjectDocument, rows: readonly CatalogBatchRow[], options: { readonly locale?: Locale | undefined } = {}): CatalogBatchResult {
+  const { document: after, change, outcomes } = runBatch(document, rows, options.locale);
   return {
     document: after,
     change,
@@ -794,7 +855,7 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
 
   // The batch, dry: what it would refuse is refused here; what it would leave as it is, is `nothing`.
   const planned: PlannedRow[] = candidates.map(({ extra: _extra, ...row }) => row);
-  const { change, outcomes } = runBatch(document, planned);
+  const { change, outcomes } = runBatch(document, planned, options.locale);
   const rows: PlannedRow[] = [];
   planned.forEach((row, index) => {
     const outcome = outcomes[index]!;

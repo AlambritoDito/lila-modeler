@@ -11,12 +11,13 @@
 import { lstat, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
-import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved } from '../project/index.js';
+import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved, unsupportedLilaVersion, VERSIONS_DIR } from '../project/index.js';
 import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem } from '../project/index.js';
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
   excludedMeasurements,
+  excludedVersion,
   ProjectIOError,
   forgetSnapshots,
   rememberSnapshot,
@@ -119,7 +120,7 @@ export function asProjectIOError(error: unknown): never {
     if (error.damagedEntry !== undefined) {
       throw new ProjectIOError(
         code,
-        `El archivo .lila está dañado: la entrada ${JSON.stringify(error.damagedEntry)} no coincide con su suma de verificación (CRC-32). No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
+        `El archivo .lila está dañado: la entrada ${JSON.stringify(error.damagedEntry)} no coincide con su suma de verificación (CRC-32). No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo. Para rescatar lo demás: descomprime una copia, quita de la carpeta ese archivo y cualquier otro que unzip marque como dañado, y abre la carpeta como proyecto (si no se abre, prueba cada carpeta dentro de "processes").`,
         error.damagedEntry,
       );
     }
@@ -127,10 +128,10 @@ export function asProjectIOError(error: unknown): never {
       // On read: nothing was going to be written, so not the text of a save (RM-04 § 10.1).
       throw new ProjectIOError(
         code,
-        'El archivo .lila está intacto, pero descomprimido ocuparía 2 GiB o más: esta versión no puede abrirlo. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
+        'El archivo .lila dice que descomprimido ocuparía 2 GiB o más: esta versión no puede abrirlo. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
       );
     }
-    if (error.file !== undefined) throw new ProjectIOError(code, excludedMeasurements(error.file));
+    if (error.file !== undefined) throw new ProjectIOError(code, (error.file.startsWith(`${VERSIONS_DIR}/`) ? excludedVersion : excludedMeasurements)(error.file));
     // An entry-path refusal names the entry and the reason (#725), a name clash the two names
     // (RM-04 § 9.1): the fixed text alone would not.
     const named = error.code === 'LILA-ENTRY-PATH' || error.code === 'LILA-NAME-CLASH' || error.code === 'LILA-MAP-LIMIT';
@@ -175,20 +176,33 @@ export async function readLilaFile(
 }
 
 /**
- * The project that is ALREADY in `file`: its `id` and the entries it keeps beside the document
- * (`LilaPreserved`, RM-01 § 1.4, #725), or `null` only when there is no file (`ENOENT`). The
- * document itself is not built (`readLilaPreserved`). Any other failure — 2 GiB or more, unreadable,
- * not a ZIP, a manifest this build cannot interpret — is thrown with its `ProjectIOError` code
- * (RM-04 § 10.1): what `writeLilaFile` does with it depends on whether the save is in place.
+ * `E-MANIFEST`: the `.lila` that a write would replace declares a format version this build cannot
+ * read, so a newer Lila Modeler may have written it. Nothing was written (#1056). Its own class so
+ * that each front end can say it in its language.
  */
-async function existingProject(file: string): Promise<{ id: string; preserved: LilaPreserved } | null> {
-  let bytes: Uint8Array;
-  try {
-    bytes = await readLilaBytes(file);
-  } catch (error) {
-    if (errorCode(error) === 'ENOENT') return null;
-    throw error;
+export class NewerLilaError extends ProjectIOError {
+  constructor(
+    /** The base name of the `.lila` left as it was. */
+    readonly file: string,
+    /** The format version its manifest declares. */
+    readonly version: number,
+  ) {
+    super(
+      'E-MANIFEST',
+      `No se escribió nada: "${file}" declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Elige otro nombre.`,
+    );
+    this.name = 'NewerLilaError';
   }
+}
+
+/**
+ * The project that is ALREADY in `file`, from its `bytes`: its `id` and the entries it keeps beside
+ * the document (`LilaPreserved`, RM-01 § 1.4, #725). The document itself is not built
+ * (`readLilaPreserved`). An archive this build cannot interpret — not a ZIP, a bad manifest — is
+ * thrown with its `ProjectIOError` code (RM-04 § 10.1): what `writeLilaFile` does with it depends on
+ * whether the save is in place.
+ */
+function existingProject(bytes: Uint8Array): { id: string; preserved: LilaPreserved } {
   try {
     return readLilaPreserved(bytes);
   } catch (error) {
@@ -276,10 +290,20 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   await assertWritable(target);
   // Both names of a linked file keep one history, so a change is seen whichever one is used.
   const names = target === file ? [file] : [file, target];
-  let existing: Awaited<ReturnType<typeof existingProject>> = null;
+  // What is there now; `null` when there is no file or it cannot be read, with `failure` saying why.
+  let failure: unknown = null;
+  const current = await readLilaBytes(target).catch((error: unknown) => {
+    if (errorCode(error) !== 'ENOENT') failure = error;
+    return null;
+  });
+  // Before anything else, and whatever the options: a newer version's file is never replaced (#1056).
+  const newer = current === null ? null : unsupportedLilaVersion(current);
+  if (newer !== null) throw new NewerLilaError(basename(file), newer);
+  let existing: ReturnType<typeof existingProject> | null = null;
   if (options.saveAs === true || options.preserved === undefined) {
     try {
-      existing = await existingProject(target);
+      if (failure !== null) throw failure;
+      existing = current === null ? null : existingProject(current);
     } catch (error) {
       // In place, an archive that cannot be read is refused, never written over (RM-04 § 10.1). A
       // «Save as» destination that cannot be read is not this project's archive: it is replaced.

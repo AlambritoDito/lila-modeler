@@ -140,6 +140,8 @@ the app uses:
   (another engine version or platform), they are left out and a note on stderr says why
   (`docs/RESULTS_FORMAT.md` § 12).
 
+`lila export map <project.lila|folder> <map id>` draws a map; see [`map`](#map-1161).
+
 **A project folder** (#745, `docs/PROJECT_FORMAT.md`) is taken by `diagram`, `doc` and `results` in place of
 the `.lila`, named by itself or by its `lila-project.json`, and gives the same files as the `.lila`
 of those contents, byte order marks included (`docs/PROJECT_FORMAT.md`). A folder without that manifest is refused, and so is one whose manifest is broken
@@ -519,7 +521,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   with the file's format version. `--json` prints `list_catalog`'s `{ file, formatVersion, objects }`.
 - `lila catalog show <project.lila> <id>` prints one object whole, with its revision (pass it as
   `--base-revision` to `update`). `--json` prints `get_catalog_object`'s `{ file, object }`.
-- `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi --name <name>` creates an
+- `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity --name <name>` creates an
   object with a generated id (`<type>-` and 12 characters) and revision 1. `--description text`,
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
   `--parent-ref id` (a unit), `--external`/`--no-external` (a unit that is outside the organization, and
@@ -537,7 +539,11 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   more), `--direction higher|lower|target`, `--frequency` (as for a control),
   `--source manual|simulated|observed`, `--metric token`
   ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 5.1) and `--scenario name.scenario.json`; write a
-  negative number as `--target=-1`. For a risk scale:
+  negative number as `--target=-1`. For a product: `--owner-ref` (a role) and `--component-ref id`
+  (a product it is made of; repeatable, in order). For a data entity: `--owner-ref` and `--data-field "name: description"`
+  (what is known about each one, never a value; repeatable, in order). Each option is one field, cut at its first colon
+  that a space or the end follows, never read as JSON; a line break in it is an error, and a name with a colon and a
+  space needs MCP or a sheet ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 4). For a risk scale:
   `--likelihood-level label` and `--impact-level label` (repeatable, lowest first, 2 to 10 of
   each, both required) and `--band from=name` (repeatable; `from` is the lowest score, likelihood
   times impact, of the band, the first `1`, ascending; the name is everything after the first `=`).
@@ -548,10 +554,11 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   `--attribute` replaces the whole list and `--clear-attributes` removes it. So do `--role-ref`,
   `--position-ref` and `--pool-link` with their lists, removed by `--clear-role-refs`,
   `--clear-position-refs` and `--clear-pool-links`; `--depends-on-ref` replaces its list too, removed by `--clear-depends-on-refs`; `--no-head` removes `head` and `--no-external` removes `external`. Likewise
-  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
+  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--component-ref`/`--clear-component-refs`, `--data-field`/`--clear-data-fields`, `--band`/`--clear-bands`
   and `--no-key`; the two level lists of a scale are required, so clearing them is refused. A revision other than the object's exits `1` with `E-REVISION`: read it again.
   `create` and `update` refuse (exit `1`) a reference they add to an id that names no object of
-  the expected type; ids already stored are not re-checked.
+  the expected type, or a component that would make a product contain itself; ids already stored
+  are not re-checked.
 - `lila catalog assess <project.lila> <risk id> --base-revision n` sets or clears the assessment of
   a risk (`assess_risk`): `--inherent L,I` and `--residual L,I` (likelihood then impact, level
   numbers of the scale, `1` the first), `--clear-inherent`, `--clear-residual`, `--assessed-on
@@ -668,7 +675,7 @@ and the element table of the processes — the MCP tools `export_catalog_sheet` 
 `import_catalog_sheet` ([`docs/MCP.md`](MCP.md#the-catalog)) over the same engine functions:
 
 - `lila catalog export <project.lila> --out <file.xlsx|file.csv>` writes the catalog: a workbook
-  with one sheet per type (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`), or only `--type t`; a `.csv` is
+  with one sheet per type (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`, `product`, `data-entity`), or only `--type t`; a `.csv` is
   one type, so it needs `--type`. It prints the file and the report: `unknown types: 0`, or, when objects are left out,
   `types without a sheet` (types this build does not know, not exported), `excluded files` (catalog files that could not be
   read: a count of files), each cell that lost characters a workbook cannot hold (`lossy cell:
@@ -790,11 +797,15 @@ and a project folder is refused.
 - `lila insights object <project.lila> --id id [--type type]`: the card of a role, unit, system,
   document, risk or control: its fields and references, the processes and objects that use it and,
   for a role, its holders and pool links; for a risk, both assessments. `--type` is needed when
-  objects of several types have the id.
+  objects of several types have the id. An object that maps show also lists those nodes (map, node,
+  name and the group it is in), and its workbook has a `Maps` sheet.
 - `lila insights summary <project.lila>`: activities without a responsible, unresolved references,
   calls, pool links and map targets, unused objects, risks without a control or an assessment and
   elements with an uncontrolled risk. Each section says how much it examined, whether it was not
-  checked and why, and whether it is partial because a process could not be read.
+  checked and why, and whether it is partial because a process could not be read. A map node whose
+  object is missing is a map target with its type and id, and an unused object that maps show says on
+  how many (`onMaps` in `--json`; the `On maps` column, only when a row has it). Without `--persons`,
+  a person's id a map node names is left out, also as the name of a box that has none of its own.
 
 - `lila insights sipoc <project.lila> [--process slug] [--csv out.csv]`: the SIPOC table of one
   process ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): a block per `bpmn:process` of its model
@@ -809,10 +820,15 @@ and a project folder is refused.
   them.
 - `lila insights impact <project.lila> --id id [--type type] [--csv out.csv]`: "if this changes, what
   does it reach?" ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 6), for a catalog object other than
-  a person or a position, or a process (`--type process`, by its id or slug; when the slug of one
+  a person, a position, a product or a data entity, or a process (`--type process`, by its id or slug; when the slug of one
   process is the id of another, the id wins). `--type` is needed only when the id belongs to objects
   of two types, processes included, and the error names them. It lists the objects, elements,
-  processes and map nodes reached, direct and indirect apart, then the loops and how many processes
+  processes and map nodes reached, direct and indirect apart. A system reaches the systems that
+  depend on it (`dependsOnRefs`), never the ones it depends on. A map node shows a reached process or
+  an object ([MAP_KINDS.md](MAP_KINDS.md) § 11.3): the subject, or a system or document the report
+  follows, not one that is only listed because a role owns it. In `--json` such a row has `object`
+  (`{ type, id }`) instead of `process`; in the CSV and the workbook its `process` is empty and
+  `through` holds `<type>/<id>`. Then come the loops, of calls, units or systems, and how many processes
   were read, how many calls resolve to no process and how many ambiguous ones could also reach the
   report. With an unreadable process it says first that the report is partial and names it; with
   nothing reached, `Nothing found in N processes.` `--json` prints the report, which is also what
@@ -843,6 +859,73 @@ without an impact report) exits `1`.
 npx lila insights summary examples/pedido.lila
 ```
 Exit code: `0`.
+
+## `map` (#1161)
+
+Read-only views of the maps of a `.lila` or a project folder (named by itself or by its
+`lila-project.json`): the same answers as the MCP tools `list_maps`, `get_map` and `export_map`
+([MAP_KINDS.md](MAP_KINDS.md) § 14). Maps are created and edited in the app. No command writes the
+project.
+
+- `lila map list <project.lila> [--json]`: the maps by name, then id, each with its `id`, `name`,
+  `kind` (absent for a process map), `description`, `revision` and how many `nodes`, `links` and
+  `warnings` it has. The map files that were not loaded are warnings on stderr, or `problems` in
+  `--json`. A project without maps prints `No maps.` and exits `0`.
+- `lila map show <project.lila> <map id> [--json]`: one map. `--json` prints `{ file, map,
+  unreadable, notListed, nodes, links, relations, warnings }`: `nodes` in file order, without
+  geometry, with `name` as the box shows it, `parent`, `target` (`type`, `id`, `slug` for a
+  process, `resolved`) and, for an object, `usedBy`, the number of processes that use it;
+  `relations` (`depends-on`, `uses`) are read from the catalog and the processes, never from the
+  map, and name node ids. At most 4000 are listed; `notListed` counts the rest, and the text says
+  `N relations are left out (limit 4,000).` A process that cannot be read is in `unreadable`, and
+  then `usedBy` and `relations` are a minimum.
+- `lila export map <project.lila> <map id> [--out file.svg] [--force]`: the map as SVG, paper look,
+  with its relations and uses. Without `--out` it prints the SVG on stdout, with nothing added.
+  With it, an existing file is not replaced without `--force`, and no file of the project ever is.
+
+Each takes `--locale en|es`, the language of the warnings and texts. A map is named by its id,
+never by its name: an unknown id exits `1` with `LILA-NO-MAP`. In a box, its target or a warning, a
+person's id written where a process, a map or an object is expected reads
+`a person (name left out)`; no option prints it.
+
+```bash
+npx lila map list examples/pedido.lila
+```
+Exit code: `0`.
+
+The example project has no maps, so these two refuse the id:
+
+```bash
+npx lila map show examples/pedido.lila map-app1icat10n1
+```
+Exit code: `1`.
+
+```bash
+npx lila export map examples/pedido.lila map-app1icat10n1
+```
+Exit code: `1`.
+
+`lila map show hotel.lila map-app1icat10n1 --json`, shortened:
+
+```text
+{
+  "file": "/work/hotel.lila",
+  "map": { "id": "map-app1icat10n1", "name": "Applications", "kind": "applications", "revision": 1 },
+  "unreadable": [],
+  "notListed": 0,
+  "nodes": [
+    { "id": "node-pms000000001", "kind": "object", "name": "Property system",
+      "target": { "type": "system", "id": "system-h0pms00000a1", "resolved": true }, "usedBy": 1 },
+    …
+  ],
+  "links": [],
+  "relations": [
+    { "relation": "depends-on", "from": "node-pms000000001", "to": "node-pay000000001", "drawn": true },
+    …
+  ],
+  "warnings": []
+}
+```
 
 ## `kpi` (#965, #966)
 
