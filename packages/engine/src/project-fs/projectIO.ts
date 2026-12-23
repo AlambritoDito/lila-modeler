@@ -1522,19 +1522,22 @@ const STREAM_FROM = 8n * 1024n * 1024n;
  */
 async function makeFolders(dir: string, folders: Iterable<string>): Promise<string[]> {
   const created: string[] = [];
+  // Each level is asked for once: a tree of deep folders would otherwise take time in its square.
+  const made = new Set<string>();
   try {
     for (const folder of [...folders].sort((a, b) => a.length - b.length)) {
       // One level at a time from `dir`, never `dir` itself: a project folder moved or deleted while
       // it is saved does not come back empty at its old path (#1172).
-      let path = dir;
-      for (const part of relative(dir, folder).split(sep)) {
-        path = join(path, part);
+      const missing: string[] = [];
+      for (let path = folder; !made.has(path) && relative(dir, path) !== ''; path = dirname(path)) missing.push(path);
+      for (const path of missing.reverse()) {
         await mkdir(path).then(
           () => created.push(path),
           (error: unknown) => {
             if ((error as { code?: unknown }).code !== 'EEXIST') throw error;
           },
         );
+        made.add(path);
       }
     }
   } catch (error) {
