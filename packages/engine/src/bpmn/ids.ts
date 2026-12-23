@@ -174,10 +174,19 @@ const DEFINITIONS = /<(?:[A-Za-z_][A-Za-z0-9_.-]*:)?definitions\b/;
 /** Un valor entrecomillado entero, o el `>` que cierra la etiqueta: el de dentro de un valor no la cierra. */
 const QUOTED_OR_END = /"[^"]*"|'[^']*'|>/g;
 
+/** Cada atributo de una etiqueta: lo anterior a su valor, y su nombre. */
+const ATTRIBUTE = /(\s([^\s=<>/"']+)\s*=\s*)(?:"[^"]*"|'[^']*')/g;
+
 /** Fija `name="value"` en una etiqueta de apertura, reemplazando el atributo si ya estaba. */
 function escribirAtributo(tag: string, name: string, value: string): string {
-  const attribute = new RegExp(`(\\s${name}\\s*=\\s*)(?:"[^"]*"|'[^']*')`);
-  if (attribute.test(tag)) return tag.replace(attribute, `$1"${value}"`);
+  // Attribute by attribute: `exporter='…'` inside the value of another one is not this one.
+  let found = false;
+  const replaced = tag.replace(ATTRIBUTE, (whole, start: string, written: string) => {
+    if (written !== name) return whole;
+    found = true;
+    return `${start}"${value}"`;
+  });
+  if (found) return replaced;
   // La etiqueta puede venir autocerrada (`<definitions ... />`, un modelo sin contenido):
   // insertar antes de `>` a secas dejaría `... / exporter="…">`, que ya no es XML.
   const cierre = tag.endsWith('/>') ? ' />' : '>';
