@@ -987,7 +987,10 @@ attachments. 1.0.x still does. The rules below are built (#814), except where th
   nothing. Only a save **in place** of the open archive refuses this way: a Save As onto an
   existing file that cannot be read or is not a ZIP, once the user confirmed replacing it,
   **replaces** it — it is a destination, not this project's archive, and the copy carries the open
-  repository's own kept entries (§ 9.1).
+  repository's own kept entries (§ 9.1). The one exception (#1056): a `.lila` whose manifest
+  declares a format version this build cannot read is never replaced by saving, creating or editing
+  a project (`E-MANIFEST`; [project format](PROJECT_FORMAT.md)). Paths named for exports and results,
+  and the browser's «Save as», are not checked.
 - **An archive whose records do not match each other or their content is refused** with
   `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`), never read truncated: #845 owns that rule (a wrapped
   entry count, a size that lies, a directory that is not where the end record says). A file cut

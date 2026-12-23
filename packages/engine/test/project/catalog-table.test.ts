@@ -114,7 +114,7 @@ describe('catalogTable', () => {
       catalogTable(doc(), 'goal');
     } catch (error) {
       expect((error as CatalogError).code).toBe('LILA-CATALOG');
-      expect((error as CatalogError).message).toBe('"goal" is not a catalog type of this build (role, unit, system, document, position, person, risk-scale, risk, control, kpi).');
+      expect((error as CatalogError).message).toBe('"goal" is not a catalog type of this build (role, unit, system, document, position, person, risk-scale, risk, control, kpi, product).');
     }
   });
 

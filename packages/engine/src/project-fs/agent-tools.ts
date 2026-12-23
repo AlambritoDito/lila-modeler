@@ -141,7 +141,7 @@ import {
   writeLilaScenario,
   type LilaProcess,
 } from './input.js';
-import { writeLilaFile } from './lilaFile.js';
+import { NewerLilaError, writeLilaFile } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError } from './projectIO.js';
 import { readFileSync } from './read-file.js';
@@ -1069,13 +1069,13 @@ export async function importLilaCatalogSheet(request: CatalogSheetImportRequest)
   const sheets = only ? read.filter((s) => s.name === type) : read;
   const skipped = only ? read.filter((s) => s.name !== type).map((s) => s.name) : [];
   const project = await openLilaProject(request.file, { locale });
-  const plan = planCatalogImport(project.document, sheets, { createWithIds: request.createWithIds === true, type, format });
+  const plan = planCatalogImport(project.document, sheets, { createWithIds: request.createWithIds === true, type, format, locale });
   const dryRun = request.dryRun === true;
   const base = { file: project.file, sheet: absolute(request.sheet), format, dryRun, ...plan, ignoredSheets: [...skipped, ...plan.ignoredSheets] };
   const unwritten = { written: false, applied: 0, created: [], updated: [] };
   const upgradeNote = (upgrade: boolean) => (upgrade ? { note: T.catalogUpgradeNote() } : {});
   if (dryRun || plan.rows.every((row) => row.action === 'nothing')) return { ...base, ...unwritten, ...upgradeNote(plan.wouldUpgrade) };
-  const batch = applyCatalogBatch(project.document, plan.rows);
+  const batch = applyCatalogBatch(project.document, plan.rows, { locale });
   const refused = [...plan.refused, ...batch.refused];
   // A batch that applies nothing (the engine refused every row left) writes nothing.
   if (batch.applied === 0) return { ...base, refused, wouldUpgrade: false, ...unwritten };
@@ -1387,6 +1387,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   } catch (error) {
     if (created !== undefined) removeEmptyFolders(dirname(target), created);
     if (error instanceof ProjectIOError && error.code === 'E-ARCHIVO-OCUPADO') throw new Error(messages(locale).cli.lilaBusy(target));
+    if (error instanceof NewerLilaError) throw new Error(`${error.code}: ${messages(locale).cli.lilaNewerVersion(target, error.version)}`);
     if (error instanceof ProjectIOError) throw lilaWriteError(error, target, locale);
     throw error;
   }
