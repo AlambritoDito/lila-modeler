@@ -29,7 +29,7 @@ export {
   WindowsNamesError,
 } from './projectIO.js';
 export type { DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions } from './projectIO.js';
-export { asProjectIOError, readLilaFile, withLilaLock, writeLilaFile } from './lilaFile.js';
+export { asProjectIOError, NewerLilaError, readLilaFile, withLilaLock, writeLilaFile } from './lilaFile.js';
 export type { WriteLilaOptions } from './lilaFile.js';
 export { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 export {

@@ -70,7 +70,7 @@ import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument
 import { asVersion3, formatVersionOf } from './upgrade.js';
 import { compareVersionCards, orphanVersionFolders, readVersionCardBytes, versionCardBytes, versionPath, type VersionCard } from './versions.js';
 import { crc32 } from './crc32.js';
-import { ARCHIVE_BYTES, readZip } from './zip.js';
+import { ARCHIVE_BYTES, readZip, readZipEntry } from './zip.js';
 
 export { ARCHIVE_BYTES };
 
@@ -1242,6 +1242,25 @@ export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; rea
     readOtherEntry(name, raw, extras);
   }
   return { id: parsed.id, preserved: preservedOf(extras) };
+}
+
+/**
+ * The format version the manifest of `bytes` declares when this build cannot read it — a number
+ * other than 1, 2 and 3, as the folder writer judges it — or `null`. Read from the manifest alone,
+ * whatever else is wrong with the archive: a newer format may lay the rest out in ways this reader
+ * refuses first (#1056). `null` too when the manifest itself cannot be read.
+ */
+export function unsupportedLilaVersion(bytes: Uint8Array): number | null {
+  for (const raw of readZipEntry(bytes, MANIFEST_FILE)) {
+    let parsed: unknown;
+    try {
+      parsed = peekManifest(raw);
+    } catch {
+      continue; // over the JSON bounds (#1080): no version is read from it, as from no other reader
+    }
+    if (isPlainObject(parsed) && typeof parsed.version === 'number' && ![1, 2, 3].includes(parsed.version)) return parsed.version;
+  }
+  return null;
 }
 
 function peekManifest(raw: Uint8Array): unknown {
