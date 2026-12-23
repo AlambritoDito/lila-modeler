@@ -45,6 +45,7 @@ import { isPanelType, repeatsName, unitDescendants } from './catalogo';
 import { CeldaLista } from './CeldaLista';
 import { CeldaReferencia } from './CeldaReferencia';
 import { leerDefiniciones } from './atributos';
+import { retenerGuardado, saltosMezclados } from './edicionEnCurso';
 import { DataTable, plegar, type CommitResult, type DataCell, type DataColumn, type DataTableView, type EditorProps, type PeticionLote, type RechazoLote, type ResultadoLote } from './DataTable';
 import { ImportarCatalogo, type ResultadoImportacion } from './ImportarCatalogo';
 import { strings, useStrings } from './i18n';
@@ -118,6 +119,10 @@ interface Props {
 export interface LienzoTabla {
   /** Goes up on every change of the canvas model (`commandStack.changed`): the rows of the canvas process are read again. */
   readonly revision: number;
+  /** #1043: goes up when a document is put on the canvas (a reload from disk). */
+  readonly carga?: number;
+  /** #1043: a file operation is running (a reload may load two processes, one after the other): the rows are read after it. */
+  readonly ocupado?: boolean;
   /** The canvas element whose id is `id` in the exported XML (`originalIds`). */
   elemento: (id: string) => ElementoLienzo | undefined;
   /** The canvas's `modeling`, `bpmnFactory` and `lote`; `null` when there is no canvas. */
@@ -342,8 +347,36 @@ export function TablesView({
   const alPendiente = (t: string | null): void => {
     const antes = pendiente.current;
     pendiente.current = t;
-    if (t === null && antes !== null) setVivo((v) => (v.replace(/\u00a0$/, '') === antes ? '' : v));
+    if (t === null && antes !== null) {
+      setVivo((v) => (v.replace(/\u00a0$/, '') === antes ? '' : v));
+      setInforme((v) => (v === antes ? null : v));
+    }
   };
+  /** Told in view and in the live region. */
+  const decir = (t: string): void => { setInforme(t); anunciar(t); };
+  /**
+   * #1043: an open edit with typed text holds what would lose it, cover it or leave it out (a save, an
+   * export, the close, an import): says so in view and goes back to the editor; Enter saves, Esc discards.
+   */
+  function retener(despejar?: () => void): boolean {
+    const t = pendiente.current;
+    if (t === null) return false;
+    despejar?.();
+    decir(t);
+    const d = dialogo.current;
+    const campo = d?.querySelector<HTMLElement>('.tabla-editor');
+    campo?.focus();
+    // Another modal on top (Settings, About) makes the cell inert: the tables go above it.
+    if (d && campo && document.activeElement !== campo) {
+      d.close();
+      d.showModal();
+      campo.focus();
+    }
+    // It may have the focus already, scrolled out of view.
+    campo?.scrollIntoView?.({ block: 'nearest' });
+    return true;
+  }
+  useEffect(() => retenerGuardado(retener), []); // eslint-disable-line react-hooks/exhaustive-deps
   /** #825: the import dialog is open over the view. */
   const [importando, setImportando] = useState(false);
   const botonImportar = useRef<HTMLButtonElement>(null);
@@ -354,15 +387,34 @@ export function TablesView({
   /** #810: the canvas process as last read again after a change; spliced into each table read later. */
   const propioLeido = useRef<ProcesoLeido | null>(null);
   const lecturas = useRef(0);
+  /** #1043: the canvas load (`lienzo.carga`) the rows of the canvas process were read from. */
+  const cargaLeida = useRef(lienzo?.carga);
+  /** Takes `l` as the only reading: nothing read before it is shown or written. */
+  function tomar(l: NonNullable<typeof leido>): void {
+    leidas.current = new Map();
+    propioLeido.current = null;
+    cargaLeida.current = lienzo?.carga;
+    setElementos(null);
+    setLeido(l);
+  }
   /** #810: reads the canvas process again (its rows only) and splices them into the tables kept for this opening. */
   async function releerLienzo(): Promise<void> {
     const n = ++lecturas.current;
     try {
       const l = await leer();
+      if (!montada.current || n !== lecturas.current) return;
+      // #1043: another process is on the canvas (a reload took the other one away): its rows and open cell go.
+      if (l.enLienzo !== leido?.enLienzo) {
+        if (dialogo.current?.querySelector('.tabla-datos')?.contains(document.activeElement)) dialogo.current.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+        tomar(l);
+        setError(null);
+        return;
+      }
       const tabla = await repositoryElementTable(l.documento, { processes: [l.enLienzo] });
       if (!montada.current || n !== lecturas.current) return;
       const propio = { slug: l.enLienzo, orden: processesOf(l.documento).map((p) => p.slug), tabla };
       propioLeido.current = propio;
+      cargaLeida.current = lienzo?.carga;
       const nuevas = new Map<RepositoryElementTable, RepositoryElementTable>();
       for (const [a, t] of leidas.current) {
         const u = conProceso(t, propio);
@@ -370,13 +422,14 @@ export function TablesView({
         leidas.current.set(a, u);
       }
       setElementos((antes) => (antes === null ? null : nuevas.get(antes) ?? antes));
+      setError(null); // #1043: a read crossed by a reload fails; this one came after it.
     } catch (e) {
       if (montada.current) setError(e instanceof Error ? e.message : String(e));
     }
   }
   /** Reads the repository; again after an import (#825), when the kept element tables are dropped too. */
   function releer(): void {
-    leer().then((l) => { if (montada.current) { leidas.current.clear(); propioLeido.current = null; setLeido(l); } }, (e: unknown) => { if (montada.current) setError(e instanceof Error ? e.message : String(e)); });
+    leer().then((l) => { if (montada.current) tomar(l); }, (e: unknown) => { if (montada.current) setError(e instanceof Error ? e.message : String(e)); });
   }
 
   useEffect(() => {
@@ -394,6 +447,7 @@ export function TablesView({
     setElementos(guardada ?? null);
     if (guardada !== undefined) return undefined;
     let vigente = true;
+    const destino = leidas.current;
     // #824 (N1): the read is one long task; let «Reading the processes…» paint before it starts.
     new Promise<void>((listo) => { requestAnimationFrame(() => { setTimeout(listo, 0); }); })
       .then(() => (vigente ? repositoryElementTable(leido.documento, alcance === 'proceso' ? { processes: [leido.enLienzo] } : {}) : null))
@@ -401,36 +455,33 @@ export function TablesView({
         if (leida === null) return;
         // #810: read before the last change of the canvas process: its rows as read after it.
         const t = propioLeido.current === null ? leida : conProceso(leida, propioLeido.current);
-        leidas.current.set(alcance, t);
+        destino.set(alcance, t);
         if (vigente) setElementos(t);
       }, (e: unknown) => { if (vigente) setError(e instanceof Error ? e.message : String(e)); });
     return () => { vigente = false; };
   }, [leido, alcance, enElementos]);
 
   // #810: every change of the canvas model (a commit here, ⌘Z, a catalog change that rewrites it) reads its rows again.
-  const revisionLienzo = lienzo?.revision;
+  // #1043: and so does a reload from disk, which starts `revision` again.
+  const revisionLienzo = lienzo && `${lienzo.carga ?? 0}/${lienzo.revision}`;
   const revisionVista = useRef(revisionLienzo);
   useEffect(() => {
-    if (revisionVista.current === revisionLienzo) return;
+    if (lienzo?.ocupado === true || revisionVista.current === revisionLienzo) return;
     revisionVista.current = revisionLienzo;
     void releerLienzo();
-  }, [revisionLienzo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [revisionLienzo, lienzo?.ocupado]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Closes and puts the focus back where it was. Opened from the File menu, that was an entry the
    * menu has hidden by now: the focus goes to the menu's own button instead.
    */
-  function cerrar(): void {
-    // An open edit with typed text holds the close (QA of #869): say so and go back to the editor; Enter saves, Esc discards.
-    if (pendiente.current !== null) {
-      anunciar(pendiente.current);
-      dialogo.current?.querySelector<HTMLElement>('.tabla-editor')?.focus();
-      return;
-    }
+  function cerrar(): boolean {
+    if (retener()) return false; // QA of #869.
     dialogo.current?.close();
     const menu = previo.current?.closest('details:not([open])');
     (menu?.querySelector<HTMLElement>(':scope > summary') ?? previo.current)?.focus?.();
     onCerrar();
+    return true;
   }
 
   /** #809: the repository read, with the catalog as the app holds it now. */
@@ -466,6 +517,7 @@ export function TablesView({
     tipo: 'csv' | 'xlsx', type: string, view: DataTableView<Fila>, columnas: ReadonlyMap<string, number>,
     nombrar: (fila: Fila) => string, extra?: RepositoryElementTable['unreadable'],
   ): void {
+    if (retener()) return;
     // #812: the view's own columns (the attributes) are not exported: the engine's `attributes` column carries them.
     const exportadas = view.columns.filter((c) => columnas.has(c.key));
     const keys = exportadas.map((c) => c.key);
@@ -664,6 +716,10 @@ export function TablesView({
       const f = atributosDeFila(fila);
       if (f === undefined) return S.tabla.motivo.sinElemento;
       if (f.categoria !== definicion.appliesTo) return f.categoria === undefined ? S.tabla.noAplica : S.tabla.noAplicaA(S.tabla.categorias[f.categoria]);
+      // #1043: one cell writes one value: over several it would drop all but that one.
+      const propios = f.valores.filter((v) => v.ref === definicion.id);
+      if (propios.length > 1) return S.atributos.varios(propios.length);
+      if (saltosMezclados(propios[0]?.value ?? '')) return S.atributos.saltosMezclados;
     }
     return null;
   };
@@ -685,7 +741,13 @@ export function TablesView({
       case 'sin-referencia': return r.encontrado === undefined ? M.sinReferencia(tipo(r.tipo), r.id) : M.sinReferenciaOtroTipo(tipo(r.tipo), r.id, tipo(r.encontrado));
       case 'atributo': return S.atributos.problemas[r.problema];
       case 'varios': return M.variosValores;
+      case 'tiene-varios': return S.atributos.varios(r.n);
     }
+  }
+  /** #1043: a row is written only to the process and the canvas load it was read from: its element, or why there is none. */
+  function elementoDe(fila: FilaElemento): ElementoLienzo | string {
+    if (fila.row.process !== leido?.enLienzo || cargaLeida.current !== lienzo?.carga) return S.tabla.motivo.otraLectura;
+    return lienzo?.elemento(fila.row.id) ?? S.tabla.motivo.sinElemento;
   }
   /**
    * #810: one `Elements` cell of the canvas process committed (RM-03 § 10): the element's new value
@@ -696,8 +758,9 @@ export function TablesView({
   async function confirmarElemento(columnKey: string, texto: string, fila: FilaElemento): Promise<CommitResult> {
     const celda = celdaElemento(columnKey, atributos?.porId);
     const escritor = lienzo?.escritor() ?? null;
-    const elemento = lienzo?.elemento(fila.row.id);
-    if (celda === null || escritor === null || elemento === undefined) return { refused: S.tabla.motivo.sinElemento };
+    const elemento = elementoDe(fila);
+    if (typeof elemento === 'string') return { refused: elemento };
+    if (celda === null || escritor === null) return { refused: S.tabla.motivo.sinElemento };
     const estado = leerElemento(elemento);
     const nombre = (n: string): string => (n === '' ? fila.row.id : n);
     // A list picker whose picks did not change hands back the cell's own names: nothing to write.
@@ -976,8 +1039,9 @@ export function TablesView({
     const porElemento = new Map<string, { readonly elemento: NonNullable<ReturnType<LienzoTabla['elemento']>>; estado: EstadoElemento; readonly edit: Edicion }>();
     for (const c of celdas) {
       const celda = celdaElemento(c.column.key, definiciones);
-      const elemento = lienzo?.elemento(c.row.row.id);
-      if (celda === null || escritor === null || elemento === undefined) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.motivo.sinElemento }); continue; }
+      const elemento = elementoDe(c.row);
+      if (typeof elemento === 'string') { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: elemento }); continue; }
+      if (celda === null || escritor === null) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.motivo.sinElemento }); continue; }
       let p = porElemento.get(c.row.row.id);
       if (p === undefined) porElemento.set(c.row.row.id, (p = { elemento, estado: leerElemento(elemento), edit: {} }));
       let texto = c.text;
@@ -1101,8 +1165,9 @@ export function TablesView({
             if (!puedeDeshacerCatalogo) return S.tabla.nadaQueDeshacer;
             return (await onDeshacerCatalogo()) ? S.tabla.deshecho : S.tabla.noDeshecho;
           }}
-          onDiscard={(t) => { setInforme(t); anunciar(t); }}
+          onDiscard={decir}
           onPending={alPendiente}
+          onHeld={retener}
           onLote={editaCatalogo ? (peticion, soloComprobar) => loteCatalogo(catalogo.type, peticion, soloComprobar) : undefined}
           renderCell={(row, column) => {
             const valor = valorCatalogo(row, column.key);
@@ -1115,12 +1180,12 @@ export function TablesView({
             const ref = valorCatalogo(row, campo);
             return nombres([typeof ref === 'string' ? ref : ''], [valor]);
           }}
-          onActivate={(row) => { const id = valorCatalogo(row, 'id'); if (typeof id === 'string') { cerrar(); onAbrirObjeto({ type: catalogo.type, id }); } }}
+          onActivate={(row) => { const id = valorCatalogo(row, 'id'); if (typeof id === 'string') { if (cerrar()) onAbrirObjeto({ type: catalogo.type, id }); } }}
           empty={conCatalogo ? T.vacio : T.sinCatalogo}
           toolbar={(view) => <>
             {botonesExportar((tipo) => exportar(tipo, catalogo.type, view, columnasCatalogo.indice,
               (row) => nombreDeFila(valorCatalogo(row, 'name'), valorCatalogo(row, 'id'))))}
-            {onImportar !== undefined && <button type="button" className="boton" ref={botonImportar} onClick={() => setImportando(true)}>{T.importar}</button>}
+            {onImportar !== undefined && <button type="button" className="boton" ref={botonImportar} onClick={() => { if (!retener()) setImportando(true); }}>{T.importar}</button>}
           </>}
         />}
         {importando && onImportar !== undefined && documento !== null && <ImportarCatalogo
@@ -1168,8 +1233,9 @@ export function TablesView({
               if (redo) return lienzo.rehacer() ? S.tabla.rehechoLienzo : S.tabla.nadaQueRehacerLienzo;
               return lienzo.deshacer() ? S.tabla.deshechoLienzo : S.tabla.nadaQueDeshacerLienzo;
             }}
-            onDiscard={(t) => { setInforme(t); anunciar(t); }}
+            onDiscard={decir}
             onPending={alPendiente}
+            onHeld={retener}
             onLote={lienzo !== undefined ? loteElementos : undefined}
             renderCell={(fila, column) => {
               // #812: an element with no value of its own shows the definition's default, muted.
@@ -1188,7 +1254,7 @@ export function TablesView({
               const valor = valorElemento(fila, column.key);
               return valor === null ? '' : String(valor);
             }}
-            onActivate={(fila) => { cerrar(); onIr({ slug: fila.row.process, element: fila.row.id }); }}
+            onActivate={(fila) => { if (cerrar()) onIr({ slug: fila.row.process, element: fila.row.id }); }}
             empty={T.sinElementos}
             toolbar={(view) => <>
               {botonesExportar(
@@ -1196,7 +1262,7 @@ export function TablesView({
                   (fila) => T.filaElemento(recortar(nombresProceso.get(fila.row.process) ?? fila.row.process), nombreDeFila(fila.row.name, fila.row.id)),
                   elementos.unreadable),
               )}
-              {onLeerComoTexto !== undefined && <button type="button" className="boton" onClick={() => { cerrar(); onLeerComoTexto(); }}>{S.texto.abrir}</button>}
+              {onLeerComoTexto !== undefined && <button type="button" className="boton" onClick={() => { if (cerrar()) onLeerComoTexto(); }}>{S.texto.abrir}</button>}
             </>}
           />}
         </>}

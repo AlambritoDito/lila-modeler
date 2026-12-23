@@ -883,6 +883,7 @@ export const en: Catalog = {
     riskReportUnreadable: (name, slug, message) =>
       `Process "${name}" (${slug}) cannot be read; the figures taken from the process models may be incomplete: ${message}`,
     docUnit: () => 'Unit',
+    docExternal: (from) => (from === undefined ? 'external' : `external (from ${from})`),
     docElement: () => 'Element',
     docRoleTotals: () => 'Totals',
     docRoleNoResponsibilities: () => 'This role has no responsibilities in any process.',

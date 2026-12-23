@@ -282,22 +282,21 @@ describe('#812: extended attribute cells', () => {
     expect((await equivaleAtributo(xml, 'Task_Verify', 'Attr_minutes', '')).anotaciones.Task_Verify?.attributes).toEqual([{ ref: 'Attr_channel', value: 'Desk' }]);
   });
 
-  it('two values of one definition show joined; a value replaces both, as annotateElements, and so does escribirValor (Properties)', async () => {
+  it('two values of one definition show joined; the table refuses to write over them (#1043); escribirValor replaces both, as annotateElements', async () => {
     const xml = await annotateElement(await conAtributos(), 'Task_Payment', { attributes: [{ ref: 'Attr_cost', value: 'A-1' }, { ref: 'Attr_minutes', value: '3' }, { ref: 'Attr_cost', value: 'A-2' }] });
     const c = await lienzo(xml);
     expect(textoAtributo(leerElemento(c.elemento('Task_Payment')).attributes, 'Attr_cost')).toBe('["A-1","A-2"]');
-    const hecho = await equivaleAtributo(xml, 'Task_Payment', 'Attr_cost', 'B-7');
-    expect(hecho.anotaciones.Task_Payment?.attributes).toEqual([{ ref: 'Attr_cost', value: 'B-7' }, { ref: 'Attr_minutes', value: '3' }]);
-    expect(hecho.llamadas).toBe(1);
-    // The cell's own (lossless) text again writes nothing; `A-1, A-2` typed is one new value, never split.
+    // The cell's own (lossless) text again writes nothing; any other text, or none, would drop a value.
     const pago = c.elemento('Task_Payment');
-    expect(edicionDeCelda(leerElemento(pago), celdaElemento('attribute:Attr_cost', new Map(leerDefiniciones(pago).map((d) => [d.id, d] as const)))!, '["A-1","A-2"]', undefined)).toMatchObject({ cambia: false });
-    expect((await equivaleAtributo(xml, 'Task_Payment', 'Attr_cost', 'A-1, A-2')).anotaciones.Task_Payment?.attributes).toEqual([{ ref: 'Attr_cost', value: 'A-1, A-2' }, { ref: 'Attr_minutes', value: '3' }]);
-    // Properties: escribirValor leaves exactly one value too.
+    const celda = celdaElemento('attribute:Attr_cost', new Map(leerDefiniciones(pago).map((d) => [d.id, d] as const)))!;
+    expect(edicionDeCelda(leerElemento(pago), celda, '["A-1","A-2"]', undefined)).toMatchObject({ cambia: false });
+    for (const texto of ['B-7', 'A-1, A-2', '']) expect(edicionDeCelda(leerElemento(pago), celda, texto, undefined)).toEqual({ rechazo: { motivo: 'tiene-varios', n: 2 } });
+    // `escribirValor` itself leaves exactly one value: its callers check first.
+    const motor = await annotateElements(xml, [{ elementId: 'Task_Payment', attributes: { Attr_cost: 'B-7' } }]);
     const p = await lienzo(xml);
     escribirValor(p.escritor, p.elemento('Task_Payment'), 'Attr_cost', 'B-7');
     expect(p.llamadas.n).toBe(1);
-    expect(await readAnnotations(await p.exportar())).toEqual(hecho.anotaciones);
+    expect(await readAnnotations(await p.exportar())).toEqual(await readAnnotations(motor.xml));
     expect(conValor([{ ref: 'a', value: '1' }, { ref: 'b', value: '2' }, { ref: 'a', value: '3' }], 'a', '9')).toEqual([{ ref: 'a', value: '9' }, { ref: 'b', value: '2' }]);
   });
 
@@ -347,11 +346,13 @@ describe('#812: an attribute cell\'s text reads back to the same values (QA rule
     const propio = textoAtributo(estado.attributes, 'Attr_cost');
     expect(propio).toBe('["a, b","c\\td"]');
     expect(edicionDeCelda(estado, celda, propio, undefined)).toMatchObject({ cambia: false });
-    expect(edicionDeCelda(estado, celda, '["a, b","x"]', undefined)).toEqual({ rechazo: { motivo: 'varios' } });
-    expect(edicionDeCelda(estado, celda, '["only"]', undefined)).toMatchObject({ edit: { attributes: { Attr_cost: 'only' } }, cambia: true });
-    expect(edicionDeCelda(estado, celda, '["bad\\u0001"]', undefined)).toEqual({ rechazo: { motivo: 'control', codigo: 'U+0001' } });
-    expect(edicionDeCelda(estado, celda, '[draft', undefined)).toMatchObject({ edit: { attributes: { Attr_cost: '[draft' } }, cambia: true });
+    expect(edicionDeCelda(estado, celda, '["a, b","x"]', undefined)).toEqual({ rechazo: { motivo: 'tiene-varios', n: 2 } });
+    const vacio = leerElemento(c.elemento('Task_Greet'));
+    expect(edicionDeCelda(vacio, celda, '["a, b","x"]', undefined)).toEqual({ rechazo: { motivo: 'varios' } });
+    expect(edicionDeCelda(vacio, celda, '["only"]', undefined)).toMatchObject({ edit: { attributes: { Attr_cost: 'only' } }, cambia: true });
+    expect(edicionDeCelda(vacio, celda, '["bad\\u0001"]', undefined)).toEqual({ rechazo: { motivo: 'control', codigo: 'U+0001' } });
+    expect(edicionDeCelda(vacio, celda, '[draft', undefined)).toMatchObject({ edit: { attributes: { Attr_cost: '[draft' } }, cambia: true });
     // A greyed-free empty cell: an empty array is no value.
-    expect(edicionDeCelda(leerElemento(c.elemento('Task_Greet')), celda, '[]', undefined)).toMatchObject({ cambia: false });
+    expect(edicionDeCelda(vacio, celda, '[]', undefined)).toMatchObject({ cambia: false });
   });
 });

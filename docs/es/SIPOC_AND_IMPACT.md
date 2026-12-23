@@ -243,7 +243,8 @@ su cuenta.
 | --- | --- |
 | Organigrama, vista RACI | Una marca con palabras junto a la unidad, o junto al rol según su unidad. Nada se oculta, se mueve ni se cuenta aparte. |
 | Informe de roles (Word, HTML) | La misma marca, en el documento: su línea de unidad cambia cuando la unidad es externa, y solo entonces. |
-| Puestos y personas | Ninguna marca propia, ni ahí ni en ningún otro sitio: un puesto bajo una unidad externa puede desempeñar un rol interno. |
+| Manual del repositorio (Word, HTML) | La misma marca detrás del nombre de la unidad dondequiera que un anexo la nombre: el anexo de Unidades (su nombre y su unidad superior) y la unidad de un rol o de un puesto. |
+| Puestos y personas | Ninguna marca propia, ni ahí ni en ningún otro sitio: un puesto bajo una unidad externa puede desempeñar un rol interno. Una unidad nombrada junto a un puesto conserva su propia marca. |
 | CSV y XLSX del organigrama y de RACI | Ninguno: los mismos bytes. |
 | `W-ACTIVIDAD-SIN-RESPONSABLE` y cualquier otro lint | Ninguno. Un rol externo que es Responsable es un Responsable. |
 | Simulación, pools de recursos, `poolLinks` | Ninguno. |
@@ -794,8 +795,9 @@ Estas **deben** seguir idénticas, byte a byte:
   ni clientes, los tenga o no el archivo.
 - La ficha de objeto, «dónde se usa» y el resumen de un repositorio sin proveedores ni clientes.
 
-Dos salidas cambian a propósito: la hoja y el CSV de `unit`, por la columna de § 3.4, siempre; y el
+Tres salidas cambian a propósito: la hoja y el CSV de `unit`, por la columna de § 3.4, siempre; el
 documento del informe de roles (Word, HTML), por la marca de § 3.3, solo en un rol cuya unidad es
+externa; y el manual del repositorio (Word, HTML), por la misma marca, solo donde nombra una unidad
 externa.
 
 Las exportaciones de § 4.7 y § 6.8 son los mismos bytes en cada ejecución, máquina y zona horaria: sin

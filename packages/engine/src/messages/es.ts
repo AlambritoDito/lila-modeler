@@ -896,6 +896,7 @@ export const es: Catalog = {
     riskReportUnreadable: (name, slug, message) =>
       `No se puede leer el proceso «${name}» (${slug}); las cifras tomadas de los modelos de proceso pueden estar incompletas: ${message}`,
     docUnit: () => 'Unidad',
+    docExternal: (from) => (from === undefined ? 'externa' : `externa (por ${from})`),
     docElement: () => 'Elemento',
     docRoleTotals: () => 'Totales',
     docRoleNoResponsibilities: () => 'Este rol no tiene responsabilidades en ningún proceso.',

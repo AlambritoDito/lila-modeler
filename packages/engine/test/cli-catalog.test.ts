@@ -119,6 +119,24 @@ describe('lila catalog export', () => {
     expect(identity(file)).toEqual(before);
   });
 
+  test('a list entry with no text form stops neither export, and the sheets import back unchanged (#1274)', async () => {
+    const file = join(scratch, 'bad.lila');
+    const base = hotelTables();
+    const bad = { type: 'position', id: 'position-bad', name: 'Bad', revision: 1, roleRefs: [{ toString: 1 }] };
+    writeFileSync(file, encodeLila({ ...base, catalog: [...(base.catalog ?? []), bad] }));
+    const before = identity(file);
+    for (const [out, ...type] of [['cat.xlsx'], ['position.csv', '--type', 'position']] as const) {
+      const exported = await lila('catalog', 'export', file, '--out', join(scratch, out), ...type);
+      expect(exported.code, exported.err).toBe(0);
+      const imported = await lila('catalog', 'import', file, join(scratch, out), ...type, '--dry-run');
+      expect(imported.code, imported.err).toBe(0);
+      expect(imported.out).toContain('0 to create, 0 to update');
+      expect(imported.out).toContain('0 refused');
+    }
+    expect(readFileSync(join(scratch, 'position.csv'), 'utf8')).toContain('"[{""toString"":1}]"');
+    expect(identity(file)).toEqual(before);
+  });
+
   test('refusals: CSV without --type, an unknown type, an existing file, the project itself, a folder project', async () => {
     const file = hotel();
     const before = identity(file);
