@@ -81,7 +81,7 @@ describe('the products Hotel', () => {
     expect(document.problems ?? []).toEqual([]);
     expect(document.catalog!.filter((o) => PRODUCT_OBJECTS.some((p) => p.id === o.id))).toHaveLength(4);
     expect(encodeLila(document)).toEqual(productsHotelLila());
-    expect(CATALOG_TYPES.slice(CATALOG_TYPES.indexOf('kpi'))).toEqual(['kpi', 'product']);
+    expect(CATALOG_TYPES.slice(CATALOG_TYPES.indexOf('kpi'), -1)).toEqual(['kpi', 'product']);
   });
 
   test('a create writes the fields in the order of § 2 and stays at version 3', () => {
@@ -306,7 +306,7 @@ describe('the sheet (§ 11) and the batch (§ 18)', () => {
   test('after `kpi`, with its columns; an untouched export applies no row', () => {
     const book = catalogWorkbook(document).bytes;
     const sheets = readCatalogSheets('c.xlsx', book);
-    expect(sheets.map((s) => s.name).slice(-2)).toEqual(['kpi', 'product']);
+    expect(sheets.map((s) => s.name).slice(-3, -1)).toEqual(['kpi', 'product']);
     const table = catalogTable(document, 'product');
     expect(table.columns).toEqual(['id', 'name', 'description', 'revision', 'ownerRef', 'ownerRef.name', 'componentRefs', 'componentRefs.name', 'attributes']);
     expect(table.rows.find((r) => r[0] === HOTEL_STAY)!.slice(4, 8)).toEqual([PRODUCT_MANAGER, 'Product manager', `${ROOM_NIGHT}; ${BREAKFAST}`, 'Room night; Breakfast']);
