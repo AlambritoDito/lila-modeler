@@ -23,6 +23,7 @@ import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RE
 import { MODELOS_ILEGIBLES } from './modelosIlegibles.fixture';
 import { ARCHIVE_LOST, DATA_LEAK, KEY_CARD_AUDIT, LOST_KEYS, NO_SHOW, OVERBOOKING, RECONCILIATION, RISK_CATALOG, riskHotelRepository, SCALE_5X5, TOKENISATION } from './RiskHotel.fixture';
 import { HOTEL_POOLS_CATALOG } from './catalogPools.fixture';
+import { hotelArchive, QUALITY_FILES, QUALITY_RECORDS } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { insightsHotelRepository, SYSTEM_MISSING } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
@@ -3705,6 +3706,42 @@ it('KPI measurements go through the app: a save, a new process, a catalog change
   expect(await escritos()).toEqual(records);
   await act(async () => { botonDeshacerCatalogo().click(); });
   expect(await escritos()).toEqual(records);
+});
+
+it('quality records and their switch go through the app: a save, a new process, a catalog change and its undo keep every file under records/ (#1291)', async () => {
+  const records: Record<string, string> = { ...QUALITY_FILES, 'records/quality-audit/bad.json': '{' };
+  vi.mocked(session.openProject).mockResolvedValueOnce(readLila(hotelArchive(records)));
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  const escritos = async (): Promise<Record<string, string>> => {
+    await click(T.app.guardar);
+    const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+    expect(guardado.quality).toEqual({ formatVersion: 1, enabled: true });
+    expect(guardado.qualityRecords).toEqual(QUALITY_RECORDS);
+    return Object.fromEntries(Object.entries(unzipSync(encodeProject(guardado))).filter(([n]) => n.startsWith('records/')).map(([n, b]) => [n, strFromU8(b)]));
+  };
+  expect(await escritos()).toEqual(records);
+  await act(async () => porEtiqueta(T.procesos.nuevo).click());
+  await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+  expect(await escritos()).toEqual(records);
+  await click(T.app.pestanas.documentacion);
+  await asentarReparse();
+  await (await enCatalogo((c) => c.crear('role', 'Valet'))).resultado;
+  expect(await escritos()).toEqual(records);
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(await escritos()).toEqual(records);
+});
+
+it('the desktop recovery copy carries the quality records and their switch (#1291)', async () => {
+  const puente = puenteRecuperacion(hotelArchive(QUALITY_FILES));
+  vi.useFakeTimers();
+  try {
+    await montar();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5200); });
+    const copia = decodeLila(puente.writeRecovery.mock.calls.at(-1)![0] as Uint8Array);
+    expect(copia.qualityRecords).toEqual(QUALITY_RECORDS);
+    expect(copia.quality?.enabled).toBe(true);
+  } finally { vi.useRealTimers(); }
 });
 
 it('a process added to a version 3 project gets one id, the same in every save (#92)', async () => {

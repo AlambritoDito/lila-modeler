@@ -109,6 +109,29 @@ export { applyMeasurementImport, measurementTable, measurementTableCsv, measurem
 export type { MeasurementImportResult, MeasurementPlan, MeasurementTable, PlannedMeasurement, RefusedMeasurement } from './measurement-sheets.js';
 export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';
 export {
+  compareQualityRecords,
+  isQualityEntry,
+  isQualityRecord,
+  isQualitySettings,
+  newQualityId,
+  qualityEnabled,
+  qualityFileBytes,
+  qualityFiles,
+  qualityFileText,
+  qualityRecordEntry,
+  qualityRecordPath,
+  QUALITY_DIRS,
+  QUALITY_FILE_BYTES,
+  QUALITY_FILE_TOO_LARGE,
+  QUALITY_KINDS,
+  QUALITY_SETTINGS_FILE,
+  QUALITY_STATES,
+  readQualityFile,
+  refusedQualityFile,
+  withQualityRecords,
+} from './quality.js';
+export type { QualityFileRead, QualityRecord, QualitySettings, QualityWriteRefusal, RecordTarget, RecordType } from './quality.js';
+export {
   compareVersionCards,
   isVersionCard,
   isVersionCardPath,
@@ -146,7 +169,7 @@ export { mapOutline } from './map-outline.js';
 export type { MapCategory, MapOutlineItem, MapOutlineLink, MapOutlineNode, MapOutlineRelation } from './map-outline.js';
 export { mapIndex } from './map-index.js';
 export type { MapIndex, MapUnresolved, MapUse } from './map-index.js';
-export { MAP_RELATION_LIMIT, mapRelations, mapUsedBy } from './map-relations.js';
+export { MAP_RELATION_LIMIT, mapMadeBy, mapRelations, mapUsedBy } from './map-relations.js';
 export type { MapRelation, MapRelationProcess, MapRelations, MapRelationsOptions } from './map-relations.js';
 export { lintMaps } from './map-lint.js';
 export type { MapWarning, MapWarningCode } from './map-lint.js';
@@ -224,7 +247,7 @@ export type {
   RiskViewRef,
 } from './risk-views.js';
 export { OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processCard, processCardWorkbook } from './insights-cards.js';
-export type { CardElementUse, CardEntry, CardFigures, CardReference, CardRun, ObjectCard, ProcessCard } from './insights-cards.js';
+export type { CardElementUse, CardEntry, CardFigures, CardObjectEntry, CardReference, CardRun, ObjectCard, ProcessCard } from './insights-cards.js';
 export { objectCardWithoutPersons, processCardWithoutPersons, processSipocWithoutPersons, summaryWithoutPersons } from './insights-persons.js';
 export { processSipoc, processSipocCsv, processSipocWorkbook } from './sipoc.js';
 export type { ProcessSipoc, SipocDocument, SipocParty, SipocTable, SipocTask } from './sipoc.js';
