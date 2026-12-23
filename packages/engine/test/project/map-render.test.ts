@@ -511,6 +511,15 @@ describe('renderMapSvg time bounds', () => {
     expect(ms).toBeLessThan(5000);
   });
 
+  it('a name of thousands of lines keeps every line, one under the other (#1186)', () => {
+    const words = Array.from({ length: 2001 }, (_, i) => `w${i}`);
+    const { svg } = render(mapOf([{ id: 'node-l1nes0000001', kind: 'process', name: words.join(' '), x: 0, y: 0, width: 1, height: 60 }]));
+    // Each word is wider than the box, so it is cut: the lines are its characters.
+    const lines = [...svg.matchAll(/<tspan x="[^"]*" y="([^"]*)">([^<]*)<\/tspan>/g)];
+    expect(lines.map((line) => line[2]).join('')).toBe(words.join(''));
+    lines.forEach((line, i) => expect(Number(line[1]) - Number(lines[0]![1]), `line ${i}`).toBeCloseTo(i * 14.4, 1));
+  });
+
   it('one name of 2 million characters, in a narrow box and in the widest one, renders in under 5 s', () => {
     for (const [word, width] of [['i'.repeat(2_000_000), 1_000_000], ['m'.repeat(2_000_000), 1], [`${'ab '.repeat(660_000)}`, 1_000_000]] as const) {
       const { ms } = render(mapOf([{ id: 'node-l0ng00000001', kind: 'process', name: word, x: 0, y: 0, width, height: 60 }]));
