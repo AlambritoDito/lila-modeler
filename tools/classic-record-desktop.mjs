@@ -340,7 +340,6 @@ const all = (...checks) => (a, b) => checks.map((c) => c(a, b)).find((r) => r !=
 const unsaved = (a) => a.file.endsWith('Unsaved') || `“${a.file}” instead of Unsaved`;
 const saved = (a) => a.file.endsWith('· Saved') || `“${a.file}” instead of Saved`;
 const has = (text) => (a) => a.canvas.some((l) => l.includes(text)) || `“${text}” is not on the canvas`;
-const lacks = (text) => (a) => !a.canvas.some((l) => l.includes(text)) || `“${text}” is on the canvas`;
 const asked = (text) => (a) => a.asked.some((q) => JSON.stringify(q).includes(text)) || `nothing asked “${text}”`;
 const notAsked = (a) => a.asked.length === 0 || 'a dialog';
 const question = (a) => a.dialogs.length === 1 || 'no question';
@@ -366,7 +365,6 @@ const hasCopy = (a) => a.tree.includes('data/recovery.lila') || 'no recovery cop
 
 const CHECKIN = 'processes/check-in/model.bpmn';
 const MAP = 'maps/map-h0t3lm4pr00t.json';
-const DIRTY = ['Save', 'Discard', 'Cancel'];
 
 async function ready(s, name = 'Task_Greet') {
   await s.page.waitForSelector(`.djs-container [data-element-id="${name}"]`);
