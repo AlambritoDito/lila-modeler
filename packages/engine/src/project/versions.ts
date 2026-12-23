@@ -5,8 +5,12 @@
  * written back — shared by the archive (`lila.ts`) and the folder (`projectIO.ts`). A card is loaded
  * whole or not at all (§ 2.4), and a loaded one keeps every field this build does not know. The frozen
  * files of a version, `records/process-version/<id>/`, stay beside the document; this module also
- * answers which of them a save writes and which leave with a deleted card (§§ 2.5, 3.3).
+ * answers which of them a save writes and which leave with a deleted card (§§ 2.5, 3.3), whether
+ * they are still what the card says (§ 2.3) and the refusals of § 9.
  */
+import { decodeBpmnBytes } from '../bpmn/decode.js';
+import { coded, messages, type Catalog, type Locale } from '../messages/index.js';
+import { sha256Hex } from './attachments.js';
 import { isCatalogId, newCatalogId } from './catalog.js';
 import { isDate } from './catalog-values.js';
 import { parseProjectJson } from './json-bounds.js';
@@ -313,4 +317,108 @@ export function withoutSavedVersionContents(document: ProjectDocument, saved: Pr
   if (left.length === all.length) return document;
   // `fromEntries` defines own properties: a version may be called `constructor`.
   return left.length === 0 ? rest : { ...rest, versionContents: Object.fromEntries(left) };
+}
+
+export type VersionErrorReason = keyof Catalog['versions']['errors'];
+
+/** A refused operation on a version (§ 9): engine code `LILA-VERSION`, shown as `E-VERSION`. */
+export class VersionError<R extends VersionErrorReason = VersionErrorReason> extends Error {
+  readonly code = 'LILA-VERSION';
+  /** What the text of `reason` names, in the order it takes it. */
+  readonly params: Parameters<Catalog['versions']['errors'][R]>;
+  constructor(
+    readonly reason: R,
+    ...params: Parameters<Catalog['versions']['errors'][R]>
+  ) {
+    super();
+    this.name = 'VersionError';
+    this.params = params;
+    this.message = this.textIn('en');
+  }
+
+  /** The text of § 9 in `locale`, under its public code. */
+  textIn(locale: Locale): string {
+    const text = messages(locale).versions.errors[this.reason] as (...params: readonly unknown[]) => string;
+    return coded('E-VERSION', text(...this.params));
+  }
+}
+
+/**
+ * The bytes of the frozen file `name` of version `version`, or `null` when it is not there: over an
+ * archive's kept entries (`versionFileReader`) or a folder's (`folderVersionReader`).
+ */
+export type ReadVersionFile = (version: string, name: string) => Promise<Uint8Array | null>;
+
+/** `ReadVersionFile` over what an archive kept beside its document (`decodeLilaArchive`). */
+export function versionFileReader(preserved: { readonly entries: Readonly<Record<string, Uint8Array>> }): ReadVersionFile {
+  return async (version, name) => {
+    const entry = `${VERSIONS_DIR}/${version}/${name}`;
+    return Object.hasOwn(preserved.entries, entry) ? preserved.entries[entry]! : null;
+  };
+}
+
+/** The integrity of a version, or of one of its files (§ 2.3). */
+export type VersionIntegrity = 'ok' | 'changed' | 'missing';
+
+/** What `readVersion` found: `content` is left out when a file is missing. */
+export interface VersionRead {
+  readonly integrity: VersionIntegrity;
+  /** In the order of the card's `files`. */
+  readonly files: { readonly name: string; readonly integrity: VersionIntegrity }[];
+  readonly content?: VersionContent;
+}
+
+/** The bytes with every CR LF replaced by LF: what `sha256` is of (§ 2.2). */
+function normalized(bytes: Uint8Array): Uint8Array {
+  if (!bytes.includes(13)) return bytes;
+  const out = new Uint8Array(bytes.length);
+  let length = 0;
+  for (let at = 0; at < bytes.length; at++) if (bytes[at] !== 13 || bytes[at + 1] !== 10) out[length++] = bytes[at]!;
+  return out.subarray(0, length);
+}
+
+/**
+ * Reads the frozen files of version `id` and checks each against the digest of its card. A file still
+ * in `versionContents` counts as there (§ 2.5); a file the card does not name is not read.
+ */
+export async function readVersion(document: ProjectDocument, read: ReadVersionFile, id: string): Promise<VersionRead> {
+  const card = document.versions?.find((held) => held.id === id);
+  if (card === undefined) {
+    const file = versionPath(id);
+    if (document.problems?.some((problem) => problem.file === file)) throw new VersionError('unreadable-card', file);
+    throw new VersionError('no-version', id);
+  }
+  const contents = document.versionContents;
+  const pending = contents !== undefined && Object.hasOwn(contents, id) ? contents[id] : undefined;
+  const files: { name: string; integrity: VersionIntegrity }[] = [];
+  const scenarios: [string, string][] = [];
+  let model = '';
+  for (const { name, sha256 } of card.files) {
+    const held =
+      pending === undefined ? undefined : name === MODEL_FILE ? pending.model : Object.hasOwn(pending.scenarios, name) ? pending.scenarios[name] : undefined;
+    const bytes = held === undefined ? await read(id, name) : new TextEncoder().encode(held);
+    if (bytes === null) {
+      files.push({ name, integrity: 'missing' });
+      continue;
+    }
+    files.push({ name, integrity: (await sha256Hex(normalized(bytes))) === sha256 ? 'ok' : 'changed' });
+    // The model as every reader of a `.bpmn` decodes it, without the byte-order mark (#1070).
+    if (name === MODEL_FILE) model = held ?? decodeBpmnBytes(bytes).xml.replace(/^\uFEFF/, '');
+    else scenarios.push([name, held ?? new TextDecoder().decode(bytes)]);
+  }
+  const integrity = (['missing', 'changed'] as const).find((worst) => files.some((file) => file.integrity === worst)) ?? 'ok';
+  // `fromEntries` defines own properties: a scenario may be called `__proto__.scenario.json`.
+  return { integrity, files, ...(integrity === 'missing' ? {} : { content: { model, scenarios: Object.fromEntries(scenarios) } }) };
+}
+
+/** The cards of `process` (all of them when left out), newest first; at one instant, the larger id (§ 3.1). */
+export function versionsOf(document: ProjectDocument, process?: string): VersionCard[] {
+  return (document.versions ?? [])
+    .filter((card) => process === undefined || card.process === process)
+    .sort((a, b) => instantOf(b.createdAt)! - instantOf(a.createdAt)! || compareVersionCards(b, a));
+}
+
+/** `true` for a released version whose `validUntil` is before `today`, `YYYY-MM-DD` (§ 4.3). */
+export function isExpired(card: VersionCard, today: string): boolean {
+  return card.state === 'released' && card.validUntil !== undefined && today > card.validUntil;
 }
