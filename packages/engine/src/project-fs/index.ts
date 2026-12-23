@@ -27,6 +27,7 @@ export {
   readQuietly,
   rememberSnapshot,
   writeProjectFolder,
+  WindowsNamesError,
 } from './projectIO.js';
 export type { DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions } from './projectIO.js';
 export { asProjectIOError, readLilaFile, withLilaLock, writeLilaFile } from './lilaFile.js';

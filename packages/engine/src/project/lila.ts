@@ -1129,7 +1129,7 @@ function withProblemsFirst(problems: readonly ProjectProblem[], read: DecodedLil
 function checksumRefusal(entry: string): ProjectFormatError {
   return new ProjectFormatError(
     'LILA-ARCHIVE-DAMAGED',
-    `the .lila archive is damaged: ${JSON.stringify(entry)} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again.`,
+    `the .lila archive is damaged: ${JSON.stringify(entry)} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again. To rescue the other files: unzip a copy, remove from the folder that file and any other that unzip reports as damaged, and open the folder as a project (if it does not open, try each folder inside "processes").`,
     undefined,
     entry,
   );

@@ -384,6 +384,12 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   carpeta reemplaza el destino entero, y rechaza los nombres que serían el mismo archivo en muchos
   sistemas (`LILA-NAME-CLASH`, mostrado como `E-NOMBRE-DUPLICADO`) antes de escribir nada. Quien
   llama al motor y escribe un destino nuevo sin pasarlas lo escribe sin ellas.
+- **En Windows, se rechazan los nombres que no puede tener.** Una escritura a una carpeta (una
+  copia, un guardado en el sitio, un escenario que crea `patch_scenario`) que crearía un nombre de
+  dispositivo reservado (`con`, `nul`, `com1`…, también con extensión), un nombre acabado en punto o
+  espacio, o uno con `< > : " | ? *` o un carácter de control, no escribe nada y lista los nombres
+  (`LILA-ENTRY-PATH`, [adjuntos](ATTACHMENTS.md) § 9.1). Guardar como `.lila` funciona. Un nombre que
+  la carpeta ya tiene no se rechaza; macOS y Linux no cambian.
 - **Las entradas conservadas de una carpeta** son los archivos de la disposición que el lector no
   cargó (`listKeptEntries`, `readKeptEntry`): todo archivo bajo `attachments/`,
   `analysis/`, `dashboards/` y `records/`, en `maps/` solo un mapa excluido y cualquier archivo ajeno
@@ -434,8 +440,8 @@ copia cada entrada conservada de archivo a archivo, sea cual sea su tamaño
 Lo que un `.lila` ocupa una vez descomprimido también debe quedar por debajo de 2 GiB (#933): sobre
 todos los registros del directorio, el mayor de su tamaño comprimido y su tamaño sin comprimir. Todo
 lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reason: 'inflated'` en el
-motor) y un mensaje que dice que el archivo está intacto y que se puede descomprimir y abrir la
-carpeta como proyecto; el escritor se niega a escribir uno.
+motor) y un mensaje que dice que el archivo no se modificó, que según él ocuparía tanto y que se
+puede descomprimir y abrir la carpeta como proyecto; el escritor se niega a escribir uno.
 
 Un archivo JSON de un proyecto (manifiesto, objeto del catálogo, escenario, corrida, archivo de
 mediciones, ficha de versión) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100
@@ -493,6 +499,14 @@ modelo, contenido que todavía se lee, una entrada que esta versión no lee) rec
 nombra la entrada. La basura y las carpetas no se comprueban. Una entrada cuyo nombre solo una de
 sus dos cabeceras marca como UTF-8 se lee como dice el directorio, y un registro de carpeta (un
 nombre que termina en `/`) que contiene bytes se ignora; `problems` nombra ambas.
+
+Para rescatar los archivos de un archivo rechazado, descomprime una copia con una herramienta que
+informe de los archivos dañados, como `unzip` de Info-ZIP (algunas se detienen en el primero, otras
+no dicen nada), quita de la carpeta la entrada que nombra el mensaje y cualquier otra que la
+herramienta marque, y abre la carpeta como proyecto en la app de escritorio. Una carpeta no guarda
+sumas de verificación, así que un archivo dañado que se quede en ella se lee como bueno. Una carpeta
+sin el `model.bpmn` de un proyecto no se abre; en un repositorio, cada carpeta dentro de `processes/`
+todavía se puede abrir por separado.
 
 Los códigos del motor son `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (el contenedor) y `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`, `LILA-RUN-INPUTS`
