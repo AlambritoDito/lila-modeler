@@ -501,11 +501,19 @@ async function lilaFile(desk) {
   await step(s, 'Save writes the folder', save(s), { expect: all(wrote(`folder/${CHECKIN}`), holds(`folder/${CHECKIN}`, null, 'Fifth'), saved) });
   await step(s, 'Billing', () => s.tab('Billing'), { expect: has('Issue invoice') });
   await step(s, 'delete a process', async () => { await s.page.click('button[aria-label="Delete process Billing"]'); await s.page.click('dialog[open] button.primario'); }, { expect: all(unsaved, answered) });
-  // The writer keeps the folder of a deleted process and removes the file of a deleted map.
+  // The writer keeps the folder of a deleted process and removes the file of a deleted map or object.
   await step(s, 'Save after deleting a process', save(s), { expect: all(saved, wrote('folder/lila-project.json'), (a) => !JSON.stringify(a.written['files/folder/lila-project.json']).includes('billing') || 'still listed') });
   await step(s, 'the second map', () => s.map('Back office'), {});
   await step(s, 'delete the map', async () => { await s.page.click('button[aria-label^="Delete map"]'); await s.page.click('dialog[open] button.primario'); }, { expect: all(unsaved, answered) });
   await step(s, 'Save: the folder loses the map', save(s), { expect: all(saved, (a) => a.removed.some((f) => f.startsWith('files/folder/maps/')) || 'the file of the map is still there') });
+
+  await step(s, 'delete the unused role', async () => {
+    await file(s, 'Catalog…')();
+    await s.page.click('dialog[open] button.catalogo-objeto:has(.nombre:text-is("Porter"))');
+    await s.page.click('dialog[open] button[aria-label="Delete Porter"]');
+    await button(s, 'Close')();
+  }, { expect: all(unsaved, answered) });
+  await step(s, 'Save: the folder loses the role', save(s), { expect: all(saved, (a) => a.removed.some((f) => f.startsWith('files/folder/catalog/role/')) || 'the file of the role is still there') });
 
   // A file that cannot be written.
   await step(s, 'open the .lila again (in-window File menu)', () => s.menu('Open project file (.lila)…'), { answers: [desk.path('other.lila')], expect: all(has('Third'), saved) });
