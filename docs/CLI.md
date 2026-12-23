@@ -521,7 +521,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   with the file's format version. `--json` prints `list_catalog`'s `{ file, formatVersion, objects }`.
 - `lila catalog show <project.lila> <id>` prints one object whole, with its revision (pass it as
   `--base-revision` to `update`). `--json` prints `get_catalog_object`'s `{ file, object }`.
-- `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product --name <name>` creates an
+- `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity --name <name>` creates an
   object with a generated id (`<type>-` and 12 characters) and revision 1. `--description text`,
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
   `--parent-ref id` (a unit), `--external`/`--no-external` (a unit that is outside the organization, and
@@ -540,7 +540,10 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   `--source manual|simulated|observed`, `--metric token`
   ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 5.1) and `--scenario name.scenario.json`; write a
   negative number as `--target=-1`. For a product: `--owner-ref` (a role) and `--component-ref id`
-  (a product it is made of; repeatable, in order). For a risk scale:
+  (a product it is made of; repeatable, in order). For a data entity: `--owner-ref` and `--data-field "name: description"`
+  (what is known about each one, never a value; repeatable, in order). Each option is one field, cut at its first colon
+  that a space or the end follows, never read as JSON; a line break in it is an error, and a name with a colon and a
+  space needs MCP or a sheet ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 4). For a risk scale:
   `--likelihood-level label` and `--impact-level label` (repeatable, lowest first, 2 to 10 of
   each, both required) and `--band from=name` (repeatable; `from` is the lowest score, likelihood
   times impact, of the band, the first `1`, ascending; the name is everything after the first `=`).
@@ -551,7 +554,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   `--attribute` replaces the whole list and `--clear-attributes` removes it. So do `--role-ref`,
   `--position-ref` and `--pool-link` with their lists, removed by `--clear-role-refs`,
   `--clear-position-refs` and `--clear-pool-links`; `--depends-on-ref` replaces its list too, removed by `--clear-depends-on-refs`; `--no-head` removes `head` and `--no-external` removes `external`. Likewise
-  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--component-ref`/`--clear-component-refs`, `--band`/`--clear-bands`
+  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--component-ref`/`--clear-component-refs`, `--data-field`/`--clear-data-fields`, `--band`/`--clear-bands`
   and `--no-key`; the two level lists of a scale are required, so clearing them is refused. A revision other than the object's exits `1` with `E-REVISION`: read it again.
   `create` and `update` refuse (exit `1`) a reference they add to an id that names no object of
   the expected type, or a component that would make a product contain itself; ids already stored
@@ -672,7 +675,7 @@ and the element table of the processes — the MCP tools `export_catalog_sheet` 
 `import_catalog_sheet` ([`docs/MCP.md`](MCP.md#the-catalog)) over the same engine functions:
 
 - `lila catalog export <project.lila> --out <file.xlsx|file.csv>` writes the catalog: a workbook
-  with one sheet per type (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`, `product`), or only `--type t`; a `.csv` is
+  with one sheet per type (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`, `product`, `data-entity`), or only `--type t`; a `.csv` is
   one type, so it needs `--type`. It prints the file and the report: `unknown types: 0`, or, when objects are left out,
   `types without a sheet` (types this build does not know, not exported), `excluded files` (catalog files that could not be
   read: a count of files), each cell that lost characters a workbook cannot hold (`lossy cell:
@@ -817,7 +820,7 @@ and a project folder is refused.
   them.
 - `lila insights impact <project.lila> --id id [--type type] [--csv out.csv]`: "if this changes, what
   does it reach?" ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 6), for a catalog object other than
-  a person, a position or a product, or a process (`--type process`, by its id or slug; when the slug of one
+  a person, a position, a product or a data entity, or a process (`--type process`, by its id or slug; when the slug of one
   process is the id of another, the id wins). `--type` is needed only when the id belongs to objects
   of two types, processes included, and the error names them. It lists the objects, elements,
   processes and map nodes reached, direct and indirect apart. A system reaches the systems that

@@ -17,8 +17,8 @@ import type { ConstructionId } from './constructions.js';
 
 export type { Locale } from '../core/messages/types.js';
 
-/** The catalog types the repository manual writes (#986): a risk scale has no annex, and products are left out (RM-08 § 20). */
-export type ManualType = Exclude<KnownCatalogType, 'risk-scale' | 'product'>;
+/** The catalog types the repository manual writes (#986): a risk scale has no annex, and products and data entities are left out (RM-08 § 20). */
+export type ManualType = Exclude<KnownCatalogType, 'risk-scale' | 'product' | 'data-entity'>;
 /** The annex columns of the manual that no other document has. */
 export type ManualColumn =
   | 'name' | 'description' | 'parent' | 'roles' | 'head' | 'heldBy' | 'url' | 'file' | 'assessedOn' | 'evidence'
