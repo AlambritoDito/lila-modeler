@@ -24,7 +24,7 @@ import {
   type ProjectDocument,
 } from '../project/index.js';
 import { readLilaBytes, writeLilaFile } from './lilaFile.js';
-import { openLilaProcess, unreadableLila, writeLilaProject, type LilaProcess } from './input.js';
+import { openLilaProcess, unreadableLila, lilaWriteError, writeLilaProject, type LilaProcess } from './input.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError } from './projectIO.js';
 
@@ -165,7 +165,7 @@ export async function createLilaProcess(
         // A new file: `saveAs` refuses one that appeared meanwhile holding another project.
         await writeLilaFile(path, next, { saveAs: true });
       } catch (error) {
-        if (error instanceof ProjectIOError) throw new Error(`${path}: ${error.code}: ${error.message}`);
+        if (error instanceof ProjectIOError) throw lilaWriteError(error, path, locale);
         throw error;
       }
     }

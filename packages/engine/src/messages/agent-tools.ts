@@ -69,6 +69,7 @@ export interface AgentToolMessages {
   createExists: (path: string) => string;
   createDirectory: (path: string) => string;
   createModelUnparsable: (detail: string) => string;
+  createModelLossy: (detail: string) => string;
   createModelInvalid: (count: number, detail: string) => string;
   createScenarioNotObject: (name: string) => string;
   createScenarioDuplicate: (entry: string) => string;
@@ -558,6 +559,7 @@ const en: AgentToolMessages = {
   createExists: (path) => `${path} already exists; nothing was written. Pass \`overwrite\` to replace it.`,
   createDirectory: (path) => `${path} is a directory; nothing was written.`,
   createModelUnparsable: (detail) => `the BPMN cannot be read; nothing was written: ${detail}`,
+  createModelLossy: (detail) => `the BPMN has content that cannot be kept; nothing was written: ${detail}`,
   createModelInvalid: (count, detail) =>
     `the model has ${count} validation ${count === 1 ? 'error' : 'errors'}; nothing was written: ${detail}. To keep it as a diagram that does not simulate, pass allowUnsimulatable (--allow-unsimulatable).`,
   createScenarioNotObject: (name) => `scenario "${name}" must be a JSON object.`,
@@ -1120,6 +1122,7 @@ const es: AgentToolMessages = {
   createExists: (path) => `${path} ya existe; no se escribió nada. Pasa \`overwrite\` para reemplazarlo.`,
   createDirectory: (path) => `${path} es una carpeta; no se escribió nada.`,
   createModelUnparsable: (detail) => `el BPMN no se puede leer; no se escribió nada: ${detail}`,
+  createModelLossy: (detail) => `el BPMN tiene contenido que no se puede conservar; no se escribió nada: ${detail}`,
   createModelInvalid: (count, detail) =>
     `el modelo tiene ${count} ${count === 1 ? 'error' : 'errores'} de validación; no se escribió nada: ${detail}. Para guardarlo como diagrama que no se simula, pasa allowUnsimulatable (--allow-unsimulatable).`,
   createScenarioNotObject: (name) => `el escenario "${name}" debe ser un objeto JSON.`,
