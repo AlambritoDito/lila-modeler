@@ -12,8 +12,9 @@
 import { readAnnotations, readElementLabels, readTextNotes, type ElementLabel } from './bpmn/annotate.js';
 import { NO_PROCESS, parseBpmn, type ParseResult } from './bpmn/parse.js';
 import { renderSvg } from './bpmn/render-svg.js';
+import { pieces, type Cell } from './cell-lines.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
-import { build, catalogName, draftOriginLines, draftsLine, indexCatalog, pictureScale, storedValueText, WIDE, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
+import { build, catalogName, draftOriginLines, draftsLine, indexCatalog, pictureScale, storedValueText, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
 import { readableField, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
 import { CONTROL_TOKENS, KPI_TOKENS, TIME_UNITS } from './project/catalog-values.js';
 import { personRule, withoutPersonValues } from './project/insights-persons.js';
@@ -203,108 +204,8 @@ const ANNEXES = ['role', 'unit', 'position', 'system', 'document', 'risk', 'cont
 type AnnexType = (typeof ANNEXES)[number];
 /** Above this many columns an annex is printed on landscape pages. */
 const PORTRAIT_COLUMNS = 5;
-/** The printed lines a cell may hold before its row continues: Word cuts a row taller than its page. */
-const CELL_LINES = 30;
-
-/** One cell: its text, or the texts it links. */
-type Cell = string | readonly CellLink[];
 /** A column: its header, its relative width and the cell of a row's item. */
 type Column<T = CatalogObject> = readonly [header: string, width: number, cell: (item: T) => Cell];
-
-/** A line break, a flag, or a character with what combines with it: a row is not cut inside one. */
-const CLUSTER = /\r?\n|\p{RI}{2}|[^\n](?:\u200D[^\n]|[\p{M}\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]){0,30}/gu;
-
-/** Drawn with the emoji font, symbols and dingbats too: wider than two Latin letters. */
-const EMOJI = /[\u2600-\u27BF\u{1F000}-\u{1FAFF}\p{Emoji_Presentation}\uFE0F\u20E3]/u;
-
-/**
- * The width of a cluster in Latin letters of 8 pt, as measured in LibreOffice with room to spare: an
- * emoji 10 pt (each of those a joiner holds, for a font that lacks the whole), a flag 20 pt.
- */
-function size(cluster: string): number {
-  if (!EMOJI.test(cluster)) return WIDE.test(cluster) ? 2 : 1;
-  if (/^\p{RI}{2}/u.test(cluster)) return 5;
-  if (cluster.includes('\u{E007F}')) return 3.5;
-  return 2.5 * cluster.split('\u200D').length;
-}
-
-/** The width of `text` in Latin letters. */
-const units = (text: string): number => (text.match(CLUSTER) ?? []).reduce((sum, cluster) => sum + size(cluster), 0);
-
-/** Whether `text` holds characters wider than Latin ones. */
-const isWide = (text: string): boolean => WIDE.test(text) || EMOJI.test(text);
-
-/** `text` in printed lines of at most `width` units, cut after a space where there is one. */
-function wrap(text: string, width: number): string[] {
-  const lines: string[] = [];
-  let line = '';
-  let used = 0;
-  // The length of `line` up to its last space, and the units up to there.
-  let cut = 0;
-  let cutUsed = 0;
-  for (const cluster of text.match(CLUSTER) ?? []) {
-    const end = cluster.endsWith('\n');
-    const wide = end ? 0 : size(cluster);
-    const space = !end && /^\s/.test(cluster);
-    if (used + wide > width && !space && line !== '') {
-      lines.push(cut > 0 ? line.slice(0, cut) : line);
-      line = cut > 0 ? line.slice(cut) : '';
-      used = cut > 0 ? used - cutUsed : 0;
-      cut = 0;
-      // What was carried over may still leave no room.
-      if (used + wide > width && line !== '') {
-        lines.push(line);
-        line = '';
-        used = 0;
-      }
-    }
-    line += cluster;
-    used += wide;
-    // A space past the width closes its line, as a line break does.
-    if (end || used > width) {
-      lines.push(line);
-      line = '';
-      used = 0;
-      cut = 0;
-    } else if (space) {
-      cut = line.length;
-      cutUsed = used;
-    }
-  }
-  if (line !== '') lines.push(line);
-  return lines;
-}
-
-/**
- * `cell` in pieces of at most `CELL_LINES` lines of `width` characters. `room` is what the column
- * really takes, the limit where there are wide characters.
- */
-function pieces(cell: Cell, width: number, room: number): Cell[] {
-  const wide = typeof cell === 'string' ? isWide(cell) : cell.some((link) => isWide(link.text));
-  if (wide) width = Math.min(width, room);
-  if (typeof cell === 'string') {
-    const lines = wrap(cell, width);
-    if (lines.length <= CELL_LINES) return [cell];
-    const out: string[] = [];
-    for (let at = 0; at < lines.length; at += CELL_LINES) out.push(lines.slice(at, at + CELL_LINES).join('').trimEnd());
-    return out;
-  }
-  const out: CellLink[][] = [[]];
-  let used = 0;
-  for (const link of cell) {
-    // A text too long for one row goes on the next ones, each part a link of its own.
-    for (const [at, text] of (pieces(link.text, width, room) as string[]).entries()) {
-      used += units(text) + 2;
-      // Never two parts of one text in a row: they would be joined by a comma.
-      if ((at > 0 || used > CELL_LINES * width) && out.at(-1)!.length > 0) {
-        out.push([]);
-        used = units(text);
-      }
-      out.at(-1)!.push({ ...link, text });
-    }
-  }
-  return out;
-}
 
 /** The table of one annex: a row per object (more when a cell is very long), without empty columns. */
 function annexTable<T>(
@@ -340,6 +241,7 @@ function annexTable<T>(
     rows,
     links,
     rowAnchors,
+    continued: true,
   };
   return { table, landscape };
 }
