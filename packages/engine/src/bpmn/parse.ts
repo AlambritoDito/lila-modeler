@@ -11,7 +11,7 @@
 import { messages } from '../messages/index.js';
 import type { Locale } from '../messages/types.js';
 import type { ModdleElement, ModdleWarning } from 'bpmn-moddle';
-import { BpmnModdle } from './moddle.js';
+import { BpmnModdle, collapseSpace } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { assertPrefixesFree, namespacesKept } from './preserve.js';
 import { newId, sanitizeXmlIds } from './ids.js';
@@ -1329,7 +1329,13 @@ export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): 
         exporter: definitions.exporter ?? '',
         exporterVersion: definitions.exporterVersion ?? '',
         originalIds,
-        warnings: moddleWarnings.map((w) => toSourceWarning(w, locateProcess)),
+        warnings: [
+          ...moddleWarnings.map((w) => toSourceWarning(w, locateProcess)),
+          // #1316: one notice per blank id; the other rewritten ids are silent.
+          ...[...sanitizedToOriginal]
+            .filter(([, original]) => collapseSpace(original) === '')
+            .map(([sanitized]) => ({ message: `empty ID read as <${sanitized}>`, elementId: sanitized })),
+        ],
       },
     },
     ignoredProcessIds: processes.filter((el) => el !== main).map((el) => el.id),

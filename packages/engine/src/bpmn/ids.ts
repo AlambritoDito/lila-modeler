@@ -4,6 +4,7 @@
 // versión del propio paquete.
 
 import { version } from '../version.js';
+import { collapseSpace, referenceNames } from './moddle.js';
 
 /** NCName válido: XML Name sin ":" (empieza por letra/"_", sigue con letras/dígitos/"_"/"-"/"."). */
 const NCNAME_START = /^[A-Za-z_]/;
@@ -102,6 +103,10 @@ const XML_ATTR = /(\s[A-Za-z_][A-Za-z0-9_.:-]*\s*=\s*)(?:"([^"]*)"|'([^']*)')/g;
  * o como contenido de texto de un elemento (`<bpmn:flowNodeRef>...</bpmn:flowNodeRef>`),
  * junto con el mapa `idSanitizado -> idOriginal` (vacío si no había nada que sanitizar).
  *
+ * A blank id (`id=""`) is rewritten only where it is declared: it is also the value of every other
+ * empty attribute and the text between two tags (#1316). A reference with white space around one
+ * of these ids is rewritten too, without it.
+ *
  * ponytail: reemplazo de texto con regex, no un recorrido XML real. Techo: no reescribe un id
  * dentro de una lista separada por espacios (p. ej. `dataInputRefs="a b c"` con `b` inválido);
  * no aparece en los fixtures de Bizagi conocidos. Camino: si aparece un caso real, tokenizar
@@ -120,9 +125,21 @@ export function sanitizeXmlIds(xml: string): {
   const originalToSanitized = new Map(
     [...sanitizedToOriginal].map(([sanitized, original]) => [original, sanitized]),
   );
-  let out = xml.replace(XML_ATTR, (attribute, prefix, doubleQuoted, singleQuoted) => {
+  const references = referenceNames();
+  /** The new id for `value`, written in the attribute or element `name` (qualified). */
+  const lookup = (value: string, name: () => string): string | undefined => {
+    const exact = originalToSanitized.get(value);
+    if (exact !== undefined) return exact;
+    const collapsed = collapseSpace(value);
+    if (collapsed === value || collapsed === '') return undefined;
+    const padded = originalToSanitized.get(collapsed);
+    return padded !== undefined && references.has(name().replace(/^.*:/, '')) ? padded : undefined;
+  };
+  let out = xml.replace(XML_ATTR, (attribute, prefix: string, doubleQuoted, singleQuoted) => {
     const original = (doubleQuoted ?? singleQuoted) as string;
-    const sanitized = originalToSanitized.get(original);
+    const name = (): string => prefix.slice(1, prefix.indexOf('=')).trim();
+    if (collapseSpace(original) === '' && name() !== 'id') return attribute;
+    const sanitized = lookup(original, name);
     if (sanitized === undefined) return attribute;
 
     const quote = doubleQuoted === undefined ? "'" : '"';
@@ -138,7 +155,15 @@ export function sanitizeXmlIds(xml: string): {
     for (const [candidate, original] of sanitizedToOriginal) replaceOne(candidate, original);
   } else {
     // All text contents in one pass: one pass per id took minutes with thousands of them.
-    out = out.replace(/(?<=>)[^<>]*(?=<)/g, (text) => originalToSanitized.get(text) ?? text);
+    const closing = /<\/([^\s<>]+)\s*>/y;
+    out = out.replace(/(?<=>)[^<>]*(?=<)/g, (text, offset: number, whole: string) => {
+      if (collapseSpace(text) === '') return text;
+      const name = (): string => {
+        closing.lastIndex = offset + text.length;
+        return closing.exec(whole)?.[1] ?? '';
+      };
+      return lookup(text, name) ?? text;
+    });
   }
 
   return { xml: out, sanitizedToOriginal };

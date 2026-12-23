@@ -1,4 +1,4 @@
-import { marcarExportador, sanitizeXmlIds, undrawableIds, isDrawnKind, type El } from '@lila-modeler/engine/bpmn';
+import { collapseSpace, marcarExportador, sanitizeXmlIds, undrawableIds, isDrawnKind, type El } from '@lila-modeler/engine/bpmn';
 import { strings } from './i18n';
 
 const XML_ATTR = /(\s[A-Za-z_][A-Za-z0-9_.:-]*\s*=\s*)(?:"([^"]*)"|'([^']*)')/g;
@@ -113,7 +113,8 @@ export function referenciasRotas(xml: string): string[] {
     if (local === 'id') declarados.add(valor);
     else if (REFERENCIAS_POR_ID.has(local)) referidos.push(valor);
   }
-  return [...new Set(referidos)].filter((id) => !declarados.has(id));
+  // A reference may have white space around the id (#1316).
+  return [...new Set(referidos)].filter((id) => !declarados.has(id) && !declarados.has(collapseSpace(id)));
 }
 
 /**

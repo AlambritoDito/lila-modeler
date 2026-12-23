@@ -169,7 +169,33 @@ export function BpmnModdle(
   return idSafe(createModdle(packages), unicodeIds, observe);
 }
 
-/** Makes `moddle.fromXML` safe for those ids; bpmn-js reads with its own instance of moddle. */
+/**
+ * The XML white space around a reference id (`<flowNodeRef>\n  Task_1\n</flowNodeRef>`,
+ * `sourceRef=" Start "`) removed, and a run of it inside made one space, as `xsd:IDREF` and
+ * `xsd:QName` collapse it (#1316). Only those four characters: a no-break space stays.
+ */
+export function collapseSpace(text: string): string {
+  return /[ \t\r\n]/.test(text) ? (text.match(/[^ \t\r\n]+/g) ?? []).join(' ') : text;
+}
+
+let names: ReadonlySet<string> | undefined;
+
+/** Local names of the properties BPMN and BPMN DI declare as references, from the descriptors. */
+export function referenceNames(): ReadonlySet<string> {
+  names ??= new Set(
+    (createModdle().getPackages() as unknown as { types?: { properties?: { name: string; isReference?: boolean }[] }[] }[])
+      .flatMap((pkg) => pkg.types ?? [])
+      .flatMap((type) => type.properties ?? [])
+      .filter((property) => property.isReference === true)
+      .map((property) => property.name.slice(property.name.indexOf(':') + 1)),
+  );
+  return names;
+}
+
+/**
+ * Makes `moddle.fromXML` safe for those ids, and reads a reference whatever white space surrounds
+ * it (`collapseSpace`); bpmn-js reads with its own instance of moddle.
+ */
 export function idSafe<T extends object>(moddle: T, unicodeIds = false, observe?: Observe): T {
   const target = moddle as unknown as Moddle;
   target.fromXML = (xml, typeName = 'bpmn:Definitions') => {
@@ -199,6 +225,16 @@ export function idSafe<T extends object>(moddle: T, unicodeIds = false, observe?
         context = created;
       },
     });
+    // The end of the document element: every reference has its text, and the reader resolves them next.
+    const root = rootHandler as unknown as { handleEnd: () => void };
+    const end = root.handleEnd;
+    root.handleEnd = function () {
+      for (const reference of (context as ReadContext).references) {
+        // None for an empty element (`<incoming/>`).
+        if (typeof reference.id === 'string') reference.id = collapseSpace(reference.id);
+      }
+      end.call(this);
+    };
     observe?.(rootHandler as object);
     return reader.fromXML(xml, rootHandler) as ReturnType<Moddle['fromXML']>;
   };
@@ -207,5 +243,6 @@ export function idSafe<T extends object>(moddle: T, unicodeIds = false, observe?
 
 interface ReadContext {
   elementsById: Record<string, unknown>;
+  references: { id?: unknown }[];
   addElement: (element: { id?: unknown; $descriptor?: { idProperty?: unknown } } | undefined) => void;
 }

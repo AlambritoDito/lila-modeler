@@ -321,3 +321,8 @@ describe('el XML que exporta la app web', () => {
     ).toEqual([]);
   });
 });
+
+it('#1316: white space around a reference is not a broken reference', () => {
+  const xml = '<definitions id="D"><message id="M" /><receiveTask id="T" messageRef=" M " /><receiveTask id="U" messageRef=" N " /></definitions>';
+  expect(referenciasRotas(xml)).toEqual([' N ']);
+});
