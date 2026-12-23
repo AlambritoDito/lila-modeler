@@ -111,7 +111,8 @@ export async function attemptDelete(document: ProjectDocument, object: Target, c
 
 /** What the KPI board shows before it deletes the measurements of a KPI that does not exist (#968). */
 export interface OrphanStatement {
-  readonly project: string;
+  /** Which opened document it was read from: a copy of a project has its id. */
+  readonly opened: number;
   readonly kpi: string;
   readonly measurements: readonly Measurement[];
 }
@@ -126,9 +127,9 @@ export type OrphanAttempt =
  * Deletes the measurements `seen` shows, if `document` still says the same (#1045). The change names
  * the KPI as deleted, which is what makes «Undo last catalog change» bring the file back.
  */
-export function attemptDeleteOrphan(document: ProjectDocument, seen: OrphanStatement): OrphanAttempt {
+export function attemptDeleteOrphan(document: ProjectDocument, opened: number, seen: OrphanStatement): OrphanAttempt {
   const file = document.measurements?.find((m) => m.id === seen.kpi);
-  if (document.id !== seen.project || file === undefined || file.measurements.length === 0 || document.catalog?.some((o) => o.type === 'kpi' && o.id === seen.kpi) === true) return { state: 'gone' };
+  if (opened !== seen.opened || file === undefined || file.measurements.length === 0 || document.catalog?.some((o) => o.type === 'kpi' && o.id === seen.kpi) === true) return { state: 'gone' };
   if (!mismoContenido(file.measurements, seen.measurements)) return { state: 'asked', says: { ...seen, measurements: file.measurements } };
   const { document: after, changed } = deleteMeasurements(document, seen.kpi, 'all');
   return { state: 'deleted', result: { document: after, changed, change: { created: [], updated: [], deleted: [`kpi/${seen.kpi}`], processes: [], wouldUpgrade: false } } };

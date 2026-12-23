@@ -3252,6 +3252,9 @@ export const en = {
     origenNota: 'Where the number comes from: a report, a system, a survey. It travels with every copy of the file, so it is not the place for a person’s name.',
     futura: 'This date is after today. It will not be the last value, nor on the line, until that day.',
     guardado: (n: number): string => (n === 1 ? 'Stored now, replaced when you save' : `Stored now for this date: ${n} values that differ, all replaced when you save`),
+    /** #970: the value corrected was in another unit than the KPI's. */
+    cambiaUnidad: (de: string | null, a: string | null): string =>
+      `This value is stored ${de === null ? 'without a unit' : `in «${de}»`}. Saving the correction also ${a === null ? 'removes its unit' : `changes its unit to «${a}»`}; the number is not converted.`,
     registrar: 'Record',
     guardar: 'Save the correction',
     fechaInvalida: 'Not recorded: write a full date that exists.',
@@ -3286,17 +3289,22 @@ export const en = {
     reetiquetados: (n: number, deshacer: string): string => `Unit changed in ${n === 1 ? '1 value' : `${n} values`}; no number changed. «${deshacer}» puts the old unit back.`,
     /** Why no value is recorded, by the engine's reason. */
     rechazo: {
-      'no-kpi': 'Not recorded: this KPI is not in the catalog any more.',
-      'read-only': 'No value can be recorded: this version cannot read every field of this KPI.',
-      simulated: 'No value can be recorded: this KPI is simulated, and its value is read from a saved run.',
-      'no-source': 'Not recorded: choose whether the value is manual or observed.',
-      unreadable: (archivo: string): string => `No value can be recorded: the measurement file ${archivo} cannot be read and is kept as it is. Repair or remove it first.`,
-      invalid: 'Not recorded: the value is not valid.',
-      'no-process': (id: string): string => `Not recorded: the process ${id} is not in the repository any more. Choose another place.`,
-      'unit-mismatch': (de: string | null, ahora: string | null): string =>
-        `Not recorded: the unit of the KPI changed from ${de === null ? 'none' : `«${de}»`} to ${ahora === null ? 'none' : `«${ahora}»`} while you were typing. Check the number and record it again.`,
-      limitKpi: (max: number): string => `Not recorded: a KPI holds at most ${max} values.`,
-      limitRepository: (max: number): string => `Not recorded: a repository holds at most ${max} values.`,
+      /** By what was being done; `any`: before trying. */
+      inicio: { add: 'Not recorded', correct: 'Not corrected', delete: 'Nothing was deleted', relabel: 'No unit was changed', any: 'No value can be recorded' },
+      motivo: {
+        'no-kpi': 'this KPI is not in the catalog any more.',
+        'read-only': 'this version cannot read every field of this KPI.',
+        simulated: 'this KPI is simulated, and its value is read from a saved run.',
+        'no-source': 'choose whether the value is manual or observed.',
+        unreadable: (archivo: string): string => `the measurement file ${archivo} cannot be read and is kept as it is. Repair or remove it first.`,
+        invalid: (accion: string): string => (accion === 'relabel' ? 'the unit is not valid.' : accion === 'delete' ? 'the date or the place is not valid.' : 'the value is not valid.'),
+        'no-process': (id: string, accion: string): string =>
+          `the process ${id} is not in the repository any more${accion === 'correct' ? ', and neither is the value you were correcting. To keep the number, cancel and add it in another place.' : '. Choose another place.'}`,
+        'unit-mismatch': (de: string | null, ahora: string | null, accion: string): string =>
+          `the unit of the KPI changed from ${de === null ? 'none' : `«${de}»`} to ${ahora === null ? 'none' : `«${ahora}»`} while you were typing. Check the number and ${accion === 'correct' ? 'save the correction' : 'record it'} again.`,
+        limitKpi: (max: number): string => `a KPI holds at most ${max} values.`,
+        limitRepository: (max: number): string => `a repository holds at most ${max} values.`,
+      },
     },
   },
   /** #967: the KPI form of the catalog panel, its delete and the import notice. */

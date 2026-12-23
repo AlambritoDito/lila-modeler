@@ -47,17 +47,17 @@ async function montar(documento: ProjectDocument, props: Partial<KpiDetailProps>
   const contenedor = document.createElement('div');
   document.body.append(contenedor);
   const raiz = createRoot(contenedor);
-  const estado = { documento };
+  const estado = { documento, apertura: 1 };
   const cerrar = vi.fn();
   const dibujar = (revision: number): void => {
-    raiz.render(<KpiDetail leer={async () => ({ documento: estado.documento })} revision={revision} kpi={CHECK_IN_TIME}
+    raiz.render(<KpiDetail leer={async () => ({ documento: estado.documento })} revision={revision} apertura={estado.apertura} kpi={CHECK_IN_TIME}
       mostrarIds={false} onCerrar={cerrar} {...props} />);
   };
   let revision = 0;
   await act(async () => { dibujar(revision); });
   desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
   await listo();
-  return { cerrar, cambiar: async (d: ProjectDocument, vueltas?: number) => { estado.documento = d; await act(async () => { dibujar(++revision); }); await listo(vueltas); } };
+  return { cerrar, abrirOtro: async (d: ProjectDocument) => { estado.apertura++; estado.documento = d; await act(async () => { dibujar(++revision); }); await listo(); }, cambiar: async (d: ProjectDocument, vueltas?: number) => { estado.documento = d; await act(async () => { dibujar(++revision); }); await listo(vueltas); } };
 }
 
 const celdas = (): string[][] => [...dialogo().querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent!));
@@ -192,7 +192,7 @@ describe('while it is open', () => {
     expect(ultimo().slice(0, 2)).toEqual(['3.9 min', 'Met']);
     await vista.cambiar({ ...doc, catalog: doc.catalog!.filter((o) => o.id !== CHECK_IN_TIME) });
     expect(dialogo().querySelector('.registro-cuerpo')!.textContent).toBe(D.yaNoEsta);
-    await vista.cambiar({ ...doc, id: 'another-project' });
+    await vista.abrirOtro(doc); // A copy: the same project id.
     expect(dialogo().querySelector('.registro-cuerpo')!.textContent).toBe(D.otroProyecto);
     expect(celdas()).toEqual([]);
   });

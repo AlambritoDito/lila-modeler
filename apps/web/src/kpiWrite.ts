@@ -11,9 +11,14 @@ import {
 } from '@lila-modeler/engine/project';
 import { mismoContenido } from './confirmacion';
 
-/** A value to record: on which KPI of which project, in which unit, over which stored entries. */
+/**
+ * A value to record. `opened`, in every statement, is which opened document it was read from: a copy
+ * of a project has its id, so the id does not say it.
+ *
+ * On which KPI, in which unit, over which stored entries.
+ */
 export interface RecordStatement {
-  readonly project: string;
+  readonly opened: number;
   readonly kpi: string;
   /** The unit of the KPI the number was typed under. */
   readonly unit: string | undefined;
@@ -24,7 +29,7 @@ export interface RecordStatement {
 
 /** The values to delete: one place and date, or with `key` `'all'` every value of the KPI. */
 export interface DeleteStatement {
-  readonly project: string;
+  readonly opened: number;
   readonly kpi: string;
   readonly key: { readonly place: KpiPlace | null; readonly date: string } | 'all';
   readonly stored: readonly Measurement[];
@@ -32,7 +37,7 @@ export interface DeleteStatement {
 
 /** A unit text to change; `null` is no unit. */
 export interface RelabelStatement {
-  readonly project: string;
+  readonly opened: number;
   readonly kpi: string;
   readonly from: string | null;
   readonly to: string | null;
@@ -42,7 +47,7 @@ export interface RelabelStatement {
 /** A file is being read or written: nothing was tried. */
 export interface Busy { readonly state: 'busy' }
 export interface Refused { readonly state: 'refused'; readonly problem: MeasurementProblem }
-/** What it was about is not there any more (`project`: another project is open). */
+/** What it was about is not there any more (`project`: another one was opened). */
 export interface Gone { readonly state: 'gone'; readonly project: boolean }
 export interface Done { readonly state: 'done'; readonly document: ProjectDocument }
 
@@ -92,8 +97,8 @@ function refusable(write: () => MeasurementResult): MeasurementResult | Refused 
 }
 
 /** Records what `seen` says. A stored value it does not show is never replaced: it is asked about. */
-export function attemptRecord(document: ProjectDocument, seen: RecordStatement): RecordAttempt {
-  if (document.id !== seen.project) return { state: 'gone', project: true };
+export function attemptRecord(document: ProjectDocument, opened: number, seen: RecordStatement): RecordAttempt {
+  if (opened !== seen.opened) return { state: 'gone', project: true };
   const unit = kpiUnit(document, seen.kpi);
   if (unit !== null && unitText(unit) !== unitText(seen.unit)) {
     return { state: 'refused', problem: { reason: 'unit-mismatch', kpi: seen.kpi, unit: seen.unit, expected: unit } };
@@ -108,8 +113,8 @@ export function attemptRecord(document: ProjectDocument, seen: RecordStatement):
   return { state: 'done', document: result.document, entry };
 }
 
-export function attemptDeleteValues(document: ProjectDocument, seen: DeleteStatement): DeleteAttempt {
-  if (document.id !== seen.project) return { state: 'gone', project: true };
+export function attemptDeleteValues(document: ProjectDocument, opened: number, seen: DeleteStatement): DeleteAttempt {
+  if (opened !== seen.opened) return { state: 'gone', project: true };
   const { key } = seen;
   const result = refusable(() => deleteMeasurements(document, seen.kpi, key === 'all' ? 'all' : [{ ...key.place, date: key.date }]));
   if ('state' in result) return result.problem.reason === 'not-found' ? { state: 'gone', project: false } : result;
@@ -120,8 +125,9 @@ export function attemptDeleteValues(document: ProjectDocument, seen: DeleteState
 }
 
 /** Changes the text of a unit to the one of the KPI. */
-export function attemptRelabel(document: ProjectDocument, seen: RelabelStatement): RelabelAttempt {
-  if (document.id !== seen.project) return { state: 'gone', project: true };
+export function attemptRelabel(document: ProjectDocument, opened: number, seen: RelabelStatement): RelabelAttempt {
+  if (opened !== seen.opened) return { state: 'gone', project: true };
+  if (kpiUnit(document, seen.kpi) === null) return { state: 'refused', problem: { reason: 'no-kpi', kpi: seen.kpi } };
   const result = refusable(() => relabelMeasurements(document, seen.kpi, seen.from, seen.to));
   if ('state' in result) return result;
   const stored = otherUnits(document, seen.kpi).find((u) => u.unit === seen.from)?.stored;

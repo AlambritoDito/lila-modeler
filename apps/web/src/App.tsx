@@ -632,6 +632,13 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   useEffect(() => { if (modelador === null && estado.error !== null) failStartup(); }, [modelador, estado.error]);
   const [procesoId, setProcesoId] = useState(PROCESO_INICIAL);
   const [projectId, setProjectId] = useState('demo-pedido');
+  /**
+   * #970: which opened document this is. A copy of a project has its id, so the id cannot tell a dialog
+   * that another one was opened under it; a reload of the same file keeps the number. The ref moves
+   * with `extrasDelRepositorio`, for the writes; the state, with the render.
+   */
+  const aperturaActual = useRef(0);
+  const [apertura, setApertura] = useState(0);
   const [projectName, setProjectName] = useState<string>(S.app.proyectoDemo);
   const [savedToken, setSavedToken] = useState(() => repositoryToken('demo-pedido', [{ slug: processSlug(S.app.proyectoDemo), name: S.app.proyectoDemo, revision: 0, scenarioRevisions: {}, runIds: [] }]));
   const [projectProblems, setProjectProblems] = useState<NonNullable<ProjectDocument['problems']>>([]);
@@ -1344,7 +1351,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** #968: the one write of the board, as any catalog change: unsaved, autosaved and one undo step. */
   function borrarMedicionesSinKpi(visto: OrphanStatement): OrphanAttempt {
     const antes = documentoDelCatalogo();
-    const hecho = attemptDeleteOrphan(antes, visto);
+    const hecho = attemptDeleteOrphan(antes, aperturaActual.current, visto);
     if (hecho.state === 'deleted') {
       fijarExtras(extrasDe(hecho.result.document));
       setDeshacerCatalogo((previa) => nextCatalogUndo(previa, antes, hecho.result));
@@ -2007,7 +2014,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     } catch (e) { setIoError(e instanceof Error ? e.message : String(e)); return 'failed'; }
     finally { soltar(); }
   }
-  async function activate(raw: ProjectDocument, saved: boolean, expectedToken: string): Promise<boolean> {
+  async function activate(raw: ProjectDocument, saved: boolean, expectedToken: string, recarga = false): Promise<boolean> {
     if (modelador === null) return false;
     const doc = readProject(raw);
     // #498: a repository opens on its first process; a version 1 project has no list at all. A
@@ -2035,6 +2042,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     setProjectProblems(doc.problems ?? []);
     const leidos = extrasDe(doc);
     fijarExtras(leidos);
+    if (!recarga || doc.id !== projectId) { aperturaActual.current += 1; setApertura(aperturaActual.current); }
     setCatalogoGuardado(catalogToken(leidos));
     setMapasGuardados(marcaDeMapas(leidos));
     mapasLeidos.current = new Map((leidos.maps ?? []).map((m) => [m.id, m]));
@@ -2405,7 +2413,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       const raw = await adapter.reload();
       // Deleted on disk: `openRecent` already took it off the recents, and says so.
       if (raw === null) { setIoError(S.app.errorRecienteAusente); return; }
-      if (!await activate(raw, true, beforeToken)) return;
+      if (!await activate(raw, true, beforeToken, true)) return;
       const doc = readProject(raw);
       const lista = (doc.processes?.length ?? 0) > 0 ? processesOf(doc) : [];
       const indice = slug === undefined ? -1 : lista.findIndex((p) => p.slug === slug);
@@ -3544,10 +3552,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       setIoError(S.app.exportacionOcupada);
       return;
     }
+    // Before the lock: a KPI value being typed (#970) is not written while a file is.
+    confirmarEdicion();
     const soltar = tomarIoLock()!; // Checked just above, in this same synchronous step.
     setIoError(null);
     try {
-      confirmarEdicion();
       // #498: the document is of the process on the canvas, and its cover says which one.
       const titulo = procesos.length > 1 ? procesos[activo]?.name ?? projectName : projectName;
       const nombre = nombreArchivo(titulo);
@@ -4175,6 +4184,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       {kpisAbierto && <KpiBoard
         leer={leerParaRaci}
         revision={revisionDeKpis}
+        apertura={apertura}
         mostrarIds={avanzado}
         onIr={(destino, delProceso) => void irAUsoDeRiesgo(destino, delProceso)}
         onAbrirKpi={(kpi, lugar) => setKpiVisto({ kpi, lugar })}
@@ -4184,6 +4194,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       {kpiVisto !== null && <KpiDetail
         leer={leerParaRaci}
         revision={revisionDeKpis}
+        apertura={apertura}
         kpi={kpiVisto.kpi}
         lugar={kpiVisto.lugar}
         mostrarIds={avanzado}
@@ -4194,9 +4205,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           devolverFoco(previoKpis.current);
           if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'kpi', id }));
         } : undefined}
-        onRecord={(visto) => escribirMediciones(visto.kpi, (doc) => attemptRecord(doc, visto))}
-        onDelete={(visto) => escribirMediciones(visto.kpi, (doc) => attemptDeleteValues(doc, visto))}
-        onRelabel={(visto) => escribirMediciones(visto.kpi, (doc) => attemptRelabel(doc, visto))}
+        onRecord={(visto) => escribirMediciones(visto.kpi, (doc) => attemptRecord(doc, aperturaActual.current, visto))}
+        onDelete={(visto) => escribirMediciones(visto.kpi, (doc) => attemptDeleteValues(doc, aperturaActual.current, visto))}
+        onRelabel={(visto) => escribirMediciones(visto.kpi, (doc) => attemptRelabel(doc, aperturaActual.current, visto))}
         onCerrar={() => setKpiVisto(null)}
       />}
       {mapaAbierto && <RiskHeatmap

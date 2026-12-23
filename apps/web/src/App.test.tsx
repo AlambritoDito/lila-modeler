@@ -9795,6 +9795,110 @@ it('a typed KPI value is asked about before a reload from disk or another projec
   expect(container.textContent).toContain(T.app.guardado);
 });
 
+/** The app with every door that opens a project, each handing over `doc`. */
+async function montarPuertas970(doc: () => ProjectDocument) {
+  let menu!: (a: unknown) => void;
+  let ruta!: (r: { dir: string; file?: string }) => void;
+  let lanzar!: (p: { files: readonly unknown[] }) => void;
+  vi.stubGlobal('lila', { onMenu: (cb: typeof menu) => { menu = cb; return () => {}; }, pendingOpenPath: async () => null,
+    onOpenPath: (cb: typeof ruta) => { ruta = cb; return () => {}; }, readSettings: async () => ({}), writeSettings: async () => {}, exportar: vi.fn(async () => null) });
+  vi.stubGlobal('launchQueue', { setConsumer: (c: typeof lanzar) => { lanzar = c; } });
+  const lee = vi.fn(async () => doc());
+  Object.assign(session, { openRecent: lee, openHandle: lee, importBpmn: vi.fn(async () => ({ dir: '/copy', file: 'model.bpmn' })), forget: vi.fn() });
+  const escritorio = await montarEscritorio970();
+  const puertas: Record<string, () => void> = {
+    open: () => { vi.mocked(session.openProject).mockResolvedValueOnce(doc()); menu('abrir'); },
+    'open a file': () => { vi.mocked(session.openProject).mockResolvedValueOnce(doc()); menu('abrirArchivo'); },
+    recent: () => menu({ openRecent: '/copy' }),
+    'import BPMN': () => menu('importarBpmn'),
+    'from the system': () => ruta({ dir: '/copy.lila' }),
+    new: () => { vi.mocked(session.createProject).mockResolvedValueOnce(doc()); menu('nuevo'); },
+    launched: () => lanzar({ files: [{ kind: 'file', name: 'copy.lila', getFile: vi.fn() }] }),
+  };
+  return { ...escritorio, menu: (a: unknown) => menu(a), puertas };
+}
+
+it.each(['open', 'open a file', 'recent', 'import BPMN', 'from the system', 'new', 'launched'])('a typed KPI value discarded to open a copy with the same id never reaches it: %s (#970)', async (puerta) => {
+  const copia = (): ProjectDocument => PROCESOS_970();
+  const { puertas, cerrar } = await montarPuertas970(copia);
+  await abrirRepositorio(copia());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.valor), '3.3');
+  await act(async () => { puertas[puerta]!(); });
+  const pregunta = container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')!;
+  await act(async () => { enDialogo(pregunta, T.app.descartar).click(); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(detalle969()!.textContent).toContain(T.detalleKpi.otroProyecto);
+  });
+  expect(detalle969()!.querySelector('.kpi-formulario')).toBeNull();
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+  expect(await cerrar()).toBe('saved');
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].measurements).toEqual(MEDICIONES_967);
+});
+
+it('a delete asked on the KPI board or detail is not done on a copy opened under it (#970)', async () => {
+  const conHuerfanas = (): ProjectDocument => ({ ...PROCESOS_970(), measurements: [...HUERFANAS_968, ...MEDICIONES_967] });
+  const { puertas, cerrar } = await montarPuertas970(conHuerfanas);
+  await abrirRepositorio(conHuerfanas());
+  await abrirTablero968();
+  await act(async () => { enTablero968(T.tableroKpi.borrarDe('kpi-h9gh0st0000x')).click(); });
+  await act(async () => { puertas['recent']!(); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(tablero968()!.textContent).toContain(T.tableroKpi.yaNoEsta);
+  });
+  expect(enTablero968(T.tableroKpi.borrarSi)).toBeUndefined();
+  await act(async () => { enTablero968(KPI_967.name).click(); });
+  await esperarDetalle969();
+  await pulsar970(V970.eliminarTodos(2));
+  await act(async () => { puertas['recent']!(); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(detalle969()!.textContent).toContain(T.detalleKpi.otroProyecto);
+  });
+  expect(detalle969()!.querySelector('.kpi-confirmar')).toBeNull();
+  expect(await cerrar()).toBe('saved');
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].measurements).toEqual([...HUERFANAS_968, ...MEDICIONES_967]);
+});
+
+it('a reload of the same file keeps a typed KPI value, which can then be recorded (#970)', async () => {
+  const { avisar, reload, cerrar } = await montarPuertas970(PROCESOS_970);
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.valor), '3.3');
+  reload.mockResolvedValue(PROCESOS_970());
+  await avisar();
+  await click(T.app.recargarCambioExterno);
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(container.textContent).not.toContain(T.app.cambioExterno);
+    expect(reload).toHaveBeenCalled();
+    expect(detalle969()!.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
+  });
+  expect(campo970(V970.valor).value).toBe('3.3');
+  expect(await cerrar()).toBe('saved');
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].measurements![0]!.measurements).toContainEqual(expect.objectContaining({ value: 3.3 }));
+});
+
+it('exporting the document records a complete KPI value, and does not call itself a busy file (#970)', async () => {
+  const { menu } = await montarPuertas970(PROCESOS_970);
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  for (const [accion, valor] of [['exportarDocx', '3.3'], ['exportarHtml', '3.4']] as const) {
+    await pulsar970(V970.agregar);
+    teclear(campo970(V970.valor), valor);
+    teclear(campo970(V970.fecha), accion === 'exportarDocx' ? '2026-12-10' : '2026-12-11');
+    await act(async () => { menu(accion); });
+    await esperarDetalle969();
+    expect(detalle969()!.querySelector('.kpi-escritura [role="status"]')?.textContent, accion).toContain(`${valor} min`);
+    expect(detalle969()!.textContent).not.toContain(V970.ocupado);
+    await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); expect([...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.app.abrir)!.disabled).toBe(false); });
+  }
+});
+
 it('a measurement file that cannot be read after a reload is not written over, and the typed value stays (#970)', async () => {
   const { avisar, reload } = await montarEscritorio970();
   await abrirRepositorio(PROCESOS_970());
@@ -9810,7 +9914,7 @@ it('a measurement file that cannot be read after a reload is not written over, a
   await vi.waitFor(() => expect(detalle969()!.querySelector('.catalogo-error')?.textContent).toBe(T.tableroKpi.motivos.unreadable));
   expect(campo970(V970.valor).value).toBe('3.9');
   await pulsar970(V970.registrar);
-  expect(detalle969()!.textContent).toContain(V970.rechazo.unreadable(ruta));
+  expect(detalle969()!.textContent).toContain(`${V970.rechazo.inicio.add}: ${V970.rechazo.motivo.unreadable(ruta)}`);
   expect(campo970(V970.valor).value).toBe('3.9');
 });
 

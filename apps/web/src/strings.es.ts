@@ -3128,6 +3128,9 @@ export const es: Strings = {
     origenNota: 'De dónde sale el número: un informe, un sistema, una encuesta. Viaja con cada copia del archivo, así que no es el lugar para el nombre de una persona.',
     futura: 'Esta fecha es posterior a hoy. No será el último valor ni estará en la línea hasta ese día.',
     guardado: (n: number): string => (n === 1 ? 'Guardado ahora; se reemplaza cuando guardes' : `Guardado ahora para esta fecha: ${n} valores distintos; se reemplazan todos cuando guardes`),
+    /** #970: the value corrected was in another unit than the KPI's. */
+    cambiaUnidad: (de: string | null, a: string | null): string =>
+      `Este valor está guardado ${de === null ? 'sin unidad' : `en «${de}»`}. Al guardar la corrección también ${a === null ? 'se quita su unidad' : `cambia su unidad a «${a}»`}; el número no se convierte.`,
     registrar: 'Registrar',
     guardar: 'Guardar la corrección',
     fechaInvalida: 'No se registró: escribe una fecha completa que exista.',
@@ -3162,17 +3165,22 @@ export const es: Strings = {
     reetiquetados: (n: number, deshacer: string): string => `Se cambió la unidad en ${n === 1 ? '1 valor' : `${n} valores`}; no cambió ningún número. «${deshacer}» recupera la unidad anterior.`,
     /** Why no value is recorded, by the engine's reason. */
     rechazo: {
-      'no-kpi': 'No se registró: este KPI ya no está en el catálogo.',
-      'read-only': 'No se pueden registrar valores: esta versión no puede leer todos los campos de este KPI.',
-      simulated: 'No se pueden registrar valores: este KPI es simulado y su valor se lee de una ejecución guardada.',
-      'no-source': 'No se registró: elige si el valor es manual u observado.',
-      unreadable: (archivo: string): string => `No se pueden registrar valores: el archivo de mediciones ${archivo} no se puede leer y se conserva tal cual. Primero repáralo o quítalo.`,
-      invalid: 'No se registró: el valor no es válido.',
-      'no-process': (id: string): string => `No se registró: el proceso ${id} ya no está en el repositorio. Elige otro lugar.`,
-      'unit-mismatch': (de: string | null, ahora: string | null): string =>
-        `No se registró: la unidad del KPI pasó de ${de === null ? 'ninguna' : `«${de}»`} a ${ahora === null ? 'ninguna' : `«${ahora}»`} mientras escribías. Revisa el número y regístralo de nuevo.`,
-      limitKpi: (max: number): string => `No se registró: un KPI admite como máximo ${max} valores.`,
-      limitRepository: (max: number): string => `No se registró: un repositorio admite como máximo ${max} valores.`,
+      /** By what was being done; `any`: before trying. */
+      inicio: { add: 'No se registró', correct: 'No se corrigió', delete: 'No se eliminó nada', relabel: 'No se cambió ninguna unidad', any: 'No se pueden registrar valores' },
+      motivo: {
+        'no-kpi': 'este KPI ya no está en el catálogo.',
+        'read-only': 'esta versión no puede leer todos los campos de este KPI.',
+        simulated: 'este KPI es simulado y su valor se lee de una ejecución guardada.',
+        'no-source': 'elige si el valor es manual u observado.',
+        unreadable: (archivo: string): string => `el archivo de mediciones ${archivo} no se puede leer y se conserva tal cual. Primero repáralo o quítalo.`,
+        invalid: (accion: string): string => (accion === 'relabel' ? 'la unidad no es válida.' : accion === 'delete' ? 'la fecha o el lugar no son válidos.' : 'el valor no es válido.'),
+        'no-process': (id: string, accion: string): string =>
+          `el proceso ${id} ya no está en el repositorio${accion === 'correct' ? ', ni tampoco el valor que corregías. Para conservar el número, cancela y agrégalo en otro lugar.' : '. Elige otro lugar.'}`,
+        'unit-mismatch': (de: string | null, ahora: string | null, accion: string): string =>
+          `la unidad del KPI pasó de ${de === null ? 'ninguna' : `«${de}»`} a ${ahora === null ? 'ninguna' : `«${ahora}»`} mientras escribías. Revisa el número y ${accion === 'correct' ? 'guarda la corrección' : 'regístralo'} de nuevo.`,
+        limitKpi: (max: number): string => `un KPI admite como máximo ${max} valores.`,
+        limitRepository: (max: number): string => `un repositorio admite como máximo ${max} valores.`,
+      },
     },
   },
   /** #967: the KPI form of the catalog panel, its delete and the import notice. */

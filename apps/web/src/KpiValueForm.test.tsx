@@ -41,6 +41,7 @@ interface Bench {
   document: ProjectDocument;
   undo: CatalogUndoEntry | null;
   busy: boolean;
+  opened: number;
   closed: ReturnType<typeof vi.fn>;
   /** The project changes behind the dialog. */
   change: (document: ProjectDocument) => Promise<void>;
@@ -60,10 +61,10 @@ async function mount(start: ProjectDocument, props: Partial<KpiDetailProps> = {}
   const root = createRoot(host);
   let revision = 0;
   const draw = (): void => root.render(<KpiDetail
-    leer={async () => ({ documento: bench.document })} revision={revision} kpi={CHECK_IN_TIME} mostrarIds={false} onCerrar={bench.closed}
-    onRecord={(seen) => write(seen.kpi, (doc) => attemptRecord(doc, seen))}
-    onDelete={(seen) => write(seen.kpi, (doc) => attemptDeleteValues(doc, seen))}
-    onRelabel={(seen) => write(seen.kpi, (doc) => attemptRelabel(doc, seen))}
+    leer={async () => ({ documento: bench.document })} revision={revision} apertura={bench.opened} kpi={CHECK_IN_TIME} mostrarIds={false} onCerrar={bench.closed}
+    onRecord={(seen) => write(seen.kpi, (doc) => attemptRecord(doc, bench.opened, seen))}
+    onDelete={(seen) => write(seen.kpi, (doc) => attemptDeleteValues(doc, bench.opened, seen))}
+    onRelabel={(seen) => write(seen.kpi, (doc) => attemptRelabel(doc, bench.opened, seen))}
     {...props} />);
   const put = (next: ProjectDocument): void => { bench.document = next; revision++; draw(); };
   const write = <R extends { readonly state: string }>(kpi: string, run: (doc: ProjectDocument) => R): R | Busy => {
@@ -74,7 +75,7 @@ async function mount(start: ProjectDocument, props: Partial<KpiDetailProps> = {}
     return done;
   };
   const bench: Bench = {
-    document: start, undo: null, busy: false, closed: vi.fn(),
+    document: start, undo: null, busy: false, opened: 1, closed: vi.fn(),
     change: async (next) => { await act(async () => put(next)); await settle(); },
     undoLast: async () => { const next = undoCatalogChange(bench.document, bench.undo!); bench.undo = null; await act(async () => put(next)); await settle(); },
   };
@@ -87,7 +88,7 @@ async function mount(start: ProjectDocument, props: Partial<KpiDetailProps> = {}
 const dialog = (): HTMLDialogElement => document.querySelector<HTMLDialogElement>('dialog.detalle-kpi')!;
 const button = (text: string): HTMLButtonElement => [...dialog().querySelectorAll('button')].find((b) => b.textContent === text || b.getAttribute('aria-label') === text)!;
 async function press(text: string): Promise<void> { await act(async () => { button(text).click(); }); await settle(); }
-const field = (label: string): HTMLInputElement => [...dialog().querySelectorAll('.kpi-formulario label')].find((l) => l.querySelector('span')!.textContent!.startsWith(label))!.querySelector<HTMLInputElement>('input, select')!;
+const field = (label: string): HTMLInputElement & { selectedOptions?: HTMLCollectionOf<HTMLOptionElement> } => [...dialog().querySelectorAll('.kpi-formulario label')].find((l) => l.querySelector('span')!.textContent!.startsWith(label))!.querySelector<HTMLInputElement>('input, select')!;
 async function type(label: string, value: string): Promise<void> {
   const input = field(label);
   await act(async () => {
@@ -193,6 +194,18 @@ describe('recording', () => {
     expect(rows()).toEqual(['2026-12-22 7 min']);
   });
 
+  it('on the series of a process that is gone, asks for the place and does not offer that one', async () => {
+    const doc = await hotel([{ ...FILE, measurements: [...FILE.measurements, { ...hand(2), process: 'process-g0ne' }] }]);
+    await mount(doc, { lugar: { process: 'process-g0ne' } });
+    await press(V.agregar);
+    expect(field(V.lugar).selectedOptions?.[0]?.textContent ?? '').toBe(V.otroLugar);
+    expect(field(V.lugar).textContent).not.toContain('process-g0ne');
+    expect(hayBorradorPendiente()).toBe(false);
+    await type(V.valor, '1');
+    await press(V.registrar);
+    expect(said()).toContain(V.lugarSinElegir);
+  });
+
   it.each([['0', 0], ['-3.5', -3.5], ['1e21', 1e21], ['.5', 0.5]])('takes %s', async (text, value) => {
     const b = await mount(await hotel([]));
     await press(V.agregar);
@@ -246,6 +259,17 @@ describe('recording', () => {
 });
 
 describe('correcting', () => {
+  it('says that the unit changes too when the value is stored in another one', async () => {
+    const start = await hotel([FILE], KPI_CATALOG.map((o) => (o.id === CHECK_IN_TIME ? { ...o, unit: 'h' } : o)));
+    const b = await mount(start);
+    await press(V.corregirDe('2026-10-31, 5.2 min'));
+    expect(dialog().textContent).toContain(V.cambiaUnidad('min', 'h'));
+    await press(V.guardar);
+    expect(fileOf(b.document)!.measurements[0]).toMatchObject({ value: 5.2, unit: 'h' });
+    await press(V.corregirDe('2026-10-31, 5.2 h'));
+    expect(dialog().textContent).not.toContain('is not converted');
+  });
+
   it('starts from the stored value, keeps what is not touched and returns the focus to the row', async () => {
     const b = await mount(await hotel());
     await press(V.corregirDe('2026-10-31, 5.2 min'));
@@ -294,7 +318,7 @@ describe('refusals, in words, with what was typed kept', () => {
     const b = await mount(await hotel([], KPI_CATALOG.map((o) => { const { source, ...rest } = o; return o.id === CHECK_IN_TIME ? rest : o; }) as typeof KPI_CATALOG));
     await typeOne();
     await press(V.registrar);
-    expect(said()).toContain(V.rechazo['no-source']);
+    expect(said()).toContain(refusalText(T, { kpi: CHECK_IN_TIME, reason: 'no-source' }, 'add'));
     kept();
     await type(V.fuente, 'manual');
     await press(V.registrar);
@@ -308,7 +332,7 @@ describe('refusals, in words, with what was typed kept', () => {
     await b.change({ ...start, catalog: kpiWith({ unit: 'h' }) });
     expect(field(V.valor).closest('label')!.textContent).toContain('(min)');
     await press(V.registrar);
-    expect(said()).toContain(V.rechazo['unit-mismatch']('min', 'h'));
+    expect(said()).toContain(refusalText(T, { kpi: CHECK_IN_TIME, reason: 'unit-mismatch', unit: 'min', expected: 'h' }, 'add'));
     kept();
     expect(field(V.valor).closest('label')!.textContent).toContain('(h)');
     expect(b.undo).toBeNull();
@@ -323,7 +347,7 @@ describe('refusals, in words, with what was typed kept', () => {
     await typeOne();
     await b.change({ ...start, catalog: kpiWith({}) });
     await press(V.registrar);
-    expect(said()).toContain(V.rechazo['unit-mismatch'](null, 'min'));
+    expect(said()).toContain(refusalText(T, { kpi: CHECK_IN_TIME, reason: 'unit-mismatch', unit: undefined, expected: 'min' }, 'add'));
     kept();
   });
 
@@ -332,7 +356,7 @@ describe('refusals, in words, with what was typed kept', () => {
     const b = await mount(await hotel([{ ...FILE, measurements: Array.from({ length: 5000 }, (_, i) => hand(i, day(i))) }]));
     await typeOne();
     await press(V.registrar);
-    expect(said()).toContain(V.rechazo.limitKpi(5000));
+    expect(said()).toContain(refusalText(T, { kpi: CHECK_IN_TIME, reason: 'limit', scope: 'kpi', limit: 5000 }, 'add'));
     kept();
     expect(b.undo).toBeNull();
   });
@@ -343,27 +367,27 @@ describe('refusals, in words, with what was typed kept', () => {
     const broken = { ...start, problems: [{ file: path, message: 'x' }] };
     await mount(broken);
     expect(button(V.agregar)).toBeUndefined();
-    expect(dialog().textContent).toContain(V.rechazo.unreadable(path));
+    expect(dialog().textContent).toContain(refusalText(T, { kpi: CHECK_IN_TIME, reason: 'unreadable', file: path }, 'any'));
     for (const d of desmontar.splice(0)) d();
 
     await mount(start, { kpi: CHECK_IN_TIME_SIMULATED });
     expect(button(V.agregar)).toBeUndefined();
-    expect(dialog().textContent).toContain(V.rechazo.simulated);
+    expect(dialog().textContent).toContain(refusalText(T, { kpi: CHECK_IN_TIME, reason: 'simulated' }, 'any'));
     for (const d of desmontar.splice(0)) d();
 
     const b = await mount(start);
     await typeOne();
     await b.change(broken);
     await press(V.registrar);
-    expect(said()).toContain(V.rechazo.unreadable(path));
+    expect(said()).toContain(refusalText(T, { kpi: CHECK_IN_TIME, reason: 'unreadable', file: path }, 'add'));
     kept();
     await b.change({ ...start, catalog: kpiWith({ source: 'simulated' }) });
     await press(V.registrar);
-    expect(said()).toContain(V.rechazo.simulated);
+    expect(said()).toContain(refusalText(T, { kpi: CHECK_IN_TIME, reason: 'simulated' }, 'add'));
     kept();
     await b.change({ ...start, catalog: [] });
     await press(V.registrar);
-    expect(said()).toContain(V.rechazo['no-kpi']);
+    expect(said()).toContain(refusalText(T, { kpi: CHECK_IN_TIME, reason: 'no-kpi' }, 'add'));
     kept();
   });
 
@@ -378,19 +402,91 @@ describe('refusals, in words, with what was typed kept', () => {
     b.busy = false;
     await b.change(withProcesses(start, processesOf(start).filter((p) => p.id !== CHECK_IN)));
     await press(V.registrar);
-    expect(said()).toContain(V.rechazo['no-process'](CHECK_IN));
+    expect(said()).toContain(refusalText(T, { kpi: CHECK_IN_TIME, reason: 'no-process', process: CHECK_IN }, 'add'));
     kept();
   });
 
-  it('are worded in both languages', () => {
+  const PATH = `records/kpi-observation/${CHECK_IN_TIME}.json`;
+  const LIMITED = withMore(...Array.from({ length: 4998 }, (_, i) => hand(i, new Date(Date.UTC(2000, 0, 1 + i)).toISOString().slice(0, 10))));
+  const without = (doc: ProjectDocument): ProjectDocument => ({ ...doc, measurements: [] });
+  /** What happens behind the dialog, and the problem the engine answers. */
+  const CAUSES: Record<string, { readonly behind: (doc: ProjectDocument) => ProjectDocument; readonly problem: object }> = {
+    unreadable: { behind: (doc) => ({ ...without(doc), problems: [{ file: PATH, message: 'x' }] }), problem: { reason: 'unreadable', file: PATH } },
+    'no-kpi': { behind: (doc) => ({ ...doc, catalog: [] }), problem: { reason: 'no-kpi' } },
+    'read-only': { behind: (doc) => ({ ...doc, catalog: kpiWith({ target: 'four' }) as typeof KPI_CATALOG }), problem: { reason: 'read-only' } },
+    simulated: { behind: (doc) => ({ ...doc, catalog: kpiWith({ source: 'simulated' }) }), problem: { reason: 'simulated' } },
+    'unit-mismatch': { behind: (doc) => ({ ...doc, catalog: kpiWith({ unit: 'h' }) }), problem: { reason: 'unit-mismatch', unit: 'min', expected: 'h' } },
+    // The value corrected goes with its process: otherwise it can still be corrected.
+    'no-process': { behind: (doc) => without(withProcesses(doc, processesOf(doc).filter((p) => p.id !== CHECK_IN))), problem: { reason: 'no-process', process: CHECK_IN } },
+    limit: { behind: (doc) => ({ ...doc, measurements: [{ ...LIMITED, measurements: LIMITED.measurements.slice(3).concat(hand(1, '1999-01-01'), hand(1, '1999-01-02')) }] }), problem: { reason: 'limit', scope: 'kpi', limit: 5000 } },
+  };
+  const PLACE = { process: CHECK_IN, element: 'Task_Verify' };
+  const ROW = '2026-11-30, 1.5 min';
+  /** Each action up to its last button, and that button. */
+  const ACTIONS = {
+    add: async (S: typeof T | typeof ES) => { await press(S.valoresKpi.agregar); await type(S.valoresKpi.valor, '4.4'); return S.valoresKpi.registrar; },
+    replace: async (S: typeof T | typeof ES) => {
+      await press(S.valoresKpi.agregar);
+      await type(S.valoresKpi.fecha, '2026-11-30');
+      await type(S.valoresKpi.valor, '4.4');
+      await press(S.valoresKpi.registrar);
+      return S.valoresKpi.reemplazarSi;
+    },
+    correct: async (S: typeof T | typeof ES) => { await press(S.valoresKpi.corregirDe(ROW)); await type(S.valoresKpi.valor, '4.4'); return S.valoresKpi.guardar; },
+    delete: async (S: typeof T | typeof ES) => { await press(S.valoresKpi.eliminarDe(ROW)); return S.valoresKpi.eliminarSi(1); },
+    'delete all': async (S: typeof T | typeof ES) => { await press(S.valoresKpi.eliminarTodos(3)); return S.valoresKpi.eliminarSi(3); },
+  } as const;
+  const WRITES = ['unreadable', 'no-kpi', 'read-only', 'simulated', 'unit-mismatch', 'no-process', 'limit'];
+  const TABLE = [
+    ...(['add', 'replace', 'correct'] as const).flatMap((action) => WRITES.map((cause) => [action, cause] as const)),
+    ...(['delete', 'delete all'] as const).map((action) => [action, 'unreadable'] as const),
+  ];
+  // The relabel, whose KPI has another unit from the start, has its own rows below.
+  it.each([['en', T], ['es', ES]] as const)('every action says every refusal it can meet, in %s, and keeps what was typed', { timeout: 60_000 }, async (locale, S) => {
+    for (const [action, cause] of TABLE) {
+      setLocale(locale);
+      const start = await hotel();
+      const b = await mount(start, { lugar: PLACE });
+      const last = await ACTIONS[action](S);
+      const after = CAUSES[cause]!.behind(start);
+      await b.change(after);
+      await press(last);
+      const words = action === 'add' || action === 'replace' ? 'add' : action === 'correct' ? 'correct' : 'delete';
+      expect(said(), `${action} × ${cause}`).toContain(refusalText(S, { kpi: CHECK_IN_TIME, ...CAUSES[cause]!.problem } as never, words));
+      expect(b.document, `${action} × ${cause}`).toBe(after);
+      if (words !== 'delete') expect(field(S.valoresKpi.valor).value, `${action} × ${cause}`).toBe('4.4');
+      for (const d of desmontar.splice(0)) d();
+    }
+    for (const [cause, reason] of [['unreadable', CAUSES['unreadable']!.problem], ['no-kpi', { reason: 'no-kpi' }]] as const) {
+      const start = await hotel([FILE], kpiWith({ unit: 'mins' }));
+      const b = await mount(start);
+      await press(S.valoresKpi.reetiquetar(3, 'min', 'mins'));
+      await b.change(CAUSES[cause]!.behind(start));
+      await press(S.valoresKpi.reetiquetarSi);
+      expect(said(), `relabel × ${cause}`).toContain(refusalText(S, { kpi: CHECK_IN_TIME, ...reason } as never, 'relabel'));
+      for (const d of desmontar.splice(0)) d();
+    }
+  });
+
+  it('a correction whose process went with its value says so in the form, which draws no place, and fits it', async () => {
+    const start = await hotel();
+    const b = await mount(start, { lugar: PLACE });
+    await ACTIONS.correct(T);
+    await b.change(CAUSES['no-process']!.behind(start));
+    await press(V.guardar);
+    expect(said()).toContain('Not corrected');
+    expect(said()).not.toContain('Choose another place');
+  });
+
+  it('are worded apart for every action in both languages', () => {
+    const problems = [
+      ...(['no-kpi', 'read-only', 'simulated', 'no-source'] as const).map((reason) => ({ kpi: 'k', reason })),
+      { kpi: 'k', reason: 'limit', scope: 'repository', limit: 20000 }, { kpi: 'k', reason: 'limit', scope: 'kpi', limit: 5000 },
+      { kpi: 'k', reason: 'no-process', process: 'p-1' }, { kpi: 'k', reason: 'invalid', field: 'origin' },
+      { kpi: 'k', reason: 'unreadable', file: 'f' }, { kpi: 'k', reason: 'unit-mismatch', unit: undefined, expected: 'h' },
+    ] as const;
     for (const S of [T, ES]) {
-      const texts = [
-        ...(['no-kpi', 'read-only', 'simulated', 'no-source'] as const).map((reason) => refusalText(S, { kpi: 'k', reason })),
-        refusalText(S, { kpi: 'k', reason: 'limit', scope: 'repository', limit: 20000 }),
-        refusalText(S, { kpi: 'k', reason: 'limit', scope: 'kpi', limit: 5000 }),
-        refusalText(S, { kpi: 'k', reason: 'no-process', process: 'p-1' }),
-        refusalText(S, { kpi: 'k', reason: 'invalid', field: 'origin' }),
-      ];
+      const texts = (['add', 'correct', 'delete', 'relabel'] as const).flatMap((action) => problems.map((p) => refusalText(S, p, action)));
       expect(new Set(texts).size).toBe(texts.length);
       for (const t of texts) expect(t).not.toMatch(/E-MEDICION|undefined/);
     }
@@ -531,6 +627,44 @@ describe('typed and not recorded', () => {
     await save();
     expect(rows()[0]).toBe('2026-12-01 4.3 min');
     expect(hayBorradorPendiente()).toBe(false);
+  });
+
+  it('is dropped when another document is opened, though it is a copy with the same id; so is a question', async () => {
+    const start = await hotel();
+    const b = await mount(start);
+    await press(V.agregar);
+    await type(V.valor, '3.3');
+    await press(V.eliminarDe('2026-11-30, 4.6 min'));
+    b.opened++;
+    await b.change(start);
+    expect(dialog().querySelector('.kpi-formulario, .kpi-confirmar')).toBeNull();
+    expect(dialog().textContent).toContain(T.detalleKpi.otroProyecto);
+    expect(hayBorradorPendiente()).toBe(false);
+    await act(async () => confirmarEdicionEnCurso());
+    expect(b.document).toBe(start);
+    // The guard of the writes themselves, whatever is on screen.
+    const seen = { opened: 1, kpi: CHECK_IN_TIME, stored: FILE.measurements };
+    expect(attemptRecord(start, 2, { ...seen, unit: 'min', input: { date: '2026-12-19', value: 3.3 } })).toEqual({ state: 'gone', project: true });
+    expect(attemptDeleteValues(start, 2, { ...seen, key: 'all' })).toEqual({ state: 'gone', project: true });
+    expect(attemptRelabel(start, 2, { ...seen, from: 'min', to: 'h' })).toEqual({ state: 'gone', project: true });
+  });
+
+  it('stays while a row is deleted: the focus goes back to it, and an older warning goes away', async () => {
+    await mount(await hotel());
+    await press(V.agregar);
+    await type(V.valor, '4.3');
+    await esc();
+    expect(said()).toContain(V.sinRegistrarCerrar);
+    const row = V.eliminarDe('2026-10-31, 5.2 min');
+    await press(row);
+    expect(said()).not.toContain(V.sinRegistrarCerrar);
+    await press(T.app.cancelar);
+    expect(document.activeElement).toBe(button(row));
+    await press(row);
+    await press(V.eliminarSi(1));
+    expect(document.activeElement).toBe(field(V.valor));
+    expect(field(V.valor).value).toBe('4.3');
+    expect(said()).toBe(V.eliminados(1, T.catalogo.deshacer));
   });
 
   it('has no draft once cancelled, or when it is back as it was', async () => {

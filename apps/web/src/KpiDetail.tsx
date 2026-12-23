@@ -16,7 +16,7 @@ import { useLocale, useStrings } from './i18n';
 import { corridaSinLeer, fechaLocal, nombresDeElementos, texto } from './KpiBoard';
 import { KpiLine, numero } from './KpiLine';
 import { KpiStatusMark } from './KpiStatusMark';
-import { KpiValueForm, KpiValuesConfirm, type KpiStatement, type NamedPlace } from './KpiValueForm';
+import { KpiValueForm, KpiValuesConfirm, refusalText, type KpiStatement, type NamedPlace } from './KpiValueForm';
 import { otherUnits, type Busy, type DeleteAttempt, type DeleteStatement, type RecordAttempt, type RecordStatement, type RelabelAttempt, type RelabelStatement } from './kpiWrite';
 import { BotonMas, devolverFoco, useAnfitrion, useFocoDentro } from './ProcessCard';
 import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
@@ -34,6 +34,8 @@ export interface KpiDetailProps {
   leer: () => Promise<{ readonly documento: ProjectDocument }>;
   /** A new value when the repository changed: the KPI is read again. */
   revision?: unknown;
+  /** Which opened document this is: a copy of the project has the same id, a reload keeps the number. */
+  apertura: number;
   kpi: string;
   /** The series to show first; `null`: the first there is. */
   lugar?: KpiPlace | null;
@@ -51,7 +53,8 @@ export interface KpiDetailProps {
 /** #970: the form open: a new value from `lugar`, or the correction of one. */
 interface Formulario {
   readonly n: number;
-  readonly lugar: KpiPlace | null;
+  /** `undefined`: a new value whose place is to be chosen. */
+  readonly lugar: KpiPlace | null | undefined;
   readonly corrige?: { readonly entry: Measurement; readonly stored: readonly Measurement[] };
 }
 
@@ -59,7 +62,7 @@ const clave = (p: { readonly process?: string; readonly element?: string } | nul
 /** Only the simulated readings look at the links: a measured KPI is not made to parse every process. */
 const SIN_USOS: UsageIndex = { uses: {}, unresolved: [], poolLinks: [], duplicateProcessIds: [] };
 
-export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCatalogo, onRecord, onDelete, onRelabel, onCerrar }: KpiDetailProps): React.JSX.Element {
+export function KpiDetail({ leer, revision, apertura, kpi, lugar = null, mostrarIds, onCatalogo, onRecord, onDelete, onRelabel, onCerrar }: KpiDetailProps): React.JSX.Element {
   const S = useStrings();
   const D = S.detalleKpi;
   const K = S.tableroKpi;
@@ -71,8 +74,9 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
   const previo = useRef(document.activeElement as HTMLElement | null);
   const restaurar = useAnfitrion();
   const base = useId();
-  /** The project it was opened on: a KPI of another one with the same id is not this one. */
-  const proyecto = useRef<string | null>(null);
+  /** The document it was opened on: the KPI of another one is not this one, nor is that of a copy with the same project id. */
+  const abierto = useRef(apertura).current;
+  const otroProyecto = apertura !== abierto;
   const [leido, setLeido] = useState<Leido | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** The series chosen; `null`: the first there is (the whole indicator, when it has one). */
@@ -85,8 +89,9 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
   /** The way out that was held because it would drop what is typed: asked again, it goes on. */
   const [espera, setEspera] = useState<string | null>(null);
   const borrador = useRef<(() => boolean) | null>(null);
-  /** The control that takes the focus back, by its `data-foco`, once it is on screen again. */
+  /** The control that takes the focus back, by its `data-foco`, once it is on screen again: after the form and after a question. */
   const vuelve = useRef<string | null>(null);
+  const vuelvePregunta = useRef<string | null>(null);
   const [enlazados, setEnlazados] = useState<{ readonly de: ProjectDocument; readonly lugares: readonly KpiPlace[]; readonly elementos: Leido['elementos'] } | null>(null);
 
   useEffect(() => {
@@ -100,7 +105,6 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
       try {
         setError(null);
         const { documento } = await leer();
-        proyecto.current ??= documento.id;
         const today = fechaLocal(new Date());
         const objeto = documento.catalog?.find((o) => o.type === 'kpi' && o.id === kpi);
         const index = objeto?.['source'] === 'simulated' ? (await usageOfReadable(documento, { locale, pause: ceder })).index : SIN_USOS;
@@ -133,16 +137,20 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
   // Data of another revision is never shown: after a reload, an undo or another project it says nothing.
   const actual = leido !== null && leido.revision === revision ? leido : null;
   const documento = actual?.documento;
-  const otroProyecto = documento !== undefined && documento.id !== proyecto.current;
   const objeto: CatalogObject | undefined = otroProyecto ? undefined : documento?.catalog?.find((o) => o.type === 'kpi' && o.id === kpi);
 
   useFocoDentro(dialogo, titulo, [actual, formulario, pregunta]);
   useEffect(() => {
-    if (actual === null || formulario !== null || pregunta !== null || vuelve.current === null) return;
+    if (actual === null || pregunta !== null) return;
+    const foco = vuelvePregunta.current ?? (formulario === null ? vuelve.current : null);
+    vuelvePregunta.current = null;
+    if (foco === null) return;
     // Found by comparing: a date read from a file does not go into a selector.
     const de = (foco: string): HTMLElement | undefined => [...dialogo.current?.querySelectorAll<HTMLElement>('[data-foco]') ?? []].find((b) => b.dataset['foco'] === foco);
-    (de(vuelve.current) ?? de('nuevo') ?? titulo.current)?.focus();
-    vuelve.current = null;
+    if (dialogo.current?.querySelector('.kpi-formulario')?.contains(document.activeElement) === true) return;
+    // A form with something typed stays up under a question, and takes the focus of a row that went.
+    (de(foco) ?? dialogo.current?.querySelector<HTMLElement>('.kpi-formulario input[inputmode]') ?? de('nuevo') ?? titulo.current)?.focus();
+    if (formulario === null) vuelve.current = null;
   }, [actual, formulario, pregunta]);
   // What was typed for the project being left was discarded there: the notice of `projectAction`.
   useEffect(() => { if (otroProyecto) { setFormulario(null); setPregunta(null); setHecho(null); setEspera(null); } }, [otroProyecto]);
@@ -157,12 +165,14 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
     salir(foco, () => {
       setHecho(null); setPregunta(null);
       vuelve.current = foco;
+      vuelvePregunta.current = null;
       setFormulario((antes) => ({ ...f, n: (antes?.n ?? 0) + 1 }));
     });
   }
   function preguntar(p: KpiStatement, foco: string): void {
     setHecho(null);
-    vuelve.current = foco;
+    setEspera(null); // What was held was another action: it is asked again.
+    vuelvePregunta.current = foco;
     setPregunta(p);
   }
 
@@ -195,7 +205,7 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
   const sitio = lugares.get(serie) ?? null;
 
   /** The last document read, of this project: what the form offers while it is read again. */
-  const ultimoLeido = leido !== null && leido.documento.id === proyecto.current ? leido : null;
+  const ultimoLeido = otroProyecto ? null : leido;
   function nombreDe(p: KpiPlace | null, elementos: Leido['elementos'] = ultimoLeido!.elementos): { readonly nombre: string; readonly falta: boolean } {
     if (p === null) return { nombre: K.completo, falta: false };
     const proceso = processesOf(ultimoLeido!.documento).find((x) => x.id === p.process);
@@ -208,12 +218,14 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
     return nombres !== undefined && nombre === undefined ? { nombre: K.elementoAusente(donde), falta: true } : { nombre: donde, falta: false };
   }
 
+  /** #970: whether a new value can be recorded at `p`: in a process that is gone, never. */
+  const admite = (p: KpiPlace | null): boolean => p === null || processesOf(ultimoLeido!.documento).some((x) => x.id === p.process);
   /** #970: why no value can be recorded, or `null`. */
   const archivo = measurementPath(kpi);
   const noAdmite = objeto === undefined ? null
-    : simulado ? V.rechazo.simulated
-      : documento!.problems?.some((p) => p.file === archivo) === true ? V.rechazo.unreadable(archivo)
-        : isEditableCatalogObject(objeto) ? null : V.rechazo['read-only'];
+    : simulado ? refusalText(S, { kpi, reason: 'simulated' }, 'any')
+      : documento!.problems?.some((p) => p.file === archivo) === true ? refusalText(S, { kpi, reason: 'unreadable', file: archivo }, 'any')
+        : isEditableCatalogObject(objeto) ? null : refusalText(S, { kpi, reason: 'read-only' }, 'any');
 
   /** #970: the buttons over the values, the form and the questions; the last two stay up while the KPI is read again. */
   function escritura(): React.JSX.Element | null {
@@ -224,8 +236,8 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
     const ofrecidos = (): NamedPlace[] => {
       const lista = new Map<string, NamedPlace>([[clave(null), { place: null, name: K.completo }]]);
       const poner = (p: KpiPlace | null, elementos?: Leido['elementos']): void => { if (!lista.has(clave(p))) lista.set(clave(p), { place: p, name: nombreDe(p, elementos).nombre }); };
-      poner(formulario!.lugar);
-      for (const p of lugares.values()) poner(p);
+      if (formulario!.lugar !== undefined) poner(formulario!.lugar);
+      for (const p of lugares.values()) if (admite(p)) poner(p);
       if (enlazados !== null && enlazados.de === ultimoLeido!.documento) for (const p of enlazados.lugares) poner(p, enlazados.elementos);
       return [...lista.values()];
     };
@@ -233,19 +245,19 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
       {actual !== null && objeto !== undefined && formulario === null && pregunta === null && <>
         {noAdmite === null ? null : <p className="catalogo-nota">{noAdmite}</p>}
         <div className="acciones">
-          {noAdmite === null && <button type="button" className="boton" data-foco="nuevo" onClick={() => abrirFormulario({ lugar: sitio }, 'nuevo')}>{V.agregar}</button>}
+          {noAdmite === null && <button type="button" className="boton" data-foco="nuevo" onClick={() => abrirFormulario({ lugar: admite(sitio) ? sitio : undefined }, 'nuevo')}>{V.agregar}</button>}
           {otherUnits(documento!, kpi).map(({ unit, stored }, i) => (
-            <button key={unit ?? ''} type="button" className="boton" data-foco={`unidad ${i}`} onClick={() => preguntar({ kind: 'relabel', seen: { project: documento!.id, kpi, from: unit, to: unidad?.trim() ?? null, stored } }, `unidad ${i}`)}>{V.reetiquetar(stored.length, unit, unidad?.trim() ?? null)}</button>
+            <button key={unit ?? ''} type="button" className="boton" data-foco={`unidad ${i}`} onClick={() => preguntar({ kind: 'relabel', seen: { opened: abierto, kpi, from: unit, to: unidad?.trim() ?? null, stored } }, `unidad ${i}`)}>{V.reetiquetar(stored.length, unit, unidad?.trim() ?? null)}</button>
           ))}
-          {mediciones.length > 0 && <button type="button" className="boton" data-foco="todos" onClick={() => preguntar({ kind: 'delete', seen: { project: documento!.id, kpi, key: 'all', stored: mediciones }, place: '' }, 'todos')}>{V.eliminarTodos(mediciones.length)}</button>}
+          {mediciones.length > 0 && <button type="button" className="boton" data-foco="todos" onClick={() => preguntar({ kind: 'delete', seen: { opened: abierto, kpi, key: 'all', stored: mediciones }, place: '' }, 'todos')}>{V.eliminarTodos(mediciones.length)}</button>}
         </div>
       </>}
       {hecho !== null && <p className="catalogo-nota" role="status">{hecho}</p>}
-      {pregunta !== null && <KpiValuesConfirm key={JSON.stringify([pregunta.kind, vuelve.current])} statement={pregunta} onDelete={onDelete} onRelabel={onRelabel}
+      {pregunta !== null && <KpiValuesConfirm key={JSON.stringify([pregunta.kind, vuelvePregunta.current])} statement={pregunta} onDelete={onDelete} onRelabel={onRelabel}
         onDone={(dicho) => { setPregunta(null); setHecho(dicho); }} onCancel={() => setPregunta(null)} />}
       {formulario !== null && ultimoLeido !== null && <KpiValueForm
         key={formulario.n}
-        project={proyecto.current!}
+        opened={abierto}
         kpi={kpi}
         unit={kpiLeido === undefined ? undefined : readableField(kpiLeido, 'unit') as string | undefined}
         source={fuente === 'manual' || fuente === 'observed' ? fuente : undefined}
@@ -278,7 +290,7 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
     const foco = `${serie} ${m.date}`;
     return <>
       {noAdmite === null && <button type="button" className="boton" data-foco={`corregir ${foco}`} aria-label={V.corregirDe(dicho)} onClick={() => abrirFormulario({ lugar: sitio, corrige: { entry: m, stored } }, `corregir ${foco}`)}>{V.corregirFila}</button>}
-      {' '}<button type="button" className="boton" data-foco={`eliminar ${foco}`} aria-label={V.eliminarDe(dicho)} onClick={() => preguntar({ kind: 'delete', seen: { project: documento!.id, kpi, key: { place: sitio, date: m.date }, stored }, place: nombreDe(sitio).nombre }, `eliminar ${foco}`)}>{V.eliminarFila}</button>
+      {' '}<button type="button" className="boton" data-foco={`eliminar ${foco}`} aria-label={V.eliminarDe(dicho)} onClick={() => preguntar({ kind: 'delete', seen: { opened: abierto, kpi, key: { place: sitio, date: m.date }, stored }, place: nombreDe(sitio).nombre }, `eliminar ${foco}`)}>{V.eliminarFila}</button>
     </>;
   }
 
@@ -315,7 +327,10 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
         <select value={serie} onChange={(e) => {
           setElegida(e.target.value); setLimite(FILAS_POR_TANDA);
           // A form nobody has typed in follows the series; one with something typed keeps its place, which it shows.
-          if (formulario !== null && formulario.corrige === undefined && borrador.current?.() !== true) setFormulario({ n: formulario.n + 1, lugar: lugares.get(e.target.value) ?? null });
+          if (formulario !== null && formulario.corrige === undefined && borrador.current?.() !== true) {
+            const nuevo = lugares.get(e.target.value) ?? null;
+            setFormulario({ n: formulario.n + 1, lugar: admite(nuevo) ? nuevo : undefined });
+          }
         }}>
           {[...lugares].map(([id, p]) => <option key={id} value={id}>{nombreDe(p).nombre}</option>)}
         </select>

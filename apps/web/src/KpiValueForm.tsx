@@ -13,17 +13,23 @@ import { texto } from './KpiBoard';
 import type { Busy, DeleteAttempt, DeleteStatement, RecordAttempt, RecordStatement, RelabelAttempt, RelabelStatement } from './kpiWrite';
 import type { Strings } from './strings.types';
 
-/** Why a write was refused, in words. */
-export function refusalText(S: Strings, problem: MeasurementProblem): string {
-  const R = S.valoresKpi.rechazo;
+/** What was refused; `any`: nothing tried yet, no value can be recorded. */
+export type RefusedAction = keyof Strings['valoresKpi']['rechazo']['inicio'];
+
+/** Why a write was refused, in words that fit what was being done. */
+export function refusalText(S: Strings, problem: MeasurementProblem, action: RefusedAction): string {
+  return `${S.valoresKpi.rechazo.inicio[action]}: ${reasonText(S.valoresKpi.rechazo.motivo, problem, action)}`;
+}
+
+function reasonText(R: Strings['valoresKpi']['rechazo']['motivo'], problem: MeasurementProblem, action: RefusedAction): string {
   switch (problem.reason) {
     case 'unreadable': return R.unreadable(problem.file);
-    case 'invalid': return R.invalid;
-    case 'no-process': return R['no-process'](problem.process);
-    case 'unit-mismatch': return R['unit-mismatch'](problem.unit ?? null, problem.expected ?? null);
+    case 'invalid': return R.invalid(action);
+    case 'no-process': return R['no-process'](problem.process, action);
+    case 'unit-mismatch': return R['unit-mismatch'](problem.unit ?? null, problem.expected ?? null, action);
     case 'limit': return problem.scope === 'kpi' ? R.limitKpi(problem.limit) : R.limitRepository(problem.limit);
     case 'no-kpi': case 'read-only': case 'simulated': case 'no-source': return R[problem.reason];
-    default: return R.invalid;
+    default: return R.invalid(action);
   }
 }
 
@@ -39,13 +45,14 @@ export interface NamedPlace { readonly place: KpiPlace | null; readonly name: st
 export interface Named { readonly id: string; readonly name: string }
 
 export interface KpiValueFormProps {
-  project: string;
+  /** Which opened document the form is of (`kpiWrite.ts`). */
+  opened: number;
   kpi: string;
   /** The unit and the source of the KPI as it is now. */
   unit: string | undefined;
   source: 'manual' | 'observed' | undefined;
-  /** The place of the value: where a new one starts, or the one of the value being corrected. */
-  place: KpiPlace | null;
+  /** The place of the value: where a new one starts (`undefined`: to be chosen), or the one of the value being corrected. */
+  place: KpiPlace | null | undefined;
   /** The value being corrected, and everything stored for its date; a new value without it. */
   correcting?: { readonly entry: Measurement; readonly stored: readonly Measurement[] } | undefined;
   /** The places offered by name: the whole indicator, those with values and those that link the KPI. */
@@ -75,19 +82,19 @@ function labels(list: readonly Named[]): (item: Named) => string {
   return ({ id, name }) => (name === '' ? id : times.get(name)! > 1 ? `${name} (${id})` : name);
 }
 
-export function KpiValueForm({ project, kpi, unit: kpiUnit, source: kpiSource, place, correcting, places, processes, elementsOf, today, draft, onEdit, onRecord, onDone, onCancel }: KpiValueFormProps): React.JSX.Element {
+export function KpiValueForm({ opened, kpi, unit: kpiUnit, source: kpiSource, place, correcting, places, processes, elementsOf, today, draft, onEdit, onRecord, onDone, onCancel }: KpiValueFormProps): React.JSX.Element {
   const S = useStrings();
   const V = S.valoresKpi;
   const base = useId();
   const entry = correcting?.entry;
   const start = useRef({
-    date: entry?.date ?? today, value: entry === undefined ? '' : String(entry.value), place: placeId(place),
+    date: entry?.date ?? today, value: entry === undefined ? '' : String(entry.value), place: place === undefined ? OTHER : placeId(place),
     source: entry?.source ?? kpiSource ?? '', origin: entry?.origin ?? '',
   }).current;
   const [date, setDate] = useState(start.date);
   const [value, setValue] = useState(start.value);
   /** The place chosen by name; `null`: the process and element chosen under it. */
-  const [chosen, setChosen] = useState<NamedPlace | null>(() => places.find((p) => placeId(p.place) === start.place) ?? { place, name: place === null ? '' : place.element ?? place.process });
+  const [chosen, setChosen] = useState<NamedPlace | null>(() => (place === undefined ? null : places.find((p) => placeId(p.place) === start.place) ?? { place, name: place === null ? '' : place.element ?? place.process }));
   const where = chosen === null ? OTHER : placeId(chosen.place);
   const [process, setProcess] = useState('');
   const [element, setElement] = useState('');
@@ -127,6 +134,8 @@ export function KpiValueForm({ project, kpi, unit: kpiUnit, source: kpiSource, p
 
   function refuse(field: NonNullable<typeof error>['field'], text: string): void {
     flushSync(() => { setAsked(null); setError({ field, text }); });
+    // A field that is not on screen (a correction draws no place) cannot say it: the form does.
+    if (document.getElementById(`${base}-error`) === null) flushSync(() => setError({ field: 'form', text }));
     form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }
 
@@ -142,7 +151,7 @@ export function KpiValueForm({ project, kpi, unit: kpiUnit, source: kpiSource, p
         const { problem } = attempt;
         // Said once: the number is now read in the KPI's unit, which the form shows from here on.
         if (problem.reason === 'unit-mismatch') setUnit(problem.expected);
-        refuse(problem.reason === 'no-source' ? 'source' : problem.reason === 'no-process' ? 'place' : problem.reason === 'unit-mismatch' ? 'value' : 'form', refusalText(S, problem));
+        refuse(problem.reason === 'no-source' ? 'source' : problem.reason === 'no-process' ? 'place' : problem.reason === 'unit-mismatch' ? 'value' : 'form', refusalText(S, problem, entry === undefined ? 'add' : 'correct'));
       }
     }
   }
@@ -156,7 +165,7 @@ export function KpiValueForm({ project, kpi, unit: kpiUnit, source: kpiSource, p
     if (where === OTHER && process === '') { refuse('place', V.lugarSinElegir); return; }
     const at = chosen === null ? { process, ...(element === '' ? {} : { element }) } : chosen.place;
     send({
-      project, kpi, unit, stored: correcting?.stored ?? [],
+      opened, kpi, unit, stored: correcting?.stored ?? [],
       input: {
         ...at, date, value: number.value,
         ...(source === 'manual' || source === 'observed' ? { source } : {}),
@@ -200,6 +209,7 @@ export function KpiValueForm({ project, kpi, unit: kpiUnit, source: kpiSource, p
         <span>{unit === undefined ? V.valor : <>{V.valor} ({texto(unit)})</>}</span>
         <input ref={valueField} type="text" inputMode="decimal" autoComplete="off" value={value} {...invalid('value')} onChange={(e) => edit(() => setValue(e.target.value))} />
         {why('value')}
+        {entry !== undefined && (entry.unit?.trim() ?? '') !== (unit?.trim() ?? '') && <small className="catalogo-aviso">{V.cambiaUnidad(entry.unit ?? null, unit ?? null)}</small>}
       </label>
       {entry === undefined && <>
         <label className="campo">
@@ -294,7 +304,7 @@ export function KpiValuesConfirm({ statement, onDelete, onRelabel, onDone, onCan
       setSays({ ...says, seen: attempt.says } as KpiStatement);
       setNotice({ texto: V.cambiado, fin: false });
     } else if (attempt.state === 'busy') setNotice({ texto: V.ocupado, fin: false });
-    else setNotice({ texto: attempt.state === 'refused' ? refusalText(S, attempt.problem) : attempt.project ? S.detalleKpi.otroProyecto : V.nadaCambio, fin: true });
+    else setNotice({ texto: attempt.state === 'refused' ? refusalText(S, attempt.problem, says.kind) : attempt.project ? S.detalleKpi.otroProyecto : V.nadaCambio, fin: true });
   }
 
   return (
