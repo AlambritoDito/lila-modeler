@@ -104,6 +104,27 @@ describe('the list (§§ 7.1, 7.4)', () => {
     }
   });
 
+  test('with two filters that pass through different findings, via is the first in findingRefs', async () => {
+    const finding = (id: string, about: QualityRecord['about']): QualityRecord => ({ ...recordOf(FINDING), id, about });
+    const byProcess = finding('by-process', [{ process: BILLING }]);
+    const byControl = finding('by-control', [{ object: { type: 'control', id: RECONCILIATION } }]);
+    for (const refs of [['by-process', 'by-control'], ['by-control', 'by-process']]) {
+      const document = withRecords(byProcess, byControl, { ...recordOf(ACTION_DONE), findingRefs: refs });
+      const { records } = await list({ process: BILLING, object: `control/${RECONCILIATION}` }, document);
+      expect(records.find((r) => r.id === DONE)!.via).toBe(refs[0]);
+    }
+  });
+
+  test('offset, limit and linked are whole numbers, zero or more', async () => {
+    expect(ids((await list({ offset: 5, limit: 1 })).records)).toEqual([DONE]);
+    expect((await list({ limit: 0 })).records).toEqual([]);
+    for (const value of [-1, 1.5, Number.NaN, Infinity]) {
+      expect(await reasonOf(list({ offset: value }))).toBe('invalid');
+      expect(await reasonOf(list({ limit: value }))).toBe('invalid');
+      expect(await reasonOf(show(F, { linked: value }))).toBe('invalid');
+    }
+  });
+
   test('the members of a row, in order', async () => {
     const { records } = await list({ finding: F });
     expect(JSON.stringify(records[0])).toBe(JSON.stringify({
@@ -126,6 +147,11 @@ describe('the list (§§ 7.1, 7.4)', () => {
 
   test('refusals', async () => {
     expect(await reasonOf(list({ audit: 'quality-audit-missing' }))).toBe('no-record');
+    // `no-record` before any `invalid` (§ 9.2).
+    for (const filters of [{ element: 'x' }, { version: 'x' }, { object: 'x' }, { type: 'nope' as never }, { offset: -1 }]) {
+      expect(await reasonOf(list({ audit: 'zz', ...filters }))).toBe('no-record');
+      expect(await reasonOf(list({ finding: 'zz', ...filters }))).toBe('no-record');
+    }
     expect(await reasonOf(list({ finding: A }))).toBe('no-record');
     expect(await reasonOf(list({ element: 'Task_Verify' }))).toBe('invalid');
     expect(await reasonOf(list({ version: SAVED_VERSION }))).toBe('invalid');
@@ -215,6 +241,18 @@ describe('what a reference resolves to (§§ 5.1, 5.3)', () => {
     expect(record.about).toEqual([{ object: { id: system.object.id, name: null, resolved: false, type: 'system' } }]);
   });
 
+  test('every element of the model is found, and one without a name has none', async () => {
+    const extra =
+      '<bpmn:ioSpecification id="Io_1"><bpmn:dataInput id="DataInput_1" name="Booking" /><bpmn:inputSet id="InputSet_1" /><bpmn:outputSet id="OutputSet_1" /></bpmn:ioSpecification>' +
+      '<bpmn:startEvent id="Start_Timer"><bpmn:timerEventDefinition id="Timer_1" /></bpmn:startEvent>';
+    const processes = processesOf(HOTEL).map((p) =>
+      p.id === CHECK_IN ? { ...p, model: { ...p.model, xml: p.model.xml.replace(/(<bpmn:process\b[^>]*>)/, `$1${extra}`) } } : p,
+    );
+    const elements = ['DataInput_1', 'Timer_1', 'InputSet_1'].map((element) => ({ process: CHECK_IN, element }));
+    const found = await about(elements, withProcesses(HOTEL, processes));
+    expect(found.map((t) => [t.element!.resolved, t.element!.name])).toEqual([[true, 'Booking'], [true, null], [true, null]]);
+  });
+
   test('a long name is cut to 200 characters', async () => {
     const catalog = HOTEL.catalog!.map((o): CatalogObject => (o.id === SHIFT_SUPERVISOR ? { ...o, name: '𝒳'.repeat(201) } : o));
     const { record } = await show(F, {}, { ...HOTEL, catalog });
@@ -232,6 +270,30 @@ describe('what a reference resolves to (§§ 5.1, 5.3)', () => {
     expect((await show(A, { persons: true }, document)).record.owner!.id).toBe('quinn');
     expect((await show(A, { locale: 'es' }, document)).record.owner!.id).not.toBe('quinn');
     expect((await show(A)).record.owner!.id).toBe(AUDITOR);
+  });
+
+  test("a person's id is left out of an object that never resolves and of an element that is not found or not read", async () => {
+    const LEFT_OUT = 'a person (name left out)';
+    const persons: CatalogObject[] = ['quinn', SHIFT_SUPERVISOR].map((id) => ({ type: 'person', id, name: 'Quinn', revision: 1 }));
+    const entries: QualityRecord['about'] = [
+      { object: { type: 'person', id: 'quinn' } },
+      { object: { type: 'person', id: 'nobody' } },
+      { object: { type: 'role', id: SHIFT_SUPERVISOR } },
+      { object: { type: 'system', id: 'person-gone' } },
+      { process: CHECK_IN, element: 'quinn' },
+      { process: CHECK_IN, version: 'version-gone', element: 'person-gone' },
+    ];
+    const finding: QualityRecord = { ...recordOf(FINDING), about: [...entries, { process: CHECK_IN, version: SAVED_VERSION, element: 'quinn' }] };
+    const document = { ...withRecords(finding), catalog: [...HOTEL.catalog!, ...persons] };
+    for (const models of [await recordModels(document, frozenModel), await recordModels(document)]) {
+      const { record } = qualityShow(document, models, F, { today: TODAY });
+      const { through } = qualityShow(document, models, P2W8, { today: TODAY }).record;
+      for (const listed of [record.about!, through!]) {
+        expect(JSON.stringify(listed)).not.toMatch(/quinn|nobody|person-gone/);
+        expect(listed.map((t) => ('object' in t ? t.object.id : t.element!.id))).toEqual(Array(7).fill(LEFT_OUT));
+      }
+      expect(JSON.stringify(qualityShow(document, models, F, { today: TODAY, persons: true }).record.about)).toContain('quinn');
+    }
   });
 });
 
@@ -264,6 +326,18 @@ describe('off, unreadable files and bounds (§ 7.5)', () => {
     expect(entry!.file).toBe(file);
     expect(entry!.message).toContain('…');
     expect(entry!.message).not.toMatch(/person|quinn/);
+  });
+
+  test('a message has no quoted formatVersion without persons, and is at most 200 characters', async () => {
+    const of = (value: unknown): string => `${JSON.stringify({ ...recordOf(AUDIT_PLANNED), formatVersion: value })}\n`;
+    const read = (value: unknown) => decodeLila(hotelArchive({ ...QUALITY_FILES, [entryOf('quality-audit', AUDIT_PLANNED)]: of(value) }));
+    const message = async (value: unknown, persons = false) => (await list({ persons }, read(value))).unreadable[0]!.message;
+    expect(await message('Quinn Perez')).toBe('"formatVersion" … is not understood by this version. Not loaded; kept as is.');
+    expect(await message({ by: 'Quinn Perez' })).not.toContain('Quinn');
+    expect(await message(2)).toContain('"formatVersion" 2 ');
+    expect(await message('Quinn Perez', true)).toContain('Quinn Perez');
+    const long = await message('x'.repeat(1_000_000), true);
+    expect([long.length, long.endsWith('…')]).toEqual([200, true]);
   });
 
   const number = (i: number): string => String(i).padStart(4, '0');

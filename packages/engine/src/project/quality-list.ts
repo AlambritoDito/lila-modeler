@@ -5,7 +5,8 @@
  * elements of the models (`recordModels`). The lint of § 9.1 (`catalog-lint.ts`) resolves with the
  * same lookups. Every lookup is a `Map` or a `Set`: ids such as `constructor` are ordinary ones.
  */
-import { annotatableElements, type AnnotatableElement } from '../bpmn/annotate.js';
+import type { ModdleElement } from '../bpmn/moddle.js';
+import { readLossless } from '../bpmn/preserve.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { isDate } from './catalog-values.js';
 import type { CatalogObject } from './catalog.js';
@@ -26,7 +27,8 @@ import { RecordError } from './quality-ops.js';
 import { processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
 
-type Elements = Readonly<Record<string, AnnotatableElement>>;
+/** Every id of a model, with the `name` of its element (`''` when it has none). */
+type Elements = ReadonlyMap<string, string>;
 
 /** The elements of the models `about` may name (RM-10 § 12). `null` or absent: that model was not read. */
 export interface RecordModels {
@@ -151,8 +153,8 @@ export interface QualityShow {
 
 /** The rows of one answer hold at most this many references, unless the caller says (§ 7.5). */
 const MAX_REFERENCES = 50_000;
-/** The `name` of a reference (§ 7.5). */
-const MAX_NAME = 200;
+/** The `name` of a reference, and the `message` of an unreadable file (§ 7.5). */
+const MAX_TEXT = 200;
 /** The unreadable files of one answer (§ 7.5). */
 const MAX_UNREADABLE = 100;
 
@@ -182,6 +184,30 @@ export function isOverdue(record: QualityRecord, today: string): boolean {
 }
 
 /**
+ * The ids of every element of the model, those that `annotatableElements` does not walk included (data
+ * inputs, event definitions…). The diagram (shapes and edges) is not the model.
+ */
+async function elementNames(xml: string): Promise<Elements> {
+  const { root } = await readLossless(xml, { readOnly: true });
+  const names = new Map<string, string>();
+  const open: ModdleElement[] = [root];
+  while (open.length > 0) {
+    const element = open.pop()!;
+    if (typeof element.id === 'string' && !names.has(element.id)) names.set(element.id, typeof element.name === 'string' ? element.name : '');
+    // A generic element (a foreign one) has no descriptor of its properties.
+    const { properties = [] } = (element.$descriptor ?? {}) as { properties?: readonly { name: string; isReference?: boolean; isVirtual?: boolean }[] };
+    for (const property of properties) {
+      // A reference points at an element that another property contains.
+      if (property.isReference || property.isVirtual || property.name === 'diagrams') continue;
+      for (const child of [(element as unknown as Record<string, unknown>)[property.name]].flat()) {
+        if (typeof child === 'object' && child !== null && '$type' in child) open.push(child as ModdleElement);
+      }
+    }
+  }
+  return names;
+}
+
+/**
  * The elements of the models that the records of `document` name. `versionModel` gives the `model.bpmn`
  * of a version, or `null` when its content cannot be read; without it no version is read. Each model is
  * parsed once, and one that cannot be is `null`. Nothing is read while the records are off.
@@ -195,7 +221,7 @@ export async function recordModels(
   if (!qualityEnabled(document)) return { drafts, versions };
   const xml = new Map(processesOf(document).flatMap((p) => (p.id === undefined ? [] : [[p.id, p.model.xml] as const])));
   const cards = new Map((document.versions ?? []).map((card) => [card.id, card.process]));
-  const read = (model: string): Promise<Elements | null> => annotatableElements(model).catch(() => null);
+  const read = (model: string): Promise<Elements | null> => elementNames(model).catch(() => null);
   for (const record of document.qualityRecords ?? []) {
     for (const target of aboutOf(record)) {
       const { process, version, element } = target as { process?: string; version?: string; element?: string };
@@ -228,11 +254,11 @@ export function recordLookups(document: ProjectDocument, models: RecordModels) {
     const card = cards.get(id);
     return card?.process === process ? card : undefined;
   };
-  /** The element in a model that was read: `undefined` when it is not there, `null` when nothing was read. */
-  const element = (process: string, versionId: string | undefined, id: string): AnnotatableElement | null | undefined => {
+  /** The name of the element in a model that was read: `undefined` when it is not there, `null` when nothing was read. */
+  const element = (process: string, versionId: string | undefined, id: string): string | null | undefined => {
     const elements = versionId === undefined ? models.drafts.get(process) : models.versions.get(versionId);
     if (elements === undefined || elements === null) return null;
-    return Object.hasOwn(elements, id) ? elements[id] : undefined;
+    return elements.get(id);
   };
   /** The first part of an entry of `about` that does not resolve, as § 9.1 writes it, or `null`. */
   const missingTarget = (target: RecordTarget): string | null => {
@@ -261,10 +287,21 @@ export function recordLookups(document: ProjectDocument, models: RecordModels) {
   };
 }
 
-function cut(name: string): string {
-  if (name.length <= MAX_NAME) return name;
-  const points = [...name];
-  return points.length <= MAX_NAME ? name : `${points.slice(0, MAX_NAME - 1).join('')}…`;
+function cut(text: string): string {
+  if (text.length <= MAX_TEXT) return text;
+  const points = [...text];
+  return points.length <= MAX_TEXT ? text : `${points.slice(0, MAX_TEXT - 1).join('')}…`;
+}
+
+/**
+ * The reader's `message` without the value of an unknown `formatVersion`, which may be any text of the
+ * file and is quoted as a parser quotes (§ 7.5). A number stays: it says which version wrote the file.
+ */
+function withoutVersionQuote(message: string): string {
+  const start = '"formatVersion" ';
+  const end = message.lastIndexOf(' is not understood by this version.');
+  if (!message.startsWith(start) || end < 0 || /^[-+.0-9e]+$/.test(message.slice(start.length, end))) return message;
+  return `${start}…${message.slice(end)}`;
 }
 
 /** The rows of one answer: they share the references that are left (§ 7.5). */
@@ -274,11 +311,10 @@ function answer(document: ProjectDocument, models: RecordModels, options: Qualit
   const label = agentToolMessages(options.locale ?? 'en').insightPersonHidden();
   let left = options.references ?? MAX_REFERENCES;
 
+  const printed = (type: string, id: string): string => (hidden?.(type, id) === true ? label : id);
   /** A reference to what has a `name`, or does not resolve: then a person's id in it is left out (§ 11). */
   const reference = (type: string, id: string, name: string | undefined): QualityReference =>
-    name === undefined
-      ? { id: hidden?.(type, id) === true ? label : id, name: null, resolved: false }
-      : { id, name: cut(name), resolved: true };
+    name === undefined ? { id: printed(type, id), name: null, resolved: false } : { id, name: cut(name), resolved: true };
   const recordReference = (type: RecordType, id: string): QualityReference => reference(type, id, lookups.record(type, id)?.name);
   const objectReference = (type: string, id: string): QualityReference => reference(type, id, lookups.object(type, id)?.name);
 
@@ -290,7 +326,13 @@ function answer(document: ProjectDocument, models: RecordModels, options: Qualit
       object?: { type: string; id: string };
     };
     if (object !== undefined) {
-      return { object: { ...reference(object.type, object.id, lookups.concerned(object.type, object.id)?.name), type: object.type } };
+      const name = lookups.concerned(object.type, object.id)?.name;
+      // As a map target (`targetPrinter`): a person's is left out, and else no object has the type '', so the id decides.
+      const shown =
+        name === undefined && object.type === 'person' && hidden !== undefined
+          ? { id: label, name: null, resolved: false }
+          : reference('', object.id, name);
+      return { object: { ...shown, type: object.type } };
     }
     const found = lookups.processes.get(process!);
     const card = version === undefined ? undefined : lookups.version(process!, version);
@@ -298,7 +340,9 @@ function answer(document: ProjectDocument, models: RecordModels, options: Qualit
       // Without its process, or its version, there is no model to look in.
       const here = version === undefined ? found !== undefined : card !== undefined;
       const at = here ? lookups.element(process!, version, id) : undefined;
-      return at === undefined || at === null ? { id, name: null, resolved: at === null ? null : false } : { id, name: cut(at.name), resolved: true };
+      // Not found or not read, it may be a person's id.
+      if (at === undefined || at === null) return { id: printed('', id), name: null, resolved: at === null ? null : false };
+      return { id, name: at === '' ? null : cut(at), resolved: true };
     };
     return {
       process: { ...reference('process', process!, found?.name), ...(found === undefined ? {} : { slug: found.slug }) },
@@ -385,12 +429,13 @@ function filtered(
   options: QualityListOptions,
 ): { record: QualityRecord; via?: string }[] {
   const { type, kind, state, overdue, process, element, version, object, audit, finding, today } = options;
-  if (type !== undefined && !TYPE_ORDER.includes(type)) refuseInvalid('type');
-  if (process === undefined && element !== undefined) refuseInvalid('element');
-  if (process === undefined && version !== undefined) refuseInvalid('version');
+  // `no-record` goes before `invalid` (§ 9.2).
   for (const [wanted, id] of [['quality-audit', audit], ['quality-finding', finding]] as const) {
     if (id !== undefined && lookups.record(wanted, id) === undefined) throw new RecordError({ reason: 'no-record', id });
   }
+  if (type !== undefined && !TYPE_ORDER.includes(type)) refuseInvalid('type');
+  if (process === undefined && element !== undefined) refuseInvalid('element');
+  if (process === undefined && version !== undefined) refuseInvalid('version');
 
   /** The filters of what a record concerns (§ 5.2), each with what it found in the findings it looked at. */
   const concerns: { passes: (targets: readonly RecordTarget[]) => boolean; findings: Map<string, boolean> }[] = [];
@@ -456,6 +501,11 @@ function unreadableFiles(document: ProjectDocument): { file: string; message: st
   return [...byFile].sort(([a], [b]) => (a < b ? -1 : 1)).map(([file, message]) => ({ file, message }));
 }
 
+/** A number of rows: a whole one, zero or more. */
+function checkRows(field: string, rows: number | undefined): void {
+  if (rows !== undefined && (!Number.isInteger(rows) || rows < 0)) refuseInvalid(field);
+}
+
 function checkToday(today: string): void {
   if (!isDate(today)) throw new RangeError(`"today" must be a date (YYYY-MM-DD), not ${JSON.stringify(today)}.`);
 }
@@ -484,6 +534,8 @@ export function qualityList(document: ProjectDocument, models: RecordModels, opt
   const { lookups, row } = answer(document, models, options);
   const passed = new Map(filtered(records, lookups, options).map((p) => [p.record, p.via]));
   const ordered = inListOrder([...passed.keys()]);
+  checkRows('offset', options.offset);
+  checkRows('limit', options.limit);
   const offset = options.offset ?? 0;
   const page = ordered.slice(offset, options.limit === undefined ? undefined : offset + options.limit);
   const scrub = scrubber(document, options.persons, options.locale);
@@ -493,7 +545,10 @@ export function qualityList(document: ProjectDocument, models: RecordModels, opt
     counts,
     total: ordered.length,
     records: page.map((record) => row(record, passed.get(record))),
-    unreadable: excluded.slice(0, MAX_UNREADABLE).map(({ file, message }) => ({ file, message: scrub(message) })),
+    unreadable: excluded.slice(0, MAX_UNREADABLE).map(({ file, message }) => ({
+      file,
+      message: cut(scrub(options.persons === true ? message : withoutVersionQuote(message))),
+    })),
     ...notListed(excluded.length - MAX_UNREADABLE),
   };
 }
@@ -523,6 +578,7 @@ function named(document: ProjectDocument, ref: string): QualityRecord {
 export function qualityShow(document: ProjectDocument, models: RecordModels, ref: string, options: QualityShowOptions): QualityShow {
   checkToday(options.today);
   const record = named(document, ref);
+  checkRows('linked', options.linked);
   const { lookups, row, target, listed } = answer(document, models, options);
   const own = row(record);
   const first = new Map<string, { entry: RecordTarget; finding: string }>();
