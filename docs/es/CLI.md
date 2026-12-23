@@ -531,6 +531,43 @@ npx lila --lang es process delete examples/pedido.lila pedido --dry-run
 ```
 Código de salida: `1`.
 
+## `process version` (#1231)
+
+Las versiones guardadas de un proceso ([`docs/es/VERSIONS.md`](VERSIONS.md)): una copia congelada de su
+modelo y sus escenarios, dentro del `.lila`. Toman un `.lila`, no una carpeta.
+
+```sh
+lila process version list <proyecto.lila> [--process slug] [--today YYYY-MM-DD] [--check] [--json]
+lila process version show <proyecto.lila> <id> [--today YYYY-MM-DD] [--json]
+lila process version create <proyecto.lila> --name nombre [--process slug] [--note texto] [--dry-run] [--json]
+lila process version set <proyecto.lila> <id> [--name nombre] [--note texto] [--state draft|in-review|released|archived]
+    [--released-on date] [--valid-until date|--clear-valid-until] [--archive-previous] [--today date] [--dry-run] [--json]
+lila process version delete <proyecto.lila> <id> [--dry-run] [--json]
+lila process version recover <proyecto.lila> <id> --as draft|process [--save-draft-as nombre|--discard-draft] [--dry-run] [--json]
+```
+
+- `list` imprime las fichas, la más nueva primero, con `expired`, `bytes` y el día usado (`--today`, por
+  omisión la fecha local); la integridad es `unchecked` salvo con `--check`, que lee todos los archivos
+  congelados. La versión de un proceso eliminado se lista con el nombre con que se guardó. Una ficha que no
+  se puede leer va en `problems`.
+- `create` guarda el borrador actual como versión `draft`. Se rechaza si nada cambió. `--dry-run` da el
+  tamaño y ningún id. La primera versión de un proyecto versión 1 o 2 lo convierte en versión 3.
+- `set` cambia nombre, nota (`--note ""` la quita), estado y fechas. El estado es una etiqueta que
+  cualquiera con el archivo puede cambiar; no prueba una aprobación (la respuesta lo dice en `notice`). Una
+  sola versión liberada por proceso: `--archive-previous` archiva la otra en la misma escritura.
+- `delete` no se puede deshacer. Una versión liberada se rechaza: archívala antes.
+- `recover --as draft` sobrescribe el borrador de trabajo del proceso: si ninguna versión lo tiene, indica
+  `--save-draft-as nombre` o `--discard-draft`. `--as process` crea un proceso nuevo. `leftOut` nombra los
+  escenarios que no se pudieron leer; `draftLeftOut`, los que le faltan al borrador guardado.
+- Un modelo que no estaba en UTF-8 se congela con caracteres de reemplazo, no con sus bytes originales; la
+  respuesta lo avisa.
+- Los rechazos son `E-VERSION`, salida `1`, y no escriben nada. Un nombre que empieza con `-` se escribe
+  `--name=-x`.
+
+```sh
+npx lila process version create examples/pedido.lila --name "Antes de la auditoría" --dry-run
+```
+
 ## `catalog` (#673)
 
 Los roles, unidades, sistemas y documentos del catálogo de un repositorio, desde la terminal — las

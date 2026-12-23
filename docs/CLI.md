@@ -520,6 +520,40 @@ npx lila process delete examples/pedido.lila pedido --dry-run
 ```
 Exit code: `1`.
 
+## `process version` (#1231)
+
+Saved versions of a process ([`docs/VERSIONS.md`](VERSIONS.md)): a frozen copy of its model and
+scenarios, inside the `.lila`. They take a `.lila`, not a folder.
+
+```sh
+lila process version list <project.lila> [--process slug] [--today YYYY-MM-DD] [--check] [--json]
+lila process version show <project.lila> <id> [--today YYYY-MM-DD] [--json]
+lila process version create <project.lila> --name name [--process slug] [--note text] [--dry-run] [--json]
+lila process version set <project.lila> <id> [--name name] [--note text] [--state draft|in-review|released|archived]
+    [--released-on date] [--valid-until date|--clear-valid-until] [--archive-previous] [--today date] [--dry-run] [--json]
+lila process version delete <project.lila> <id> [--dry-run] [--json]
+lila process version recover <project.lila> <id> --as draft|process [--save-draft-as name|--discard-draft] [--dry-run] [--json]
+```
+
+- `list` prints the cards, newest first, with `expired`, `bytes` and the day used (`--today`, default the
+  local date); the integrity is `unchecked` unless `--check`, which reads every frozen file. A version of
+  a deleted process is listed under the name it was saved with. A card that cannot be read is in `problems`.
+- `create` saves the current draft as a `draft` version. It is refused when nothing changed. `--dry-run`
+  gives the size and no id. The first version of a version 1 or 2 project makes it version 3.
+- `set` changes name, note (`--note ""` removes it), state and dates. A state is a label that anyone with
+  the file can change; it does not prove an approval (the answer says so in `notice`). One released version
+  per process: `--archive-previous` archives the other in the same write.
+- `delete` cannot be undone. A released version is refused: archive it first.
+- `recover --as draft` overwrites the working draft of the process: when no version holds it, say
+  `--save-draft-as name` or `--discard-draft`. `--as process` creates a new process. `leftOut` names the
+  scenarios that could not be read; `draftLeftOut` those the saved draft lacks.
+- A model that was not UTF-8 is frozen with replacement characters, not its original bytes; the answer warns.
+- Refusals are `E-VERSION`, exit `1`, and write nothing. A name that starts with `-` is written `--name=-x`.
+
+```sh
+npx lila process version create examples/pedido.lila --name "Before the audit" --dry-run
+```
+
 ## `catalog` (#673)
 
 The roles, units, systems and documents of a repository's catalog, from the terminal — the MCP

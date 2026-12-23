@@ -31,6 +31,7 @@ flujo de abajo con una entrevista ([`MCP.md`](MCP.md#recursos-y-prompt)).
 | 7. Entregar | `export_document`, `export_results`, `export_diagram`, `export_manual`, `export_risk_report` | `lila export doc|results|diagram|manual|risk-report` |
 | 8. Mostrarlo | abrir el `.lila` en la app; se recarga con cada escritura posterior | `open -a "Lila Modeler" archivo.lila` (macOS) |
 | En cualquier momento: ordenar | `rename_process`, `delete_process`, `rename_scenario`, `delete_scenario` | `lila process rename\|delete`, `lila scenario rename\|delete` |
+| Antes de editar, y para volver atrás: versiones | `list_process_versions`, `get_process_version`, `create_process_version`, `update_process_version`, `delete_process_version`, `recover_process_version` | `lila process version list\|show\|create\|set\|delete\|recover` |
 
 Dos reglas dan forma al flujo:
 

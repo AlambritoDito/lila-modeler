@@ -3,7 +3,7 @@
 > Leer en: [English](../MCP.md)
 
 `packages/mcp` (`@lila-modeler/mcp`) es un servidor [MCP](https://modelcontextprotocol.io) por stdio sobre
-`@lila-modeler/engine`, sin lógica propia: cincuenta y cuatro tools, sobre el mismo pipeline de validación y
+`@lila-modeler/engine`, sin lógica propia: sesenta tools, sobre el mismo pipeline de validación y
 simulación que la CLI — ver [`docs/es/CLI.md`](CLI.md) para ese mismo pipeline manejado desde una
 terminal en vez de un cliente MCP.
 
@@ -428,6 +428,43 @@ guardó el archivo; `summary` dice en una línea lo que pasó.
 
 ```json
 { "name": "delete_scenario", "arguments": { "project": "examples/pedido.lila", "scenario": "to-be-3-cajeros", "dryRun": true } }
+```
+
+## Versiones de un proceso
+
+Seis tools (#1231) sobre las versiones guardadas de un proceso ([`docs/es/VERSIONS.md`](VERSIONS.md)). Responden el JSON de `lila process version … --json`, con los mismos rechazos (`E-VERSION`) y sin escribir nada. Lo que devuelven, nombres, notas y textos congelados incluidos, llega al proveedor del modelo del agente.
+
+- **`list_process_versions({ project, process?, today?, check?, limit?, locale? })`** lista las fichas, la más nueva primero, con `expired`, `bytes`, `integrity` (`unchecked` salvo con `check`) y `total`; 100 salvo `limit`. Solo lectura.
+- **`get_process_version({ project, id, today?, locale? })`** da una ficha con su integridad y la de cada archivo congelado. Solo lectura.
+- **`create_process_version({ project, name, process?, note?, dryRun?, locale? })`** guarda el borrador actual de un proceso como versión: `{ id, bytes, packed, leftOut }`; con `dryRun`, el tamaño y ningún id.
+- **`update_process_version({ project, id, name?, note?, state?, releasedOn?, validUntil?, clearValidUntil?, archivePrevious?, today?, dryRun?, locale? })`** cambia nombre, nota, estado o fechas; `clearValidUntil` quita `validUntil`; `archived` lista lo que `archivePrevious` archivó; `notice` dice qué es un estado.
+- **`delete_process_version({ project, id, dryRun?, locale? })`** elimina una versión y sus archivos congelados. No se puede deshacer; una liberada se rechaza.
+- **`recover_process_version({ project, id, as, saveDraftAs?, discardDraft?, dryRun?, locale? })`** copia una versión al borrador de trabajo (`as: "draft"`, con `saveDraftAs` o `discardDraft` si ninguna versión lo tiene) o a un proceso nuevo (`as: "process"`).
+
+El estado es una etiqueta que cualquiera con el archivo puede cambiar; no prueba una aprobación. No pongas nombres de personas en `name` ni en `note`: viajan con cada copia del archivo.
+
+```json
+{ "name": "create_process_version", "arguments": { "project": "examples/pedido.lila", "name": "Before the audit", "dryRun": true } }
+```
+
+```json
+{ "name": "list_process_versions", "arguments": { "project": "versions.lila", "check": true, "limit": 20 } }
+```
+
+```json
+{ "name": "get_process_version", "arguments": { "project": "versions.lila", "id": "version-4k9w2m7q1z8c" } }
+```
+
+```json
+{ "name": "update_process_version", "arguments": { "project": "versions.lila", "id": "version-4k9w2m7q1z8c", "state": "archived", "dryRun": true } }
+```
+
+```json
+{ "name": "delete_process_version", "arguments": { "project": "versions.lila", "id": "version-4k9w2m7q1z8c", "dryRun": true } }
+```
+
+```json
+{ "name": "recover_process_version", "arguments": { "project": "versions.lila", "id": "version-4k9w2m7q1z8c", "as": "process", "dryRun": true } }
 ```
 
 ## El catálogo
@@ -1296,6 +1333,12 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `delete_process` | `lila process delete` | `dryRun` es `--dry-run`, `removeReferences` es `--remove-references`. |
 | `rename_scenario` | `lila scenario rename` | `dryRun` es `--dry-run`. |
 | `delete_scenario` | `lila scenario delete` | `dryRun` es `--dry-run`. |
+| `list_process_versions` | `lila process version list` | |
+| `get_process_version` | `lila process version show` | |
+| `create_process_version` | `lila process version create` | |
+| `update_process_version` | `lila process version set` | |
+| `delete_process_version` | `lila process version delete` | |
+| `recover_process_version` | `lila process version recover` | |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
 | `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`; `dependsOnRefs` es `--depends-on-ref` repetido; `roleRefs`, `positionRefs`, `poolLinks` son `--role-ref`, `--position-ref`, `--pool-link proceso=pool` repetidos; `head` es `--head`/`--no-head`; `controlRefs`, `evidenceRefs`, `componentRefs` son `--control-ref`, `--evidence-ref`, `--component-ref` repetidos; `dataFields` son `--data-field "nombre: descripción"` repetido; `relatesTo` es `--relation "id: etiqueta"` repetido; `key` es `--key`/`--no-key`; `external` es `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` son `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (un número negativo se escribe `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` son `--likelihood-level`, `--impact-level`, `--band desde=nombre` repetidos. |

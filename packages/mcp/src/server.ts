@@ -83,6 +83,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 
 import { registerAgentTools } from './agent-tools.js';
+import { registerVersionTools } from './version-tools.js';
 import { resolveScenarioInput, type ScenarioInput } from './scenario-input.js';
 import { compareDetailSchema, detailSchema, runSummarySchema, summarizeComparison, summarizeRun, type Detail } from './result-summary.js';
 import { boundAnswers } from './answer-size.js';
@@ -1293,6 +1294,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
   );
   // Annotate, RACI, scenario sheets and project creation (#99, #403, #514).
   registerAgentTools(server, localeOf);
+  // The saved versions of a process (#1231).
+  registerVersionTools(server, localeOf);
 
   server.registerTool(
     'edit_process',
