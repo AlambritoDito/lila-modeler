@@ -1,19 +1,24 @@
 /**
- * Creating a version, changing its state and dates, and deleting it (#1225, RM-09 §§ 3.1, 3.3, 4.2,
- * 9 and 10), over the versions Hotel.
+ * Creating a version, changing its state and dates, deleting it (#1225) and recovering it (#1226),
+ * RM-09 §§ 3.1, 3.3, 3.4, 4.2, 5, 9 and 10, over the versions Hotel.
  */
 import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
-  createVersion, decodeLilaArchive, deleteVersion, encodeLila, processesOf, readVersion, readVersionCardBytes, updateVersion, versionCardText,
-  versionFileReader, versionSize, withProcesses, VersionError,
-  type ProjectDocument, type ReadVersionFile, type VersionCard, type VersionChange, type VersionFields, type VersionState,
+  adoptReference, createVersion, decodeLilaArchive, deleteCatalogObject, deleteProcessVersions, deleteVersion, encodeLila, isCurrentRun,
+  processesOf, readMap, readVersion, readVersionCardBytes, recoverVersion, updateVersion, versionCardText, versionFileReader, versionSize,
+  withProcesses, VersionError,
+  type MapDocument, type ProjectDocument, type ReadVersionFile, type RecoverOptions, type StoredRun, type VersionCard, type VersionChange,
+  type VersionFields, type VersionState,
 } from '../../src/project/index.js';
-import { MAX_SEGMENT_BYTES } from '../../src/project-fs/projectIO.js';
+import { MAX_SEGMENT_BYTES, readProjectFolder, writeProjectFolder } from '../../src/project-fs/projectIO.js';
 import {
-  ARCHIVED, BILLING_2026, cardEntry, contentOf, filesWithout, GONE, ODD, ODD_CONTENT, RELEASED, versionsHotel, versionsHotelLila,
-  withOddVersion,
+  ARCHIVED, BILLING_2026, cardEntry, contentOf, filesWithout, frozenEntry, GONE, ODD, ODD_CONTENT, PROPERTY_SYSTEM, RELEASED, versionsHotel,
+  versionsHotelLila, withOddVersion,
 } from './fixtures/versions-hotel.js';
 
 const hotel = await versionsHotel();
@@ -436,4 +441,322 @@ it('every card an operation writes is read back by the reader, whatever the fiel
   }
   expect(written).toBeGreaterThan(200);
   expectReadBack(document);
+});
+
+const AS_IS = 'as-is.scenario.json';
+const TO_BE = 'to-be.scenario.json';
+const AT = '2026-12-22T10:00:00.000Z';
+const DISCARD: RecoverOptions = { as: 'draft', discardDraft: true, createdAt: AT };
+const recover = (id: string, options: Partial<RecoverOptions> = {}, document = HOTEL, reader = read) =>
+  recoverVersion(document, reader, id, { as: 'draft', createdAt: AT, ...options });
+const processById = (document: ProjectDocument, id: string) => processesOf(document).find((p) => p.id === id)!;
+const frozenText = (id: string, name: string): string => hotel.files[frozenEntry(id, name)]!;
+const run = (scenarioName: string, modelRevision: number, scenarioRevision: number): StoredRun =>
+  ({ id: `run-${modelRevision}-${scenarioRevision}`, scenarioName, inputs: { modelRevision, scenarioRevision } }) as unknown as StoredRun;
+
+/** Freezes it so that a write to the input throws. */
+function frozenDeep<T>(value: T): T {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) Object.values(Object.freeze(value)).forEach(frozenDeep);
+  return value;
+}
+
+/** The draft of Check-in that version 1.1 holds. */
+const withDraftSaved = async () => (await createVersion(HOTEL, read, CHECK_IN, NEW)).document;
+
+describe('recoverVersion as the working draft', () => {
+  it('refuses over a draft that no version holds', async () => {
+    for (const options of [{}, { discardDraft: false }]) {
+      expect(await refusal(() => recover(RELEASED, options, frozenDeep(structuredClone(HOTEL))))).toEqual(['draft-not-saved']);
+    }
+  });
+
+  it('saves the draft first when asked, and writes the frozen files to it', async () => {
+    const before = frozenDeep(structuredClone(HOTEL));
+    const out = await recover(RELEASED, { saveDraftAs: ' 1.1 ' }, before);
+    expect(out.process).toBe(CHECK_IN);
+    expect(out.leftOut).toEqual([]);
+    expect(out.document.versions).toHaveLength(5);
+    const saved = cardOf(out.document, out.savedAs!);
+    expect(saved.name).toBe('1.1');
+    expect(saved.files.map((f) => f.sha256.slice(0, 8))).toEqual(['e2e51967', '596c6b0f', 'eee6fc9c']);
+    expect(cardOf(out.document, RELEASED)).toBe(cardOf(before, RELEASED));
+
+    const process = processById(out.document, CHECK_IN);
+    expect(process.model).toEqual({ ...checkIn!.model, xml: frozenText(RELEASED, 'model.bpmn'), revision: 3 });
+    expect(process.scenarioRevisions).toEqual({ [AS_IS]: 3, [TO_BE]: 3 });
+    expect([process.slug, process.name]).toEqual([checkIn!.slug, checkIn!.name]);
+    expect(process.runs).toEqual(checkIn!.runs);
+    expect(processesOf(out.document).map((p) => p.slug)).toEqual(processesOf(HOTEL).map((p) => p.slug));
+    expect(processById(out.document, billing!.id!).model).toBe(processById(before, billing!.id!).model);
+
+    const entries = unzipSync(encodeLila(out.document, preserved));
+    for (const name of ['model.bpmn', AS_IS, TO_BE]) {
+      expect(strFromU8(entries[`processes/${checkIn!.slug}/${name}`]!), name).toBe(frozenText(RELEASED, name));
+    }
+    for (const [name, text] of Object.entries(hotel.files)) expect(strFromU8(entries[name]!), name).toBe(text);
+
+    // And back: the draft that was saved is now replaced without a question, as 1.0 holds this one.
+    const back = await recover(out.savedAs!, {}, out.document);
+    expect(back.savedAs).toBeUndefined();
+    expect(processById(back.document, CHECK_IN).model).toEqual({ ...checkIn!.model, revision: 4 });
+    expect(processById(back.document, CHECK_IN).scenarios).toEqual(checkIn!.scenarios);
+  });
+
+  it('discards the draft when told to, and refuses an empty name', async () => {
+    const out = await recover(RELEASED, DISCARD);
+    expect(out.document.versions).toBe(HOTEL.versions);
+    expect(out).not.toHaveProperty('savedAs');
+    expect(processById(out.document, CHECK_IN).model.xml).toBe(frozenText(RELEASED, 'model.bpmn'));
+    for (const options of [{ saveDraftAs: '' }, { saveDraftAs: '', discardDraft: true }]) {
+      expect(await refusal(() => recover(RELEASED, options))).toEqual(['invalid', 'name']);
+    }
+    expect(await refusal(() => recover(RELEASED, { saveDraftAs: '1.1', createdAt: 'now' }))).toEqual(['invalid', 'createdAt']);
+  });
+
+  it('asks nothing while a version holds the draft, and only while its content is ok', async () => {
+    const document = await withDraftSaved();
+    for (const options of [{}, { saveDraftAs: '1.2' }, { saveDraftAs: '' }, { discardDraft: true }]) {
+      const out = await recover(RELEASED, options, document);
+      expect(out.document.versions).toBe(document.versions);
+      expect(out).not.toHaveProperty('savedAs');
+    }
+    // Saved: the texts are in the source, which lost them or has other ones.
+    const { versionContents, ...saved } = document;
+    const held = saved.versions!.find((v) => v.name === '1.1')!.id;
+    const content = versionContents![held]!;
+    const source = (damage: (name: string, text: string) => string | null): ReadVersionFile => async (version, name) => {
+      if (version !== held) return read(version, name);
+      const text = damage(name, name === 'model.bpmn' ? content.model : content.scenarios[name]!);
+      return text === null ? null : strToU8(text);
+    };
+    expect((await recover(RELEASED, {}, saved, source((_, text) => text))).process).toBe(CHECK_IN);
+    for (const damage of [(name: string, text: string) => (name === TO_BE ? null : text), (name: string, text: string) => (name === AS_IS ? `${text} ` : text)]) {
+      expect(await refusal(() => recover(RELEASED, {}, saved, source(damage)))).toEqual(['draft-not-saved']);
+      // And a new version can then hold it.
+      const out = await recover(RELEASED, { saveDraftAs: '1.2' }, saved, source(damage));
+      expect(out.savedAs).toBeDefined();
+    }
+    // The same from `versionContents`.
+    const altered = { ...document, versionContents: { [held]: { ...content, model: `${content.model} ` } } };
+    expect(await refusal(() => recover(RELEASED, {}, altered))).toEqual(['draft-not-saved']);
+    // A scenario more, or one less, is another draft.
+    for (const scenarios of [{ ...checkIn!.scenarios, 'new.scenario.json': {} }, { [AS_IS]: checkIn!.scenarios[AS_IS]! }]) {
+      expect(await refusal(() => recover(RELEASED, {}, withCheckIn({ scenarios }, document)))).toEqual(['draft-not-saved']);
+    }
+  });
+
+  it('holds no draft whose model was not UTF-8: its bytes are only in the draft', async () => {
+    const xml = checkIn!.model.xml.replace('name="Greet guest"', 'name="Greet the guest at the café"');
+    // As windows-1252 writes it: one byte per character.
+    const bytes = Uint8Array.from(xml, (c) => c.charCodeAt(0));
+    const opened = decodeLilaArchive(await versionsHotelLila({ [`processes/${checkIn!.slug}/model.bpmn`]: bytes }));
+    expect(processById(opened.document, CHECK_IN).model.xml).toContain('caf\uFFFD');
+    const reader = versionFileReader(opened.preserved);
+    const made = await createVersion(opened.document, reader, CHECK_IN, NEW);
+    expect(await refusal(() => recover(RELEASED, {}, made.document, reader))).toEqual(['draft-not-saved']);
+    // The newest version has the same text, so there is nothing new to save: only discarding goes on.
+    expect((await refusal(() => recover(RELEASED, { saveDraftAs: '1.2' }, made.document, reader)))[0]).toBe('no-changes');
+    expect((await recover(RELEASED, DISCARD, made.document, reader)).process).toBe(CHECK_IN);
+  });
+
+  it('takes the scenarios the version lacks, and gives no revision a stored run names', async () => {
+    // The last one as a folder read may give it: without revisions.
+    const runs = [run(AS_IS, 2, 5), run(TO_BE, 9, 4), { id: 'bad', scenarioName: AS_IS, inputs: {} } as unknown as StoredRun];
+    const out = await recover(ARCHIVED, DISCARD, withCheckIn({ runs }));
+    const process = processById(out.document, CHECK_IN);
+    expect(Object.keys(process.scenarios)).toEqual([AS_IS]);
+    expect(process.scenarioRevisions).toEqual({ [AS_IS]: 6 });
+    // One more than the draft, and than any run.
+    expect(process.model.revision).toBe(10);
+    expect(process.runs).toBe(runs);
+  });
+
+  it('leaves no stored run looking current, after a recovery and after the way back', async () => {
+    const before = run(AS_IS, 2, 2);
+    const toBe = run(TO_BE, 2, 2);
+    const start = withCheckIn({ runs: [before, toBe] });
+    const current = (document: ProjectDocument) => {
+      const p = processById(document, CHECK_IN);
+      return p.runs.filter((r) => Object.hasOwn(p.scenarios, r.scenarioName) && isCurrentRun(r, p.model.revision, p.scenarioRevisions));
+    };
+    expect(current(start)).toEqual([before, toBe]);
+    const saved = await recover(ARCHIVED, { saveDraftAs: '1.1' }, start);
+    expect(current(saved.document)).toEqual([]);
+    // `to-be` comes back, above the revision its run names.
+    const back = await recover(saved.savedAs!, DISCARD, saved.document);
+    expect(processById(back.document, CHECK_IN).scenarioRevisions).toEqual({ [AS_IS]: 4, [TO_BE]: 3 });
+    expect(current(back.document)).toEqual([]);
+  });
+
+  it('never writes over a scenario that could not be read', async () => {
+    const file = `processes/${checkIn!.slug}/As-Is.scenario.json`;
+    const opened = decodeLilaArchive(await versionsHotelLila({ [`processes/${checkIn!.slug}/${AS_IS}`]: null, [file]: '{' }));
+    const reader = versionFileReader(opened.preserved);
+    for (const options of [{ discardDraft: true }, { saveDraftAs: 'x' }]) {
+      expect(await refusal(() => recover(RELEASED, options, opened.document, reader))).toEqual(['unreadable-scenario', file]);
+    }
+    expect(await refusal(() => recover(RELEASED, {}, opened.document, reader))).toEqual(['draft-not-saved']);
+    // One the version does not have stays where it is, and the recovery goes on.
+    const other = decodeLilaArchive(await versionsHotelLila({ [`processes/${checkIn!.slug}/mine.scenario.json`]: '{' }));
+    expect((await recover(RELEASED, DISCARD, other.document, versionFileReader(other.preserved))).process).toBe(CHECK_IN);
+  });
+
+  it('knows the unreadable scenarios of a folder once its problems are merged, as the desktop does', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'lila-recover-'));
+    try {
+      await writeProjectFolder(dir, HOTEL);
+      const file = `processes/${checkIn!.slug}/${AS_IS}`;
+      await writeFile(join(dir, file), '{');
+      for (const [name, text] of Object.entries(hotel.files)) {
+        await mkdir(dirname(join(dir, name)), { recursive: true });
+        await writeFile(join(dir, name), text);
+      }
+      const folder = await readProjectFolder(dir);
+      const document = { ...folder.document, problems: folder.problems };
+      const reader: ReadVersionFile = async (version, name) => strToU8(await readFile(join(dir, frozenEntry(version, name)), 'utf8'));
+      expect(await refusal(() => recover(RELEASED, DISCARD, document, reader))).toEqual(['unreadable-scenario', file]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses in the order of § 9, and as creating does', async () => {
+    expect(await refusal(() => recover('version-none00000000'))).toEqual(['no-version', 'version-none00000000']);
+    expect(await refusal(() => recover(GONE, { saveDraftAs: '' }))).toEqual(['no-process', 'process-h9n1ghtaud1t']);
+    const clash = withCheckIn({ scenarios: { 'base.scenario.json': {}, 'Base.scenario.json': {} } });
+    expect(await refusal(() => recover(RELEASED, { saveDraftAs: 'x' }, clash))).toEqual(['scenario-name', 'Base', 'base']);
+    const full = crowded(CHECK_IN, 198);
+    expect(await refusal(() => recover(RELEASED, { saveDraftAs: 'x' }, full))).toEqual(['limit', 200, 'process']);
+    // A full process can still be recovered into, discarding.
+    expect((await recover(RELEASED, DISCARD, full)).process).toBe(CHECK_IN);
+    // A draft that cannot be saved can be discarded.
+    expect((await recover(RELEASED, DISCARD, clash)).process).toBe(CHECK_IN);
+  });
+
+  it('recovers a changed version, and says which of its scenarios no project can hold', async () => {
+    const source: ReadVersionFile = async (version, name) => (name === TO_BE ? strToU8('[1]') : name === 'model.bpmn' ? strToU8('<changed/>') : read(version, name));
+    const out = await recover(RELEASED, DISCARD, HOTEL, source);
+    const process = processById(out.document, CHECK_IN);
+    expect(process.model.xml).toBe('<changed/>');
+    expect(Object.keys(process.scenarios)).toEqual([AS_IS]);
+    expect(out.leftOut).toEqual([TO_BE]);
+    for (const as of ['draft', 'process'] as const) {
+      const missing: ReadVersionFile = async (version, name) => (name === TO_BE ? null : read(version, name));
+      expect(await refusal(() => recover(RELEASED, { as, discardDraft: true }, HOTEL, missing))).toEqual(['content-missing']);
+    }
+  });
+});
+
+describe('recoverVersion as a new process', () => {
+  it('adds a process with a new id and slug, at revision 1 and without runs', async () => {
+    const before = frozenDeep(structuredClone(HOTEL));
+    const out = await recover(GONE, { as: 'process' }, before);
+    const process = processById(out.document, out.process);
+    expect(out.process).toMatch(/^process-[0-9a-z]{12}$/);
+    expect([process.slug, process.name, process.model.revision]).toEqual(['night-audit-2025', 'Night audit (2025)', 1]);
+    expect(process.model.xml).toBe(frozenText(GONE, 'model.bpmn'));
+    expect(process.runs).toEqual([]);
+    expect(out).not.toHaveProperty('savedAs');
+    expect(processesOf(out.document).at(-1)).toEqual(process);
+    expect(processesOf(out.document).slice(0, -1)).toEqual(processesOf(before));
+    expect(out.document.versions).toBe(before.versions);
+    const reread = decodeLilaArchive(encodeLila(out.document, preserved)).document;
+    expect(processById(reread, out.process).model).toEqual(process.model);
+  });
+
+  it('keeps the BPMN ids, and takes the version name alone when the process had none', async () => {
+    const out = await recover(RELEASED, { as: 'process' });
+    const process = processById(out.document, out.process);
+    expect([process.slug, process.name, process.model.id]).toEqual(['check-in-1-0', 'Check-in (1.0)', 'Process_CheckIn']);
+    expect(process.scenarioRevisions).toEqual({ [AS_IS]: 1, [TO_BE]: 1 });
+    expect(processById(out.document, CHECK_IN).model).toBe(checkIn!.model);
+    const blank = await recover(RELEASED, { as: 'process' }, patch(HOTEL, RELEASED, { processName: '  ' }));
+    expect(processById(blank.document, blank.process).name).toBe('1.0');
+    // A second one, and a folder that holds files nobody loaded, take other slugs.
+    const again = await recover(RELEASED, { as: 'process' }, out.document);
+    expect(processById(again.document, again.process).slug).toBe('check-in-1-0-2');
+    const kept = { ...HOTEL, problems: [{ file: 'processes/check-in-1-0/x.scenario.json', message: 'x' }] };
+    const beside = await recover(RELEASED, { as: 'process' }, kept);
+    expect(processById(beside.document, beside.process).slug).toBe('check-in-1-0-2');
+  });
+
+  it('changes no map', async () => {
+    const node = (id: string, fields: Record<string, unknown>) => ({ id: `node-${id}`, x: 0, y: 0, width: 180, height: 72, ...fields });
+    const parsed = readMap('map-aaaaaaaaaaaa', JSON.stringify({
+      formatVersion: 1, id: 'map-aaaaaaaaaaaa', name: 'M', revision: 1, links: [],
+      nodes: [
+        node('000000000001', { kind: 'group', name: 'G' }),
+        node('000000000002', { kind: 'process', target: { process: 'process-h9n1ghtaud1t' } }),
+        node('000000000003', { kind: 'process', target: { process: CHECK_IN } }),
+        node('000000000004', { kind: 'object', target: { type: 'system', object: PROPERTY_SYSTEM } }),
+        node('000000000005', { kind: 'label', name: 'L' }),
+      ],
+    })) as { map: MapDocument };
+    const document = { ...HOTEL, maps: frozenDeep([parsed.map]) };
+    const bytes = unzipSync(encodeLila(document, preserved))['maps/map-aaaaaaaaaaaa.json'];
+    for (const [id, options] of [[GONE, { as: 'process' }], [RELEASED, DISCARD], [RELEASED, { as: 'process' }]] as const) {
+      const out = await recover(id, options, document);
+      expect(out.document.maps).toBe(document.maps);
+      expect(unzipSync(encodeLila(out.document, preserved))['maps/map-aaaaaaaaaaaa.json']).toEqual(bytes);
+    }
+  });
+
+  it('recovers versions and scenarios called like members of every object (#762)', async () => {
+    const document = withOddVersion(HOTEL, hotel);
+    for (const as of ['draft', 'process'] as const) {
+      const source: ReadVersionFile = async () => null;
+      const out = await recover(ODD, { as, discardDraft: true }, document, source);
+      const process = processById(out.document, out.process);
+      expect(Object.keys(process.scenarios)).toEqual(['__proto__.scenario.json', 'constructor.scenario.json']);
+      expect(Object.keys(process.scenarioRevisions)).toEqual(Object.keys(process.scenarios));
+      expect(Object.getPrototypeOf(process.scenarios)).toBe(Object.prototype);
+    }
+  });
+});
+
+describe('deleteProcessVersions', () => {
+  it('takes out every version of the process, released ones included', async () => {
+    const made = await createVersion(HOTEL, read, CHECK_IN, NEW);
+    const out = deleteProcessVersions(frozenDeep(structuredClone(made.document)), CHECK_IN);
+    expect(out.deleted).toEqual([ARCHIVED, RELEASED, made.id].sort());
+    expect(out.document.versions!.map((v) => v.id)).toEqual([GONE, BILLING_2026]);
+    expect(out.document).not.toHaveProperty('versionContents');
+    expect(deleteProcessVersions(HOTEL, CHECK_IN).deleted).toEqual(['constructor', 'version-4k9w2m7q1z8c']);
+  });
+
+  it('returns the same document for a process without versions', () => {
+    for (const process of ['process-none00000000', '__proto__', 'constructor']) {
+      const out = deleteProcessVersions(HOTEL, process);
+      expect(out.document).toBe(HOTEL);
+      expect(out.deleted).toEqual([]);
+    }
+  });
+
+  it('keeps a card that could not be read, with its files', async () => {
+    const broken = decodeLilaArchive(await versionsHotelLila({ [cardEntry(ARCHIVED)]: '{' }));
+    const out = deleteProcessVersions(broken.document, CHECK_IN);
+    expect(out.deleted).toEqual([RELEASED]);
+    const entries = Object.keys(unzipSync(encodeLila(out.document, broken.preserved)));
+    expect(entries.filter((name) => name.startsWith('records/process-version/constructor'))).toHaveLength(3);
+    expect(entries.filter((name) => name.includes(RELEASED))).toEqual([]);
+  });
+});
+
+it('replaceWith, removeReferences and adopting an id leave every version byte for byte (§ 3.4)', async () => {
+  const receptionist = 'role-h5rc9p4t1n6s';
+  const other = HOTEL.catalog!.find((o) => o.type === 'role' && o.id !== receptionist)!.id;
+  const made = await withDraftSaved();
+  const unresolved = { ...made, catalog: made.catalog!.filter((o) => o.id !== receptionist) };
+  const changed = [
+    await deleteCatalogObject(made, { id: receptionist, replaceWith: other }),
+    await deleteCatalogObject(made, { id: receptionist, removeReferences: true }),
+    await adoptReference(unresolved, { type: 'role', ref: receptionist }),
+  ];
+  const before = unzipSync(encodeLila(made, preserved));
+  for (const { document } of changed) {
+    expect(document.versions).toBe(made.versions);
+    expect(document.versionContents).toBe(made.versionContents);
+    const after = unzipSync(encodeLila(document, preserved));
+    for (const name of Object.keys(before).filter((n) => n.startsWith('records/'))) expect(after[name], name).toEqual(before[name]);
+  }
 });
