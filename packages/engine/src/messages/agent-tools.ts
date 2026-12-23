@@ -45,6 +45,10 @@ const REFUSED_ES: Readonly<Record<AttachmentRefusal, string>> = {
   'not-marked': 'no se pudo marcar el archivo como descargado; guarda una copia',
 };
 
+/** The first 20 of a refusal about quality records, then how many more (RM-10 § 7.5). */
+const twentyIds = (ids: readonly string[], more: (rest: number) => string): string =>
+  ids.length > 20 ? `${ids.slice(0, 20).join(', ')}, ${more(ids.length - 20)}` : ids.join(', ');
+
 /** At most five ids, then how many more: a partly drawn Bizagi export can miss dozens. */
 const idList = (ids: readonly string[]): string => (ids.length > 5 ? `${ids.slice(0, 5).join(', ')} (+${ids.length - 5})` : ids.join(', '));
 
@@ -594,6 +598,28 @@ export interface AgentToolMessages {
   impactNothing: (processes: number) => string;
   impactPartial: (processes: number, names: string) => string;
   impactCounts: (processes: number, unresolved: number, ambiguous: number) => string;
+  // Quality records (RM-10, `docs/QUALITY_RECORDS.md`): the refusals of § 9.2, in its order.
+  qualityRefused: (text: string) => string;
+  qualitySettingsUnreadable: () => string;
+  qualityOff: () => string;
+  qualityUnreadable: (file: string) => string;
+  qualityNoRecord: (id: string) => string;
+  qualityAmbiguousId: (id: string, types: readonly string[]) => string;
+  qualityInvalid: (field: string) => string;
+  qualityTransition: (type: string, from: string, to: string) => string;
+  qualityNoReference: (field: string, target: string) => string;
+  qualityOpenActions: (finding: string, state: string, actions: readonly string[]) => string;
+  qualityInUse: (id: string, records: readonly string[]) => string;
+  qualityLimit: (limit: number) => string;
+  /** The label of each state, by record type and token (§ 4.1). */
+  qualityStateLabels: () => Readonly<Record<'quality-audit' | 'quality-finding' | 'quality-action', Readonly<Record<string, string>>>>;
+  // The normative texts of § 3.3.
+  qualityNotRecommended: () => string;
+  qualityOwnNotes: () => string;
+  qualityTurningOff: (count: number) => string;
+  qualityHidden: (count: number) => string;
+  qualityFreeText: () => string;
+  qualityEvidenceAdded: () => string;
 }
 
 /** Extended-attribute element types (`appliesTo`), as the app's attribute dialog names them. */
@@ -1246,6 +1272,32 @@ const en: AgentToolMessages = {
   },
   elementsWritten: (file) => `Elements: ${file}`,
   elementsUnreadable: (slug, message) => `${slug}: not read: ${message}`,
+  qualityRefused: (text) => `E-REGISTRO: ${text}`,
+  qualitySettingsUnreadable: () => 'records/quality.json could not be read; fix or remove it by hand first.',
+  qualityOff: () => 'quality records are turned off for this repository.',
+  qualityUnreadable: (file) => `${file} could not be read; fix it by hand first.`,
+  qualityNoRecord: (id) => `there is no quality record ${id}.`,
+  qualityAmbiguousId: (id, types) => `${id} is the id of records of several types (${types.join(', ')}); give <type>/<id>.`,
+  qualityInvalid: (field) => `"${field}" is not valid.`,
+  qualityTransition: (type, from, to) => `${type} cannot go from ${from} to ${to}.`,
+  qualityNoReference: (field, target) => `"${field}" names ${target}, which is not in the repository.`,
+  qualityOpenActions: (finding, state, actions) =>
+    `the finding ${finding} cannot be ${state} while these actions are open: ${twentyIds(actions, (k) => `and ${k} more`)}.`,
+  qualityInUse: (id, records) =>
+    `${id} is named by ${records.length} records: ${twentyIds(records, (k) => `and ${k} more`)}. Say that the reference may be removed.`,
+  qualityLimit: (limit) => `${limit} quality records at most in a repository.`,
+  qualityStateLabels: () => ({
+    'quality-audit': { planned: 'Planned', done: 'Done', cancelled: 'Cancelled' },
+    'quality-finding': { open: 'Open', closed: 'Closed', dismissed: 'Dismissed (it was not a finding)' },
+    'quality-action': { open: 'Open', done: 'Done, not verified', verified: 'Verified', cancelled: 'Cancelled' },
+  }),
+  qualityNotRecommended: () =>
+    'Audits, findings and actions change often, and several people follow them. Keeping them in a file is optional and not recommended: two people can edit two copies, and nothing brings them together or records who changed what.',
+  qualityOwnNotes: () => 'They are notes of your own work. They do not show that a standard is met.',
+  qualityTurningOff: (count) => `The records will be hidden, not deleted: ${count} stay in the file and in every copy of it.`,
+  qualityHidden: (count) => `This project holds ${count} quality records that are hidden. They travel with every copy.`,
+  qualityFreeText: () => 'This text travels with every copy of the file. Leave out the names of people.',
+  qualityEvidenceAdded: () => 'The file travels with every copy of the project. Check whether it names people.',
 };
 
 const es: AgentToolMessages = {
@@ -1894,6 +1946,32 @@ const es: AgentToolMessages = {
   },
   elementsWritten: (file) => `Elementos: ${file}`,
   elementsUnreadable: (slug, message) => `${slug}: no se leyó: ${message}`,
+  qualityRefused: (text) => `E-REGISTRO: ${text}`,
+  qualitySettingsUnreadable: () => 'records/quality.json no se pudo leer; corrígelo o quítalo antes a mano.',
+  qualityOff: () => 'los registros de calidad están desactivados en este repositorio.',
+  qualityUnreadable: (file) => `${file} no se pudo leer; corrígelo antes a mano.`,
+  qualityNoRecord: (id) => `no hay ningún registro de calidad ${id}.`,
+  qualityAmbiguousId: (id, types) => `${id} es el id de registros de varios tipos (${types.join(', ')}); indica <type>/<id>.`,
+  qualityInvalid: (field) => `«${field}» no es válido.`,
+  qualityTransition: (type, from, to) => `${type} no puede pasar de ${from} a ${to}.`,
+  qualityNoReference: (field, target) => `«${field}» nombra ${target}, que no está en el repositorio.`,
+  qualityOpenActions: (finding, state, actions) =>
+    `el hallazgo ${finding} no puede estar en ${state} mientras estas acciones estén abiertas: ${twentyIds(actions, (k) => `y ${k} más`)}.`,
+  qualityInUse: (id, records) =>
+    `${id} está nombrado en ${records.length} registros: ${twentyIds(records, (k) => `y ${k} más`)}. Indica que se puede quitar la referencia.`,
+  qualityLimit: (limit) => `${limit} registros de calidad como máximo en un repositorio.`,
+  qualityStateLabels: () => ({
+    'quality-audit': { planned: 'Planeada', done: 'Hecha', cancelled: 'Cancelada' },
+    'quality-finding': { open: 'Abierto', closed: 'Cerrado', dismissed: 'Descartado (no era un hallazgo)' },
+    'quality-action': { open: 'Abierta', done: 'Hecha, sin verificar', verified: 'Verificada', cancelled: 'Cancelada' },
+  }),
+  qualityNotRecommended: () =>
+    'Las auditorías, los hallazgos y las acciones cambian a menudo y los siguen varias personas. Guardarlos en un archivo es opcional y no se recomienda: dos personas pueden editar dos copias, y nada las junta ni registra quién cambió qué.',
+  qualityOwnNotes: () => 'Son notas de tu propio trabajo. No demuestran que se cumpla ninguna norma.',
+  qualityTurningOff: (count) => `Los registros se ocultarán, no se borrarán: ${count} se quedan en el archivo y en cada copia.`,
+  qualityHidden: (count) => `Este proyecto contiene ${count} registros de calidad que están ocultos. Viajan con cada copia.`,
+  qualityFreeText: () => 'Este texto viaja con cada copia del archivo. No escribas nombres de personas.',
+  qualityEvidenceAdded: () => 'El archivo viaja con cada copia del proyecto. Revisa si nombra a personas.',
 };
 
 export const AGENT_TOOL_MESSAGES: Readonly<Record<Locale, AgentToolMessages>> = { en, es };
