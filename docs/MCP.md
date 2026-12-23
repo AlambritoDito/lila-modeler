@@ -102,7 +102,7 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   process of a `.lila`, all or none. Returns `{ file, slug, name, dryRun, summary, changes, removed,
   scenarioRemovals, notes, warnings, outline }`. See [Editing a process](#editing-a-process).
 
-- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`**
+- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, uses?, makes?, dryRun?, locale? })`**
   writes the description, RACI, catalog references and extended attributes of one element of a
   `.lila` process. Returns `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after, removedFromPools? }`.
 - **`define_attribute({ project, process?, id?, name?, type?, appliesTo?, options?, default?, remove?, dryRun?, locale? })`**
@@ -912,7 +912,10 @@ is refused and nothing is written.
   `dataObjects`; the columns are not related by row. `process` is a slug or the process id (when
   the slug of one process is the id of another, the id wins), implicit when the project holds one.
   `external` on a supplier or customer is the id of the nearest unit marked external, and
-  `checked: false` means ids were not looked up. No file is written; `lila insights sipoc` has
+  `checked: false` means ids were not looked up. An entry of `inputs` or `outputs` is
+  `{ type?, id, name?, resolved, uses }`: a document has no `type`; what the process uses is in
+  `inputs` and what it makes in `outputs`, with `type` `product`, `data-entity` or the text found
+  ([`docs/PRODUCTS_AND_DATA.md`](PRODUCTS_AND_DATA.md) § 5.4). No file is written; `lila insights sipoc` has
   `--xlsx` and `--csv`.
 
 - **`get_impact_report({ project, id, type?, section?, offset?, locale? })`** answers "if this
@@ -1072,7 +1075,13 @@ written. `dryRun: true` answers what would change and writes nothing.
   [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) replace that list of a process, named by itself
   or by its pool; `[]` clears it. An id the catalog does not have is written, as in `refs`; another
   `type` is refused unless the process already has that entry. Entries written by hand on the pool
-  are removed from it and `removedFromPools` says how many.
+  are removed from it and `removedFromPools` says how many. `uses` and `makes`
+  (`[{ "type": "product"|"data-entity", "ref": "<id>" }]`,
+  [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5) replace that list of the element named, a
+  process or a pool included; `[]` clears it, and `before` and `after` hold the element's `uses`
+  and `makes`. An empty `ref` is refused; an id the catalog does not have is written, as in `refs`;
+  another `type` is refused unless the element already has that entry in that list. As `refs`, they
+  are refused on a process inside a pool: name the pool.
 - **`define_attribute`** declares an extended attribute (#633), so `annotate_element` can fill it
   in: `get_project` lists what a process defines. Pass the whole definition every time: `name`,
   `type` (`text`, `number`, `list`, `date`), `appliesTo` (`task`, `gateway`, `event`,

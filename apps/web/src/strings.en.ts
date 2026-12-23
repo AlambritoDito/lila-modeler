@@ -3118,6 +3118,7 @@ export const en = {
       systemRef: 'Systems (id)', 'systemRef.name': 'Systems', documentRef: 'Documents (id)', 'documentRef.name': 'Documents',
       riskRef: 'Risks (id)', 'riskRef.name': 'Risks', controlRef: 'Controls (id)', 'controlRef.name': 'Controls',
       kpiRef: 'KPIs (id)', 'kpiRef.name': 'KPIs', input: 'Inputs (id)', 'input.name': 'Inputs', output: 'Outputs (id)', 'output.name': 'Outputs',
+      uses: 'Uses (id)', 'uses.name': 'Uses', makes: 'Makes (id)', 'makes.name': 'Makes',
       calls: 'Calls', next: 'Next',
       roleRefs: 'Roles performed (id)', 'roleRefs.name': 'Roles performed', head: 'Heads its unit', positionRefs: 'Positions held (id)', 'positionRefs.name': 'Positions held',
       poolLinks: 'Resource pools', likelihoodLevels: 'Likelihood levels', impactLevels: 'Impact levels', bands: 'Bands',
