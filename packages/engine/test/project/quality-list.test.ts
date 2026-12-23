@@ -253,6 +253,20 @@ describe('what a reference resolves to (§§ 5.1, 5.3)', () => {
     expect(found.map((t) => [t.element!.resolved, t.element!.name])).toEqual([[true, 'Booking'], [true, null], [true, null]]);
   });
 
+  test('an id inside extensionElements is not an element, nor does it give one its name', async () => {
+    const extensions =
+      '<bpmn:extensionElements><lila:attributeDefinition id="Attr_1" name="SLA" type="number" appliesTo="task" />' +
+      '<lila:attributeDefinition id="Task_Verify" name="Not the task" type="number" appliesTo="task" /></bpmn:extensionElements>';
+    const processes = processesOf(HOTEL).map((p) =>
+      p.id === CHECK_IN ? { ...p, model: { ...p.model, xml: p.model.xml.replace(/(<bpmn:process\b[^>]*>)/, `$1${extensions}`) } } : p,
+    );
+    const document = withProcesses(HOTEL, processes);
+    expect(processesOf(document).find((p) => p.id === CHECK_IN)!.model.xml).toContain('Not the task');
+    const [definition, task] = await about([{ process: CHECK_IN, element: 'Attr_1' }, { process: CHECK_IN, element: 'Task_Verify' }], document);
+    expect(definition!.element).toEqual({ id: 'Attr_1', name: null, resolved: false });
+    expect(task!.element).toEqual({ id: 'Task_Verify', name: 'Verify booking', resolved: true });
+  });
+
   test('a long name is cut to 200 characters', async () => {
     const catalog = HOTEL.catalog!.map((o): CatalogObject => (o.id === SHIFT_SUPERVISOR ? { ...o, name: '𝒳'.repeat(201) } : o));
     const { record } = await show(F, {}, { ...HOTEL, catalog });
