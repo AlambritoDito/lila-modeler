@@ -707,6 +707,44 @@ lila catalog delete: E-OBJETO-EN-USO: role/role-4k9w2m7q1z8c está en uso (1 uso
 Desde la CLI: --replace-with <id> (un objeto del mismo tipo) o --remove-references.
 ```
 
+### Archivos adjuntos (#936)
+
+Un objeto `document` puede llevar un archivo ([adjuntos](ATTACHMENTS.md)). El servidor MCP no puede
+adjuntar, extraer ni leer ninguno: son órdenes solo de la CLI.
+
+- `lila catalog attach <proyecto.lila> <id> --file <ruta> --base-revision n` guarda el archivo bajo
+  `attachments/` y pone el `attachment` del documento, sustituyendo el que tuviera. Se admiten `pdf`,
+  `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `txt`, `md`, `csv`, `png`, `jpg`, `jpeg`, `gif`,
+  `webp` y `svg`, de hasta 20 MB cada uno y 200 MB en total salvo que los `limits` del proyecto digan
+  otra cosa. Un enlace simbólico se sigue; el nombre guardado es el del propio enlace.
+- `lila catalog detach <proyecto.lila> <id> --base-revision n` quita el campo. Una entrada a la que
+  ya nada se refiere sale del archivo en la misma escritura.
+- `lila catalog extract <proyecto.lila> <id> --out <ruta>` comprueba el archivo contra su hash y lo
+  escribe. Si `--out` es una carpeta, escribe dentro una versión segura del nombre guardado. Un
+  archivo existente exige `--force`; el propio `.lila` nunca se sobrescribe. `--json` imprime
+  `{ file, bytes }`.
+- `lila catalog attachments <proyecto.lila>` lista los documentos con campo `attachment` y su estado
+  (`present`, `missing`, `damaged`, `invalid`), las entradas a las que nada se refiere y los nombres
+  bajo `attachments/` que no son entradas. `--verify` además calcula el hash de cada archivo,
+  `--prune` quita las entradas sin referencias y nada más. `--json` imprime `{ file, entries, bytes,
+  documents, missing, damaged, unreferenced, foreign, removed? }` (`missing` y `damaged` son ids de
+  documentos).
+
+`attach` y `detach` admiten `--dry-run` y `--json` (el resultado de `create` más
+`attachmentsWritten` y `attachmentsRemoved`). Un rechazo sale con `1`, `E-ADJUNTO: <motivo>`, y no
+escribe nada.
+
+`show` añade `attachmentState` en un documento con archivo, `delete` de un documento así quita la
+entrada cuando nada más se refiere a ella e informa `attachmentsRemoved` (con `--dry-run`, lo que
+quitaría), y `project show` añade una línea (`attachments: { count, bytes, missing, unreferenced }`
+con `--json`) cuando el repositorio tiene adjuntos.
+
+```bash
+npx lila catalog attach hotel.lila document-x9d2k7m4q1wa --file "Check-in form.pdf" --base-revision 1
+npx lila catalog extract hotel.lila document-x9d2k7m4q1wa --out .
+npx lila catalog attachments hotel.lila --verify
+```
+
 ## `catalog export|import` y `process elements` (#823)
 
 El catálogo como hoja de cálculo, ida y vuelta ([`docs/es/CATALOG_SHEETS.md`](CATALOG_SHEETS.md),

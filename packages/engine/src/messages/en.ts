@@ -206,6 +206,10 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila catalog export <project.lila> --out file.xlsx|file.csv [--type type] [--force]
        lila catalog import <project.lila> <sheet.xlsx|sheet.csv> [--type type] [--create-with-ids]
                            [--dry-run] [--json]
+       lila catalog attach <project.lila> <id> --file <path> --base-revision n [--dry-run] [--json]
+       lila catalog detach <project.lila> <id> --base-revision n [--dry-run] [--json]
+       lila catalog extract <project.lila> <id> --out <path> [--force] [--json]
+       lila catalog attachments <project.lila> [--verify] [--prune] [--json]
                           (every lila catalog subcommand also takes --locale en|es)
        lila risk heatmap <project.lila> [--scale id] [--basis inherent|residual] [--json|--csv]
        lila risk matrix <project.lila> [--json|--csv]
@@ -264,7 +268,7 @@ Commands:
              and documents of a .lila's catalog (the MCP catalog tools). assess: rates a risk
              on a scale (assess_risk). export: the catalog as
              .xlsx (or one type as .csv). import: applies such a sheet (dry run with --dry-run).
-             See docs/CLI.md.
+             attach, detach, extract and attachments: the file of a document. See docs/CLI.md.
   risk       Read only: heatmap (of one scale; inherent basis by default), matrix (risks by
              controls, and what is not covered) and register (every risk, or the risks and
              controls of one process; --xlsx writes the whole register). See docs/CLI.md.
