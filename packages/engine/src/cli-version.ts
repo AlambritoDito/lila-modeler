@@ -19,6 +19,7 @@ import {
 } from './project-fs/index.js';
 import { deleteQualityLines } from './project-fs/quality.js';
 import type { VersionComparison } from './project/version-compare.js';
+import { printJson } from './cli-shared.js';
 
 const flag = { type: 'boolean' } as const;
 const value = { type: 'string' } as const;
@@ -147,7 +148,7 @@ export async function versionCommand(argv: readonly string[], locale: Locale): P
   const [file, id] = positionals as [string, string];
   const dryRun = on('dry-run');
   const print = (result: unknown, lines: () => void): number => {
-    if (on('json')) console.log(JSON.stringify(result, null, 2));
+    if (on('json')) printJson(result);
     else lines();
     return 0;
   };

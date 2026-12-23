@@ -2,9 +2,11 @@
  * The one bound on what a tool answers (#1049): over about 10 MB the SDK client closes the
  * connection and every later call fails (#908). Every tool is registered through here, so an answer
  * that is too large becomes a refusal that says how to ask for less (when an argument still can)
- * and, for a tool that writes, whether it wrote. Refused, never truncated; an answer under the bound is passed on untouched.
+ * and, for a tool that writes, whether it wrote. Refused, never truncated; an answer under the bound is passed on untouched,
+ * but for the damaged entries its writes carried (#1367), which are added here for every tool.
  */
 import { messages, type Locale } from '@lila-modeler/engine/messages';
+import { collectDamagedCarried, damagedCarried } from '@lila-modeler/engine/project-fs';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 
 /** Under the client's 10 MB read buffer, with room for the JSON-RPC envelope. */
@@ -79,6 +81,22 @@ function refusal(tool: string, args: Args, result: CallToolResult, readOnly: boo
   return { content: [{ type: 'text', text }], isError: true };
 }
 
+/**
+ * #1367: the answer of a call whose writes carried damaged entries, with their names and what that
+ * means. In the JSON of the answer; in a second block beside a `structuredContent`, whose schema is
+ * the tool's own, and beside a text that is not a JSON object.
+ */
+function withDamagedCarried(answer: CallToolResult): CallToolResult {
+  const carried = damagedCarried();
+  if (carried === undefined) return answer;
+  const said = { damagedCarried: carried.entries, damagedCarriedWarning: carried.warning };
+  const [first, ...rest] = answer.content;
+  if (answer.isError !== true && answer.structuredContent === undefined && first?.type === 'text' && first.text.startsWith('{')) {
+    return { ...answer, content: [{ ...first, text: JSON.stringify({ ...(JSON.parse(first.text) as object), ...said }, null, 2) }, ...rest] };
+  }
+  return { ...answer, content: [...answer.content, { type: 'text', text: JSON.stringify(said, null, 2) }] };
+}
+
 /** Makes every tool registered on `server` from now on answer within the bound. */
 export function boundAnswers(server: McpServer, localeOf: (locale: Locale | undefined) => Locale): void {
   type Handler = (args: Record<string, unknown>, context: unknown) => Promise<CallToolResult> | CallToolResult;
@@ -86,9 +104,10 @@ export function boundAnswers(server: McpServer, localeOf: (locale: Locale | unde
   const register = server.registerTool.bind(server) as unknown as Register;
   const bounded: Register = (name, config, handler) =>
     register(name, config, async (args, context) => {
-      const result = await handler(args, context);
+      const locale = localeOf(args['locale'] as Locale | undefined);
+      const result = await collectDamagedCarried(locale, async () => withDamagedCarried(await handler(args, context)));
       if (fits(result)) return result;
-      return refusal(name, args, result, config.annotations?.readOnlyHint === true, localeOf(args['locale'] as Locale | undefined));
+      return refusal(name, args, result, config.annotations?.readOnlyHint === true, locale);
     });
   server.registerTool = bounded as unknown as McpServer['registerTool'];
 }

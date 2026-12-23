@@ -29,6 +29,7 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { lilaEncodingWarning, lilaEncodingWarnings, readBpmnFile } from './project-fs/bpmn-file.js';
+import { damagedCarried } from './project-fs/damaged-carried.js';
 import { onLilaProcessOpened } from './project-fs/input.js';
 import { parseBpmn, type TargetingScenario } from './bpmn/parse.js';
 import { validateBpmnModel, type ValidatedBpmnModel } from './bpmn/validate-report.js';
@@ -154,6 +155,12 @@ export function warnOnUnreadableModels(fallback: Locale): () => void {
       console.error(warning);
     }
   });
+}
+
+/** A `--json` answer; after a write that carried damaged entries (#1367), it names them. */
+export function printJson(answer: unknown): void {
+  const carried = damagedCarried();
+  console.log(JSON.stringify(carried === undefined ? answer : { ...(answer as object), damagedCarried: carried.entries }, null, 2));
 }
 
 /** `true` for a note that says again what `warnOnUnreadableModels` printed (`<entry>: …`, or the warning). */

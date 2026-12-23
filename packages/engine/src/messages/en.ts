@@ -1046,6 +1046,7 @@ export const en: Catalog = {
     encodingReplaced: (file: string, readAs: string) =>
       `warning: "${file}" has bytes that are not valid ${readAs}; they were replaced by U+FFFD. Check the names.`,
     lilaChecksum: (entry) => `the .lila archive is damaged: ${entry} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again. To rescue the other files: unzip a copy, remove from the folder that file and any other that unzip reports as damaged, and open the folder as a project (if it does not open, try each folder inside "processes").`,
+    lilaDamagedCarried: (entries) => `the write kept damaged entries as found: ${entries}. They now have a valid checksum, so opening the project will not report them again; if you need them whole, recover them from a backup.`,
     lilaInflated: () => 'the file says it would take 2 GiB or more once unpacked, which is the limit of a .lila. It was not changed. It can be unzipped with any ZIP tool and the folder opened as a project, which has no such limit.',
     lilaNewerVersion: (file, version) =>
       `nothing was written: ${file} declares format version ${version}, which this version of Lila Modeler cannot read (a newer one may have written it). Choose another name.`,

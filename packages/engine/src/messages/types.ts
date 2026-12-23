@@ -531,6 +531,8 @@ export interface CliMessages {
   lilaUnreadable: (file: string, detail: string) => string;
   lilaNewerVersion: (file: string, version: number) => string;
   lilaChecksum: (entry: string) => string;
+  /** #1367: a write kept these entries, which do not match their checksum, under a valid one. */
+  lilaDamagedCarried: (entries: string) => string;
   lilaInflated: () => string;
   /** `available` arrives already joined, or empty when the process has no scenarios. */
   lilaScenarioNotFound: (name: string, slug: string, file: string, available: string) => string;

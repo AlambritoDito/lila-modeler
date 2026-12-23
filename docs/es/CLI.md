@@ -833,7 +833,8 @@ npx lila catalog attachments hotel.lila --verify
   través de él. Una carpeta, un archivo de solo lectura y un `.lila` de un formato más nuevo no se
   reemplazan.
 - Cada adjunto al que un documento se refiere se comprueba contra su hash. El que no coincide se
-  copia tal cual y se imprime. `--json` imprime `{ file, attachmentsNotIncluded, attachmentsDamaged }`
+  copia tal cual y se imprime (si sus bytes tampoco coinciden con la suma del archivo, lo dice en
+  su lugar el aviso de entradas dañadas). `--json` imprime `{ file, attachmentsNotIncluded, attachmentsDamaged }`
   (nombres de entrada): los archivos que un documento nombra y la copia no tiene, y los que no son lo
   que dice su documento.
 - `--without-records` deja fuera los [registros de calidad](../QUALITY_RECORDS.md) (§ 8.2) y su
@@ -1414,6 +1415,12 @@ Las tablas de texto en stdout llevan los mismos números; existen para una perso
 terminal, no para parsearlas.
 
 ## Un `.lila` como entrada (#466)
+
+Un comando que escribe un `.lila` conserva, byte a byte, una entrada que no puede usar y que no
+coincide con su suma de verificación (CRC-32), y la guarda con una válida, así que al abrir el
+proyecto ya no se avisa de ella. Ese comando lo dice una vez (#1367): un aviso en stderr con los
+nombres de las entradas y, en una respuesta `--json`, `damagedCarried`. Un archivo sin daño no
+imprime nada nuevo.
 
 Un archivo `.lila` es un **zip** de una carpeta de proyecto Lila (`docs/PROJECT_FORMAT.md`).
 `validate`, `run` y `compare` lo aceptan donde aceptan un `.bpmn`; no hay que descomprimir nada

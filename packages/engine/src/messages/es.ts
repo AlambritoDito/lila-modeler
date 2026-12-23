@@ -1060,6 +1060,7 @@ export const es: Catalog = {
     encodingReplaced: (file: string, readAs: string) =>
       `aviso: "${file}" tiene bytes que no son ${readAs} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo. Para rescatar lo demás: descomprime una copia, quita de la carpeta ese archivo y cualquier otro que unzip marque como dañado, y abre la carpeta como proyecto (si no se abre, prueba cada carpeta dentro de "processes").`,
+    lilaDamagedCarried: (entries) => `la escritura conservó entradas dañadas tal como estaban: ${entries}. Ahora tienen una suma de verificación válida, así que al abrir el proyecto ya no se avisará de ellas; si las necesitas íntegras, recupéralas de una copia de seguridad.`,
     lilaInflated: () => 'el archivo dice que descomprimido ocuparía 2 GiB o más, el límite de un .lila. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
     lilaNewerVersion: (file, version) =>
       `no se escribió nada: ${file} declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Elige otro nombre.`,
