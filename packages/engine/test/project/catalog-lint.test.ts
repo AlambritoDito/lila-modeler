@@ -321,9 +321,14 @@ describe('quality records (RM-10 § 9.1, #1293)', () => {
   });
 
   test('off or without a switch: none', async () => {
-    const { document } = await onVersions();
-    expect(await qualityWarnings({ ...document, quality: { formatVersion: 1, enabled: false } })).toEqual([]);
-    expect(await qualityWarnings({ ...document, quality: undefined })).toEqual([]);
+    const { document, models } = await onVersions();
+    // A missing owner is said without reading any model.
+    const broken = changed(document, { ...recordOf(FINDING), ownerRef: 'gone' });
+    expect(await codes(broken)).toContainEqual(['W-REGISTRO-AUSENTE', 'ownerRef']);
+    for (const options of [{}, { models }]) {
+      expect(await qualityWarnings({ ...broken, quality: { formatVersion: 1, enabled: false } }, options)).toEqual([]);
+      expect(await qualityWarnings({ ...broken, quality: undefined }, options)).toEqual([]);
+    }
   });
 
   test('each reference, once per distinct one, in the order of the fields', async () => {
@@ -385,6 +390,9 @@ describe('quality records (RM-10 § 9.1, #1293)', () => {
       code: 'W-REGISTRO-FECHAS', file, field: 'closedOn', message: `${file}: "closedOn" is before "foundOn"; it is kept as it is.`,
     }]);
     expect(await codes(changed(document, { ...recordOf(ACTION_VERIFIED), verifiedOn: '2026-12-07' }))).toContainEqual(['W-REGISTRO-FECHAS', 'verifiedOn']);
+    // The same day is in order.
+    const sameDay = changed(document, { ...finding, closedOn: finding.foundOn as string }, { ...recordOf(ACTION_VERIFIED), verifiedOn: '2026-12-08' });
+    expect((await codes(sameDay)).filter(([code]) => code === 'W-REGISTRO-FECHAS')).toEqual([]);
   });
 
   test('1,000 warnings, then how many are left out', async () => {

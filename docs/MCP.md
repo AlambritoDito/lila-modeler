@@ -33,6 +33,7 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   process's model cannot be read without losing content.
   While the quality records are on, `catalogWarnings` ends with theirs (`W-REGISTRO-AUSENTE`,
   `W-REGISTRO-ESTADO`, `W-REGISTRO-FECHAS`, `W-REGISTRO-LIMITE`), of the whole repository.
+  An element of a saved version is not checked yet.
 - **`describe_process({ path | xml, process?, scenario?, locale? })`** returns the IR and a readable
   `resumen`: node counts, gateway outputs, lanes, flattened subprocesses, ignored processes
   and validation status. An optional scenario path resolves `extends` and adds referenced
