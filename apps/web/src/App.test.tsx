@@ -9795,6 +9795,25 @@ it('a typed KPI value is asked about before a reload from disk or another projec
   expect(container.textContent).toContain(T.app.guardado);
 });
 
+it('a measurement file that cannot be read after a reload is not written over, and the typed value stays (#970)', async () => {
+  const { avisar, reload } = await montarEscritorio970();
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.valor), '3.9');
+  const ruta = `records/kpi-observation/${KPI_967.id}.json`;
+  const { measurements: _, ...sinArchivo } = PROCESOS_970();
+  reload.mockResolvedValue({ ...sinArchivo, problems: [{ file: ruta, message: 'cut' }] });
+  await avisar();
+  await click(T.app.recargarCambioExterno);
+  await esperarDetalle969();
+  await vi.waitFor(() => expect(detalle969()!.querySelector('.catalogo-error')?.textContent).toBe(T.tableroKpi.motivos.unreadable));
+  expect(campo970(V970.valor).value).toBe('3.9');
+  await pulsar970(V970.registrar);
+  expect(detalle969()!.textContent).toContain(V970.rechazo.unreadable(ruta));
+  expect(campo970(V970.valor).value).toBe('3.9');
+});
+
 it('deleting a process says how many measurements are kept; they stay as unresolved and can be deleted from the detail (#970)', async () => {
   lienzoQueRecuerda();
   const doc = PROCESOS_970();
