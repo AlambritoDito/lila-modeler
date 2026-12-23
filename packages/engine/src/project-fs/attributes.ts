@@ -31,7 +31,7 @@ import {
 import { prefixesFirst } from '../bpmn/preserve.js';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { definitionList, readElements, withModelXml, type LilaTarget } from './agent-tools.js';
-import { lilaWritten, openLilaProcess, writeLilaProject } from './input.js';
+import { assertModelBytesKept, lilaWritten, openLilaProcess, writeLilaProject } from './input.js';
 
 export interface DefineAttributeRequest extends LilaTarget {
   /** The definition to change or remove. Left out: found by `name` and `appliesTo`, or created. */
@@ -213,6 +213,7 @@ export async function defineLilaAttribute(request: DefineAttributeRequest): Prom
         if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
         throw error;
       }
+      if (dryRun) assertModelBytesKept(lila, withModelXml(lila.document, lila.process.slug, next), locale);
       if (!dryRun) written = lilaWritten(lila, await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale));
     }
     return {

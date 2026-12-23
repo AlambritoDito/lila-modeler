@@ -25,6 +25,14 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
 one in a project folder or written by path (`E-ESCENARIO-NO-UTF8`), except that a change leaving no
 U+FFFD in it is accepted.
 
+Every tool that opens a process of a `.lila` or a project folder names each of those files that is not
+UTF-8, once per answer and in the language of the call: in `encodingWarning` of the JSON answer (one
+line per file), or in a further text block when the answer is an error or has structured content. An
+answer that already says it (the `notes` of `compare_scenarios` or `export_document`) does not repeat
+it, and the reader's line for that file is left out of `notes` and of the `problems` block that follows
+an answer (the `problems` of `get_project` are its data and stay). A tool that looks at the whole repository opens all its processes; a tool given `version`, to read or
+export a saved version, opens none. With `dryRun`, a change the real call would refuse for this reason is refused too.
+
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
   as `lila validate --json`: IR, `ignoredProcessIds`, `errors` and `warnings`. Supply exactly
   one of `path` and inline `xml`; supplying both is an error. For a `.lila` with a catalog
