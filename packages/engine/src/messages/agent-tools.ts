@@ -53,6 +53,10 @@ const twentyIds = (ids: readonly string[], more: (rest: number) => string): stri
 /** At most five ids, then how many more: a partly drawn Bizagi export can miss dozens. */
 const idList = (ids: readonly string[]): string => (ids.length > 5 ? `${ids.slice(0, 5).join(', ')} (+${ids.length - 5})` : ids.join(', '));
 
+type QualityLabel =
+  | 'about' | 'through' | 'via' | 'audit' | 'findings' | 'actions' | 'owner' | 'evidence' | 'description' | 'cause'
+  | 'foundOn' | 'dueOn' | 'overdue' | 'doneOn' | 'closedOn' | 'verifiedOn' | 'effective' | 'notEffective' | 'notRead';
+
 export interface AgentToolMessages {
   unknownElement: (id: string, slug: string, file: string) => string;
   contentLoss: (detail: string) => string;
@@ -590,6 +594,12 @@ export interface AgentToolMessages {
   qualityHidden: (count: number) => string;
   qualityFreeText: () => string;
   qualityEvidenceAdded: () => string;
+  /** The text of `lila quality list|show` (#1297). */
+  qualityHeader: (file: string, today: string) => string;
+  qualityCounts: (audits: number, findings: number, actions: number, overdue: number, unreadable: number) => string;
+  qualityMatches: (total: number) => string;
+  qualityUnreadableFiles: () => string;
+  qualityLabels: () => Readonly<Record<QualityLabel, string>>;
 }
 
 /** Extended-attribute element types (`appliesTo`), as the app's attribute dialog names them. */
@@ -1225,6 +1235,16 @@ const en: AgentToolMessages = {
   qualityHidden: (count) => `This project holds ${count} quality records that are hidden. They travel with every copy.`,
   qualityFreeText: () => 'This text travels with every copy of the file. Leave out the names of people.',
   qualityEvidenceAdded: () => 'The file travels with every copy of the project. Check whether it names people.',
+  qualityHeader: (file, today) => `Quality records of ${file} on ${today}:`,
+  qualityCounts: (audits, findings, actions, overdue, unreadable) =>
+    `audits: ${audits} · findings: ${findings} · actions: ${actions} · overdue: ${overdue} · unreadable files: ${unreadable}`,
+  qualityMatches: (total) => `records listed: ${total}`,
+  qualityUnreadableFiles: () => 'Files that could not be read:',
+  qualityLabels: () => ({
+    about: 'about', through: 'through its findings', via: 'via', audit: 'audit', findings: 'findings', actions: 'actions',
+    owner: 'owner', evidence: 'evidence', description: 'description', cause: 'cause', foundOn: 'found', dueOn: 'due',
+    overdue: 'overdue', doneOn: 'done', closedOn: 'closed', verifiedOn: 'verified', effective: 'effective', notEffective: 'not effective', notRead: 'model not read',
+  }),
 };
 
 const es: AgentToolMessages = {
@@ -1854,6 +1874,16 @@ const es: AgentToolMessages = {
   qualityHidden: (count) => `Este proyecto contiene ${count} registros de calidad que están ocultos. Viajan con cada copia.`,
   qualityFreeText: () => 'Este texto viaja con cada copia del archivo. No escribas nombres de personas.',
   qualityEvidenceAdded: () => 'El archivo viaja con cada copia del proyecto. Revisa si nombra a personas.',
+  qualityHeader: (file, today) => `Registros de calidad de ${file} al ${today}:`,
+  qualityCounts: (audits, findings, actions, overdue, unreadable) =>
+    `auditorías: ${audits} · hallazgos: ${findings} · acciones: ${actions} · vencidos: ${overdue} · archivos ilegibles: ${unreadable}`,
+  qualityMatches: (total) => `registros listados: ${total}`,
+  qualityUnreadableFiles: () => 'Archivos que no se pudieron leer:',
+  qualityLabels: () => ({
+    about: 'sobre', through: 'por sus hallazgos', via: 'por', audit: 'auditoría', findings: 'hallazgos', actions: 'acciones',
+    owner: 'responsable', evidence: 'evidencia', description: 'descripción', cause: 'causa', foundOn: 'hallado', dueOn: 'vence',
+    overdue: 'vencido', doneOn: 'hecho', closedOn: 'cerrado', verifiedOn: 'verificado', effective: 'eficaz', notEffective: 'no eficaz', notRead: 'modelo sin leer',
+  }),
 };
 
 export const AGENT_TOOL_MESSAGES: Readonly<Record<Locale, AgentToolMessages>> = { en, es };

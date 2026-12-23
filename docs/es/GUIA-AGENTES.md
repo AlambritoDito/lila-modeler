@@ -75,6 +75,11 @@ sus corridas guardadas. Los borrados rechazan, sin escribir nada, lo que romper�
 último proceso o escenario, un proceso al que llama otro, un escenario del que heredan otros.
 Pruébalos antes con `dryRun: true` (ver [Renombrar y borrar](MCP.md#renombrar-y-borrar)).
 
+Cuando el proyecto lleva registros de calidad (auditorías, hallazgos y acciones),
+`list_quality_records` y `get_quality_record` los leen; ninguna herramienta los escribe. Sus textos
+llegan a tu proveedor del modelo tal como están escritos, un estado es solo lo que alguien anotó y
+nada de eso demuestra que se cumpla una norma (ver [Registros de calidad](MCP.md#registros-de-calidad)).
+
 ### 1. De la entrevista al esquema
 
 Lee la transcripción y anota: los roles que hacen el trabajo (carriles), cada cosa que alguien hace
