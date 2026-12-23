@@ -487,7 +487,7 @@ interface Name {
 }
 
 /** The start tags of `xml`, each with the namespace a name of theirs stands in by its prefix. */
-function* resolved(xml: string): Generator<readonly [Tag, (name: string) => string]> {
+function* resolved(xml: string): Generator<readonly [Tag, (name: string) => string, depth: number]> {
   const scope = new Map<string, string[]>([['xml', [XML_NS]]]);
   const open: (readonly string[])[] = [];
   const leave = (prefixes: readonly string[] | undefined): void => {
@@ -505,7 +505,7 @@ function* resolved(xml: string): Generator<readonly [Tag, (name: string) => stri
       if (outer === undefined) scope.set(prefix, [attributeValue(raw)]);
       else outer.push(attributeValue(raw));
     }
-    yield [tag, namespaceOf];
+    yield [tag, namespaceOf, open.length];
     if (tag.kind === 'open') open.push([...bindings.keys()]);
     else leave([...bindings.keys()]);
   }
@@ -604,8 +604,56 @@ function namesChanged(moddle: Moddle, before: Map<string, Name>, after: Map<stri
   return namesGained(moddle, before, after);
 }
 
-/** Throws when a write of `source` that removes nothing gave an `out` with other namespaces (#1174). */
+/* ------------------------------------------------------------------------------------------- */
+/* A child the format allows once (#1417)                                                        */
+/* ------------------------------------------------------------------------------------------- */
+
+/**
+ * The elements bpmn-moddle holds one of in any parent; of two, the reader keeps the last, without a
+ * warning. Names that are a list somewhere (`inputSet`, `extension`) are not here.
+ */
+const ONCE: ReadonlySet<string> = new Set(
+  (
+    'activationCondition auditing BPMNLabel BPMNPlane Bounds childLaneSet completionCondition condition conditionExpression dataPath ' +
+    'dataState event expression extensionElements Font from inputDataItem ioSpecification loopCardinality loopCondition messagePath ' +
+    'monitoring outputDataItem participantMultiplicity partitionElement resourceAssignmentExpression script text timeCycle timeDate ' +
+    'timeDuration to transformation'
+  ).split(' '),
+);
+/** Two names for the one property of an activity. */
+const LOOPS: ReadonlySet<string> = new Set(['multiInstanceLoopCharacteristics', 'standardLoopCharacteristics']);
+const SCHEMA_NS: ReadonlySet<string> = new Set(['http://www.omg.org/spec/BPMN/20100524/MODEL', ...DIAGRAM_NS]);
+const EMPTY_END = /\s*<\//y;
+
+/**
+ * The refusal when an element of `xml` has twice a child the format allows once, and the one the
+ * reader leaves out has an attribute or content. Another tool's content is not looked into.
+ */
+function writtenTwice(xml: string): ContentLossError | undefined {
+  /** By depth, the children of the open element seen once, and whether each holds something. */
+  const children: Map<string, boolean>[] = [];
+  let foreignEnd = 0;
+  for (const [tag, namespaceOf, depth] of resolved(xml)) {
+    const schema = tag.start >= foreignEnd && SCHEMA_NS.has(namespaceOf(tag.name));
+    if (tag.start >= foreignEnd && !schema) foreignEnd = elementEnd(xml, tag);
+    const name = local(tag.name);
+    const key = LOOPS.has(name) ? 'loopCharacteristics' : ONCE.has(name) ? name : undefined;
+    const siblings = children[depth];
+    if (schema && key !== undefined && siblings !== undefined) {
+      if (siblings.get(key) === true) return new ContentLossError([{ kind: 'lostName', name: tag.name }]);
+      EMPTY_END.lastIndex = tag.end;
+      const attributes = tag.attrs.some(([attribute]) => attribute !== 'xmlns' && !attribute.startsWith('xmlns:'));
+      siblings.set(key, attributes || (tag.kind === 'open' && !EMPTY_END.test(xml)));
+    }
+    children[depth + 1] = new Map();
+  }
+  return undefined;
+}
+
+/** Throws when a write of `source` that removes nothing gave an `out` with other namespaces (#1174) or lost a repeated child (#1417). */
 export function assertNamespacesKept(moddle: Moddle, source: string, out: string): void {
+  const twice = writtenTwice(source);
+  if (twice !== undefined) throw twice;
   if (plainNamespaces(moddle, source)) return;
   const error = namesChanged(moddle, expandedNames(moddle, source), expandedNames(moddle, out));
   if (error !== undefined) throw error;
@@ -1262,7 +1310,12 @@ export async function readLossless(source: string, { readOnly = false } = {}): P
   /** `write`, refused too when it would not keep the namespaces of the file (#1174). */
   const guarded = async (write: LosslessBpmn['write']): Promise<LosslessBpmn['write']> => {
     if (readOnly) return write;
-    const whole: LosslessBpmn['write'] = async (options) => keepReferences(source, await write(options));
+    const twice = writtenTwice(source);
+    const whole: LosslessBpmn['write'] = async (options) => {
+      const out = await write(options);
+      if (twice !== undefined) throw twice;
+      return keepReferences(source, out);
+    };
     if (plainNamespaces(moddle, source)) return whole;
     const before = expandedNames(moddle, source);
     // Asked now, of the model as read, so that what a change removes later is not taken for lost.
