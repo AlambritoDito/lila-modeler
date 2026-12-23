@@ -242,6 +242,15 @@ matriz RACI:
   entrada. Las entradas escritas a mano en el pool del proceso se quitan de él, y la respuesta dice
   cuántas (`removedFromPools` en `--json`, donde `before` y `after` listan los proveedores y
   clientes del proceso).
+- `--uses product=<id>|data-entity=<id>` y `--makes …` (repetibles) reemplazan los productos y las
+  entidades de datos que el elemento usa o produce ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md)
+  § 5); `--clear-uses` y `--clear-makes` las vacían. Junto con la opción de la misma lista son un
+  error de uso. Cualquier elemento que admita `--ref` las admite, el proceso y un pool incluidos, y
+  se escriben en el elemento nombrado; sobre un proceso dentro de un pool se rechazan, como `--ref`.
+  El texto se parte en el primer `=`; un id vacío se rechaza, y uno que el catálogo no tiene se
+  escribe (`lila validate` lo avisa). Otro tipo se rechaza salvo que el elemento ya tenga esa entrada
+  en esa lista. La respuesta lista `Usa` y `Produce` solo de las listas que la llamada escribe;
+  `before` y `after` de `--json` traen los `uses` y `makes` del elemento.
 - `lila process raci <proyecto.lila>` imprime la matriz RACI: una fila por elemento con
   responsabilidades, en el orden del documento del proceso (`lila export doc`), una columna por
   rol. `--json` imprime `{ file, process, roles, rows }`; `--csv` imprime `id,name,lane,<roles>`
@@ -719,6 +728,9 @@ RM-03 § 10), y la tabla de elementos de los procesos — las tools MCP `export_
 - `lila process elements <proyecto.lila>` imprime la tabla de elementos (una fila por elemento, las
   columnas de RM-03 § 10) de todos los procesos, o de `--process slug`, como CSV por la salida
   estándar; `--out archivo.csv|archivo.xlsx` la escribe en un archivo (`--force` para reemplazarlo).
+  Cuando alguna fila usa o produce un producto o una entidad de datos, las columnas `uses`,
+  `uses.name`, `makes` y `makes.name` siguen a `output.name`
+  ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 11).
   Un proceso cuyo modelo no se puede leer se nombra por stderr con el motivo y el comando sale con
   `1`; las filas de los demás procesos se imprimen igual. `--json` imprime
   `{ file, columns, rows, unreadable }`.
@@ -830,7 +842,9 @@ proyecto se rechaza.
 - `lila insights sipoc <proyecto.lila> [--process slug] [--csv salida.csv]`: la tabla SIPOC de un
   proceso ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): un bloque por cada `bpmn:process` de su
   modelo, con proveedores, entradas, tareas (en orden de lectura), salidas y clientes. Las columnas
-  no se relacionan por fila. `--process` acepta también el id del proceso y, cuando el slug de un
+  no se relacionan por fila. Las entradas listan además los productos y las entidades de datos que
+  el proceso usa, y las salidas los que produce, cada uno con su tipo delante
+  ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5.4). `--process` acepta también el id del proceso y, cuando el slug de un
   proceso es el id de otro, gana el id. Dice cuántos objetos de datos están dibujados y no se
   listan, cuántas referencias no pertenecen a ningún proceso y, en un proyecto sin catálogo
   (versión 1 o 2), que los ids no se buscaron. Un modelo que no se puede leer imprime la razón en

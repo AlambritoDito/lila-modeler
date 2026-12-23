@@ -19,6 +19,7 @@ import {
 } from '../../src/project/index.js';
 import { readWorkbook } from '../../src/xlsx-read.js';
 import { BEN_CARTER, REGISTRATION_CARD, insightsHotelRepository } from './fixtures/insights-hotel.js';
+import { BOOKING, HOTEL_STAY, OBJECTS_NS, productsHotel, withMakesAndUses } from './fixtures/products-hotel.js';
 import { leakyHotelRepository } from './fixtures/insights-leaky.js';
 import { BOOKING_DESK, GUEST, GUESTS, PERSON_SUPPLIER, SIPOC_CATALOG, TRAVEL_AGENCY, UNIT_MISSING, sipocHotelRepository } from './fixtures/sipoc-hotel.js';
 
@@ -328,5 +329,64 @@ describe('exports', () => {
     const sipoc = await sipocOf(process(ext('<lilasipoc:supplier type="unit" ref="=1+1" />')));
     expect(processSipocCsv(sipoc).text).toContain("supplier,unit,'=1+1,");
     await expect(processSipoc(await insightsHotelRepository(), 'nope')).rejects.toThrow(RangeError);
+  });
+});
+
+describe('products and data in the SIPOC table (#1249, RM-08 § 5.4)', () => {
+  const objectsXml = (body: string): string => definitions(body).replace(' xmlns:lila=', ` xmlns:lilaobjects="${OBJECTS_NS}" xmlns:lila=`);
+  const made = () => withMakesAndUses(productsHotel(), '<lilaobjects:uses type="data-entity" ref="' + BOOKING + '" />');
+  const archive = (body: string, document: ProjectDocument = productsHotel()) => {
+    const changed = withProcesses(document, processesOf(document).map((p) => (p.slug === 'check-in' ? { ...p, model: { ...p.model, xml: objectsXml(body) } } : p)), { repository: true });
+    return of(changed, 'check-in');
+  };
+  const entries = (list: readonly { type?: string; id: string }[]) => list.map((e) => [e.type, e.id]);
+
+  test('Check-in: Booking in Inputs; Booking and Hotel stay in Outputs; a repeated one once', async () => {
+    const [table] = tablesOf(await of(made(), 'check-in'));
+    expect(table!.inputs).toEqual([{ type: 'data-entity', id: BOOKING, name: 'Booking', resolved: true, uses: [{ element: 'Task_Verify', elementName: 'Verify booking', processLevel: false }] }]);
+    expect(Object.keys(table!.inputs[0]!)[0]).toBe('type');
+    expect(table!.outputs.map((e) => [e.name, e.type, e.uses.map((u) => u.processLevel)])).toEqual([['Booking', 'data-entity', [false]], ['Hotel stay', 'product', [true]]]);
+  });
+
+  test('one list with the documents, by name, id and type; same id twice is two; empty ref none; unknown type kept', async () => {
+    const uses = (type: string, ref: string) => `<lilaobjects:uses type="${type}" ref="${ref}" />`;
+    const sipoc = await archive(process(task('T', ext(uses('product', 'x') + uses('data-entity', 'x') + uses('zed', 'x') + uses('document', 'x') +
+      uses('product', 'x') + uses('product', '') + '<lilaobjects:uses ref="y" /><lila:input ref="x" />'))));
+    const [table] = tablesOf(sipoc);
+    expect(entries(table!.inputs)).toEqual([[undefined, 'x'], ['product', 'x'], ['data-entity', 'x'], ['document', 'x'], ['zed', 'x'], ['', 'y']]);
+    expect(table!.inputs[0]).not.toHaveProperty('type');
+    const csv = processSipocCsv(sipoc).text;
+    expect(csv).toContain('check-in,P,input,product,x,,,FALSE,T,,');
+    expect(csv).toContain('check-in,P,input,zed,x,,,FALSE,T,,');
+    expect((await sheets(processSipocWorkbook(sipoc).bytes))['sipoc']!.map((row) => row[2])).toContain('[x]');
+  });
+
+  test('outside counts them; a pool counts for its process', async () => {
+    const lane = '<bpmn:laneSet id="LS"><bpmn:lane id="L">' + ext(`<lilaobjects:makes type="product" ref="${HOTEL_STAY}" />`) + '</bpmn:lane></bpmn:laneSet>';
+    const sipoc = await archive(`<bpmn:collaboration id="C">${ext(`<lilaobjects:uses type="product" ref="${HOTEL_STAY}" /><lilaobjects:uses type="product" ref="" />`)}` +
+      `<bpmn:participant id="Pool" processRef="P">${ext(`<lilaobjects:uses type="product" ref="${HOTEL_STAY}" />`)}</bpmn:participant></bpmn:collaboration>${process(lane + task('T'))}`);
+    expect(sipoc).toMatchObject({ outside: 1 });
+    expect(tablesOf(sipoc)[0]!.inputs.map((e) => e.uses)).toEqual([[{ element: 'P', elementName: '', processLevel: true }]]);
+  });
+
+  test.each([BEN_CARTER, 'person-ben-carter'])('no id of %s unless asked for', async (person) => {
+    const leaky = await leakyHotelRepository(person);
+    const body = process(task('T', ext(`<lilaobjects:uses type="product" ref="${person}" /><lilaobjects:uses type="data-entity" ref="${person}" />` +
+      `<lilaobjects:makes type="${person}" ref="x" /><lilaobjects:makes type="see Ben Carter, x${person}y" ref="${person}" />`)));
+    const sipoc = await archive(body, leaky);
+    const leak = new RegExp(`${person}|ben-carter|Ben Carter`);
+    const shown = processSipocWithoutPersons(sipoc);
+    expect(JSON.stringify(shown)).not.toMatch(leak);
+    expect(processSipocCsv(sipoc).text).not.toMatch(leak);
+    expect(everything(processSipocWorkbook(sipoc).bytes)).not.toMatch(leak);
+    expect(tablesOf(shown)[0]!.inputs[0]).toMatchObject({ type: 'product', id: 'a person (name left out)', person: true });
+    expect(processSipocCsv(sipoc, { includePersons: true }).text).toContain(person);
+  });
+
+  test('without uses and makes the outputs are the same bytes as before them', async () => {
+    const sipoc = await of(productsHotel(), 'check-in');
+    expect(JSON.stringify(sipoc)).not.toContain('"type":"product"');
+    const [table] = tablesOf(sipoc);
+    expect([...table!.inputs, ...table!.outputs]).toEqual([]);
   });
 });

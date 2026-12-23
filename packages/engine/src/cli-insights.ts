@@ -216,8 +216,9 @@ function sipocTable(line: Line, table: SipocTable, checked: boolean, units: Read
     const external = from === undefined ? '' : `, ${p.type === 'unit' && from === p.id ? T.sipocExternal() : T.sipocExternalFrom(units.get(from) ?? from)}`;
     return `${p.type === '' || p.person === true ? '' : `${p.type} `}${entryText(p)}${external}`;
   };
+  // A product or a data entity says its type; a hidden id with a hidden type says it once.
   const document = (d: SipocDocument): string =>
-    `${entryText(d)}: ${d.uses.map((u) => (u.processLevel ? T.riskProcessLevel() : elementText(u.element, u.elementName))).join('; ')}`;
+    `${!d.type || (d.person === true && d.type === d.id) ? '' : `${d.type} `}${entryText(d)}: ${d.uses.map((u) => (u.processLevel ? T.riskProcessLevel() : elementText(u.element, u.elementName))).join('; ')}`;
   const names = new Map(table.tasks.map((t) => [t.element, t.name]));
   const tasks = table.tasks.map((t) => {
     const inside = t.parent === undefined ? '' : `, ${T.sipocInside(elementText(t.parent, names.get(t.parent) ?? ''))}`;

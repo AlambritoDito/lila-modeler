@@ -271,10 +271,12 @@ export function processSipocWithoutPersons(sipoc: ProcessSipoc, locale: Locale =
     const type = !known && hidden('', p.type) ? label : p.type;
     return !p.resolved && hidden(known ? p.type : '', p.id) ? { ...p, type, id: label, person: true } : { ...p, type };
   };
-  const document = (d: SipocDocument): SipocDocument => ({
-    ...d,
-    ...(!d.resolved && hidden('document', d.id) ? { id: label, person: true as const } : {}),
-  });
+  /** A document, or a product or data entity (RM-08 § 17), whose unknown type is text of the file. */
+  const document = (d: SipocDocument): SipocDocument => {
+    const expected = d.type === undefined ? 'document' : expectedTypeOf({ kind: 'uses', type: d.type });
+    const typed = expected === undefined && hidden.inside(d.type!) ? { ...d, type: label } : d;
+    return !d.resolved && hidden(expected ?? '', d.id) ? { ...typed, id: label, person: true } : typed;
+  };
   // Element ids are written as they are, as the cards do; only what a call names is a reference.
   const task = (t: SipocTask): SipocTask =>
     t.calls !== undefined && 'calledElement' in t.calls && hidden('process', t.calls.calledElement)

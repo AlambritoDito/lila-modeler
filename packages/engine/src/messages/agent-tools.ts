@@ -26,6 +26,9 @@ export interface AgentToolMessages {
   partyType: (type: string) => string;
   /** What an element uses or makes (RM-08 § 7). */
   objectType: (type: string) => string;
+  /** The headings of what an element uses and makes (RM-08 § 10). */
+  usesList: () => string;
+  makesList: () => string;
   partyAndClear: (option: string, clear: string) => string;
   partiesRemovedFromPools: (count: number, dryRun: boolean) => string;
   sipocTable: () => string;
@@ -523,7 +526,7 @@ const en: AgentToolMessages = {
   unknownElement: (id, slug, file) => `no element of process ${slug} in ${file} has the id "${id}"; nothing was written.`,
   contentLoss: (detail) =>
     `the model has content that cannot be written back without losing it, so it cannot be annotated: ${detail}`,
-  nothingToAnnotate: () => 'pass at least one of documentation, responsibilities, refs, attributes, suppliers or customers.',
+  nothingToAnnotate: () => 'pass at least one of documentation, responsibilities, refs, attributes, suppliers, customers, uses or makes.',
   raciType: (type) => `"${type}" is not a RACI type; use R, A, C or I.`,
   emptyRoleRef: () => 'every responsibility needs a roleRef.',
   unknownRefKind: (kind, accepted) => `"${kind}" is not a kind of reference; use one of ${accepted}.`,
@@ -531,6 +534,8 @@ const en: AgentToolMessages = {
   notAProcess: (id) => `${id}: suppliers and customers go on a process, or on a pool that has one.`,
   partyType: (type) => `a supplier or customer is a role or a unit, not "${type}".`,
   objectType: (type) => `an element makes or uses a product or a data-entity, not "${type}".`,
+  usesList: () => 'Uses',
+  makesList: () => 'Makes',
   partyAndClear: (option, clear) => `${option} and ${clear} cannot be used together.`,
   partiesRemovedFromPools: (count, dryRun) =>
     `${count} supplier or customer ${count === 1 ? 'entry' : 'entries'} written on a pool of the process ${dryRun ? 'would be' : count === 1 ? 'was' : 'were'} removed from it; the list is written on the process.`,
@@ -1105,7 +1110,7 @@ const es: AgentToolMessages = {
   unknownElement: (id, slug, file) => `ningún elemento del proceso ${slug} de ${file} tiene el id "${id}"; no se escribió nada.`,
   contentLoss: (detail) =>
     `el modelo tiene contenido que no se puede volver a escribir sin perderlo, así que no se puede anotar: ${detail}`,
-  nothingToAnnotate: () => 'pasa al menos uno de documentation, responsibilities, refs, attributes, suppliers o customers.',
+  nothingToAnnotate: () => 'pasa al menos uno de documentation, responsibilities, refs, attributes, suppliers, customers, uses o makes.',
   raciType: (type) => `"${type}" no es un tipo RACI; usa R, A, C o I.`,
   emptyRoleRef: () => 'cada responsabilidad necesita un roleRef.',
   unknownRefKind: (kind, accepted) => `"${kind}" no es un tipo de referencia; usa uno de ${accepted}.`,
@@ -1113,6 +1118,8 @@ const es: AgentToolMessages = {
   notAProcess: (id) => `${id}: los proveedores y clientes van en un proceso, o en un pool que tenga uno.`,
   partyType: (type) => `un proveedor o cliente es un rol o una unidad, no "${type}".`,
   objectType: (type) => `un elemento produce o usa un product o una data-entity, no "${type}".`,
+  usesList: () => 'Usa',
+  makesList: () => 'Produce',
   partyAndClear: (option, clear) => `${option} y ${clear} no se pueden usar juntos.`,
   partiesRemovedFromPools: (count, dryRun) =>
     `${count} ${count === 1 ? 'entrada' : 'entradas'} de proveedores o clientes ${count === 1 ? 'escrita' : 'escritas'} en un pool del proceso ${dryRun ? (count === 1 ? 'se quitaría' : 'se quitarían') : count === 1 ? 'se quitó' : 'se quitaron'} de él; la lista se escribe en el proceso.`,
