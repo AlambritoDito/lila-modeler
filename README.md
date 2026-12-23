@@ -56,7 +56,7 @@ stable.
 - **Themes** — `eva-01` (dark, default), `papel` (light), `tieso` (light, ITESO blues), `akira` (dark, Neo-Tokyo) and `montana` (purple, bubblegum pink and gold, inspired by Hannah Montana Linux), plain JSON files.
 - **English and Spanish** in the app, the CLI and the MCP server.
 - **Desktop welcome screen** with recent projects (Electron only).
-- **MCP server** with fifty-one tools, so an agent can read a project, create a process from a step list, edit and annotate it, validate, describe, run, compare, patch and export.
+- **MCP server** with fifty-four tools, so an agent can read a project, create a process from a step list, edit and annotate it, validate, describe, run, compare, patch and export.
 
 ## Quick start
 
@@ -182,12 +182,12 @@ section: [`docs/CLI.md`](docs/CLI.md).
 
 ### MCP
 
-`@lila-modeler/mcp` is an MCP server over stdio with fifty-one tools on the same engine, among them `validate_bpmn`,
+`@lila-modeler/mcp` is an MCP server over stdio with fifty-four tools on the same engine, among them `validate_bpmn`,
 `describe_process`, `run_simulation`, `compare_scenarios`, `patch_scenario`, `create_process`,
 `get_process_outline`, `edit_process`, `export_diagram`, `export_document`, `export_results`,
 `annotate_element`, `define_attribute`, `get_raci_matrix`, `import_scenario_sheet`, `export_scenario_template`,
 `create_project`, `get_project`, `get_scenario`, `get_process_bpmn`, `put_process_bpmn`, `rename_process`,
-`delete_process`, `rename_scenario`, `delete_scenario`, `get_process_sipoc` and `get_impact_report`.
+`delete_process`, `rename_scenario`, `delete_scenario`, `get_process_sipoc`, `get_impact_report`, `list_maps`, `get_map` and `export_map`.
 
 ```bash
 claude mcp add lila -- npx -y @lila-modeler/mcp
@@ -259,7 +259,7 @@ English is the base language; Spanish versions live under `docs/es/`.
 - [`AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) — the agent flow from an interview to a document, end to end.
 - [`CLI.md`](docs/CLI.md) — the `lila` command line: every subcommand, exit codes, and a
   "for agents" section.
-- [`MCP.md`](docs/MCP.md) — the MCP server and its fifty-one tools.
+- [`MCP.md`](docs/MCP.md) — the MCP server and its fifty-four tools.
 - [`THEMES.md`](docs/THEMES.md) — the theme format.
 - [`DECISIONS.md`](docs/DECISIONS.md) — architecture decision records (ADR-001 … ADR-043).
 - [`ROADMAP.md`](docs/ROADMAP.md) — the organizational roadmap: planned repository, catalog,

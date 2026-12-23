@@ -387,9 +387,9 @@ describe('run selection', () => {
 
 test('lila export with a wrong kind or arity says what it expects', async () => {
   expect(await main(['export', 'pdf', EXAMPLE_LILA])).toBe(1);
-  expect(err.at(-1)).toBe('lila export: unknown export "pdf": expected diagram, doc, results, manual or risk-report.');
+  expect(err.at(-1)).toBe('lila export: unknown export "pdf": expected diagram, doc, results, map, manual or risk-report.');
   expect(await main(['export'])).toBe(1);
-  expect(err.at(-1)).toMatch(/expected diagram\|doc\|results\|manual\|risk-report and a <model.bpmn\|project.lila>/);
+  expect(err.at(-1)).toMatch(/expected diagram\|doc\|results\|map\|manual\|risk-report and a <model.bpmn\|project.lila>/);
 });
 
 /** The rows of a `log.csv` (`lila run --csv`), back as `EventLogRow`s; pedido's ids need no quoting. */
