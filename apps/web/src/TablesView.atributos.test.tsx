@@ -826,6 +826,25 @@ describe('#1043: the element holds more values than the row shows (a reload from
     await esperar(() => { expect(m.estado.lecturas).toBeGreaterThan(lecturas); });
     expect(leidas()[0]).toBe('check-in');
     expect(editor()).toBe(campo);
+    // The rows read again are written.
+    await escribir(editor()!, 'After');
+    await tecla(editor()!, 'Enter');
+    await esperar(() => { expect(editor()).toBeNull(); });
+    expect(await m.exportar()).toContain('name="After"');
+  });
+
+  it('rows read again after an edit, and a read that failed, leave nothing behind when the process goes', async () => {
+    const m = await montarViejo();
+    await editarCelda('Greet guest', 'Name', 'Edited');
+    await esperar(() => { expect(celda('Edited', 'Name').textContent).toBe('Edited'); });
+    m.estado.falla = true;
+    await m.recargar();
+    await esperar(() => { expect(dialogo().querySelector('.catalogo-error')).not.toBeNull(); });
+    m.estado.falla = false;
+    m.estado.enLienzo = 'otro';
+    await m.recargar();
+    await esperar(() => { expect(new Set(leidas())).toEqual(new Set(['otro'])); });
+    expect(dialogo().querySelector('.catalogo-error')).toBeNull();
   });
 
   it('an untouched editor starts again from the value a reload brings, a picker too; typed text stays', async () => {
