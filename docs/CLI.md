@@ -485,6 +485,12 @@ Tidying up a `.lila` — the MCP tools `rename_process`, `delete_process`, `rena
   saved version in the project, the answer has `keptVersions` or `deletedVersions` (ids), and, only when there
   are some, `unreadableVersions`: cards that could not be read, which stay and may be of the process. A refusal
   deletes none.
+- A delete of a process, a saved version or a catalog object, `--dry-run` included, says how many quality
+  records name what goes ([quality records](QUALITY_RECORDS.md) § 5.3): `qualityUses` in `--json`, each
+  record once, and `unreadableRecords`, the record files that could not be read and are not in that number.
+  Each only when it is not 0, also with the records turned off. No name or id of a record is given, and no
+  record changes. For a process, records that name one of its saved versions count only with
+  `--delete-versions`.
 - `lila process delete <project.lila> <slug>` deletes a process with its scenarios and saved runs.
   The last process, or one a call activity of another process names in its `calledElement`, exits
   `1` (the refusal lists those call activities). Down to one process, the project is written as a
@@ -560,7 +566,8 @@ lila process version compare <project.lila> <before|draft> <after|draft> [--visu
 - `set` changes name, note (`--note ""` removes it), state and dates. A state is a label that anyone with
   the file can change; it does not prove an approval (the answer says so in `notice`). One released version
   per process: `--archive-previous` archives the other in the same write.
-- `delete` cannot be undone. A released version is refused: archive it first.
+- `delete` cannot be undone. A released version is refused: archive it first. It answers `qualityUses` and
+  `unreadableRecords` as the other deletes do ([above](#process-renamedelete-and-scenario-renamedelete-634)).
 - `recover --as draft` overwrites the working draft of the process: when no version holds it, say
   `--save-draft-as name` or `--discard-draft`. `--as process` creates a new process. `leftOut` names the
   scenarios that could not be read; `draftLeftOut` those the saved draft lacks.
@@ -660,6 +667,8 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   that could not be read) when the project has a version. It needs an id. A use there never refuses a delete:
   with a saved version, `delete` answers `versionUses`, how many versions use the object (not how many uses),
   and `unreadableVersions`, only when there are some, which are not in that count.
+- `delete` also answers `qualityUses` and `unreadableRecords`, only when not 0: how many quality records name
+  the object and how many record files could not be read ([quality records](QUALITY_RECORDS.md) § 5.3).
 - `lila catalog adopt <project.lila> <ref> --type t` turns a reference typed by hand
   (`roleRef="cajero"`, `systemRef="POS"`) into an object (`adopt_reference`): a value that is a
   valid id becomes the object's id; any other gets a generated one, and every reference to it is

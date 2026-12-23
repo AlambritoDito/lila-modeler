@@ -164,7 +164,8 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   deletes an object; one in use only with `replaceWith` or `removeReferences`, and a `kpi` with
   measurements only with `deleteMeasurements`, and then `deletedMeasurements` says how many. Returns what
   `create_catalog_object` returns, plus `maps`, the ids of the maps rewritten, only when there are any,
-  and `attachmentsRemoved` for a document with an attached file.
+  and `attachmentsRemoved` for a document with an attached file; plus `qualityUses` and
+  `unreadableRecords`, only when not 0 (see [Renaming and deleting](#renaming-and-deleting)).
 - **`find_usages({ project, id?, type?, versions?, locale? })`** says where objects are used, writing nothing.
   Returns `{ file, type?, id, resolved, uses }` for one id, or `{ file, uses, unresolved,
   poolLinks, duplicateProcessIds }`, plus `mapUses` when maps show the objects.
@@ -392,6 +393,11 @@ the file was saved; `summary` says what happened in one line.
   `maps/` entry are as before. The `poolLinks` of catalog roles that name the process
   (`docs/CATALOG_TYPES.md` § 7) are removed in the same write, each such role one revision up and
   listed in `updatedRoles` (`role/<id>`; absent when none). A refused delete removes no link.
+- A delete of a process, a saved version or a catalog object, `dryRun` included, answers `qualityUses`, how
+  many quality records name what goes ([quality records](QUALITY_RECORDS.md) § 5.3), each once, and
+  `unreadableRecords`, how many record files could not be read and are not in that number. Each only when it
+  is not 0, also with the records turned off. No name or id of a record is given, and no record changes. For
+  a process, records that name one of its saved versions count only with `deleteVersions`.
 - **`rename_scenario`** sets the scenario's `"name"`; its entry (`<name>.scenario.json`) stays. Its
   revision goes up, and so do those of the scenarios that extend it, as in the app, so their saved
   runs go stale. A name that another scenario of the process already answers to (its `"name"`, or
@@ -427,7 +433,7 @@ Seven tools (#1231, #1232) over the saved versions of a process ([`docs/VERSIONS
 - **`get_process_version({ project, id, today?, locale? })`** gives one card with its integrity and that of each frozen file. Read-only.
 - **`create_process_version({ project, name, process?, note?, dryRun?, locale? })`** saves the current draft of a process as a version: `{ id, bytes, packed, leftOut }`; with `dryRun`, the size and no id.
 - **`update_process_version({ project, id, name?, note?, state?, releasedOn?, validUntil?, clearValidUntil?, archivePrevious?, today?, dryRun?, locale? })`** changes name, note, state or dates; `clearValidUntil` removes `validUntil`; `archived` lists what `archivePrevious` archived; `notice` says what a state is.
-- **`delete_process_version({ project, id, dryRun?, locale? })`** deletes a version and its frozen files. It cannot be undone; a released one is refused.
+- **`delete_process_version({ project, id, dryRun?, locale? })`** deletes a version and its frozen files. It cannot be undone; a released one is refused. `qualityUses` and `unreadableRecords` as for [the other deletes](#renaming-and-deleting).
 - **`recover_process_version({ project, id, as, saveDraftAs?, discardDraft?, dryRun?, locale? })`** copies a version to the working draft (`as: "draft"`, with `saveDraftAs` or `discardDraft` when no version holds it) or to a new process (`as: "process"`).
 - **`compare_process_versions({ project, before, after, visual?, results?, persons?, limit?, locale? })`** says what changed between two versions of a process, or a version and `draft`: the JSON of `lila process version compare`. 200 `items` unless `limit`, while `totals` counts all; `visual` items only with `visual`; a `before` or `after` whose JSON text is over 2,000 characters is a string with its first 2,000 and `truncated: true`. With `results`, the saved runs of each scenario: a run counts for a version only when it ran exactly that diagram and that scenario, names included. Read-only.
 

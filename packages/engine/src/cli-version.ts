@@ -17,6 +17,7 @@ import {
   printableVersionText as printable,
   type LilaVersion,
 } from './project-fs/index.js';
+import { deleteQualityLines } from './project-fs/quality.js';
 import type { VersionComparison } from './project/version-compare.js';
 
 const flag = { type: 'boolean' } as const;
@@ -229,6 +230,7 @@ export async function versionCommand(argv: readonly string[], locale: Locale): P
     return print(result, () => {
       tried();
       console.log(printable(T.versionDeleted(result.name, id, dryRun)));
+      for (const line of deleteQualityLines(result, locale)) console.log(line);
       console.log(result.notice);
     });
   }

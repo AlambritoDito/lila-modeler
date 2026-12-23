@@ -211,7 +211,8 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   (#672) — borra un objeto; uno en uso, solo con `replaceWith` o `removeReferences`, y un `kpi` con
   mediciones, solo con `deleteMeasurements`, y entonces `deletedMeasurements` dice cuántas. Devuelve lo
   mismo que `create_catalog_object`, más `maps`, los ids de los mapas reescritos, solo cuando los hay,
-  y `attachmentsRemoved` en un documento con archivo adjunto.
+  y `attachmentsRemoved` en un documento con archivo adjunto; más `qualityUses` y `unreadableRecords`, solo
+  cuando no son 0 (ver [Renombrar y borrar](#renombrar-y-borrar)).
 - **`find_usages({ project, id?, type?, versions?, locale? })`** (#672) — dice dónde se usan los objetos, sin
   escribir nada. Devuelve `{ file, type?, id, resolved, uses }` para un id, o `{ file, uses,
   unresolved, poolLinks, duplicateProcessIds }`, más `mapUses` cuando los mapas muestran objetos.
@@ -414,6 +415,12 @@ guardó el archivo; `summary` dice en una línea lo que pasó.
   `poolLinks` de los roles del catálogo que nombran el proceso (`docs/es/CATALOG_TYPES.md` § 7) se
   quitan en la misma escritura, cada uno de esos roles con una revisión más y listado en
   `updatedRoles` (`role/<id>`; ausente si no hay ninguno). Un borrado rechazado no quita ningún vínculo.
+- El borrado de un proceso, de una versión guardada o de un objeto del catálogo, también con `dryRun`,
+  responde `qualityUses`, cuántos registros de calidad nombran lo que se va
+  ([registros de calidad](QUALITY_RECORDS.md) § 5.3), cada uno una vez, y `unreadableRecords`, cuántos
+  archivos de registros no se pudieron leer y no entran en ese número. Cada uno solo cuando no es 0, también
+  con los registros apagados. No se da el nombre ni el id de ningún registro, y ningún registro cambia. En un
+  proceso, los registros que nombran una de sus versiones guardadas solo cuentan con `deleteVersions`.
 - **`rename_scenario`** cambia el `"name"` del escenario; su entrada (`<nombre>.scenario.json`) no
   cambia. Su revisión sube, y también las de los escenarios que heredan de él, como en la app, así
   que sus corridas guardadas quedan obsoletas. Un nombre por el que ya se encuentra otro escenario
@@ -449,7 +456,7 @@ Siete tools (#1231, #1232) sobre las versiones guardadas de un proceso ([`docs/e
 - **`get_process_version({ project, id, today?, locale? })`** da una ficha con su integridad y la de cada archivo congelado. Solo lectura.
 - **`create_process_version({ project, name, process?, note?, dryRun?, locale? })`** guarda el borrador actual de un proceso como versión: `{ id, bytes, packed, leftOut }`; con `dryRun`, el tamaño y ningún id.
 - **`update_process_version({ project, id, name?, note?, state?, releasedOn?, validUntil?, clearValidUntil?, archivePrevious?, today?, dryRun?, locale? })`** cambia nombre, nota, estado o fechas; `clearValidUntil` quita `validUntil`; `archived` lista lo que `archivePrevious` archivó; `notice` dice qué es un estado.
-- **`delete_process_version({ project, id, dryRun?, locale? })`** elimina una versión y sus archivos congelados. No se puede deshacer; una liberada se rechaza.
+- **`delete_process_version({ project, id, dryRun?, locale? })`** elimina una versión y sus archivos congelados. No se puede deshacer; una liberada se rechaza. `qualityUses` y `unreadableRecords` como en [los otros borrados](#renombrar-y-borrar).
 - **`recover_process_version({ project, id, as, saveDraftAs?, discardDraft?, dryRun?, locale? })`** copia una versión al borrador de trabajo (`as: "draft"`, con `saveDraftAs` o `discardDraft` si ninguna versión lo tiene) o a un proceso nuevo (`as: "process"`).
 - **`compare_process_versions({ project, before, after, visual?, results?, persons?, limit?, locale? })`** dice qué cambió entre dos versiones de un proceso, o una versión y `draft`: el JSON de `lila process version compare`. 200 `items` salvo `limit`, mientras `totals` los cuenta todos; los `visual` solo con `visual`; un `before` o `after` cuyo texto JSON pasa de 2000 caracteres es una cadena con los primeros 2000 y `truncated: true`. Con `results`, las corridas guardadas de cada escenario: una corrida cuenta para una versión solo si simuló exactamente ese diagrama y ese escenario, nombres incluidos. Solo lectura.
 

@@ -20,6 +20,7 @@ import {
   type RecordModels,
   versionModelReader,
 } from '../project/quality-list.js';
+import { qualityUses, type DeletedTargets } from '../project/quality.js';
 import { RecordError, recordProblemText } from '../project/quality-ops.js';
 import { processesOf } from '../project/repository.js';
 import type { ProjectDocument } from '../project/types.js';
@@ -39,6 +40,23 @@ export interface LilaQualityShowRequest extends Omit<QualityShowOptions, 'today'
   /** `<id>` or `<type>/<id>`. */
   readonly record: string;
   readonly today?: string | undefined;
+}
+
+/** The numbers of § 5.3 in the answer of a delete: each member only when it is not 0, and no name or id of a record. */
+export interface DeleteQualityNumbers {
+  readonly qualityUses?: number;
+  readonly unreadableRecords?: number;
+}
+
+export function deleteQualityNumbers(document: ProjectDocument, deleted: DeletedTargets): DeleteQualityNumbers {
+  const { qualityUses: uses, unreadableRecords: unread } = qualityUses(document, deleted);
+  return { ...(uses === 0 ? {} : { qualityUses: uses }), ...(unread === 0 ? {} : { unreadableRecords: unread }) };
+}
+
+/** The lines a person reads for those numbers. */
+export function deleteQualityLines({ qualityUses: uses, unreadableRecords: unread }: DeleteQualityNumbers, locale: Locale): string[] {
+  const T = agentToolMessages(locale);
+  return [...(uses === undefined ? [] : [T.qualityNamedBy(uses)]), ...(unread === undefined ? [] : [T.qualityUnreadRecords(unread)])];
 }
 
 async function open(file: string, today: string | undefined, locale: Locale) {
