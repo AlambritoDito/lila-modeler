@@ -73,8 +73,14 @@ async function same(tool: string, args: Record<string, unknown>, argv: string[])
   expect(mcp.isError, mcp.text).toBe(false);
   const ran = cli(...argv, '--json');
   expect(ran.status, ran.stderr).toBe(0);
-  expect(JSON.parse(mcp.text)).toEqual(JSON.parse(ran.stdout));
-  return JSON.parse(mcp.text) as Record<string, unknown>;
+  const [ours, theirs] = [JSON.parse(mcp.text), JSON.parse(ran.stdout)] as [Record<string, unknown>, Record<string, unknown>];
+  // The compressed size depends on the new id and the time of each run: a few bytes apart.
+  if (typeof theirs['packed'] === 'number') {
+    expect(Math.abs((ours['packed'] as number) - theirs['packed'])).toBeLessThanOrEqual(16);
+    theirs['packed'] = ours['packed'];
+  }
+  expect(ours).toEqual(theirs);
+  return ours;
 }
 
 test('#1231: each case gives the same JSON as the CLI, and writes nothing on a dry run or a refusal', async () => {
