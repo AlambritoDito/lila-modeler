@@ -7,7 +7,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
   decodeLilaArchive, encodeLila, formatVersionOf, isVersionCard, newVersionId, processesOf, readProjectDocument, versionCardText,
-  withProcesses, withAttachments, withoutSavedVersionContents, type ProjectDocument, type VersionCard,
+  withProcesses, withAttachments, withoutSavedVersionContents, isExpired, readVersion, versionFileReader, versionsOf, versionWarnings, type ProjectDocument, type VersionCard,
 } from '../../src/project/index.js';
 import { attachmentsHotelEntries } from './fixtures/attachments-hotel.js';
 import { ARCHIVED, BILLING_2026, contentOf, filesWithout, ODD, ODD_FILES, withOddVersion, cardEntry, frozenEntry, GONE, IDS, overBoundsCards, RELEASED, versionsHotel, versionsHotelLila, type VersionsHotel } from './fixtures/versions-hotel.js';
@@ -360,5 +360,84 @@ describe('the frozen files (#1223, §§ 2.5, 3.3)', () => {
     for (const bytes of [added, deleted]) {
       for (const [name, content] of Object.entries(extra)) expect(sha(bytesOf(bytes, name)), name).toBe(sha(content));
     }
+  });
+});
+
+describe('the content of a version (#1224, §§ 2.3, 2.4, 4.3)', () => {
+  const M1 = hotel.files[frozenEntry(RELEASED, 'model.bpmn')]!;
+  const files = ['model.bpmn', 'as-is.scenario.json', 'to-be.scenario.json'];
+  const readWith = async (extra: Record<string, string | null> = {}, id = RELEASED) => {
+    const { document, preserved } = open(await versionsHotelLila(extra));
+    return readVersion(document, versionFileReader(preserved), id);
+  };
+  const entry = (name: string): string => frozenEntry(RELEASED, name);
+  const oneByte = M1.replace('Verify booking', 'Verify bookinG');
+
+  it('is ok, with the texts, also with CR LF line ends', async () => {
+    const read = await readWith();
+    expect(read).toMatchObject({ integrity: 'ok', files: files.map((name) => ({ name, integrity: 'ok' })) });
+    expect(read.content!.model).toBe(M1);
+    expect(Object.keys(read.content!.scenarios)).toEqual(files.slice(1));
+    const crlf = Object.fromEntries(files.map((name) => [entry(name), hotel.files[entry(name)]!.replaceAll('\n', '\r\n')]));
+    expect((await readWith(crlf)).integrity).toBe('ok');
+  });
+
+  it('is changed or missing by file; a file the card does not name changes nothing', async () => {
+    const one = await readWith({ [entry('model.bpmn')]: oneByte, [entry('notes.txt')]: 'x' });
+    expect(one.integrity).toBe('changed');
+    expect(one.files.map((f) => f.integrity)).toEqual(['changed', 'ok', 'ok']);
+    expect(one.content!.model).toBe(oneByte);
+    const gone = await readWith({ [entry('to-be.scenario.json')]: null });
+    expect(gone).toMatchObject({ integrity: 'missing', files: [{ integrity: 'ok' }, { integrity: 'ok' }, { integrity: 'missing' }] });
+    expect(gone).not.toHaveProperty('content');
+    expect((await readWith({ [entry('to-be.scenario.json')]: null, [entry('model.bpmn')]: oneByte })).integrity).toBe('missing');
+  });
+
+  it('counts what versionContents still holds, scenarios called __proto__ and constructor included', async () => {
+    const { document } = open(archive);
+    const read = await readVersion(withOddVersion(document, hotel), async () => null, ODD);
+    expect(read.integrity).toBe('ok');
+    expect(Object.keys(read.content!.scenarios).sort()).toEqual(['__proto__.scenario.json', 'constructor.scenario.json']);
+  });
+
+  it('refuses an id with no card, and one whose card was excluded', async () => {
+    await expect(readWith({}, 'version-none')).rejects.toMatchObject({ code: 'LILA-VERSION', reason: 'no-version', message: 'E-VERSION: there is no version version-none.' });
+    const broken = readWith({ [cardEntry(RELEASED)]: '{' });
+    await expect(broken).rejects.toMatchObject({ reason: 'unreadable-card', params: [cardEntry(RELEASED)] });
+  });
+
+  it('lists the versions of a process, newest first and then the larger id', () => {
+    const { document } = open(archive);
+    expect(versionsOf(document, 'process-h1chk1n0a2b3').map((v) => v.name)).toEqual(['1.0', 'Before the audit']);
+    const same = changed(document, ARCHIVED, { createdAt: cardOf(document, RELEASED).createdAt });
+    expect(versionsOf(same, 'process-h1chk1n0a2b3').map((v) => v.id)).toEqual([RELEASED, ARCHIVED]);
+    expect(versionsOf(document)).toHaveLength(4);
+  });
+
+  it('is expired the day after validUntil, only when released', () => {
+    const { document } = open(archive);
+    const billing = cardOf(document, BILLING_2026);
+    expect(isExpired(billing, '2026-12-31')).toBe(false);
+    expect(isExpired(billing, '2027-01-01')).toBe(true);
+    for (const id of [ARCHIVED, GONE]) expect(isExpired({ ...cardOf(document, id), validUntil: '2000-01-01' }, '2999-01-01')).toBe(false);
+  });
+
+  it('warns per damaged file and per process with two released versions, in that order', async () => {
+    const { document, preserved } = open(await versionsHotelLila({ [entry('model.bpmn')]: oneByte, [entry('to-be.scenario.json')]: null }));
+    const gone = changed(changed(document, ARCHIVED, { state: 'released' }), GONE, { state: 'released' });
+    const two = { ...gone, versions: [...gone.versions!, { ...cardOf(gone, GONE), id: 'version-zzz' }] };
+    const warnings = await versionWarnings(two, versionFileReader(preserved));
+    const card = cardEntry(RELEASED);
+    expect(warnings.map((w) => w.message)).toEqual([
+      `${card}: model.bpmn changed after the version was created.`,
+      `${card}: to-be.scenario.json is missing; the version cannot be opened.`,
+      `${cardEntry('version-zzz')}: model.bpmn is missing; the version cannot be opened.`,
+      `2 versions of Check-in are released: constructor, ${RELEASED}. None counts as the released one until the others are archived.`,
+      `2 versions of Night audit are released: ${GONE}, version-zzz. None counts as the released one until the others are archived.`,
+    ]);
+    expect(Object.keys(warnings[0]!)).toEqual(['code', 'file', 'version', 'message']);
+    expect(Object.keys(warnings[3]!)).toEqual(['code', 'process', 'versions', 'message']);
+    const blank = changed(changed(two, GONE, { processName: ' ' }), 'version-zzz', { processName: ' ' });
+    expect((await versionWarnings(blank, versionFileReader(preserved))).at(-1)!.message).toContain('versions of process-h9n1ghtaud1t are released');
   });
 });

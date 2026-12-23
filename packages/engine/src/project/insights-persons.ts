@@ -14,7 +14,7 @@ import type { MapNode } from './maps.js';
 import { processesOf } from './repository.js';
 import type { ProcessSipoc, SipocDocument, SipocParty, SipocTask } from './sipoc.js';
 import type { ProjectDocument } from './types.js';
-import { catalogKey, expectedTypeOf, isUnknownParty, REFERENCE_FIELDS } from './usage.js';
+import { catalogKey, expectedTypeOf, isUnknownTyped, REFERENCE_FIELDS } from './usage.js';
 
 /**
  * Whether `id`, written where a `type` is expected, must not be printed. Without a `type` (a value
@@ -277,11 +277,16 @@ export function objectCardWithoutPersons(card: ObjectCard, locale: Locale = 'en'
     Array.isArray(value) ? value.map((item) => referenced(type, item))
       : typeof value !== 'object' || value === null ? part(type, value)
         : Object.fromEntries(Object.entries(value).map(([key, item]) => [part(type, key), referenced(type, item)]));
+  /** An entry of `relatesTo`: its label is the author's text and no reference, and the names of its two members are Lila's. */
+  const relation = (type: string, entry: unknown): unknown =>
+    typeof entry !== 'object' || entry === null || Array.isArray(entry) ? referenced(type, entry)
+      : Object.fromEntries(Object.entries(entry).map(([key, item]) =>
+          key === 'label' ? [key, scrubbed(item, hidden, label)] : [key === 'ref' ? key : part(type, key), referenced(type, item)]));
   const field = (name: string, value: unknown): unknown => {
     if (name === 'type' || name === 'id' || name === 'name') return value;
     if (Object.hasOwn(fields, name)) {
-      const { type } = fields[name]!;
-      return referenced(type, value);
+      const { type, many } = fields[name]!;
+      return many === 'entries' && Array.isArray(value) ? value.map((entry) => relation(type, entry)) : referenced(type, value);
     }
     if (name === 'poolLinks' && Array.isArray(value)) {
       return value.map((item: unknown) =>
@@ -330,10 +335,12 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
     unresolvedReferences: rows(summary.unresolvedReferences, (row: SummaryReference): SummaryReference => {
       // A flagged row of an element is about a person target; of an object, when `found` says so.
       const person = row.person === true && ('element' in row || row.found === 'person');
-      // A supplier or customer of an unknown type never resolves (RM-06 § 8): no object has the type ''.
-      const type = 'element' in row && isUnknownParty(row.relation) ? '' : row.type;
-      const hide = row.id !== undefined && (person || hidden(type, row.id));
-      if (!('source' in row) || row.source.type !== 'person') return hide ? { ...row, id: label } : row;
+      // One of an unknown type never resolves (RM-06 § 8, RM-08 § 17): no object has the type ''.
+      const unknown = 'element' in row && isUnknownTyped(row.relation);
+      const hide = row.id !== undefined && (person || hidden(unknown ? '' : row.type, row.id));
+      // The type found is text of the file: it may be the id of a person too.
+      const typed = unknown && hidden('', row.type) ? { type: label, relation: `${row.relation.slice(0, row.relation.indexOf(':'))}:${label}` } : {};
+      if (!('source' in row) || row.source.type !== 'person') return hide || unknown ? { ...row, ...typed, ...(hide ? { id: label } : {}) } : row;
       // `id` goes after `source`, where `--json` has always had it for these rows.
       const { id, ...rest } = row;
       return { ...rest, source: { type: 'person' }, ...(id === undefined ? {} : { id: hide ? label : id }) };

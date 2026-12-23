@@ -22,7 +22,7 @@ import { conIds } from './procesoIds';
 import { adoptReference, applyCatalogBatch, localizedReason, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
-import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
+import { attemptDelete, motivoDelModelo, rewrittenProcesses, type DeleteChoice, type DeleteStatement, type ReferenceChanges } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
 import { evaluarRiesgo } from './EvaluacionRiesgo';
@@ -108,6 +108,7 @@ import 'bpmn-js/dist/assets/bpmn-font/css/bpmn.css';
 import './theme/tokens.css';
 import './app.css';
 import './theme/montana.css';
+import { DialogoPerdido } from './confirmacion';
 import { confirmarEdicionEnCurso, useBorradorPendiente } from './edicionEnCurso';
 import { abrirReporte } from './reportarProblema';
 import { storageKey } from './channel';
@@ -1195,9 +1196,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const soltar = tomarIoLock();
     if (soltar === null) { setErrorCatalogo(S.catalogo.error(S.app.guardadoOcupado)); return null; }
     setErrorCatalogo(null);
+    /** #1050: what was read, to name the process a refusal is about. */
+    let documentoLeido: ProjectDocument | undefined;
     try {
       const leidos = extrasDelRepositorio.current;
       const { doc: antes, revision: leida, enLienzo } = await snapshotConRevision();
+      documentoLeido = antes;
       const operado = await operar(antes);
       if (operado.result === undefined) return operado;
       const resultado = await confirmUpgrade(operado.result, __LILA_VERSION__, preguntarMejora);
@@ -1214,7 +1218,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       setDeshacerCatalogo((previa) => nextCatalogUndo(previa, antes, resultado, reescritos));
       return operado;
     } catch (e) {
-      setErrorCatalogo(S.catalogo.error(e instanceof Error ? e.message : String(e)));
+      // #1050: one process that cannot be rewritten refuses the whole change: it is named, with why in words.
+      const slug = (e as { processSlug?: string }).processSlug;
+      const proceso = documentoLeido === undefined ? undefined : processesOf(documentoLeido).find((p) => p.slug === slug);
+      setErrorCatalogo(S.catalogo.error(proceso !== undefined
+        ? S.catalogo.procesoRechazado(proceso.name, motivoDelModelo(e, proceso.model.xml, locale, S.catalogo))
+        : e instanceof Error ? e.message : String(e)));
       return null;
     } finally { soltar(); }
   }
@@ -2933,7 +2942,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     else if (accion === 'fichaProceso') abrirFicha();
     else if (accion === 'resumenRepositorio') abrirResumen();
     else if (accion === 'mapas') abrirListaMapas();
-    else if (accion === 'deshacerCatalogo') void deshacerCambioCatalogo();
+    // #1045: like the shortcuts below, not behind a dialog: what it changes could not be seen.
+    else if (accion === 'deshacerCatalogo') { if (!bloqueado()) void deshacerCambioCatalogo(); }
     // #797: File → Open the map of the native menu, the in-window entry of #796.
     else if (accion === 'abrirMapa') abrirElMapa();
     // A shortcut the native menu owns (#413): same handlers as the keyboard; unknown ids are ignored.
@@ -4006,9 +4016,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           // #675: from the panel an adopt may rewrite references in every process.
           adoptar: async (tipo, id) => (await cambiarCatalogoEnProcesos(async (doc) => ({ result: await adoptReference(doc, { type: tipo, ref: id }) })))?.result.object ?? null,
         }}
-        eliminar={async (objeto: CatalogObject, como?: DeleteChoice) => {
+        eliminar={async (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteStatement) => {
           const intento = await cambiarCatalogoEnProcesos(async (doc) => {
-            const hecho = await attemptDelete(doc, objeto, como);
+            const hecho = await attemptDelete(doc, objeto, como, visto);
             return hecho.state === 'deleted' ? { result: hecho.result } : { refused: hecho };
           });
           return intento === null ? null : 'refused' in intento ? intento.refused : 'deleted';
@@ -4789,7 +4799,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           </div>
         )}
         {pestana !== 'simulacion' && (
-          <PanelPropiedades
+          <DialogoPerdido value={setIoError}><PanelPropiedades
             key={`${projectId}:${procesos[activo]?.slug ?? ''}`}
             modelador={modelador}
             pestana={pestana}
@@ -4812,13 +4822,14 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
                 ventanaEscenario?.focus();
               },
             }}
-          />
+          /></DialogoPerdido>
         )}
         </>}
       </aside>
 
       <PestanasProcesos
         idRegion={ID_REGION.diagramas}
+        proyecto={projectId}
         procesos={procesos.length > 1 ? procesos : [{ slug: processSlug(projectName), name: projectName }]}
         activo={procesos.length > 1 ? activo : 0}
         archivo={archivo}

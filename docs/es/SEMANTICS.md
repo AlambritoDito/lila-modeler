@@ -1563,11 +1563,13 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
   `supplier:unit`, `customer:role` o `customer:unit`, y su atributo `type` dice el tipo esperado.
   Con cualquier otro `type`, o sin él, la relación es `supplier:` o `customer:` más el texto
   encontrado, el `type` de la entrada es ese texto y no coincide con ningún objeto, aunque alguno
-  tenga ese tipo y ese id; su mensaje lo dice. Un campo de referencia de un objeto del catálogo (`unitRef`,
+  tenga ese tipo y ese id; su mensaje lo dice. El `ref` de un `lilaobjects:uses` o `makes` lo es del
+  mismo modo (#1247, [RM-08](PRODUCTS_AND_DATA.md) § 7): `uses:product`, `uses:data-entity`,
+  `makes:product` o `makes:data-entity`. Un campo de referencia de un objeto del catálogo (`unitRef`,
   `parentRef`, `ownerRef`) cuyo id no coincide con ningún objeto del tipo que espera recibe el mismo
   código, con `found` cuando otro tipo tiene el id.
 - `W-REF-DUPLICADA`: un campo de lista de un objeto del catálogo nombra un id más de una vez (cuenta
-  una). Ningún tipo de esta versión tiene todavía un campo de lista.
+  una). En `relatesTo` de una entidad de datos, solo con la misma etiqueta: con otra es otra relación.
 - `W-UNIDAD-EXTERNA` (#1005, [RM-06](SIPOC_AND_IMPACT.md) § 3): una unidad cuyo `external` no es
   `true` ni `false`. La unidad cuenta como no marcada, sigue editable y el valor se conserva. La
   entrada es `{ code, object, field: "external", message }`, después de los avisos de referencias de
@@ -1600,6 +1602,12 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
 - `W-RIESGO-EVALUACION-INCOMPLETA` (#771): un par con un solo valor, o valores sin `scaleRef`. Las
   dos entradas son `{ code, object, field, message }`, después de los avisos de referencia del mismo
   objeto. Un riesgo cuyo `scaleRef` no coincide con ninguna escala recibe solo `W-REF-SIN-CATALOGO`.
+- `W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA` y `W-VERSION-LIBERADAS` (#1224, [versiones](VERSIONS.md)
+  § 2.4): un archivo congelado de una versión guardada que cambió o falta (una entrada por archivo,
+  `{ code, file, version, message }`, donde `file` es la ficha; por id de versión y después en el orden de
+  sus `files`), y después un proceso con más de una versión liberada
+  (`{ code, process, versions, message }`, por id de proceso). Van después de los avisos de mediciones y
+  miran el repositorio entero, sea cual sea el proceso validado.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: una tarea (de cualquier tipo), un subproceso (incluidos los
   subprocesos de evento, los de transacción y los ad hoc) o una call activity sin ningún
   `lila:responsibility type="R"` (una `R` mayúscula, como la escriben la app y `annotate_element`),
@@ -1608,12 +1616,14 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
 ```
 W-REF-SIN-CATALOGO: <element> (process <process>): the <relation> reference "<id>" matches no <type> object in the catalog; it is kept as it is.
 W-REF-SIN-CATALOGO: <element> (process <process>): the type of the <relation> reference "<ref>" is neither role nor unit, so it points at no object; it is kept as it is.
+W-REF-SIN-CATALOGO: <element> (process <process>): the type of the <relation> reference "<ref>" is neither product nor data-entity, so it points at no object; it is kept as it is.
 W-ACTIVIDAD-SIN-RESPONSABLE: <element> (process <process>): the activity has no Responsible role (lila:responsibility type="R").
 ```
 
 ```
 W-REF-SIN-CATALOGO: <element> (proceso <process>): la referencia <relation> "<id>" no coincide con ningún objeto <type> del catálogo; se conserva tal cual.
 W-REF-SIN-CATALOGO: <element> (proceso <process>): el tipo de la referencia <relation> "<ref>" no es ni role ni unit, así que no apunta a ningún objeto; se conserva tal cual.
+W-REF-SIN-CATALOGO: <element> (proceso <process>): el tipo de la referencia <relation> "<ref>" no es ni product ni data-entity, así que no apunta a ningún objeto; se conserva tal cual.
 W-ACTIVIDAD-SIN-RESPONSABLE: <element> (proceso <process>): la actividad no tiene ningún rol Responsable (lila:responsibility type="R").
 W-REF-SIN-CATALOGO: <type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo; se conserva tal cual.
 W-REF-SIN-CATALOGO: <type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo (un <found> tiene ese id); se conserva tal cual.
@@ -1634,6 +1644,9 @@ W-MEDICION-SIN-KPI: <file>: no hay ningún KPI <id> en el catálogo; sus <n> med
 W-MEDICION-DUPLICADA: <file>: <n> entradas iguales para <date>; cuentan una vez.
 W-MEDICION-CONFLICTO: <file>: <n> valores distintos para <date>; no se usa ninguno hasta que se elija uno.
 W-MEDICION-AMBITO: <file>: <n> mediciones son de <place>, que no está en el repositorio; se conservan tal cual.
+W-VERSION-CAMBIADA: <file>: <name> cambió después de crear la versión.
+W-VERSION-INCOMPLETA: <file>: falta <name>; la versión no se puede abrir.
+W-VERSION-LIBERADAS: Hay <n> versiones liberadas de <process>: <ids>. Ninguna cuenta como la liberada hasta archivar las demás.
 ```
 
 Como en todo este apartado, el código viaja en su propio campo y el `message` es el texto que

@@ -55,12 +55,12 @@ describe('safe delete (#675)', () => {
 
   it('an object in use is refused with every use, in processes and in other objects; nothing changes', async () => {
     const intento = await attemptDelete(DOC, RECEPTIONIST);
-    expect(intento).toEqual({ state: 'in-use', uses: [
+    expect(intento).toEqual({ state: 'asked', changed: false, says: { project: 'hotel', type: 'role', id: 'role-rec', name: 'Receptionist', measurements: 0, unreadable: null, replacement: null, uses: [
       expect.objectContaining({ slug: 'check-in', element: 'Task_Welcome', relation: 'responsibility:R' }),
       expect.objectContaining({ slug: 'billing', element: 'Task_Charge', relation: 'responsibility:A' }),
       expect.objectContaining({ slug: 'check-out', element: 'Task_Farewell', relation: 'responsibility:R' }),
       { object: 'system/sys-crm', field: 'ownerRef' },
-    ] });
+    ] } });
   });
 
   it('«replace with» rewrites the references of every process, and of the objects that pointed at it', async () => {
@@ -103,8 +103,7 @@ describe('safe delete (#675)', () => {
   });
 
   it('there is no forced delete: without a choice an object in use stays, whatever else is passed', async () => {
-    const forzado = await attemptDelete(DOC, RECEPTIONIST, { force: true } as never);
-    expect(forzado.state).toBe('in-use');
+    await expect(attemptDelete(DOC, RECEPTIONIST, { force: true } as never)).rejects.toMatchObject({ code: 'LILA-OBJECT-IN-USE' });
   });
 });
 
@@ -160,5 +159,22 @@ describe('suppliers of an unknown type (#1004)', () => {
     expect(index.unresolved.map((r) => r.id)).toContain('person-x');
     expect(adoptionPlaces(index, 'person', 'person-x')).toEqual([]);
     expect(adoptionPlaces(index, 'unit', 'unit-x')).toHaveLength(1);
+  });
+});
+
+describe('what a task uses, of an unknown type (#1247)', () => {
+  const objects = xml('Task_Objects', '')
+    .replace('xmlns:lila=', 'xmlns:lilaobjects="https://lila-modeler.org/schema/bpmn/objects/1" xmlns:lila=')
+    .replace('<bpmn:task', '<bpmn:extensionElements><lilaobjects:uses type="system" ref="sys-x" /><lilaobjects:makes type="product" ref="product-x" /></bpmn:extensionElements><bpmn:task');
+
+  it('resolves to nothing in the panel index and is not adopted; a product is', async () => {
+    const catalog: CatalogObject[] = [{ type: 'system', id: 'sys-x', name: 'X', revision: 1 }];
+    const scans = await scanProcesses([{ slug: 'objects', xml: objects }], new Map());
+    const index = buildIndex(catalog, scans);
+    expect(index.uses['system/sys-x']).toEqual([]);
+    expect(adoptionPlaces(index, 'system', 'sys-x')).toEqual([]);
+    expect(adoptionPlaces(index, 'product', 'product-x')).toHaveLength(1);
+    const with_ = buildIndex([...catalog, { type: 'product', id: 'product-x', name: 'P', revision: 1 }], scans);
+    expect(with_.uses['product/product-x']).toEqual([expect.objectContaining({ slug: 'objects', relation: 'makes:product' })]);
   });
 });

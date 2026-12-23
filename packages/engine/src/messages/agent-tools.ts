@@ -59,6 +59,8 @@ export interface AgentToolMessages {
   // Suppliers and customers (RM-06 § 7)
   notAProcess: (id: string) => string;
   partyType: (type: string) => string;
+  /** What an element uses or makes (RM-08 § 7). */
+  objectType: (type: string) => string;
   partyAndClear: (option: string, clear: string) => string;
   partiesRemovedFromPools: (count: number, dryRun: boolean) => string;
   sipocTable: () => string;
@@ -568,6 +570,7 @@ const en: AgentToolMessages = {
   emptyRef: (kind) => `a ${kind} reference cannot be empty.`,
   notAProcess: (id) => `${id}: suppliers and customers go on a process, or on a pool that has one.`,
   partyType: (type) => `a supplier or customer is a role or a unit, not "${type}".`,
+  objectType: (type) => `an element makes or uses a product or a data-entity, not "${type}".`,
   partyAndClear: (option, clear) => `${option} and ${clear} cannot be used together.`,
   partiesRemovedFromPools: (count, dryRun) =>
     `${count} supplier or customer ${count === 1 ? 'entry' : 'entries'} written on a pool of the process ${dryRun ? 'would be' : count === 1 ? 'was' : 'were'} removed from it; the list is written on the process.`,
@@ -1154,6 +1157,7 @@ const es: AgentToolMessages = {
   emptyRef: (kind) => `una referencia ${kind} no puede estar vacía.`,
   notAProcess: (id) => `${id}: los proveedores y clientes van en un proceso, o en un pool que tenga uno.`,
   partyType: (type) => `un proveedor o cliente es un rol o una unidad, no "${type}".`,
+  objectType: (type) => `un elemento produce o usa un product o una data-entity, no "${type}".`,
   partyAndClear: (option, clear) => `${option} y ${clear} no se pueden usar juntos.`,
   partiesRemovedFromPools: (count, dryRun) =>
     `${count} ${count === 1 ? 'entrada' : 'entradas'} de proveedores o clientes ${count === 1 ? 'escrita' : 'escritas'} en un pool del proceso ${dryRun ? (count === 1 ? 'se quitaría' : 'se quitarían') : count === 1 ? 'se quitó' : 'se quitaron'} de él; la lista se escribe en el proceso.`,
