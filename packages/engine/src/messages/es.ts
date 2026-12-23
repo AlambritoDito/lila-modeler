@@ -178,6 +178,9 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila project show <proyecto.lila> [--json]
      lila project create <ruta.lila> --name nombre --bpmn <archivo.bpmn>
                          [--scenario nombre=archivo.json ...] [--force] [--allow-unsimulatable] [--json]
+     lila project copy <proyecto.lila> --out copia.lila [--without-attachments] [--force] [--json]
+     lila project limits <proyecto.lila> [--attachment-bytes n] [--repository-bytes n] [--dry-run]
+                         [--json]
      lila catalog list <proyecto.lila> [--type tipo] [--json]
      lila catalog show <proyecto.lila> <id> [--type tipo] [--json]
      lila catalog create <proyecto.lila> --type ${CATALOG_TYPES.join('|')}
@@ -286,6 +289,8 @@ Comandos:
              sus corridas guardadas.
   project    show: lista los procesos de un .lila, sus escenarios y sus corridas guardadas. Solo lee.
              create: crea un .lila nuevo a partir de un .bpmn y escenarios opcionales.
+             copy: copia un .lila, con o sin sus archivos adjuntos. limits: muestra o fija los
+             límites de tamaño de los adjuntos.
   catalog    list, show, create, update, delete, usages y adopt de los roles, unidades, sistemas
              y documentos del catálogo de un .lila (las tools de catálogo del MCP). assess: evalúa
              un riesgo en una escala (assess_risk). export: el
@@ -425,6 +430,17 @@ Opciones de project create:
   --force           Reemplaza un archivo que ya existe.
   --allow-unsimulatable  Guarda un modelo con errores de validación, como un diagrama que no
                     simula; los errores se imprimen como notas.
+
+Opciones de project copy:
+  --out copia.lila  La copia. Lleva cada entrada tal cual, sin mezclarse con un archivo existente.
+  --without-attachments  Deja fuera todos los archivos adjuntos; los documentos conservan sus campos.
+  --force           Reemplaza un archivo que ya existe (nunca el propio proyecto).
+
+Opciones de project limits:
+  --attachment-bytes n, --repository-bytes n
+                    Escribe el límite de un archivo adjunto, o de todos, en bytes (de 1 a
+                    1073741824). Sin ellas los límites solo se imprimen. Un límite no quita nada.
+  --dry-run         Muestra el resultado sin escribir.
 
 Opciones de mcp:
   Ninguna. Habla MCP por stdin/stdout; las rutas de las tools se resuelven contra el
