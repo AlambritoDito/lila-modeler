@@ -47,6 +47,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build -w @lila-modeler/engine
+      - name: Names Windows cannot hold, on a real folder (#977)
+        if: runner.os == 'Windows'
+        run: npx vitest run packages/engine/test/project-fs/folder-names-windows.test.ts
       - run: npm run build -w @lila-modeler/web
       - run: npm run build -w @lila-modeler/desktop
       - run: npx electron-builder ${{ matrix.flags }} --publish never

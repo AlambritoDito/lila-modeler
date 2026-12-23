@@ -904,7 +904,9 @@ se rechaza y no se escribe nada.
   cambia, ¿a qué llega?» ([`docs/es/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 6) para un objeto
   del catálogo que no sea una persona ni una posición, o un proceso (`type: "process"`, por su id o
   slug; gana el id). A diferencia de `find_usages` (un paso, solo ids) y `get_object_card` (qué es el
-  objeto y dónde se usa, un paso), sigue todos los pasos. `type` solo hace falta cuando el id es de
+  objeto y dónde se usa, un paso), sigue todos los pasos: un sistema alcanza además a los sistemas
+  que dependen de él. Una fila de `maps` tiene `process` (un nodo que muestra un proceso alcanzado) u
+  `object` (`{ type, id }`: un nodo que muestra el sujeto o un sistema o documento seguido). `type` solo hace falta cuando el id es de
   objetos de dos tipos. Devuelve `{ subject, partial, processesRead, unresolvedCalls, ambiguousCalls }`
   y seis listas, `objects`, `elements`, `processes`, `maps`, `cycles` y `unreadable`, cada una
   `{ total, rows, nextOffset? }`; las filas son las de `lila insights impact --json`, y `distance` 1

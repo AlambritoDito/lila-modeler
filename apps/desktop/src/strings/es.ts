@@ -114,6 +114,9 @@ export const es: Strings = {
   /** #951: an archive entry that does not match its CRC-32 (`E-ARCHIVO-DANADO`). */
   archivoDanado: (entrada: string) =>
     `El archivo .lila está dañado: ${entrada} no coincide con su suma de verificación. No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
+  /** #977: a write to a folder on Windows refused for its names; `list` is quoted names. */
+  nombresWindows: (list: string, more: number) =>
+    `No se escribió nada. Windows no puede usar estos nombres en una carpeta: ${list}${more > 0 ? ` y ${more} más` : ''} (nombres reservados como CON o NUL, un punto o espacio final, o < > : " | ? *). Cámbialos, o guarda el proyecto como archivo .lila, que los conserva.`,
   archivoMasNuevo: (archivo: string, version: number) =>
     `No se escribió nada: "${archivo}" declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Guárdalo con otro nombre.`,
   copiaOrigen: {
