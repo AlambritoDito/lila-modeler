@@ -494,9 +494,8 @@ file is left out, reported in `problems` and kept byte for byte. A shorter manif
 depth. A save writes some of its members back as found (`limits`; `scenarioRevisions` of a version 1
 folder; in a folder, a scenario patch writes back every member), so where the indented manifest would
 be over these bounds it is written compact, and where even that would be, the write is refused before
-anything is written. Upgrading a version 1 folder to a repository moves a root scenario or run that
-cannot be read to the folder of its process, as a copy does. A map is bounded by its own
-2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
+anything is written. A map is bounded by its own 2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are
+per file, not over the project.
 
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision

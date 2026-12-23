@@ -522,11 +522,8 @@ archivo queda fuera, se explica en `problems` y se conserva byte a byte. Un mani
 lee a cualquier profundidad. Un guardado vuelve a escribir algunos de sus miembros tal como estaban
 (`limits`; `scenarioRevisions` de una carpeta de versión 1; en una carpeta, un parche de escenario
 escribe todos), así que cuando el manifiesto sangrado superaría estas cotas se escribe compacto, y si
-aun así las superara, la escritura se rechaza antes de escribir nada. Al convertir una carpeta de
-versión 1 en repositorio, un escenario o corrida de la raíz que no se puede leer pasa a la carpeta de
-su proceso, como en una copia. Un mapa
-está acotado por sus 2 MiB ([mapas](MAPS_FORMAT.md) § 8.1). Las
-cotas son por archivo, no sobre el proyecto entero.
+aun así las superara, la escritura se rechaza antes de escribir nada. Un mapa está acotado por sus
+2 MiB ([mapas](MAPS_FORMAT.md) § 8.1). Las cotas son por archivo, no sobre el proyecto entero.
 
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla

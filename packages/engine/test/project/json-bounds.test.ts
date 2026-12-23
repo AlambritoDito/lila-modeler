@@ -110,12 +110,7 @@ describe('a project that holds such a file (#1080)', () => {
     expect(problems.map((p) => p.file).sort()).toEqual([...files].sort());
     for (const problem of problems) expect(problem.message).toContain(reason);
     await writeProjectFolder(dir, document);
-    // The catalog object makes this save the upgrade to a repository, which moves the scenario and the run.
-    const slug = processesOf(document)[0]!.slug;
-    for (const name of files) {
-      const moved = /^(catalog|records)\//.test(name) ? name : `processes/${slug}/${name}`;
-      expect([name, (await readFile(join(dir, moved), 'utf8')) === hostile[name]]).toEqual([name, true]);
-    }
+    for (const name of files) expect((await readFile(join(dir, name), 'utf8')) === hostile[name]).toBe(true);
   });
 
   test.each([1, 3])('a version %i manifest is refused with its code', async (version) => {
@@ -313,21 +308,16 @@ describe('a save writes nothing that the next open leaves out (#1414)', () => {
     expect(listed.sort()).toEqual([...new Set(Object.keys(entries).flatMap((name) => name.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))))].sort());
   });
 
-  // A short deep file is unreadable as a broken one is, and the folder writer has no `kept` in place.
-  test('the upgrade of a version 1 folder moves what it cannot read with its process', async () => {
-    const unread = {
-      'x.scenario.json': `{"version":1,"extra":${nested(1_000)}}`,
-      'y.scenario.json': '{broken',
-      'runs/x.result.json': `{"id":"x","extra":${nested(1_000)}}`,
-    };
-    const dir = await folderWith({ ...example, ...Object.fromEntries(Object.entries(unread).map(([name, text]) => [name, strToU8(text)])) });
-    await writeProjectFolder(dir, asVersion3((await readProjectFolder(dir)).document));
+  // The app shows a default `as-is` when the one of the folder cannot be read, so a save may hold that name.
+  test.each(['{broken', `{"version":1,"extra":${nested(1_000)}}`])('the upgrade of a version 1 folder keeps the saved scenario, not the unreadable one of its name (%#)', async (text) => {
+    const dir = await folderWith({ ...example, 'as-is.scenario.json': strToU8(text), 'other.scenario.json': strToU8(text) });
+    const { document, problems } = await readProjectFolder(dir);
+    expect(problems.map((p) => p.file).sort()).toEqual(['as-is.scenario.json', 'other.scenario.json']);
+    const mine = { version: 1, name: 'mine' };
+    await writeProjectFolder(dir, asVersion3({ ...document, scenarios: { ...document.scenarios, 'as-is.scenario.json': mine } }));
     const read = await readProjectFolder(dir);
-    const slug = processesOf(read.document)[0]!.slug;
-    expect(read.problems.map((p) => p.file).sort()).toEqual(Object.keys(unread).map((name) => `processes/${slug}/${name}`).sort());
-    for (const [name, text] of Object.entries(unread)) {
-      expect(await readFile(join(dir, 'processes', slug, name), 'utf8')).toBe(text);
-      await expect(readFile(join(dir, name))).rejects.toMatchObject({ code: 'ENOENT' });
-    }
+    expect(read.document.scenarios['as-is.scenario.json']).toEqual(mine);
+    // One that no scenario of the document replaces stays at the root as it was.
+    expect(await readFile(join(dir, 'other.scenario.json'), 'utf8')).toBe(text);
   });
 });

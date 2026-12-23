@@ -3713,28 +3713,6 @@ async function writeRepositoryFolder(
     }
   }
 
-  // #1414: on that move, a root scenario or run that does not read goes with its process, as one a copy
-  // keeps does (#725); left at the root, no later open would name it.
-  if (enDisco === null && copy === null && options.saveAs !== true && (await isRootProcess(dir, processes[0]!.model.id))) {
-    for (const [folder, suffix] of [['', SCENARIO_SUFFIX], [RUNS_DIR, RUN_SUFFIX]] as const) {
-      if (await isSymlink(join(dir, folder))) continue;
-      for (const name of await readdir(join(dir, folder)).catch(() => [])) {
-        const path = join(dir, folder, name);
-        if (!name.endsWith(suffix) || !(await isRegularFile(path))) continue;
-        const content = await readFile(path);
-        try {
-          if (isPlainObject(parseProjectEntry(textOf(content)))) continue;
-        } catch {
-          // does not read
-        }
-        const target = join(processesDir, processes[0]!.slug, folder);
-        creatable.add(target);
-        trackedWrites.push({ dest: join(target, name), content });
-        removals.push({ dest: path, content: null });
-      }
-    }
-  }
-
   // #1359: the scenarios a process no longer has; on the version 1 → repository move, also those at
   // the root. Retired with the other removals, after the manifest.
   const dropped: string[] = [];
