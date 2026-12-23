@@ -121,6 +121,7 @@ test('#645: the tools that only read declare readOnlyHint, and the rest do not',
   const { tools } = await client.listTools();
   const readOnly = tools.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name).sort();
   expect(readOnly).toEqual([
+    'compare_process_versions',
     'describe_process',
     'export_map',
     'find_usages',
@@ -195,6 +196,7 @@ test('#1231: the two version reads leave the file untouched', async () => {
   const { mtimeMs } = statSync(file);
   await answer('list_process_versions', { project: file, check: true });
   await answer('get_process_version', { project: file, id: RELEASED });
+  await answer('compare_process_versions', { project: file, before: RELEASED, after: 'draft', results: true });
   expect(readFileSync(file).equals(bytes)).toBe(true);
   expect(statSync(file).mtimeMs).toBe(mtimeMs);
 }, 60_000);

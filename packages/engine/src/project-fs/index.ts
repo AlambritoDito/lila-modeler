@@ -149,7 +149,7 @@ export type { LilaAttachmentList, LilaAttachmentSummary } from './attachments.js
 export { lilaMapList, lilaMapShow, lilaMapSvg } from './map.js';
 export type { LilaMapHeader, LilaMapList, LilaMapNode, LilaMapRequest, LilaMapShow } from './map.js';
 export { editLilaProcess } from './edit.js';
-export { lilaProjectInventory, lilaScenarioView } from './inventory.js';
+export { lilaProjectInventory, lilaScenarioView, versionsOfDeletedProcesses } from './inventory.js';
 export type { LilaProcessSummary, LilaProjectInventory, LilaRunSummary, LilaScenarioSummary, LilaScenarioView } from './inventory.js';
 export type { EditedLilaProcess, EditLilaProcessOptions } from './edit.js';
 export { putLilaProcessBpmn, readLilaProcessBpmn } from './process-bpmn.js';
@@ -177,6 +177,7 @@ export type {
   RenameLilaScenarioResult,
 } from './manage.js';
 export {
+  lilaVersionCompare,
   lilaVersionCreate,
   lilaVersionDelete,
   lilaVersionList,
