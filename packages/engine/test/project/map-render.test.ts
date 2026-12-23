@@ -516,7 +516,7 @@ describe('renderMapSvg time bounds', () => {
       const { ms } = render(mapOf([{ id: 'node-l0ng00000001', kind: 'process', name: word, x: 0, y: 0, width, height: 60 }]));
       expect(ms, `${word.slice(0, 3)} in ${width}`).toBeLessThan(5000);
     }
-  });
+  }, 20_000); // three drawings of up to 5 s each: vitest's own 5 s are for the whole test (#1186)
 });
 
 /** `wrapText` as it was before #783 made it linear: the reference it must still agree with. */
