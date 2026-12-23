@@ -867,7 +867,9 @@ async function webFiles(s) {
       for (const b of bytes) out += String.fromCharCode(b);
       return btoa(out);
     }, name);
-    s.record.write(s.part, `${step}: ${name}`, { files: unzipEntries(Buffer.from(text, 'base64')) });
+    const files = unzipEntries(Buffer.from(text, 'base64'));
+    s.record.write(s.part, `${step}: ${name}`, { files });
+    return files;
   };
   const events = (...expected) => (a) => JSON.stringify(a.events) === JSON.stringify(expected) || `${JSON.stringify(a.events)} instead of ${JSON.stringify(expected)}`;
   const says = (text) => (a) => a.status.includes(text) || `the status bar says “${a.status}”`;
@@ -1069,6 +1071,15 @@ async function webFiles(s) {
   await disk('save the finished cell', 'mine.lila');
   await s.step('launch a file with another cell open', async () => { await roles('Night desk', 'Never saved'); await launch('one.lila')(); }, { expect: asked });
   await s.step('discard the cell for that file', answer('Discard'), { expect: both(events(), answered, has('Second'), saved) });
+
+  // A name still being typed on the canvas goes into the file that Save writes over: no Enter, and no download.
+  await s.step('Save over the file while a name is typed', async () => {
+    await s.select('Task_Greet');
+    await s.key('F2'); await s.key('Control+a'); await s.type('Typed and saved');
+    await save();
+  }, { expect: both(events('wrote one.lila'), saved, has('Typed and saved')) });
+  const typed = await disk('Save over the file while a name is typed', 'one.lila');
+  s.record.check(s.part, 'Save over the file while a name is typed', JSON.stringify(typed).includes('Typed and saved'), 'the new name is not in the file');
 }
 
 /** Moving between processes and maps: the way back, the outline, what a map does not let one do. */
@@ -1105,7 +1116,9 @@ async function navigation(s) {
   await go('leave the map while typing', () => s.tab('Billing'), 'Issue invoice', '');
   await go('the box after leaving', () => s.map('Hotel'), 'Half planned', '');
   await s.step('on the map, from the tree', async () => { await s.menu('Process tree…'); await s.page.locator('dialog[open] .arbol-mapas button, dialog[open] button:has-text("Hotel")').first().click(); });
+  // Settled before the run: one asked for while the diagram is still being read waits, and shows an empty Results first.
   await s.tab('Check-in');
+  await settle(s.page);
 
   // What belongs to the process on the canvas does not follow to another.
   await s.step('a run and a comparison', async () => { await simulate(s); await resultRow(s, 'Verify booking'); await s.command('Compare with TO-BE'); await s.page.waitForSelector('.c5-deltas'); }, { expect: (a) => a.layout.includes('comparando') || 'not comparing' });
@@ -1113,14 +1126,26 @@ async function navigation(s) {
   await s.step('TO-BE of Archive, and its task', async () => { await s.mode('Simulate'); await s.page.click('.c5-escenario-boton'); await s.page.click('.c5-escenario-fila:has-text("TO-BE")'); await s.select('Task_File'); });
   await s.step('another process with another scenario', () => s.tab('Check-in'), { expect: (a) => a.scenario.includes('AS-IS') || a.scenario });
   await s.step('run after coming back', () => simulate(s), { expect: picked(false) });
-  // The task has no scenario data until the diagram is read again: leaving at once must not lose it.
+  // The task has no scenario data until the diagram is read again, 150 ms after the change: leaving at once
+  // must not lose it (#973). On a busy machine that reading came first, so the step was not about leaving
+  // any more, and the error the app shows for a moment on the way out was not said. The reading is held until
+  // the tab is clicked. That error stays in `said`: clearing it would hide what the app says, and the lost race.
+  let late = 0;
   await s.step('append a task and leave at once', async () => {
     await s.mode('Model');
     await s.select('Task_Payment');
+    await s.page.evaluate(() => {
+      const { setTimeout } = window;
+      let count = 0;
+      window.setTimeout = (run, ms, ...rest) => { if (ms === 150) count += 1; return setTimeout(run, ms === 150 ? 60_000 : ms, ...rest); };
+      window.__letRead = () => { window.setTimeout = setTimeout; return count; };
+    });
     await s.pad('append.append-task');
     await s.key('Escape');
+    late = await s.page.evaluate(() => window.__letRead());
     await s.tab('Billing');
   }, { expect: has('Issue invoice') });
+  s.record.check(s.part, 'append a task and leave at once', late > 0, 'no reading of the diagram was held: its delay is not 150 ms any more');
   const files = await s.files();
   s.record.check(s.part, 'append a task and leave at once', files['processes/check-in/as-is.scenario.json'].includes('Activity_'), 'the new task has no data in the scenario');
 }
