@@ -311,6 +311,32 @@ describe('namespaces', () => {
     expect(JSON.stringify([...expected.items])).not.toMatch(/ns\d|x:|lila-written/);
   });
 
+  /** A default namespace that also has a prefix of its own: the case where the text is rewritten before reading. */
+  const twin = (inside: string, after = ''): string =>
+    `<bpmn:definitions ${NS} xmlns="urn:d" xmlns:d="urn:d"><bpmn:process id="P">${inside}<bpmn:task id="T" d:k="1"/></bpmn:process></bpmn:definitions>${after}`;
+
+  test('with such a twin, only tags are rewritten, whatever surrounds them', async () => {
+    const around = '<?note <bpmn:task d:k="2"> ?><!-- <x d:k="3"> --><bpmn:documentation><![CDATA[<a d:k="4">]]></bpmn:documentation>';
+    expect(await own(twin(around))).toEqual({ 'extensions @{urn:d}k': '1' });
+    expect((await own(twin(around), 'P'))['documentation']).toEqual(['<a d:k="4">']);
+  });
+
+  // Each of these took seconds when every opener looked for its end by itself: 0.4 MB, 6.8 s.
+  test.each([
+    ['comments opened in a processing instruction', twin(`<?note ${'<!--'.repeat(200_000)} ?>`), ''],
+    ['CDATA opened in a processing instruction', twin(`<?note ${'<![CDATA['.repeat(100_000)} ?>`), ''],
+    ['comments never closed', twin('', '<!--'.repeat(200_000)), 'not-xml'],
+    ['CDATA never closed', twin('', '<![CDATA['.repeat(100_000)), 'not-xml'],
+    ['instructions never closed', twin('', '<?x '.repeat(200_000)), 'not-xml'],
+    ['tags and quotes never closed', twin('', '<a x="'.repeat(100_000) + `<"'`.repeat(100_000)), 'not-xml'],
+  ])('takes a time that grows with the text: %s', async (_name, xml, reason) => {
+    const start = performance.now();
+    const found = await modelItems(xml);
+    // Tens of milliseconds; looking from every opener, over 8 s for each of the first four.
+    expect(performance.now() - start).toBeLessThan(4000);
+    expect('reason' in found ? found.reason : '').toBe(reason);
+  }, 60_000);
+
   test('a prefix declared twice for different namespaces, and a prefix like a member of Object', async () => {
     const xml = extensions('<n:a xmlns:n="u1" n:k="1"/><n:a xmlns:n="u2" n:k="2"/><m:b xmlns:m="u1"/><constructor:c xmlns:constructor="urn:c" constructor:d="3"/>');
     expect(Object.keys(await own(xml))).toEqual(['extensions {u1}a', 'extensions {u1}b', 'extensions {u2}a', 'extensions {urn:c}c']);
@@ -428,7 +454,12 @@ describe('cost', () => {
     };
     const [small, large] = [tasks(10_000, id), tasks(20_000, id)];
     await time(small);
-    const [one, two] = [[await time(small), await time(small)], [await time(large), await time(large)]];
+    // In turns, so that a busy moment of the machine falls on both sizes.
+    const [one, two]: [number[], number[]] = [[], []];
+    for (let round = 0; round < 3; round++) {
+      one.push(await time(small));
+      two.push(await time(large));
+    }
     expect(Math.min(...two)).toBeLessThan(3 * Math.max(Math.min(...one), 50));
   }, 60_000);
 });

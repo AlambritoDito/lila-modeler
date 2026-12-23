@@ -177,20 +177,60 @@ function keepPrefixes(xml: string, known: ReadonlySet<string>): string {
     if (defaults.has(iri) && !known.has(iri)) twins.add(prefix!);
   }
   if (twins.size === 0) return xml;
-  const markup = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<[^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>/g;
-  return xml.replace(markup, (tag) =>
-    tag.startsWith('<!')
-      ? tag
-      : tag.replace(/(\s)([^\s=/>]+)(\s*=\s*)("[^"]*"|'[^']*')/g, (whole, space: string, name: string, equals: string, value: string) => {
-          const [prefix, local] = name.split(':') as [string, string | undefined];
-          if (local === undefined) return whole;
-          if (prefix === 'xmlns') {
-            if (!twins.has(local)) return whole;
-            return `${whole} xmlns:${local}.lila=${value[0]}${WRITTEN}${value.slice(1)}`;
-          }
-          return twins.has(prefix) ? `${space}${prefix}.lila:${local}${equals}${value}` : whole;
-        }),
-  );
+  const rename = (tag: string): string =>
+    tag.replace(/(\s)([^\s=/>]+)(\s*=\s*)("[^"]*"|'[^']*')/g, (whole, space: string, name: string, equals: string, value: string) => {
+      const [prefix, local] = name.split(':') as [string, string | undefined];
+      if (local === undefined) return whole;
+      if (prefix === 'xmlns') {
+        if (!twins.has(local)) return whole;
+        return `${whole} xmlns:${local}.lila=${value[0]}${WRITTEN}${value.slice(1)}`;
+      }
+      return twins.has(prefix) ? `${space}${prefix}.lila:${local}${equals}${value}` : whole;
+    });
+  return mapTags(xml, rename);
+}
+
+/** What holds text that is not markup, and how each one ends. */
+const OPAQUE = [['<!--', '-->'], ['<![CDATA[', ']]>'], ['<?', '?>']] as const;
+
+/**
+ * `xml` with each tag replaced by what `change` makes of it. It finds them as the reader's parser
+ * does and in one pass: at the first thing that never ends, the rest is left as it is, so no text
+ * makes it look for that end again. A regular expression would, from every opener.
+ */
+function mapTags(xml: string, change: (tag: string) => string): string {
+  const parts: string[] = [];
+  const stop = /["'>]/g;
+  let done = 0;
+  for (let start = xml.indexOf('<'), next = 0; start >= 0; start = xml.indexOf('<', next)) {
+    const opaque = OPAQUE.find(([open]) => xml.startsWith(open, start));
+    if (opaque !== undefined) {
+      const end = xml.indexOf(opaque[1], start);
+      if (end < 0) break;
+      next = end + opaque[1].length;
+      continue;
+    }
+    // To the `>` that is not inside a quoted value.
+    let end = -1;
+    for (stop.lastIndex = start + 1; ; ) {
+      const found = stop.exec(xml);
+      if (found === null) break;
+      if (found[0] === '>') {
+        end = found.index;
+        break;
+      }
+      const quote = xml.indexOf(found[0], found.index + 1);
+      if (quote >= 0) stop.lastIndex = quote + 1;
+    }
+    if (end < 0) break;
+    next = end + 1;
+    // `<!DOCTYPE` and the like have no attributes.
+    if (xml[start + 1] === '!') continue;
+    parts.push(xml.slice(done, start), change(xml.slice(start, next)));
+    done = next;
+  }
+  parts.push(xml.slice(done));
+  return parts.join('');
 }
 
 /**
