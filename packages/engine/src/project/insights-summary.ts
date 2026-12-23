@@ -215,11 +215,13 @@ export async function repositorySummary(
   }));
 
   const maps = mapIndex(document);
-  let targets = maps.unresolved.length;
+  // Object targets are not rows of the summary yet (#1158).
+  const lost = maps.unresolved.filter((use): use is Exclude<MapUnresolved, { object: unknown }> => !('object' in use));
+  let targets = lost.length;
   for (const uses of [...maps.processes.values(), ...maps.maps.values()]) targets += uses.length;
   /** The drawn nodes of each map with a lost target. */
   const drawn = new Map<string, ReadonlyMap<string, MapNode>>();
-  const lostTargets = maps.unresolved.map((use: MapUnresolved): SummaryMapTarget => {
+  const lostTargets = lost.map((use): SummaryMapTarget => {
     const map = mapOf(document, use.map)!;
     let nodes = drawn.get(use.map);
     if (nodes === undefined) drawn.set(use.map, (nodes = mapGeometry(map).nodes));

@@ -8,7 +8,7 @@
  * checked that `file` is an authorized path before getting here. Nothing in this module decides
  * whether a path may be touched. Moved from `apps/desktop/src/` with `projectIO.ts` (#466).
  */
-import { open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
 import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved, VERSIONS_DIR } from '../project/index.js';
@@ -169,6 +169,9 @@ export async function readLilaFile(
   // El `.lila` acaba de verse tal y como está en disco: ese es el punto de partida de
   // `E-CAMBIO-EXTERNO` para el próximo guardado (mismo mapa que la carpeta, ver `projectIO.ts`).
   await rememberSnapshot(file);
+  // A link's target too (#1042): a save through either name sees what changed since this read.
+  const target = await linkTarget(file);
+  if (target !== file) await rememberSnapshot(target);
   return { document, problems: document.problems ?? [], loose: false, preserved };
 }
 
@@ -206,6 +209,11 @@ async function existingProject(file: string): Promise<{ id: string; preserved: L
  * and, unless `overwrite`, the file is refused if it changed on disk since this process last read
  * or wrote it (`E-CAMBIO-EXTERNO`). `modelFile`/`diagramOnly` have no meaning in a container that
  * is the whole project or nothing, and are ignored.
+ *
+ * A symbolic link is followed (#1042): the temporary file, the lock and the `rename` are those of the
+ * file it points to, so the link stays one and both names share a lock. A link that leads to no file
+ * is refused (`E-ENLACE-ROTO`), and so is a file with no write permission (`E-SOLO-LECTURA`, the
+ * read-only attribute on Windows), whatever `overwrite` says.
  */
 /** `writeLilaFile`'s options: the folder writer's, plus a check that runs while the lock is held. */
 export interface WriteLilaOptions extends WriteProjectOptions {
@@ -232,16 +240,47 @@ export async function writeLilaFile(
   document: ProjectDocument,
   options: WriteLilaOptions = {},
 ): Promise<void> {
-  await withLilaLock(file, (held) => writeLilaFileLocked(file, document, options, held));
+  const target = await linkTarget(file);
+  await withLilaLock(target, (held) => writeLilaFileLocked(file, target, document, options, held));
+}
+
+/** The file a write to `file` replaces: `file` itself, or what the symbolic link there leads to. */
+async function linkTarget(file: string): Promise<string> {
+  const info = await lstat(file).catch((error: unknown) => {
+    if (errorCode(error) === 'ENOENT') return null;
+    throw error;
+  });
+  if (info?.isSymbolicLink() !== true) return file;
+  try {
+    return await realpath(file);
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR', 'ELOOP'].includes(errorCode(error) as string)) throw error;
+    throw new ProjectIOError('E-ENLACE-ROTO', `El enlace no lleva a ningún archivo; no se guardó nada: ${basename(file)}.`);
+  }
+}
+
+/** Refuses a `target` nobody may write: the `rename` would replace it with a writable file. */
+async function assertWritable(target: string): Promise<void> {
+  // The mode bits, not `access`: root may write a 0444 file, and it is read-only all the same.
+  const info = await stat(target).catch((error: unknown) => {
+    if (errorCode(error) === 'ENOENT') return null;
+    throw error;
+  });
+  if (info?.isFile() === true && (info.mode & 0o222) === 0) {
+    throw new ProjectIOError('E-SOLO-LECTURA', `El archivo es de solo lectura; no se guardó nada: ${basename(target)}.`);
+  }
 }
 
 /** `writeLilaFile` with the lock already held. */
-async function writeLilaFileLocked(file: string, document: ProjectDocument, options: WriteLilaOptions, held: LockHeld): Promise<void> {
+async function writeLilaFileLocked(file: string, target: string, document: ProjectDocument, options: WriteLilaOptions, held: LockHeld): Promise<void> {
   await options.beforeWrite?.();
+  await assertWritable(target);
+  // Both names of a linked file keep one history, so a change is seen whichever one is used.
+  const names = target === file ? [file] : [file, target];
   let existing: Awaited<ReturnType<typeof existingProject>> = null;
   if (options.saveAs === true || options.preserved === undefined) {
     try {
-      existing = await existingProject(file);
+      existing = await existingProject(target);
     } catch (error) {
       // In place, an archive that cannot be read is refused, never written over (RM-04 § 10.1). A
       // «Save as» destination that cannot be read is not this project's archive: it is replaced.
@@ -251,7 +290,7 @@ async function writeLilaFileLocked(file: string, document: ProjectDocument, opti
   if (options.saveAs === true) {
     assertNotAnotherProject(existing?.id ?? null, document.id, 'El archivo');
   }
-  await assertPathsUnchanged([file], options.overwrite === true);
+  await assertPathsUnchanged(names, options.overwrite === true);
   // Over the same project's archive the save is in place, `saveAs` or not (RM-04 § 9.1): its kept
   // entries are written back. Any other destination is a new copy and starts without them.
   const preserved = options.preserved !== undefined ? options.preserved : existing?.id === document.id ? existing.preserved : null;
@@ -261,16 +300,16 @@ async function writeLilaFileLocked(file: string, document: ProjectDocument, opti
   } catch (error) {
     asProjectIOError(error);
   }
-  const tmp = `${file}.tmp-${crypto.randomUUID()}`;
+  const tmp = `${target}.tmp-${crypto.randomUUID()}`;
   try {
     await writeFile(tmp, bytes);
     // Suspended for longer than the lock lasts: another writer may have saved meanwhile (#1031).
     if (!(await held())) throw new ProjectIOError('E-ARCHIVO-OCUPADO', `Otro programa está guardando este archivo; no se guardó nada: ${basename(file)}.`);
-    await rename(tmp, file);
+    await rename(tmp, target);
   } catch (error) {
     await unlink(tmp).catch(() => {});
     throw error;
   }
-  await rememberSnapshot(file);
-  if (!(await held())) forgetSnapshots([file]);
+  for (const name of names) await rememberSnapshot(name);
+  if (!(await held())) forgetSnapshots(names);
 }

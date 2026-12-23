@@ -117,8 +117,8 @@ export {
   VERSIONS_DIR,
 } from './versions.js';
 export type { VersionCard, VersionFile, VersionState } from './versions.js';
-export { MAP_KINDS, MAP_OBJECT_TYPES } from './map-registry.js';
-export type { MapKindRow, MapObjectTypeRow, MapRegistryNames } from './map-registry.js';
+export { MAP_KINDS, MAP_OBJECT_TYPES, MAP_RELATIONS } from './map-registry.js';
+export type { MapKindRow, MapObjectTypeRow, MapRegistryNames, MapRelationFact, MapRelationRow, MapRelationSource } from './map-registry.js';
 export { MapError } from './map-error.js';
 export type { MapErrorCode, MapErrorDetails } from './map-error.js';
 export { linkPath, mapGeometry, mapOf, resolveMapTarget, shownName } from './map-geometry.js';
@@ -126,9 +126,11 @@ export type { MapGeometry, MapLinkPath, MapPoint, ResolvedMapTarget } from './ma
 export { renderMapSvg } from './map-render.js';
 export type { RenderMapSvgOptions } from './map-render.js';
 export { mapOutline } from './map-outline.js';
-export type { MapCategory, MapOutlineItem, MapOutlineLink, MapOutlineNode } from './map-outline.js';
+export type { MapCategory, MapOutlineItem, MapOutlineLink, MapOutlineNode, MapOutlineRelation } from './map-outline.js';
 export { mapIndex } from './map-index.js';
 export type { MapIndex, MapUnresolved, MapUse } from './map-index.js';
+export { MAP_RELATION_LIMIT, mapRelations, mapUsedBy } from './map-relations.js';
+export type { MapRelation, MapRelationProcess, MapRelations, MapRelationsOptions } from './map-relations.js';
 export { lintMaps } from './map-lint.js';
 export type { MapWarning, MapWarningCode } from './map-lint.js';
 export { createMap, deleteMap, detachProcess, mapWriteProblem, updateMap } from './map-ops.js';

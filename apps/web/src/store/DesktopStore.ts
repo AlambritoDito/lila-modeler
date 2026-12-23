@@ -441,6 +441,13 @@ function traducirOcupada(error: unknown, dir: string): never {
   if (error instanceof Error && error.message.includes('E-ARCHIVO-OCUPADO')) {
     throw new Error(strings().almacen.errorArchivoOcupado(dir));
   }
+  // #1042: a read-only `.lila`, or a link to no file, is not written over.
+  if (error instanceof Error && error.message.includes('E-SOLO-LECTURA')) {
+    throw new Error(strings().almacen.errorSoloLectura(dir));
+  }
+  if (error instanceof Error && error.message.includes('E-ENLACE-ROTO')) {
+    throw new Error(strings().almacen.errorEnlaceRoto(dir));
+  }
   if (error instanceof Error && error.message.includes('E-GUARDADO-CORTADO')) {
     throw new Error(strings().almacen.errorGuardadoCortado(dir));
   }
