@@ -69,12 +69,12 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   revision, so its saved runs stay current (#627). `dryRun: true` validates the same way and
   writes nothing (`written: false`, with a note). For a `.lila` it is `lila scenario patch`.
 
-- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, saveTo?, overwrite?, locale? })`**
+- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, version?, saveTo?, overwrite?, locale? })`**
   draws the diagram of a process of a `.lila` or project folder (`project`), or of a `.bpmn`
   (`path`), as SVG with the engine's own renderer. Returns `{ process, svg }`, or with `saveTo` `{ process, file }`. With `overlay`
   (`"bottlenecks"` | `"heatmap"`, #669) it colours the diagram with a stored run, as `lila export
   diagram --overlay` does (`docs/CLI.md`), and the answer adds the `run` it used.
-- **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`**
+- **`export_document({ project, process?, run?, scenario?, version?, format, saveTo, overwrite?, locale? })`**
   writes the process document (`format`: `docx` or `html`) with the results of a stored run.
   Returns `{ file, format, project, process, run, notes }`.
 - **`export_manual({ project, processes?, persons?, format, saveTo, overwrite?, locale? })`** writes
@@ -126,8 +126,9 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
 - **`get_scenario({ project, process?, scenario, resolved?, locale? })`** reads one scenario as
   stored, or resolved through `extends`, with the validator's notes, writing nothing. Returns
   `{ file, process, entry, revision, resolved, scenario, runnable, notes }`.
-- **`get_process_bpmn({ project, process?, locale? })`** reads the BPMN XML of one process as
-  stored, writing nothing. Returns `{ file, process, processId, revision, xml }`.
+- **`get_process_bpmn({ project, process?, version?, locale? })`** reads the BPMN XML of one process as
+  stored, writing nothing. Returns `{ file, process, processId, revision, xml }`; with `version`,
+  `{ file, process, version, xml }` ([a saved version](#app-free-exports)).
 - **`put_process_bpmn({ project, process?, bpmn, mode, name?, layout?, allowUnsimulatable?, dryRun?, locale? })`**
   adds a BPMN as a new process of an existing `.lila` (`mode: "add"`) or replaces the model of
   one (`mode: "replace"`). Returns `{ file, mode, slug, name, processId, revision, dryRun,
@@ -618,6 +619,13 @@ dry run answers (abridged):
   `export_results` also takes a project folder or its `lila-project.json`, as
   `lila export diagram|doc|results` does (`docs/CLI.md`). No
   file of the folder's project layout is a destination, with `overwrite` or not.
+- **A saved version** ([`docs/VERSIONS.md`](VERSIONS.md) § 11): `export_diagram`,
+  `export_document` and `get_process_bpmn` take `version`, the id of one, as `lila … --version` does
+  (`docs/CLI.md`). `process` of the answer is `null` when the project no longer has the process.
+  `get_process_bpmn` with `version` always returns `{ file, process, version, xml }`, without
+  `processId` and `revision`. When the content changed after the version was created, `export_document`
+  says it in the document and in `notes`, and the other two add `notes`. The text of an old version
+  reaches your model provider.
 - **Nothing is overwritten.** An existing file at `saveTo` (or, for CSV, any of its files in
   the directory) is `isError` and nothing is written, unless `overwrite: true`. The project (or
   `.bpmn`) being exported is never a destination, with `overwrite` or not. Writes are atomic
@@ -888,12 +896,16 @@ is refused and nothing is written.
 - **`get_process_card({ project, process?, persons?, locale? })`** returns `{ id?, slug, name, checked,
   unreadable?, roles, systems, documents, inputs, outputs, risks, controls, calls, calledBy,
   lastRun }`. `process` is a slug, implicit when the project holds one. With `unreadable` the model
-  could not be read and the lists are absent. A figure of `lastRun` with no data is absent, not 0.
+  could not be read and the lists are absent. `uses` and then `makes` (`uses?, makes?`, after
+  `controls`) list the products and data entities it uses and makes, each `{ type, id, name?,
+  resolved, uses }`; each is there only when it has an entry. A figure of `lastRun` with no data is absent, not 0.
 - **`get_object_card({ project, id, type?, persons?, locale? })`** returns the card of a role,
-  unit, system, document, risk or control: `{ object, references, processUses, objectUses,
+  unit, system, document, risk, control, product or data entity: `{ object, references, processUses, objectUses,
   unreadable }`, plus `holders` and `poolLinks` for a role and `inherent`, `residual` and `controls`
   for a risk. `type` is needed when objects of several types have the id (the error names them).
   An object that maps show also has `mapUses`, each `{ map, mapName, node, nodeName, group? }`.
+  A `relatesTo` row of `references` or `objectUses` ends with `labels`, the words of the relation,
+  when there are any.
 - **`get_repository_summary({ project, section?, offset?, persons?, locale? })`** returns
   `unreadable` and nine sections: `activitiesWithoutResponsible`, `unresolvedReferences`,
   `unresolvedCalls`, `unresolvedPoolLinks`, `unresolvedMapTargets`, `unusedObjects`,
@@ -920,11 +932,12 @@ is refused and nothing is written.
 
 - **`get_impact_report({ project, id, type?, section?, offset?, locale? })`** answers "if this
   changes, what does it reach?" ([`docs/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 6) for a
-  catalog object other than a person, a position, a product or a data entity, or a process (`type: "process"`, by its id or
+  catalog object other than a person or a position, or a process (`type: "process"`, by its id or
   slug; the id wins). Unlike `find_usages` (one step, ids only) and `get_object_card` (what the
   object is and where it is used, one step), it follows every step: a system also reaches the systems
-  that depend on it. A row of `maps` has `process` (a node that shows a reached process) or `object`
-  (`{ type, id }`: a node that shows the subject or a followed system or document). `type` is needed only when the
+  that depend on it, and a product the products that contain it; the entities that relate to a data
+  entity, and the products and entities a role owns, are listed and not followed. A row of `maps` has `process` (a node that shows a reached process) or `object`
+  (`{ type, id }`: a node that shows the subject or a followed system, document or product). `type` is needed only when the
   id belongs to objects of two types. Returns `{ subject, partial, processesRead, unresolvedCalls,
   ambiguousCalls }` and six lists, `objects`, `elements`, `processes`, `maps`, `cycles` and
   `unreadable`, each `{ total, rows, nextOffset? }`; the rows are those of
@@ -977,7 +990,11 @@ map is never found by name, and an unknown id is `LILA-NO-MAP`.
   revision, nodes, links, warnings }` (the last three are numbers); `problems` lists the map files
   that were not loaded.
 - **`get_map({ project, map, section?, offset?, locale? })`** returns `{ file, map, unreadable,
-  notListed, nodes, links, relations, warnings }`. The four lists are `{ total, rows }` with at most
+  notListed, nodes, links, relations, warnings }`. Each node is `{ id, kind, name, parent?, target?,
+  madeBy?, usedBy? }`: `usedBy`, on an object, is the number of processes that use it, and `madeBy`,
+  on a product or a data entity only, the number that make it, both a minimum when `unreadable` is
+  not empty. A relation is `{ relation, from, to, drawn, labels?, moreLabels? }`, with `relation` one
+  of `depends-on`, `uses`, `has-component`, `makes`, `relates-to`. The four lists are `{ total, rows }` with at most
   500 rows: ask for the next ones with `section` + `offset` (the answer then has only that list).
   Fewer rows come when a page would be too large. `notListed` is the number of relations over the
   limit of 4000, which `total` does not count. Nodes have no geometry; which processes use an

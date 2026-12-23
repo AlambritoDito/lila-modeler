@@ -118,8 +118,10 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                   [--replications n] [--json resultado.json] [--xlsx libro.xlsx] [--all]
      lila export diagram <modelo.bpmn|proyecto.lila|carpeta> [--process slug] [--out archivo.svg] [--force]
                          [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario nombre]
+                         [--version id]
      lila export doc <proyecto.lila|carpeta> --out archivo.docx|archivo.html [--format docx|html]
                      [--process slug] [--run id|latest] [--scenario nombre] [--force]
+                     [--version id]
      lila export results <proyecto.lila|carpeta> --out libro.xlsx|directorio [--format xlsx|csv]
                          [--process slug] [--run id|latest] [--scenario nombre] [--force]
      lila export map <proyecto.lila|carpeta> <id de mapa> [--out archivo.svg] [--force] [--locale en|es]
@@ -140,7 +142,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                            [--uses product=id|data-entity=id ...|--clear-uses]
                            [--makes product=id|data-entity=id ...|--clear-makes] [--dry-run] [--json]
      lila process raci <proyecto.lila> [--process slug] [--json|--csv]
-     lila process export-bpmn -p <proyecto.lila> [--process slug] [--out archivo.bpmn] [--force]
+     lila process export-bpmn -p <proyecto.lila> [--process slug] [--version id] [--out archivo.bpmn] [--force]
      lila process import -p <proyecto.lila> --bpmn <archivo.bpmn> [--replace] [--process slug]
                          [--name nombre] [--no-layout] [--allow-unsimulatable] [--dry-run] [--json]
      lila process attribute define <proyecto.lila> --name nombre --type text|number|list|date
@@ -282,10 +284,11 @@ Comandos:
              o los riesgos y controles de un proceso; --xlsx escribe el registro completo).
              Ver docs/es/CLI.md.
   insights   Solo lectura: process (la ficha de un proceso), object (la ficha de un rol, unidad,
-             sistema, documento, riesgo o control: dónde se usa), summary (lo que falta en el
-             repositorio), sipoc (proveedores, entradas, tareas, salidas y clientes de un
-             proceso) e impact (lo que alcanza un cambio a un objeto o un proceso, paso a
-             paso). Los nombres y ids de personas se omiten salvo con --persons; son datos
+             sistema, documento, riesgo, control, producto o entidad de datos: dónde se usa),
+             summary (lo que falta en el repositorio), sipoc (proveedores, entradas, tareas,
+             salidas y clientes de un proceso) e impact (lo que alcanza un cambio a un objeto o
+             un proceso, paso a paso). Los nombres y ids de personas se omiten salvo con
+             --persons; son datos
              personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.
   map        Solo lectura: list muestra los mapas de un .lila o de una carpeta de proyecto y
              show uno: sus nodos, conexiones, relaciones y avisos. export map lo dibuja como
@@ -330,6 +333,9 @@ Opciones de export:
   --run id|latest   La corrida guardada: latest (por defecto) es la del modelo y escenario actuales;
                     el documento solo admite una corrida actual y, si no hay, va sin resultados.
   --scenario nombre Con latest, la corrida de ese escenario (necesario si varios tienen una).
+  --version id      diagram, doc: la versión guardada con ese id, tal como se congeló, en vez del
+                    borrador de trabajo; no con --run, --scenario ni --overlay. --process no hace
+                    falta, y uno que no sea el de la versión se rechaza.
   --overlay c       diagram: lo colorea con una corrida guardada del proyecto, como la app:
                     bottlenecks (el corte de cuellos del lienzo) o heatmap (el mapa de calor).
   --force           Reemplaza archivos existentes; sin él no se sobrescribe nada.
@@ -432,6 +438,12 @@ const VERSION_STATES = { draft: 'Borrador', 'in-review': 'En revisión', release
 export const es: Catalog = {
   versions: {
     states: VERSION_STATES,
+    savedVersion: (name, state, date) => `Versión guardada «${name}». Estado: ${VERSION_STATES[state]}. Creada el ${date} (UTC).`,
+    releasedOn: (date) => `Liberada el ${date}.`,
+    validUntil: (date) => `Válida hasta el ${date}.`,
+    workingDraft: () => 'Borrador de trabajo, no una versión guardada.',
+    releasedVersion: (name) => `Versión liberada: «${name}».`,
+    fromDrafts: () => 'Hecho con los borradores de trabajo, no con versiones guardadas.',
     stateNote: () => 'El estado es una etiqueta que cualquiera que tenga este archivo puede cambiar. No prueba una aprobación.',
     textNote: () => 'Este texto viaja con cada copia del archivo. No escribas nombres de personas.',
     listNote: () => 'Las versiones viven en este archivo. Dos copias editadas por separado no se juntan solas.',
@@ -776,6 +788,11 @@ export const es: Catalog = {
       const processes = `${count === 1 ? 'Lo usa' : 'Lo usan'}${partial ? ' al menos' : ''} ${n(count, 'proceso', 'procesos')}`;
       return count === 0 && !partial ? 'No lo usa ningún proceso' : processes;
     },
+    mapMadeBy: (count, partial) => {
+      const processes = `${count === 1 ? 'Lo produce' : 'Lo producen'}${partial ? ' al menos' : ''} ${n(count, 'proceso', 'procesos')}`;
+      return count === 0 && !partial ? 'No lo produce ningún proceso' : processes;
+    },
+    mapMadeAndUsedBy: (made, used, partial) => `Producido por: ${made}${partial ? '+' : ''} · Usado por: ${used}${partial ? '+' : ''}`,
     mapRelationsLeftOut: (count) => `${n(count, 'relación queda', 'relaciones quedan')} fuera (límite 4000).`,
     docUnknownValue: () => 'un valor que Lila no conoce',
 
@@ -1039,6 +1056,12 @@ export const es: Catalog = {
 
     exportNeedsLila: (file) => `${file} no es un proyecto .lila ni una carpeta de proyecto (con lila-project.json): una exportación se lee de uno de ellos.`,
     reportNeedsLila: (file) => `${file} no es un proyecto .lila: el manual y el informe de riesgos se exportan de uno.`,
+    exportVersionUnknown: (id, slug, file, versions) =>
+      `el proceso "${slug}" de ${file} no tiene la versión "${id}"; ` + (versions === '' ? 'no tiene versiones.' : `sus versiones son: ${versions}.`),
+    exportVersionWithRun: () =>
+      'una versión guardada no tiene corridas: pasa --version sin --run, --scenario ni --overlay (`version` sin `run`, `scenario` ni `overlay` en MCP).',
+    exportVersionNeedsProject: () => 'una versión solo aplica a un proyecto .lila o a una carpeta de proyecto.',
+    exportVersionNeedsKind: () => '--version solo aplica a export diagram y export doc.',
     exportRunUnknown: (id, slug, file, runs) =>
       `el proceso "${slug}" de ${file} no tiene la corrida "${id}"; ` +
       (runs === '' ? 'no tiene corridas guardadas.' : `sus corridas son: ${runs}.`),
