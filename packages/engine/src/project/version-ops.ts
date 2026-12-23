@@ -1,13 +1,15 @@
 /**
- * Creating a version of a process, giving it a state and deleting it (RM-09, ADR-042, `docs/VERSIONS.md`
- * §§ 3.1, 3.3, 4.2, 10). Pure functions over the document: no clock, the caller passes the instant and
+ * Creating a version of a process, giving it a state, deleting it and recovering it (RM-09, ADR-042,
+ * `docs/VERSIONS.md` §§ 3.1, 3.3, 3.4, 4.2, 5, 10). Pure functions over the document: no clock, the caller passes the instant and
  * the day; nothing is written until the next save. Refusals are those of § 9, the first that applies.
  */
-import { processesOf } from './repository.js';
-import { JSON_DEPTH, JSON_SMALL } from './json-bounds.js';
+import { processesOf, processIds, processSlug, withProcesses } from './repository.js';
+import { JSON_DEPTH, JSON_SMALL, parseProjectJson } from './json-bounds.js';
+import { newProcessId } from './catalog.js';
+import { isRevision } from './document.js';
 import { archiveSize, folderNameKey, MAX_SEGMENT_BYTES, packedEntry } from './lila.js';
 import { isDate } from './catalog-values.js';
-import type { ProcessDocument, ProjectDocument } from './types.js';
+import type { ProcessDocument, ProjectDocument, ScenarioDocument } from './types.js';
 import {
   cardProblem,
   compareVersionCards,
@@ -141,6 +143,23 @@ function writtenCard(card: VersionCard, field: string): Uint8Array {
   return bytes;
 }
 
+/** The frozen files of the working draft of `process`, by name: what a version of it would hold. */
+function draftTexts(process: ProcessDocument): [string, string][] {
+  return [
+    ['model.bpmn', process.model.xml],
+    // As every writer of a project writes a scenario.
+    ...Object.keys(process.scenarios)
+      .sort()
+      .map((name): [string, string] => [name, `${JSON.stringify(process.scenarios[name], null, 2)}\n`]),
+  ];
+}
+
+/** The entry of `files` of one frozen file (§ 2.2): size and digest of the normalized text. */
+function fileEntry([name, text]: [string, string]): { name: string; size: number; sha256: string } {
+  const normalized = encoder.encode(text.replaceAll('\r\n', '\n'));
+  return { name, size: normalized.length, sha256: sha256(normalized) };
+}
+
 /** What creating a version of process `processId` would add: its card, its frozen files and their sizes. */
 function freeze(document: ProjectDocument, processId: string, fields: VersionFields, id: string) {
   const process = processesOf(document).find((p) => p.id !== undefined && p.id === processId);
@@ -168,15 +187,8 @@ function freeze(document: ProjectDocument, processId: string, fields: VersionFie
     if (other !== undefined) throw new VersionError('scenario-name', stem(other), stem(name));
     byKey.set(key, name);
   }
-  const texts: [string, string][] = [
-    ['model.bpmn', process.model.xml],
-    // As every writer of a project writes a scenario.
-    ...names.map((name): [string, string] => [name, `${JSON.stringify(process.scenarios[name], null, 2)}\n`]),
-  ];
-  const files = texts.map(([name, text]) => {
-    const normalized = encoder.encode(text.replaceAll('\r\n', '\n'));
-    return { name, size: normalized.length, sha256: sha256(normalized) };
-  });
+  const texts = draftTexts(process);
+  const files = texts.map(fileEntry);
   const card: VersionCard = { ...head, name: fields.name.trim(), files };
   const entries: [string, Uint8Array][] = [
     [versionPath(id), writtenCard(card, 'files')],
@@ -323,16 +335,166 @@ export async function updateVersion(
   };
 }
 
-/** The document without version `id` (§ 3.3). A released one is refused: archive it first. */
-export function deleteVersion(document: ProjectDocument, id: string): ProjectDocument {
-  if (versionCardOf(document, id).state === 'released') throw new VersionError('released');
+/** `document` without the cards of `ids` and their texts not saved yet. */
+function withoutVersions(document: ProjectDocument, ids: ReadonlySet<string>): ProjectDocument {
   const { versions, versionContents, ...rest } = document;
-  const cards = versions!.filter((card) => card.id !== id);
+  const cards = versions!.filter((card) => !ids.has(card.id));
   // `fromEntries` defines own properties: a version may be called `constructor`.
-  const contents = Object.entries(versionContents ?? {}).filter(([held]) => held !== id);
+  const contents = Object.entries(versionContents ?? {}).filter(([held]) => !ids.has(held));
   return {
     ...rest,
     ...(cards.length === 0 ? {} : { versions: cards }),
     ...(contents.length === 0 ? {} : { versionContents: Object.fromEntries(contents) }),
+  };
+}
+
+/** The document without version `id` (§ 3.3). A released one is refused: archive it first. */
+export function deleteVersion(document: ProjectDocument, id: string): ProjectDocument {
+  if (versionCardOf(document, id).state === 'released') throw new VersionError('released');
+  return withoutVersions(document, new Set([id]));
+}
+
+/**
+ * The document without any version of process `process`, released ones included: for the delete of
+ * that process, when the person asks for it (§ 3.4), and for nothing else. `deleted` has their ids
+ * in code unit order. A card that could not be read stays: nothing says which process it is of.
+ */
+export function deleteProcessVersions(document: ProjectDocument, process: string): { document: ProjectDocument; deleted: string[] } {
+  const deleted = (document.versions ?? []).filter((card) => card.process === process).map((card) => card.id).sort();
+  return { document: deleted.length === 0 ? document : withoutVersions(document, new Set(deleted)), deleted };
+}
+
+/** Where a version is recovered, and what to do with a working draft that no version holds (§ 5). */
+export interface RecoverOptions {
+  /** `draft`: the working draft of its process. `process`: a new process. */
+  readonly as: 'draft' | 'process';
+  /** Freeze the present draft under this name first. */
+  readonly saveDraftAs?: string;
+  /** Recover over a draft that no version holds. */
+  readonly discardDraft?: boolean;
+  /** The instant of creation of the version `saveDraftAs` makes. */
+  readonly createdAt: string;
+}
+
+/**
+ * `true` when a version of `process` has the digests of its working draft and its frozen files, read
+ * now, are `ok` (§ 5, step 1). A card alone never counts. Nor does any version hold a model with U+FFFD:
+ * a reader puts it where the bytes were not text (#726), and those bytes are only in the draft.
+ */
+async function draftIsSaved(document: ProjectDocument, read: ReadVersionFile, process: ProcessDocument): Promise<boolean> {
+  if (process.model.xml.includes('\uFFFD')) return false;
+  const draft = draftTexts(process).map(fileEntry);
+  for (const card of versionsOf(document, process.id)) {
+    const same =
+      card.files.length === draft.length &&
+      card.files.every(({ name, sha256: digest }, at) => name === draft[at]!.name && digest === draft[at]!.sha256);
+    if (same && (await readVersion(document, read, card.id)).integrity === 'ok') return true;
+  }
+  return false;
+}
+
+/** The scenario a frozen text holds, or `undefined` when it is no longer a JSON object. */
+function scenarioOf(text: string): ScenarioDocument | undefined {
+  try {
+    const value = parseProjectJson(text);
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as ScenarioDocument) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One more than the largest of `current` and what the stored runs say, so that no run looks current. */
+const nextRevision = (current: number, runs: readonly number[]): number =>
+  // A folder read does not check what a run holds: what is not a revision is not compared.
+  runs.reduce((a, b) => (isRevision(b) && b > a ? b : a), current) + 1;
+
+/**
+ * Copies the model and scenarios of version `id` to a working draft (§ 5); the version does not
+ * change, and a refusal changes nothing. `leftOut` lists the scenarios of a `changed` version that
+ * are no longer a JSON object and so cannot be in a project: the caller says so.
+ *
+ * `document.problems` must hold the scenarios that opening the project could not read, as a `.lila`
+ * read has them; a folder read returns them apart (`readProjectFolder(…).problems`), and the caller
+ * merges them in, or a file somebody has to fix could be overwritten.
+ */
+export async function recoverVersion(
+  document: ProjectDocument,
+  read: ReadVersionFile,
+  id: string,
+  options: RecoverOptions,
+): Promise<{ document: ProjectDocument; process: string; savedAs?: string; leftOut: string[] }> {
+  const card = versionCardOf(document, id);
+  // Anything but `draft` makes a new process, which overwrites nothing.
+  const target = options.as === 'draft' ? processesOf(document).find((p) => p.id === card.process) : undefined;
+  if (options.as === 'draft' && target === undefined) throw new VersionError('no-process', card.process);
+  const saved = target !== undefined && (await draftIsSaved(document, read, target));
+  const { saveDraftAs: name, createdAt } = options;
+  const save = target !== undefined && !saved && name !== undefined;
+  // Refuses a name or scenario names that no version can hold (§ 3.1), in the order of § 9.
+  if (save) versionSize(document, card.process, { name, createdAt });
+
+  const { content } = await readVersion(document, read, id);
+  if (content === undefined) throw new VersionError('content-missing');
+  const scenarios: [string, ScenarioDocument][] = [];
+  const leftOut: string[] = [];
+  for (const [file, text] of Object.entries(content.scenarios)) {
+    const scenario = scenarioOf(text);
+    if (scenario === undefined) leftOut.push(file);
+    else scenarios.push([file, scenario]);
+  }
+  const xml = content.model;
+
+  if (target === undefined) {
+    const processes = processesOf(document);
+    // A folder under `processes/` that holds files nobody loaded is not free either.
+    const kept = (document.problems ?? []).flatMap(({ file }) => /^processes\/([^/]+)\//.exec(file)?.[1] ?? []);
+    const processName = card.processName.trim() === '' ? card.name : `${card.processName} (${card.name})`;
+    const created: ProcessDocument = {
+      id: newProcessId(),
+      slug: processSlug(processName, [...processes.map((p) => p.slug), ...kept]),
+      name: processName,
+      model: { id: processIds(xml)[0] ?? 'Process_1', name: 'model.bpmn', xml, revision: 1 },
+      scenarios: Object.fromEntries(scenarios),
+      scenarioRevisions: Object.fromEntries(scenarios.map(([file]) => [file, 1])),
+      runs: [],
+    };
+    return { document: withProcesses(document, [...processes, created], { repository: true }), process: created.id!, leftOut };
+  }
+
+  if (!saved && !save && options.discardDraft !== true) throw new VersionError('draft-not-saved');
+  const held = new Set(card.files.map((file) => folderNameKey(file.name)));
+  const blocked = unreadScenarios(document, target).find((file) => held.has(folderNameKey(file)));
+  if (blocked !== undefined) {
+    const path = `processes/${target.slug}/${blocked}`;
+    throw new VersionError('unreadable-scenario', document.problems!.some((p) => p.file === path) ? path : blocked);
+  }
+  const made = save ? await createVersion(document, read, card.process, { name, createdAt }) : undefined;
+  const next = made?.document ?? document;
+  const recovered: ProcessDocument = {
+    ...target,
+    model: {
+      ...target.model,
+      xml,
+      revision: nextRevision(target.model.revision, target.runs.map((run) => run.inputs.modelRevision)),
+    },
+    scenarios: Object.fromEntries(scenarios),
+    scenarioRevisions: Object.fromEntries(
+      scenarios.map(([file]) => [
+        file,
+        nextRevision(
+          Object.hasOwn(target.scenarioRevisions, file) ? target.scenarioRevisions[file]! : 0,
+          target.runs.filter((run) => run.scenarioName === file).map((run) => run.inputs.scenarioRevision),
+        ),
+      ]),
+    ),
+  };
+  return {
+    // By slug: a repository keeps each process where it is.
+    document: withProcesses(next, processesOf(next).map((p) => (p.slug === target.slug ? recovered : p)), {
+      repository: next.process !== undefined,
+    }),
+    process: card.process,
+    ...(made === undefined ? {} : { savedAs: made.id }),
+    leftOut,
   };
 }
