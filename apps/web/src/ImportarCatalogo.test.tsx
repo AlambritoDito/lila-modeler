@@ -294,7 +294,7 @@ describe('the catalog import (#825)', () => {
     const entidad = (id: string, name: string, relatesTo?: unknown): CatalogObject => ({ type: 'data-entity', id, name, revision: 1, ...(relatesTo === undefined ? {} : { relatesTo }) });
     const doc = { ...base, catalog: [...base.catalog!, entidad('data-a', 'Booking', [{ ref: 'data-b', label: 'made by' }, { ref: 'data-a', n: 1 }]), entidad('data-b', 'Guest')] };
     await montar(doc);
-    await abrir();
+    await abrirImportar();
     await elegir('rel.xlsx', libro(doc, (poner) => {
       poner('data-entity', 'data-a', { relatesTo: 'data-b: billing\ndata-b' });
       poner('data-entity', 'data-b', { relatesTo: 'nobody: x\ndata-a: y' });

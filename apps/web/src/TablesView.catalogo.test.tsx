@@ -562,7 +562,7 @@ describe('the relations of a data entity (#1246, RM-08 § 11)', () => {
     expect(rechazo()).toContain(S.tabla.motivo.relacionRepetida);
     await escribir(editor()!, 'lost: a\nnobody: b\ndata-b');
     await tecla(editor()!, 'Enter');
-    expect(rechazo()).toContain(S.tabla.motivo.sinReferencia(S.tabla.tipos['data-entity'], 'nobody'));
+    expect(rechazo()).toContain(S.tabla.motivo.sinReferencia(S.tabla.tipos['data-entity']!, 'nobody'));
     await escribir(editor()!, `data-b: ${'l'.repeat(81)}`);
     await tecla(editor()!, 'Enter');
     expect(rechazo()).toContain('"relatesTo" must be a list of 1 to 100');
