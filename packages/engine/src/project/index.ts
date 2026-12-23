@@ -109,6 +109,29 @@ export { applyMeasurementImport, measurementTable, measurementTableCsv, measurem
 export type { MeasurementImportResult, MeasurementPlan, MeasurementTable, PlannedMeasurement, RefusedMeasurement } from './measurement-sheets.js';
 export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';
 export {
+  compareQualityRecords,
+  isQualityEntry,
+  isQualityRecord,
+  isQualitySettings,
+  newQualityId,
+  qualityEnabled,
+  qualityFileBytes,
+  qualityFiles,
+  qualityFileText,
+  qualityRecordEntry,
+  qualityRecordPath,
+  QUALITY_DIRS,
+  QUALITY_FILE_BYTES,
+  QUALITY_FILE_TOO_LARGE,
+  QUALITY_KINDS,
+  QUALITY_SETTINGS_FILE,
+  QUALITY_STATES,
+  readQualityFile,
+  refusedQualityFile,
+  withQualityRecords,
+} from './quality.js';
+export type { QualityFileRead, QualityRecord, QualitySettings, QualityWriteRefusal, RecordTarget, RecordType } from './quality.js';
+export {
   compareVersionCards,
   isVersionCard,
   isVersionCardPath,

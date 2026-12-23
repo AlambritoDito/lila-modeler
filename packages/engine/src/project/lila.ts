@@ -46,6 +46,9 @@
  * read and written the same way into `versions`; their frozen files, `records/process-version/<id>/`,
  * stay kept entries, written from `versionContents` while the version is new and left out once its card
  * is deleted. Every other name under `records/` stays reserved.
+ *
+ * The quality records (RM-10), `records/quality-<audit|finding|action>/<id>.json`, and their switch,
+ * `records/quality.json`, are read and written the same way into `qualityRecords` and `quality`.
  */
 import { deflateSync, strFromU8, strToU8 } from 'fflate';
 import { version as engineVersion } from '../version.js';
@@ -66,6 +69,7 @@ import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, run
 import { JsonBoundsError, parseProjectJson } from './json-bounds.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
+import { compareQualityRecords, isQualityEntry, qualityFileBytes, qualityFiles, readQualityFile, refusedQualityFile, type QualityRecord, type QualitySettings, type QualityWriteRefusal } from './quality.js';
 import { isProcessSlug, processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from './types.js';
 import { asVersion3, formatVersionOf } from './upgrade.js';
@@ -170,8 +174,9 @@ export interface LilaPreserved {
   readonly entries: Readonly<Record<string, Uint8Array>>;
   /**
    * The bytes each catalog object, each map (`maps/<id>.json`, RM-02 § 2.5), each measurement file
-   * (RM-05 § 2.4), each version card (RM-09 § 2.2) and each model that is not UTF-8 (#1147) was read
-   * from, by entry name: an unchanged one is written back with them.
+   * (RM-05 § 2.4), each version card (RM-09 § 2.2), each quality record and their switch (RM-10 § 2.2)
+   * and each model that is not UTF-8 (#1147) was read from, by entry name: an unchanged one is written
+   * back with them.
    */
   readonly objects: Readonly<Record<string, Uint8Array>>;
   /**
@@ -245,6 +250,9 @@ interface Extras {
   readonly slugs: readonly string[];
   /** Model id of each listed process, by slug (versions 2 and 3 only). */
   readonly models?: Readonly<Record<string, string>>;
+  readonly qualityRecords: QualityRecord[];
+  /** The switch of the quality records, when it was loaded. */
+  quality?: QualitySettings;
   /** `true` once something only version 3 holds was found (RM-01 § 1.3): a catalog object or a reserved name. */
   version3: boolean;
   /** The entries the decoder tried to read and could not: excluded from the document, kept as is. */
@@ -264,6 +272,7 @@ function newExtras(manifests: readonly ProcessManifest[] = []): Extras {
     entries: Object.create(null) as Record<string, Uint8Array>,
     objects: Object.create(null) as Record<string, Uint8Array>,
     slugs: manifests.map((m) => m.slug),
+    qualityRecords: [],
     version3: false,
     excluded: new Set<string>(),
   };
@@ -323,6 +332,21 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
       extras.entries[name] = raw;
       extras.excluded.add(name);
     }
+    return;
+  }
+  if (isQualityEntry(name)) {
+    extras.version3 = true;
+    const read = readQualityFile(name, raw);
+    if ('problem' in read) {
+      // Excluded and explained (RM-10 § 2.4), and kept byte for byte.
+      extras.problems.push({ file: name, message: read.problem });
+      extras.entries[name] = raw;
+      extras.excluded.add(name);
+      return;
+    }
+    if ('settings' in read) extras.quality = read.settings;
+    else extras.qualityRecords.push(read.record);
+    extras.objects[name] = raw;
     return;
   }
   const version = VERSION_ENTRY.exec(name);
@@ -457,6 +481,21 @@ function mapsOf(extras: Extras): { maps?: MapDocument[] } {
 function measurementsOf(extras: Extras): { measurements?: MeasurementFile[] } {
   return extras.measurements.length > 0 ? { measurements: [...extras.measurements].sort(compareMeasurementFiles) } : {};
 }
+
+/** The quality records as read, sorted by type and then id, and their switch; with none, nothing to add to the document. */
+function qualityOf(extras: Extras): { quality?: QualitySettings; qualityRecords?: QualityRecord[] } {
+  return {
+    ...(extras.quality === undefined ? {} : { quality: extras.quality }),
+    ...(extras.qualityRecords.length > 0 ? { qualityRecords: [...extras.qualityRecords].sort(compareQualityRecords) } : {}),
+  };
+}
+
+/** What the archive writer says of each refusal of a file of the quality records. */
+const QUALITY_REFUSALS: Readonly<Record<QualityWriteRefusal, string>> = {
+  invalid: 'is not valid, or is twice in the document',
+  unreadable: 'could not be read; fix it by hand first',
+  'too-large': 'would be larger than 1 MiB',
+};
 
 /** The version cards as read, sorted by id; with none, nothing to add to the document. */
 function versionsOf(extras: Extras): { versions?: VersionCard[] } {
@@ -644,6 +683,13 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
     const bytes = measurementFileBytes(file, preserved?.objects[path]);
     if (bytes !== null) own.set(path, bytes);
   }
+  // And the quality records with their switch (RM-10 § 2.2).
+  const refused = refusedQualityFile(valid, (entry) => preserved !== null && Object.hasOwn(preserved.entries, entry), (entry) => preserved?.objects[entry]);
+  if (refused !== null) {
+    const { entry, why } = refused;
+    throw new ProjectFormatError('LILA-DOCUMENT', `${entry} ${QUALITY_REFUSALS[why]}. Nothing was written.`, entry, undefined, why === 'too-large' ? why : undefined);
+  }
+  for (const [path, value] of qualityFiles(valid)) own.set(path, qualityFileBytes(path, value, preserved?.objects[path]));
   // And the version cards (RM-09 § 2.2).
   for (const card of valid.versions ?? []) {
     const path = versionPath(card.id);
@@ -1216,7 +1262,7 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
   };
   // A catalog object or a reserved name in a version 1 archive (added by hand or by another tool)
   // is loaded, and makes the document version 3 (RM-01 § 1.3): its next save writes it as one.
-  const read = extras.version3 ? asVersion3({ ...document, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras) }) : document;
+  const read = extras.version3 ? asVersion3({ ...document, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras), ...qualityOf(extras) }) : document;
   return { document: readProjectDocument(read), preserved: preservedOf(extras) };
 }
 
@@ -1458,12 +1504,12 @@ function decodeRepository(
     scenarios: first.scenarios,
     scenarioRevisions: first.scenarioRevisions,
     runs: first.runs,
-    ...(version3 ? { formatVersion: 3 as const, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras) } : {}),
+    ...(version3 ? { formatVersion: 3 as const, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras), ...qualityOf(extras) } : {}),
     ...(version3 && parsed.limits !== undefined ? { limits: parsed.limits } : {}),
     ...(problems.length > 0 ? { problems } : {}),
   };
   const read = withProcesses(base, processes, { repository: true });
   // A version 2 archive with a catalog object or a reserved name becomes version 3 (RM-01 § 1.3).
-  const document = !version3 && extras.version3 ? asVersion3({ ...read, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras) }) : read;
+  const document = !version3 && extras.version3 ? asVersion3({ ...read, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras), ...qualityOf(extras) }) : read;
   return { document: readProjectDocument(document), preserved: preservedOf(extras) };
 }
