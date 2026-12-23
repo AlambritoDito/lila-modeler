@@ -1548,6 +1548,64 @@ function unholdable(name: string): string | null {
   return null;
 }
 
+/** Characters Windows does not allow in a name; `\` is refused by the entry-name rules already. */
+const WINDOWS_CHARACTERS = /[\u0000-\u001f<>:"|?*]/;
+/** A Windows device name, also with an extension, and with spaces before it. */
+const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$) *(\.|$)/i;
+
+/**
+ * For `platform` `win32`, the paths inside `name` (up to and including each segment) that Windows
+ * cannot hold (#977, RM-04 § 9.1): a device name, a final dot or space, or a character it does not
+ * allow. None on any other platform.
+ */
+export function windowsUnholdable(name: string, platform: NodeJS.Platform): string[] {
+  if (platform !== 'win32') return [];
+  const segments = folderEntryPath(name).split('/');
+  return segments.flatMap((segment, i) =>
+    WINDOWS_CHARACTERS.test(segment) || /[. ]$/.test(segment) || WINDOWS_DEVICE.test(segment) ? [segments.slice(0, i + 1).join('/')] : [],
+  );
+}
+
+/** How many names the refusal lists. */
+const WINDOWS_LISTED = 10;
+
+/** `LILA-ENTRY-PATH` for names Windows cannot hold: `listed` are the first of them, `more` the rest. */
+export class WindowsNamesError extends ProjectFormatError {
+  readonly listed: string;
+  readonly more: number;
+
+  constructor(names: readonly string[]) {
+    const listed = names.slice(0, WINDOWS_LISTED).map((name) => JSON.stringify(name)).join(', ');
+    const more = Math.max(0, names.length - WINDOWS_LISTED);
+    super(
+      'LILA-ENTRY-PATH',
+      `nothing was written to the folder: Windows cannot hold these names: ${listed}${more > 0 ? ` and ${more} more` : ''} ` +
+        '(a reserved device name such as CON or NUL, a final dot or space, or one of < > : " | ? * or a control character). ' +
+        'Rename them, or save the project as a .lila file, which keeps them.',
+    );
+    this.listed = listed;
+    this.more = more;
+  }
+}
+
+/**
+ * `WindowsNamesError` when a write into `dir` on Windows would create a name it cannot hold. A name
+ * the folder already lists is held, so a save over an existing project does not start to fail.
+ */
+async function assertWindowsHolds(dir: string, names: readonly string[], platform: NodeJS.Platform): Promise<void> {
+  const refused: string[] = [];
+  for (const name of names) {
+    for (const path of windowsUnholdable(name, platform)) {
+      // Listed, never looked up by name: on Windows a lookup of `NUL` may answer for the device.
+      const entries = await readdir(join(dir, dirname(path))).catch(() => []);
+      if (entries.some((entry) => entry.toUpperCase() === basename(path).toUpperCase())) continue;
+      refused.push(name);
+      break;
+    }
+  }
+  if (refused.length > 0) throw new WindowsNamesError(refused);
+}
+
 /**
  * A failed copy into `dir`: the system's `ENAMETOOLONG` as `LILA-ENTRY-PATH` (RM-04 § 9.1), naming
  * the path inside `dir` when the system gives it; anything else as it is. How long a path may be
@@ -2009,6 +2067,8 @@ export interface WriteProjectFsImpl {
   readonly rename?: (oldPath: string, newPath: string) => Promise<void>;
   /** The hard link a commit keeps the previous file with; one that throws stands for a disk without them. */
   readonly link?: (existingPath: string, newPath: string) => Promise<void>;
+  /** The platform whose names the folder has to hold (#977); `process.platform` without it. */
+  readonly platform?: NodeJS.Platform;
 }
 
 /** Estado de un destino durante la fase de commit — lo que hace falta para deshacerlo si algo después falla. */
@@ -2262,6 +2322,13 @@ async function writeFolder(
   const modelFile = options.modelFile ?? MODEL_FILE;
   // A copy (RM-04 § 9.1): placed, checked for clashing names and read before the disk is touched.
   const copy = options.kept === undefined ? null : await planCopy(dir, document, options.kept);
+  // Before anything is written, on a copy and on a save in place (a new process or scenario). The
+  // platform is asked first: elsewhere this save does not even list the names.
+  const platform = fsImpl.platform ?? process.platform;
+  if (platform === 'win32') {
+    const alone = options.diagramOnly === true || modelFile !== MODEL_FILE;
+    await assertWindowsHolds(dir, copy?.names ?? (alone ? [modelFile] : documentNames(document, new Map())), platform);
+  }
   await assertNotMiscasedInProject(dir, modelFile);
   // A repository (version 2) or a version 3 document, even with one process (RM-01 § 1.3).
   if (formatVersionOf(document) !== 1) {
@@ -2903,6 +2970,7 @@ export async function commitProjectFiles(
   fsImpl: WriteProjectFsImpl = {},
   held?: LockHeld,
 ): Promise<void> {
+  await assertWindowsHolds(dir, writes.map(({ dest }) => relative(dir, dest).split(sep).join('/')), fsImpl.platform ?? process.platform);
   for (const { dest } of writes) await assertValidDestination(dest, new Set<string>());
   await assertNoExternalChanges(writes, false);
   await dropLeftoverTemps(writes, held);
