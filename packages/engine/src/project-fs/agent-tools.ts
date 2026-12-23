@@ -40,6 +40,7 @@ import { prefixesFirst } from '../bpmn/preserve.js';
 import { LayoutError } from '../bpmn/layout.js';
 import type { ProcessIR } from '../core/ir.js';
 import { toCsv } from '../csv.js';
+import { assertFolder } from '../cli-shared.js';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { raciMatrix, type RaciMatrix } from '../process-document.js';
 import {
@@ -1379,9 +1380,13 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   const overwrite = request.overwrite === true;
   const refuseExisting = (): void => {
     if (!existsSync(target)) return;
-    if (statSync(target).isDirectory()) throw new Error(T.createDirectory(target));
+    const there = statSync(target);
+    if (there.isDirectory()) throw new Error(T.createDirectory(target));
+    // Followed, as the write follows a symlink: a device or a pipe is never replaced (#1362).
+    if (!there.isFile()) throw new Error(messages(locale).cli.exportNotRegular(target));
     if (!overwrite) throw new Error(T.createExists(target));
   };
+  assertFolder(dirname(target), locale);
   refuseExisting();
   // The first folder this call creates, if any: removed again when the write fails (QA of #559).
   const created = mkdirSync(dirname(target), { recursive: true });

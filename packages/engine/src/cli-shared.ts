@@ -498,10 +498,34 @@ export function stageFile(target: string, locale: Locale = 'en'): StagedFile {
   };
 }
 
-export function assertReplaceableFile(target: string, locale: Locale = 'en'): void {
-  if (existsSync(target) && lstatSync(target).isDirectory()) {
-    throw new Error(messages(locale).cli.cannotWrite(target));
+/** Refuses to write into `folder` when it, or the nearest of its parents that is there, is not a folder (#1362). */
+export function assertFolder(folder: string, locale: Locale = 'en'): void {
+  let path = folder;
+  // `lstat`, so that a symlink to nothing is found too; it throws below a file.
+  while (dirname(path) !== path) {
+    try {
+      lstatSync(path);
+      break;
+    } catch {
+      path = dirname(path);
+    }
   }
+  // `existsSync` is false for a symlink that leads nowhere or in a circle.
+  if (!existsSync(path) || !statSync(path).isDirectory()) throw new Error(messages(locale).cli.exportNotDirectory(path));
+}
+
+/**
+ * Refuses `target` as a destination, without opening it: a parent that is not a folder, or
+ * something there that a `rename` must not replace (a folder, a device, a pipe, a socket). A
+ * symlink passes, as the `rename` replaces the link and never writes through it.
+ */
+export function assertReplaceableFile(target: string, locale: Locale = 'en'): void {
+  assertFolder(dirname(target), locale);
+  if (!existsSync(target)) return;
+  const there = lstatSync(target);
+  if (there.isFile() || there.isSymbolicLink()) return;
+  const C = messages(locale).cli;
+  throw new Error(there.isDirectory() ? C.cannotWrite(target) : C.exportNotRegular(target));
 }
 
 /**
@@ -511,8 +535,8 @@ export function assertReplaceableFile(target: string, locale: Locale = 'en'): vo
  */
 export function writeJsonAtomic(file: string, data: unknown, locale: Locale = 'en'): string {
   const target = absolutePath(file);
-  mkdirSync(dirname(target), { recursive: true });
   assertReplaceableFile(target, locale);
+  mkdirSync(dirname(target), { recursive: true });
   const staged = stageFile(target, locale);
   try {
     staged.write(`${JSON.stringify(data, null, 2)}\n`);
@@ -595,7 +619,7 @@ export function openEventLogSink(file: string, startMs: number, locale: Locale =
  */
 export function stageTarget(file: string, locale: Locale = 'en'): StagedFile {
   const target = absolutePath(file);
-  mkdirSync(dirname(target), { recursive: true });
   assertReplaceableFile(target, locale);
+  mkdirSync(dirname(target), { recursive: true });
   return stageFile(target, locale);
 }
