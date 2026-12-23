@@ -194,6 +194,21 @@ describe('dates (§ 4.2)', () => {
     expect(find(update(hotel(), ACTION_OVERDUE, { dueOn: '2020-01-01' }).document, ACTION_OVERDUE).dueOn).toBe('2020-01-01');
   });
 
+  it('a stored `foundOn` given again is not checked by a transition, for every state keeps it', () => {
+    const document = put(hotel(), FINDING, { foundOn: '2027-01-06' });
+    const next = update(document, FINDING, { state: 'closed', foundOn: '2027-01-06' }).document;
+    expect(find(next, FINDING)).toMatchObject({ foundOn: '2027-01-06', closedOn: '2027-01-06' });
+  });
+
+  it('reopening refuses the stored values it removes when they are given', () => {
+    expect(text(hotel(), (d) => update(d, ACTION_DONE, { state: 'open', doneOn: '2026-12-15' }))).toBe(invalid('doneOn'));
+    expect(text(hotel(), (d) => update(d, ACTION_VERIFIED, { state: 'open', effective: true }))).toBe(invalid('effective'));
+  });
+
+  it('names the second date of a pair when both are given', () => {
+    expect(text(hotel(), (d) => update(d, ACTION_VERIFIED, { doneOn: '2026-12-25', verifiedOn: '2026-12-20' }))).toBe(invalid('verifiedOn'));
+  });
+
   it('a default is the other date of the pair when a later one is stored', () => {
     const action = update(put(hotel(), ACTION_DONE, { doneOn: '2027-01-06' }), ACTION_DONE, { state: 'verified', effective: true }).document;
     expect(find(action, ACTION_DONE).verifiedOn).toBe('2027-01-06');
@@ -407,6 +422,68 @@ describe('the order of the checks (§ 9.2)', () => {
   it('a field, then the transition, then the references', () => {
     expect(refusal(hotel(), (d) => update(d, FINDING, { state: 'open', name: '', ownerRef: MISSING }))).toMatchObject({ reason: 'invalid' });
     expect(refusal(hotel(), (d) => update(d, FINDING, { state: 'open', ownerRef: MISSING }))).toMatchObject({ reason: 'transition' });
+    const cancelled = update(hotel(), AUDIT_PLANNED, { state: 'cancelled' }).document;
+    expect(refusal(cancelled, (d) => update(d, AUDIT_PLANNED, { state: 'done', doneOn: '2027-01-06' }))).toEqual({ reason: 'invalid', field: 'doneOn' });
+  });
+});
+
+describe('what no save would accept, or a caller should not give', () => {
+  /** A loaded file of less than 1 MiB as written, and more once the writer indents it. */
+  const compact = (value: object): string => `${JSON.stringify(value).slice(0, -1)},"later":[${Array<number>(300_000).fill(0).join()}]}`;
+  const loaded = (entry: string, content: string) => decodeLilaArchive(hotelArchive({ ...QUALITY_FILES, [entry]: content }));
+
+  it.each([
+    [ACTION_DONE, FINDING, 'findingRefs'],
+    [FINDING, AUDIT_DONE, 'auditRef'],
+  ])('a delete that would rewrite %s past 1 MiB is refused', (user, gone, field) => {
+    const record = QUALITY_RECORDS.find((r) => r.id === user)!;
+    const { document, preserved } = loaded(entryOf(record.type, record.id), compact(record));
+    expect(() => encodeLila(document, preserved)).not.toThrow();
+    expect(refusal(document, (d) => remove(d, gone, true))).toEqual({ reason: 'invalid', field });
+  });
+
+  it('a switch that would be rewritten past 1 MiB is refused', () => {
+    const { document } = loaded(SWITCH_ENTRY, compact({ formatVersion: 1, enabled: true }));
+    expect(refusal(document, (d) => setQualityEnabled(d, false))).toEqual({ reason: 'invalid', field: 'enabled' });
+  });
+
+  it.each([
+    ['more than 1 MiB', 'x'.repeat(1_100_000)],
+    ['nested too deep', JSON.parse(`${'['.repeat(70)}${']'.repeat(70)}`) as unknown],
+    ['a BigInt', 1n],
+  ])('a write of %s in an unknown member of `about` is refused', (_what, later) => {
+    expect(refusal(hotel(), (d) => update(d, FINDING, { about: [{ process: CHECK_IN, later }] }))).toEqual({ reason: 'invalid', field: 'about' });
+  });
+
+  it('refuses `fields` that is not an object, and a switch that is not a boolean', () => {
+    for (const fields of [null, 'name', []]) {
+      expect(refusal(hotel(), (d) => createQualityRecord(d, 'quality-audit', fields as QualityFields, AT))).toEqual({ reason: 'invalid', field: 'fields' });
+      expect(refusal(hotel(), (d) => update(d, FINDING, fields as QualityFields))).toEqual({ reason: 'invalid', field: 'fields' });
+    }
+    expect(refusal(hotel(), (d) => setQualityEnabled(d, 'yes' as unknown as boolean))).toEqual({ reason: 'invalid', field: 'enabled' });
+  });
+
+  it('shares nothing with the arguments', () => {
+    const about = [{ process: CHECK_IN, later: { list: [1] } }];
+    const evidenceRefs = [PHOTO];
+    const { document } = update(hotel(), FINDING_KEYS, { about, evidenceRefs });
+    about[0]!.later.list.push(2);
+    evidenceRefs.push('x');
+    expect(find(document, FINDING_KEYS)).toMatchObject({ about: [{ process: CHECK_IN, later: { list: [1] } }], evidenceRefs: [PHOTO] });
+  });
+
+  it('tidies the finding that loses its `auditRef`, as it is read back', () => {
+    const untidy = { ...QUALITY_RECORDS.find((r) => r.id === FINDING)!, name: '  Padded  ', description: ' ' };
+    const { document, preserved } = loaded(entryOf('quality-finding', FINDING), JSON.stringify(untidy));
+    const next = remove(document, AUDIT_DONE, true).document;
+    expect(find(next, FINDING)).toEqual(find(decodeLilaArchive(encodeLila(next, preserved)).document, FINDING));
+  });
+
+  it('switching keeps the unknown members of the switch', () => {
+    const { document } = loaded(SWITCH_ENTRY, '{"formatVersion":1,"enabled":true,"later":{"a":1}}');
+    const off = setQualityEnabled(document, false);
+    expect(off.quality).toEqual({ formatVersion: 1, enabled: false, later: { a: 1 } });
+    expect(setQualityEnabled(off, true).quality).toEqual({ formatVersion: 1, enabled: true, later: { a: 1 } });
   });
 });
 

@@ -9,6 +9,7 @@ import { isDate } from './catalog-values.js';
 import {
   badQualityField,
   isQualityRecord,
+  isQualitySettings,
   newQualityId,
   QUALITY_DIRS,
   QUALITY_FILE_BYTES,
@@ -23,6 +24,7 @@ import {
   tidyQualityRecord,
   withQualityRecords,
   type QualityRecord,
+  type QualitySettings,
   type RecordTarget,
   type RecordType,
 } from './quality.js';
@@ -173,9 +175,11 @@ function applyDates(type: RecordType, old: Fields | undefined, given: Fields, ne
   const names = new Set(qualityFieldNames(type));
   const moves = old === undefined || Object.hasOwn(given, 'state');
   const required = (record: Fields): readonly string[] => REQUIRED[type][record.state as string] ?? [];
-  /** Whether the write changes `name`: a stored value given again, that stays accepted, is not checked. */
+  /** Whether the state after the write keeps the stored `name`: `foundOn` and `dueOn` are kept in every one. */
+  const keeps = (name: string): boolean => !moves || !STATE_FIELDS.includes(name) || (required(old!).includes(name) && required(next).includes(name));
+  /** Whether the write changes `name`: a stored value given again, and kept, is not checked. */
   const changes = (name: string): boolean =>
-    Object.hasOwn(given, name) && !(old !== undefined && given[name] === (old[name] ?? null) && (!moves || required(old).includes(name)));
+    Object.hasOwn(given, name) && !(old !== undefined && given[name] === (old[name] ?? null) && keeps(name));
 
   for (const name of STATE_FIELDS.filter((field) => names.has(field))) {
     if (required(next).includes(name)) {
@@ -211,7 +215,8 @@ function applyDates(type: RecordType, old: Fields | undefined, given: Fields, ne
     if (!names.has(first) || !names.has(second) || !(dated(first) || dated(second))) continue;
     const low = next[first] as string | undefined;
     const high = next[second] as string | undefined;
-    if (low !== undefined && high !== undefined && low > high) refuse({ reason: 'invalid', field: dated(second) ? second : first });
+    // With both given, the second one, also when it is the stored value again (§ 4.2).
+    if (low !== undefined && high !== undefined && low > high) refuse({ reason: 'invalid', field: (given[second] ?? null) !== null ? second : first });
   }
 }
 
@@ -284,10 +289,31 @@ function checkPairs(document: ProjectDocument, old: QualityRecord | undefined, n
   }
 }
 
+/**
+ * Refuses, naming `field`, a file that this write leaves and no save would accept (§ 2.4): nested too
+ * deep, or larger than a reader loads. Only unknown members can make it so.
+ */
+function checkHeld(entry: string, value: QualityRecord | QualitySettings, field: string): void {
+  const held = entry === QUALITY_SETTINGS_FILE ? isQualitySettings(value) : isQualityRecord(value);
+  if (!held || new TextEncoder().encode(qualityFileText(entry, value)).length > QUALITY_FILE_BYTES) refuse({ reason: 'invalid', field });
+}
+
+/** A copy of an object or list the caller gives, as a file would hold it: the result shares nothing with it. */
+function copied(field: string, value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  try {
+    return JSON.parse(JSON.stringify(value)) as unknown;
+  } catch {
+    return refuse({ reason: 'invalid', field });
+  }
+}
+
 /** What a write gives, over `old` or over the start of a new record: checked and tidied. */
 function written(document: ProjectDocument, type: RecordType, id: string, old: QualityRecord | undefined, fields: QualityFields, today: string) {
   const settable = new Set(qualityFieldNames(type).filter((name) => !['formatVersion', 'type', 'id'].includes(name)));
-  const given = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as Fields;
+  if (typeof fields !== 'object' || fields === null || Array.isArray(fields)) refuse({ reason: 'invalid', field: 'fields' });
+  const entries = Object.entries(fields).filter(([, value]) => value !== undefined);
+  const given = Object.fromEntries(entries.map(([name, value]) => [name, copied(name, value)])) as Fields;
   const other = Object.keys(given).find((name) => !settable.has(name));
   if (other !== undefined) refuse({ reason: 'invalid', field: other });
 
@@ -298,17 +324,14 @@ function written(document: ProjectDocument, type: RecordType, id: string, old: Q
   }
   const bad = badQualityField(merged, type);
   if (bad !== null) refuse({ reason: 'invalid', field: bad });
+  // Every `invalid` goes before `transition` (§ 9.2), those of the dates included.
+  applyDates(type, old, given, merged, today);
   if (old !== undefined && Object.hasOwn(given, 'state') && !NEXT[type][old.state]!.includes(merged.state as string)) {
     refuse({ reason: 'transition', type, from: old.state, to: merged.state as string });
   }
-  applyDates(type, old, given, merged, today);
 
   const next = tidyQualityRecord(merged as unknown as QualityRecord);
-  // Only unknown members, of an entry of `about` or of the file, can break these two (§ 2.4, rules 1 and 3).
-  const path = qualityRecordPath(next);
-  if (!isQualityRecord(next) || new TextEncoder().encode(qualityFileText(path, next)).length > QUALITY_FILE_BYTES) {
-    refuse({ reason: 'invalid', field: Object.keys(given)[0] ?? 'about' });
-  }
+  checkHeld(qualityRecordPath(next), next, Object.keys(given)[0] ?? 'about');
   const warnings = checkAdded(document, old, next);
   checkPairs(document, old, next);
   return { next, warnings };
@@ -346,8 +369,11 @@ const keyOf = ({ type, id }: RecordKey): string => `${type}/${id}`;
  */
 export function setQualityEnabled(document: ProjectDocument, enabled: boolean): ProjectDocument {
   checkSettings(document);
+  if (typeof enabled !== 'boolean') refuse({ reason: 'invalid', field: 'enabled' });
   if (qualityEnabled(document) === enabled) return document;
-  return asVersion3({ ...document, quality: { ...document.quality, formatVersion: 1, enabled } });
+  const quality: QualitySettings = { ...document.quality, formatVersion: 1, enabled };
+  checkHeld(QUALITY_SETTINGS_FILE, quality, 'enabled');
+  return asVersion3({ ...document, quality });
 }
 
 /** Creates a record, in its pending state unless another is given, with the dates that state needs (§ 4). */
@@ -401,7 +427,7 @@ export function deleteQualityRecord(document: ProjectDocument, key: RecordKey, o
   const without = (record: QualityRecord): QualityRecord => {
     if (gone.type === 'quality-audit' && record.type === 'quality-finding' && record.auditRef === gone.id) {
       const { auditRef: _auditRef, ...rest } = record;
-      return rest as QualityRecord;
+      return tidyQualityRecord(rest as QualityRecord);
     }
     if (gone.type === 'quality-finding' && record.type === 'quality-action' && findingsOf(record).includes(gone.id)) {
       return tidyQualityRecord({ ...record, findingRefs: findingsOf(record).filter((id) => id !== gone.id) });
@@ -411,5 +437,6 @@ export function deleteQualityRecord(document: ProjectDocument, key: RecordKey, o
   const records = others.map(without);
   const users = records.filter((record, i) => record !== others[i]);
   if (users.length > 0 && options.removeReferences !== true) refuse({ reason: 'in-use', id: gone.id, uses: users.map((r) => r.id) });
+  for (const user of users) checkHeld(qualityRecordPath(user), user, gone.type === 'quality-audit' ? 'auditRef' : 'findingRefs');
   return { document: withQualityRecords(document, records), changed: [gone, ...users].map(keyOf), warnings: [] };
 }
