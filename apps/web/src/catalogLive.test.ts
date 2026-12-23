@@ -173,3 +173,44 @@ describe('suppliers and customers on the live canvas (#1004)', () => {
     expect(rewritten!.apply.get('P')!.filter((r) => r.id === front.id)).toHaveLength(2);
   });
 });
+
+describe('what a task uses and makes on the live canvas (#1247)', () => {
+  const XML = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" xmlns:lilaobjects="https://lila-modeler.org/schema/bpmn/objects/1" id="D" targetNamespace="urn:test">
+  <bpmn:process id="P"><bpmn:extensionElements><lilaobjects:makes type="data-entity" ref="constructor" /></bpmn:extensionElements>
+    <bpmn:task id="T"><bpmn:extensionElements>
+      <lila:responsibility type="R" roleRef="r" />
+      <lilaobjects:uses type="data-entity" ref="constructor" note="kept" />
+      <lilaobjects:uses type="product" ref="constructor" />
+      <lilaobjects:uses type="a:b" ref="constructor" />
+      <lilaobjects:uses ref="constructor" />
+      <lilaobjects:makes type="data-entity" ref="constructor" />
+      <lila:versionTag value="1.0" />
+    </bpmn:extensionElements></bpmn:task>
+  </bpmn:process>
+</bpmn:definitions>`;
+  const booking: CatalogObject = { type: 'data-entity', id: 'constructor', name: 'Booking', revision: 1 };
+  const guest: CatalogObject = { type: 'data-entity', id: 'data-entity-guest', name: 'Guest', revision: 1 };
+  const doc = withCatalog({ ...DOC, model: { ...DOC.model, xml: XML } }, [booking, guest, { ...booking, type: 'product' }]);
+
+  for (const choice of [{ removeReferences: true }, { replaceWith: guest.id }] as const) {
+    it(`a delete with ${Object.keys(choice)[0]} leaves the engine's elements, and its undo the ones before`, async () => {
+      const attempt = await attemptDelete(doc, booking, choice);
+      if (attempt.state !== 'deleted') throw new Error('refused');
+      const [rewritten] = await rewrittenProcesses(doc, attempt.result);
+      const moddle = BpmnModdle(LILA_MODDLE);
+      const rootElement = (await moddle.fromXML(XML, 'bpmn:Definitions')).rootElement as unknown as ModdleNode;
+      const written = async (root: unknown): Promise<string> => (await moddle.toXML(root as never, { format: true })).xml;
+      const crear = (type: string, attributes: Record<string, unknown>) => moddle.create(type, attributes) as unknown as ModdleNode;
+      const before = await written(rootElement);
+      expect(applyReferenceChanges(rootElement, rewritten!.apply, crear).map((e) => e.id)).toEqual(['P', 'T']);
+      expect(await written(rootElement)).toBe(await written((await moddle.fromXML(rewritten!.after.model.xml, 'bpmn:Definitions')).rootElement));
+      applyReferenceChanges(rootElement, rewritten!.revert, crear);
+      expect(await written(rootElement)).toBe(before);
+      // A canvas that never had them (opened after the delete) gets each one made with its type.
+      const later = (await moddle.fromXML(rewritten!.after.model.xml, 'bpmn:Definitions')).rootElement as unknown as ModdleNode;
+      applyReferenceChanges(later, rewritten!.revert, crear);
+      expect((await written(later)).replace(/ note="kept"/, '')).toBe(before.replace(/ note="kept"/, ''));
+    });
+  }
+});

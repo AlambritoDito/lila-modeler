@@ -124,8 +124,8 @@ export function localized(error: unknown, file: string, locale: Locale): unknown
       message = T.catalogComponentCycle(`product/${p.component}`, `product/${p.id}`);
       break;
     case 'no-reference':
-      // The risk type fields and `componentRefs` also say what the id is instead (#772); the older fields keep their words.
-      message = T.catalogNoReference(p.field, p.id, p.type, p.field === 'controlRefs' || p.field === 'evidenceRefs' || p.field === 'componentRefs' ? p.found : undefined);
+      // The risk type fields, `componentRefs` and `relatesTo` also say what the id is instead (#772); the older fields keep their words.
+      message = T.catalogNoReference(p.field, p.id, p.type, ['controlRefs', 'evidenceRefs', 'componentRefs', 'relatesTo'].includes(p.field) ? p.found : undefined);
       break;
     case 'duplicate-reference':
       message = T.catalogDuplicateReference(p.field, p.id);

@@ -24,6 +24,7 @@ import { RECEPTIONIST } from '../../engine/test/project/fixtures/hotel.js';
 import { OVERBOOKING } from '../../engine/test/project/fixtures/risk-hotel.js';
 import { encodeLila, processesOf, withProcesses, type CatalogObject, type ProjectDocument } from '../../engine/src/project/index.js';
 import { readWorkbook } from '../../engine/src/xlsx-read.js';
+import { ARCHIVED, BILLING_2026, RELEASED, versionsHotelLila } from '../../engine/test/project/fixtures/versions-hotel.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const lilaBin = join(repo, 'packages/engine/bin/lila.js');
@@ -335,3 +336,48 @@ test('the person sweep (#914 scope 3): reports and cards, CLI and MCP, name no p
     }
   }
 }, 300_000);
+
+test('export_document and export_diagram of a saved version (#1230); the refusals', async () => {
+  writeFileSync(join(temp, 'versions.lila'), await versionsHotelLila());
+  const of = { project: 'versions.lila', version: RELEASED };
+  const done = await call('export_document', { ...of, format: 'html', saveTo: 'v.html' });
+  expect(JSON.parse(done.text)).toMatchObject({ process: 'check-in', run: null });
+  expect(readFileSync(join(temp, 'v.html'), 'utf8')).toContain('Saved version &quot;1.0&quot;. State: Released.');
+  expect(JSON.parse((await call('export_diagram', of)).text)).toMatchObject({ process: 'check-in', svg: expect.stringContaining('Bill the stay') });
+
+  const other = await call('export_document', { ...of, version: BILLING_2026, process: 'check-in', format: 'html', saveTo: 'no.html' });
+  expect(other).toEqual({
+    isError: true,
+    text: `export_document: process "check-in" of ${temp.replaceAll('\\', '/')}/versions.lila has no version "${BILLING_2026}"; its versions are: ${ARCHIVED}, ${RELEASED}.`,
+  });
+  const { tools } = await client.listTools();
+  // Every argument of the three tools beside `version`: its value, and what it says when refused.
+  const run = 'a saved version holds no run';
+  const taken = null;
+  const tables: Record<string, Record<string, [value: unknown, refusal: string | null]>> = {
+    export_document: {
+      project: ['versions.lila', taken], version: [RELEASED, taken], process: ['check-in', taken], format: ['html', taken],
+      saveTo: ['t.html', taken], overwrite: [true, taken], locale: ['es', taken], run: ['latest', run], scenario: ['as-is', run],
+    },
+    export_diagram: {
+      project: ['versions.lila', taken], path: ['versions.lila', 'not both'], version: [RELEASED, taken], process: ['check-in', taken],
+      saveTo: ['t.svg', taken], overwrite: [true, taken], locale: ['es', taken], run: ['latest', run], scenario: ['as-is', run],
+      overlay: ['heatmap', run],
+    },
+    get_process_bpmn: { project: ['versions.lila', taken], version: [RELEASED, taken], process: ['check-in', taken], locale: ['es', taken] },
+  };
+  for (const [name, table] of Object.entries(tables)) {
+    const { properties } = tools.find((t) => t.name === name)!.inputSchema;
+    // A new argument has to say here what it does beside `version`.
+    expect(Object.keys(properties!).sort()).toEqual(Object.keys(table).sort());
+    expect(properties).toHaveProperty('version.description');
+    const base = name === 'export_document' ? { ...of, format: 'html', saveTo: 'base.html', overwrite: true } : of;
+    for (const [argument, [value, refusal]] of Object.entries(table)) {
+      const answer = await call(name, { ...base, [argument]: value });
+      expect(answer.isError, `${name} ${argument}: ${answer.text}`).toBe(refusal !== null);
+      if (refusal !== null) expect(answer.text).toContain(refusal);
+    }
+    expect((await call(name, { ...base, version: '' })).text).toBe(`${name}: missing --version <id>.`);
+  }
+  expect(existsSync(join(temp, 'no.html'))).toBe(false);
+}, 120_000);

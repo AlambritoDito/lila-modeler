@@ -9,6 +9,7 @@
  * `cli.ts`/`cli-shared.ts` and of `@lila-modeler/mcp`. They live here and **not** in `core/messages/` on
  * purpose: the web worker bundles `core/` only, and it has no console and no tools to describe.
  */
+import type { VersionState } from '../project/versions.js';
 import type { CoreChrome, CoreCodeMessages } from '../core/messages/types.js';
 import type { RefKind } from '../bpmn/annotate.js';
 import type { KnownCatalogType } from '../project/catalog.js';
@@ -16,8 +17,8 @@ import type { ConstructionId } from './constructions.js';
 
 export type { Locale } from '../core/messages/types.js';
 
-/** The catalog types the repository manual writes (#986): a risk scale has no annex, and products are left out (RM-08 § 20). */
-export type ManualType = Exclude<KnownCatalogType, 'risk-scale' | 'product'>;
+/** The catalog types the repository manual writes (#986): a risk scale has no annex, and products and data entities are left out (RM-08 § 20). */
+export type ManualType = Exclude<KnownCatalogType, 'risk-scale' | 'product' | 'data-entity'>;
 /** The annex columns of the manual that no other document has. */
 export type ManualColumn =
   | 'name' | 'description' | 'parent' | 'roles' | 'head' | 'heldBy' | 'url' | 'file' | 'assessedOn' | 'evidence'
@@ -100,6 +101,8 @@ export interface OuterCodeMessages {
   'W-REF-SIN-CATALOGO': (process: string, element: string, relation: string, ref: string, type: string) => string;
   /** A supplier or customer whose type is neither role nor unit (RM-06 § 7). */
   'W-REF-SIN-CATALOGO/tipo': (process: string, element: string, relation: string, ref: string) => string;
+  /** Something used or made whose type is neither product nor data-entity (RM-08 § 7). */
+  'W-REF-SIN-CATALOGO/tipo-objeto': (process: string, element: string, relation: string, ref: string) => string;
   'W-ACTIVIDAD-SIN-RESPONSABLE': (process: string, element: string) => string;
   /** A reference field of a catalog object; `object` is `<type>/<id>`, `found` another type that has the id (RM-03 § 8.2). */
   'W-REF-SIN-CATALOGO/objeto': (object: string, field: string, ref: string, expected: string, found: string | undefined) => string;
@@ -133,6 +136,11 @@ export interface OuterCodeMessages {
   /* --- project/catalog-lint.ts (#962, RM-05 § 9.2) ------------------- */
   'W-KPI-METRICA/unidad': (kpi: string, unit: string, metric: string) => string;
   'W-KPI-METRICA/nivel': (kpi: string, metric: string, process: string, element: string | undefined) => string;
+
+  /* --- versions (#1224, RM-09 § 2.4): `file` is the card, `name` the frozen file --- */
+  'W-VERSION-CAMBIADA': (file: string, name: string) => string;
+  'W-VERSION-INCOMPLETA': (file: string, name: string) => string;
+  'W-VERSION-LIBERADAS': (count: number, process: string, ids: string) => string;
 
   /* --- project/map-lint.ts (#776, RM-02 § 8.2) ----------------------- */
   /** `item` is the node's or link's id, or `#<position>` (from 1) when it has no string id. */
@@ -515,6 +523,7 @@ export interface CliMessages {
   encodingMismatch: (file: string, declared: string, readAs: string) => string;
   encodingReplaced: (file: string, readAs: string) => string;
   lilaUnreadable: (file: string, detail: string) => string;
+  lilaNewerVersion: (file: string, version: number) => string;
   lilaChecksum: (entry: string) => string;
   lilaInflated: () => string;
   /** `available` arrives already joined, or empty when the process has no scenarios. */
@@ -536,6 +545,11 @@ export interface CliMessages {
   reportNeedsLila: (file: string) => string;
   /** `runs` arrives already joined (`id (scenario), …`), empty when the process has none. */
   exportRunUnknown: (id: string, slug: string, file: string, runs: string) => string;
+  /* --- `--version` of the exports (#1230, RM-09 § 11); `versions` is empty when the process has none --- */
+  exportVersionUnknown: (id: string, slug: string, file: string, versions: string) => string;
+  exportVersionWithRun: () => string;
+  exportVersionNeedsProject: () => string;
+  exportVersionNeedsKind: () => string;
   /** `scenario` is empty when no scenario was named. */
   exportNoRun: (file: string, slug: string, scenario: string) => string;
   exportNoCurrentRun: (file: string, slug: string, runs: string) => string;
@@ -855,7 +869,54 @@ export interface McpMessages {
   patchTargetUnreadable: (target: string) => string;
 }
 
+/** The texts of versions (RM-09, `docs/VERSIONS.md`), for the CLI, the documents and the app. */
+export interface VersionMessages {
+  /** § 4.1. */
+  states: Record<VersionState, string>;
+  /* --- § 8, the origin lines of documents and reports --- */
+  savedVersion: (name: string, state: VersionState, date: string) => string;
+  releasedOn: (date: string) => string;
+  validUntil: (date: string) => string;
+  workingDraft: () => string;
+  releasedVersion: (name: string) => string;
+  fromDrafts: () => string;
+  /* --- § 4.4; a command that writes as it goes leaves out `createdSave` and `deleteSave` --- */
+  stateNote: () => string;
+  textNote: () => string;
+  listNote: () => string;
+  beforeCreate: (bytes: string, packed: string) => string;
+  created: (name: string, bytes: string, packed: string) => string;
+  createdSave: () => string;
+  expired: (date: string) => string;
+  changed: () => string;
+  missing: () => string;
+  deleteConfirm: () => string;
+  deleteSave: () => string;
+  namesToday: () => string;
+  /** § 9: the refusals, by the reason of `VersionError`. */
+  errors: {
+    'no-version': (id: string) => string;
+    'unreadable-card': (file: string) => string;
+    'no-process': (id: string) => string;
+    invalid: (field: string) => string;
+    /** Without `other`, the name is too long for a folder. */
+    'scenario-name': (name: string, other?: string) => string;
+    'no-changes': (name: string, id: string) => string;
+    transition: (from: VersionState, to: VersionState) => string;
+    'content-changed': () => string;
+    'content-missing': () => string;
+    'released-exists': (name: string, id: string) => string;
+    released: () => string;
+    'draft-not-saved': () => string;
+    'unreadable-scenario': (file: string) => string;
+    'other-process': () => string;
+    limit: (count: number, scope: 'process' | 'repository') => string;
+    frozen: (repository: string) => string;
+  };
+}
+
 export interface Catalog {
+  versions: VersionMessages;
   codes: CodeMessages;
   chrome: CoreChrome;
   constructions: Constructions;

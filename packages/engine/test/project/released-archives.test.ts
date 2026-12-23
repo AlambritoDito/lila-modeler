@@ -169,14 +169,16 @@ describe('frozen archives written by released versions (#699)', () => {
     }
   });
 
-  // #1056: an open bug. «Save As» over a `.lila` of a newer version replaces it, even from another
-  // project. `test.fails` turns red when it is fixed: make it a plain `test` then.
-  test.fails('«Save As» does not replace a .lila of a newer format version (#1056)', async () => {
+  // #1056.
+  test('«Save As» does not replace a .lila of a newer format version (#1056)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'lila-1041-'));
     try {
       const file = join(dir, 'newer.lila');
       writeFileSync(file, rezip(fixture('v1.lila'), (entries) => withJson(entries, 'lila-project.json', (m) => ({ ...m, version: 4 }))));
-      await expect(writeLilaFile(file, decodeLila(fixture('v2-two-processes.lila')), { saveAs: true })).rejects.toThrow();
+      const before = readFileSync(file);
+      await expect(writeLilaFile(file, decodeLila(fixture('v2-two-processes.lila')), { saveAs: true })).rejects.toMatchObject({ code: 'E-MANIFEST' });
+      expect(readFileSync(file)).toEqual(before);
+      expect(readdirSync(dir)).toEqual(['newer.lila']);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

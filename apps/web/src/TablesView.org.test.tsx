@@ -46,6 +46,9 @@ const EXTRA: CatalogObject[] = [
   { type: 'product', id: 'product-a', name: 'Hotel stay', revision: 1, ownerRef: ROLE, componentRefs: ['product-b', 'product-c'] },
   { type: 'product', id: 'product-b', name: 'Room night', revision: 1 },
   { type: 'product', id: 'product-c', name: 'Breakfast', revision: 1 },
+  { type: 'data-entity', id: 'data-a', name: 'Booking', revision: 1, ownerRef: ROLE, dataFields: [{ name: 'Arrival', description: 'The "first" night' }, { name: '=Nights' }] },
+  { type: 'data-entity', id: 'data-b', name: 'Guest', revision: 1, dataFields: [{ name: 'Address: street', unit: 'n' }], relatesTo: [{ ref: 'data-a', label: 'at: desk' }, { ref: 'data-a' }, { ref: 'data-b', n: 1 }] },
+  { type: 'data-entity', id: 'data-c', name: 'Odd', revision: 1, dataFields: 'x' },
 ];
 const documento = (): ProjectDocument => ({ ...base, catalog: [...base.catalog!, ...EXTRA] });
 
@@ -130,9 +133,9 @@ async function elegirTodo(): Promise<void> {
   await tecla(primera, 'a', { metaKey: true });
 }
 
-const PESTANAS = ['Roles', 'Units', 'Systems', 'Documents', 'Positions', 'Persons', 'Risk scales', 'Risks', 'Controls', 'KPIs', 'Products'];
+const PESTANAS = ['Roles', 'Units', 'Systems', 'Documents', 'Positions', 'Persons', 'Risk scales', 'Risks', 'Controls', 'KPIs', 'Products', 'Data entities'];
 
-describe('the eleven type tabs (#881)', () => {
+describe('the twelve type tabs (#881)', () => {
   it('one tab per type before Elements, in both languages, and empty tabs without error on a project without the new types', async () => {
     await montar(base);
     expect(tabs().map((t) => t.textContent)).toEqual([...PESTANAS, T.tablas.elementos]);
@@ -143,7 +146,7 @@ describe('the eleven type tabs (#881)', () => {
       expect(dialogo().querySelector('.catalogo-error')).toBeNull();
     }
     act(() => setLocale('es'));
-    expect(tabs().map((t) => t.textContent)).toEqual(['Roles', 'Unidades', 'Sistemas', 'Documentos', 'Puestos', 'Personas', 'Escalas de riesgo', 'Riesgos', 'Controles', 'KPI', 'Productos', ES.tablas.elementos]);
+    expect(tabs().map((t) => t.textContent)).toEqual(['Roles', 'Unidades', 'Sistemas', 'Documentos', 'Puestos', 'Personas', 'Escalas de riesgo', 'Riesgos', 'Controles', 'KPI', 'Productos', 'Entidades de datos', ES.tablas.elementos]);
   });
 
   it('a KPI reads in the `KPIs` tab (#958, #967)', async () => {
@@ -155,7 +158,7 @@ describe('the eleven type tabs (#881)', () => {
   });
 });
 
-describe('copy and paste back of any selection is a no-op, on all eleven types (#881)', () => {
+describe('copy and paste back of any selection is a no-op, on all twelve types (#881)', () => {
   for (const mostrarIds of [false, true]) {
     it(`Advanced ${mostrarIds ? 'on' : 'off'}, odd and read-only objects included`, async () => {
       const estado = await montar(documento(), { mostrarIds });

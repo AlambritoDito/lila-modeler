@@ -256,6 +256,14 @@ export function registerAgentTools(
       }),
     )
     .optional();
+  const objectsSchema = z
+    .array(
+      z.object({
+        type: z.string().describe('product or data-entity.'),
+        ref: z.string().describe('Id of the catalog object.'),
+      }),
+    )
+    .optional();
 
   server.registerTool(
     'annotate_element',
@@ -298,15 +306,17 @@ export function registerAgentTools(
           .describe('Extended attribute values by attribute id or name; "" removes one.'),
         suppliers: partiesSchema.describe('The whole list of who provides what the process needs; [] clears it.'),
         customers: partiesSchema.describe('The whole list of who receives what the process produces; [] clears it.'),
+        uses: objectsSchema.describe('The whole list of products and data entities the element uses; [] clears it.'),
+        makes: objectsSchema.describe('The whole list of products and data entities the element makes; [] clears it.'),
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
     },
-    async ({ project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, dryRun, locale }): Promise<CallToolResult> => {
+    async ({ project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, uses, makes, dryRun, locale }): Promise<CallToolResult> => {
       try {
         return textResult(
           await annotateLilaElement({
-            file: project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, dryRun, locale: localeOf(locale),
+            file: project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, uses, makes, dryRun, locale: localeOf(locale),
           }),
         );
       } catch (error) {
@@ -738,7 +748,9 @@ export function registerAgentTools(
       description:
         'Read-only. The SIPOC table of one process of a .lila: one of `tables` per bpmn:process, with ' +
         '`suppliers`, `inputs`, `tasks` (in reading order), `outputs`, `customers` and `dataObjects` ' +
-        '(how many are drawn and not listed). The columns are not related by row. `outside` counts ' +
+        '(how many are drawn and not listed). The columns are not related by row. `inputs` also has ' +
+        'the products and data entities the process uses, `outputs` those it makes, with a `type` ' +
+        '(a document has none). `outside` counts ' +
         'references on no process, `checked: false` means ids were not looked up, and `unreadable` ' +
         '(instead of `tables`) says why the model cannot be read. `external` on a supplier or customer ' +
         'is the id of the unit marked external. Like `lila insights sipoc --json`.',
@@ -766,7 +778,7 @@ export function registerAgentTools(
       title: 'Get impact report',
       description:
         'Read-only. "If this changes, what does it reach?" for one catalog object (not a person, a ' +
-        'position or a product) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
+        'position, a product or a data entity) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
         '`find_usages` (one step, ids only) and `get_object_card` (what the object is and where it ' +
         'is used, one step), it follows every step: units to their units and roles, documents to ' +
         'controls, controls to risks, systems to the systems that depend on them, objects to elements ' +
@@ -1159,13 +1171,21 @@ export function registerAgentTools(
       description:
         'The BPMN 2.0 XML of one process of a .lila, as stored, read without writing anything: ' +
         '`{ file, process, processId, revision, xml }`. Hand it to another tool, or edit it and ' +
-        'write it back with `put_process_bpmn` `mode: "replace"`. Like `lila process export-bpmn`.',
-      inputSchema: z.object({ project: projectSchema, process: processSchema, locale: localeSchema }),
+        'write it back with `put_process_bpmn` `mode: "replace"`. With `version`, the XML of that saved ' +
+        'version as it was frozen: `{ file, process, version, xml }`, `process` null when the project no ' +
+        'longer has it. The text of an old version reaches your model provider, names written in it ' +
+        'included. Like `lila process export-bpmn`.',
+      inputSchema: z.object({
+        project: projectSchema,
+        process: processSchema,
+        version: z.string().optional().describe('Id of a saved version: its BPMN instead of the working draft\'s.'),
+        locale: localeSchema,
+      }),
       annotations: { readOnlyHint: true },
     },
-    async ({ project, process, locale }): Promise<CallToolResult> => {
+    async ({ project, process, version, locale }): Promise<CallToolResult> => {
       try {
-        return textResult(await readLilaProcessBpmn(project, { process, locale: localeOf(locale) }));
+        return textResult(await readLilaProcessBpmn(project, { process, version, locale: localeOf(locale) }));
       } catch (error) {
         return failure('get_process_bpmn', error);
       }
@@ -1360,9 +1380,15 @@ export function registerAgentTools(
     .array(z.strictObject({ name: z.string(), value: z.string() }))
     .describe('Free extended attributes, { name, value } text pairs, in order.');
   const descriptionSchema = z.string().describe('Plain text.');
-  const valueSchemaOf = ({ kind, tokens }: CatalogFieldSpec) => {
+  const valueSchemaOf = ({ field, kind, tokens }: CatalogFieldSpec) => {
     if (kind === 'token') return z.enum(tokens!);
     if (kind === 'ids' || kind === 'labels') return z.array(z.string());
+    // Loose: an entry given with other members of its own is written as given (RM-08 § 3.4).
+    if (kind === 'entries') {
+      return field === 'relatesTo'
+        ? z.array(z.looseObject({ ref: z.string(), label: z.string().optional() }))
+        : z.array(z.looseObject({ name: z.string(), description: z.string().optional() }));
+    }
     if (kind === 'bands') return z.array(z.strictObject({ from: z.number().int(), name: z.string() }));
     if (kind === 'boolean') return z.boolean();
     if (kind === 'number') return z.number();
@@ -1385,7 +1411,7 @@ export function registerAgentTools(
     {
       title: 'List catalog',
       description:
-        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, KPIs, products, and objects ' +
+        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, KPIs, products, data entities, and objects ' +
         'of types this build only reads), by type then id, each whole: `type`, `id`, `name`, `revision`, and ' +
         'its fields. `formatVersion` says whether the file is already a version 3 repository. Read-only. ' +
         personalData,

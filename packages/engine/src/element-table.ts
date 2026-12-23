@@ -10,7 +10,7 @@
  * Pure: no `node:*`, no clock.
  */
 import { REFUSED_BY_XML } from './format.js';
-import { REF_KINDS, type RefKind } from './bpmn/annotate.js';
+import { OBJECT_LISTS, REF_KINDS, type ObjectReference, type RefKind } from './bpmn/annotate.js';
 import { toCsv } from './csv.js';
 import { build, type ProcessDocumentInput } from './process-document.js';
 import { isSilentWhenAbsent } from './project/catalog.js';
@@ -107,6 +107,9 @@ export interface ElementRow {
   readonly kpiRef: ElementRefs;
   readonly input: ElementRefs;
   readonly output: ElementRefs;
+  /** What the element uses and makes (RM-08 § 11): ids are `<type>/<id>`. Only on a row that has any. */
+  readonly uses?: ElementRefs;
+  readonly makes?: ElementRefs;
   /** `null` for an element that is not a call activity. */
   readonly calls: ElementCall | null;
   readonly next: readonly ElementNext[];
@@ -140,6 +143,16 @@ export const ELEMENT_TABLE_COLUMNS: readonly string[] = [
   'calls', 'next', 'attributes',
 ];
 
+/** `uses`, `uses.name`, `makes`, `makes.name`: the four together, only in a table where some row has one. */
+const OBJECT_COLUMNS = OBJECT_LISTS.flatMap((list) => [list, `${list}.name`]);
+
+/** The columns of a table with `rows`: `ELEMENT_TABLE_COLUMNS`, with `OBJECT_COLUMNS` after `output.name`. */
+export function elementTableColumns(rows: readonly ElementRow[]): readonly string[] {
+  if (!rows.some((row) => row.uses !== undefined || row.makes !== undefined)) return ELEMENT_TABLE_COLUMNS;
+  const at = ELEMENT_TABLE_COLUMNS.indexOf('output.name') + 1;
+  return [...ELEMENT_TABLE_COLUMNS.slice(0, at), ...OBJECT_COLUMNS, ...ELEMENT_TABLE_COLUMNS.slice(at)];
+}
+
 /**
  * The element table of one process: one row per section of its process document, in that order.
  * `input` is the process document's input; only its model, annotations and lanes matter here.
@@ -160,6 +173,16 @@ export function elementTable(input: ProcessDocumentInput, context: ElementTableC
     if (ofType === undefined && isSilentWhenAbsent(type)) return { ids, names: ids };
     return { ids, names: ids.map((id) => ofType?.get(id) ?? `[${id}]`) };
   };
+  /** Each `type` and `ref` once, in file order, without an empty `ref`; `undefined` when none is left. */
+  const objects = (list: readonly ObjectReference[] = []): ElementRefs | undefined => {
+    const once = new Map(list.filter(({ ref }) => ref !== '').map((o) => [JSON.stringify([o.type, o.ref]), o]));
+    if (once.size === 0) return undefined;
+    const ids = [...once.values()].map(({ type, ref }) => `${type}/${ref}`);
+    // No id of an unknown type is in the catalog under `<type>/<ref>`: only products and data entities resolve.
+    const names = context.catalog === undefined ? ids : [...once.values()].map(({ type, ref }, i) =>
+      (expectedTypeOf({ kind: 'uses', type }) === undefined ? undefined : byType.get(type)?.get(ref)) ?? `[${ids[i]!}]`);
+    return { ids, names };
+  };
   const flows = sequenceFlowsOf(context.xml);
 
   const rows: ElementRow[] = [];
@@ -167,6 +190,8 @@ export function elementTable(input: ProcessDocumentInput, context: ElementTableC
     const raci = (key: string): ElementRefs =>
       refs('responsibility', row.responsibilities.filter((r) => r.type === key).map((r) => r.roleRef));
     const own = (kind: RefKind): ElementRefs => refs(kind, Object.hasOwn(details.refs, kind) ? details.refs[kind]! : []);
+    const uses = objects(details.uses);
+    const makes = objects(details.makes);
     rows.push({
       process: context.process.slug,
       id: row.id,
@@ -179,21 +204,24 @@ export function elementTable(input: ProcessDocumentInput, context: ElementTableC
       R: raci('R'), A: raci('A'), C: raci('C'), I: raci('I'),
       systemRef: own('systemRef'), documentRef: own('documentRef'), riskRef: own('riskRef'), controlRef: own('controlRef'),
       kpiRef: own('kpiRef'), input: own('input'), output: own('output'),
+      ...(uses === undefined ? {} : { uses }), ...(makes === undefined ? {} : { makes }),
       calls: context.calls?.(row.id) ?? null,
       next: flows.get(row.id) ?? [],
       attributes: details.attributes,
     });
   });
-  return { columns: ELEMENT_TABLE_COLUMNS, rows };
+  return { columns: elementTableColumns(rows), rows };
 }
 
 const joined = (values: readonly string[]): string | null => (values.length === 0 ? null : values.join('; '));
 
 /** The rows as the cells of `columns` (all text, so `CellValue`s): lists joined by `; `, `null` for what is absent or empty. */
 export function elementTableCells(table: ElementTable): (string | null)[][] {
+  const lists = table.columns.includes('uses') ? OBJECT_LISTS : [];
   return table.rows.map((row) => [
     row.process, row.id, row.name, row.type, row.lane ?? null, row.subprocess ?? null, row.documentation ?? null,
     ...[...RACI_KEYS, ...REF_KINDS].flatMap((key) => [joined(row[key].ids), joined(row[key].names)]),
+    ...lists.flatMap((list) => [joined(row[list]?.ids ?? []), joined(row[list]?.names ?? [])]),
     row.calls === null ? null : 'slug' in row.calls ? row.calls.slug : row.calls.calledElement === '' ? null : `[${row.calls.calledElement}]`,
     joined(row.next.map((n) => `${n.flow === null ? '' : `${n.flow} → `}${n.targetName}${n.isDefault ? ' (default)' : ''}`)),
     row.attributes.length === 0 ? null : JSON.stringify(row.attributes.map(({ name, value }) => ({ name, value }))),

@@ -140,6 +140,8 @@ export function exportedCell(format: 'xlsx' | 'csv', value: CellValue): ReadCell
  * and `\r` into `\n`, so a text that differs from the stored one only there is unchanged.
  */
 function same(a: unknown, b: unknown): boolean {
+  // Lists of different lengths are told apart without a look at their entries (a hostile cell may hold millions).
+  if (Array.isArray(a) !== Array.isArray(b) || (Array.isArray(a) && a.length !== (b as unknown[]).length)) return false;
   const lines = (value: unknown): unknown =>
     typeof value === 'string'
       ? value.replace(/\r\n?/g, '\n')

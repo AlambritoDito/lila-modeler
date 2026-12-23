@@ -3,7 +3,7 @@
  * the reference fields of the objects, so the CLI and the MCP server report them identically.
  *
  * - `W-REF-SIN-CATALOGO`: a BPMN reference (`roleRef`, or the `ref` of a `lila:*Ref`/`lila:input`/
- *   `lila:output`) whose id matches no object of the type it expects (RM-01 § 3.1). The reference
+ *   `lila:output`, or of a supplier, a customer or an object used or made) whose id matches no object of the type it expects (RM-01 § 3.1). The reference
  *   stays in the file as it is; this only says so.
  * - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task, sub-process or call activity without a
  *   `lila:responsibility type="R"`. Lila's own check: ADONIS documents none like it.
@@ -30,11 +30,14 @@ import { DATE_PAIRS, REQUIRED, STATE_FIELDS } from './quality-ops.js';
 import { processesOf, processIds } from './repository.js';
 import type { ProjectDocument } from './types.js';
 import { formatVersionOf } from './upgrade.js';
+import { compareVersionCards, readVersion, versionPath, versionsOf, type ReadVersionFile } from './versions.js';
 import {
   catalogKey,
+  entryKey,
   REFERENCE_FIELDS,
   referencesOf,
-  isUnknownParty,
+  refOfEntry,
+  isUnknownTyped,
   usageIndex,
   type CatalogUse,
   type ProcessUse,
@@ -52,6 +55,7 @@ export type CatalogWarningCode =
   | 'W-UNIDAD-EXTERNA'
   | 'W-SISTEMA-DEPENDENCIA'
   | 'W-PRODUCTO-CICLO'
+  | VersionCatalogWarning['code']
   | MeasurementCatalogWarning['code']
   | KpiCatalogWarning['code']
   | RecordCatalogWarning['code']
@@ -183,7 +187,7 @@ export interface RecordLimitCatalogWarning {
   readonly message: string;
 }
 
-export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | ExternalUnitCatalogWarning | SystemDependencyCatalogWarning | ProductCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning | RecordCatalogWarning | RecordLimitCatalogWarning;
+export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | ExternalUnitCatalogWarning | SystemDependencyCatalogWarning | ProductCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning | VersionCatalogWarning | RecordCatalogWarning | RecordLimitCatalogWarning;
 
 /** @internal The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
 export const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
@@ -270,7 +274,8 @@ function assessmentWarnings(
 /**
  * The warnings of the reference fields of the objects of `catalog`, in catalog (array) order, then
  * field order, then list order: `W-REF-SIN-CATALOGO` for an id that matches no object of the type
- * the field expects, `W-REF-DUPLICADA` for an id a list repeats. One of each per field and id. A
+ * the field expects, `W-REF-DUPLICADA` for an id a list repeats (in `relatesTo`, with the same
+ * label). One of each per field and id. A
  * risk's assessment warnings, and a product's loop, follow those of its references.
  */
 export function objectWarnings(
@@ -309,7 +314,13 @@ export function objectWarnings(
         const value = object[field];
         const seen = new Set<unknown>();
         twice = new Set<unknown>();
-        for (const entry of Array.isArray(value) ? value : []) (seen.has(entry) ? twice : seen).add(entry);
+        const entries = table[object.type]![field]!.many === 'entries';
+        for (const entry of Array.isArray(value) ? (value as unknown[]) : []) {
+          // The same `ref` with another label is another relation (RM-08 § 3.3).
+          const key = entries ? entryKey(entry) : entry;
+          if (seen.has(key)) twice.add(entries ? refOfEntry(entry) : entry);
+          else if (key !== null) seen.add(key);
+        }
         repeated.set(field, twice);
       }
       if (twice.has(ref)) warnings.push({ code: 'W-REF-DUPLICADA', ...base, message: M['W-REF-DUPLICADA'](at, field, ref) });
@@ -597,8 +608,8 @@ export async function lintCatalog(
         relation: use.relation,
         type: use.type,
         ref: use.id,
-        message: isUnknownParty(use.relation)
-          ? M['W-REF-SIN-CATALOGO/tipo'](label, use.element, use.relation, use.id)
+        message: isUnknownTyped(use.relation)
+          ? M[/^(uses|makes):/.test(use.relation) ? 'W-REF-SIN-CATALOGO/tipo-objeto' : 'W-REF-SIN-CATALOGO/tipo'](label, use.element, use.relation, use.id)
           : M['W-REF-SIN-CATALOGO'](label, use.element, use.relation, use.id, use.type),
       });
     }
@@ -620,4 +631,46 @@ export async function lintCatalog(
     ...(await measurementWarnings(document, options)),
     ...(await qualityWarnings(document, options)),
   ];
+}
+
+/** A warning about saved versions (RM-09 § 2.4): a frozen file of one, or two released of one process. */
+export type VersionCatalogWarning =
+  | { readonly code: 'W-VERSION-CAMBIADA' | 'W-VERSION-INCOMPLETA'; readonly file: string; readonly version: string; readonly message: string }
+  | { readonly code: 'W-VERSION-LIBERADAS'; readonly process: string; readonly versions: readonly string[]; readonly message: string };
+
+/**
+ * The warnings of § 2.4, reading every frozen file of every version: one per damaged file, by version
+ * id and then in the order of `files`; then one per process with more than one released version, by
+ * process id. Expiry is never warned: the output would depend on the day.
+ */
+export async function versionWarnings(
+  document: ProjectDocument,
+  read: ReadVersionFile,
+  options: { readonly locale?: Locale | undefined } = {},
+): Promise<VersionCatalogWarning[]> {
+  const M = messages(options.locale ?? 'en').codes;
+  const warnings: VersionCatalogWarning[] = [];
+  const released = new Map<string, string[]>();
+  for (const { id, process, state } of [...(document.versions ?? [])].sort(compareVersionCards)) {
+    for (const { name, integrity } of (await readVersion(document, read, id)).files) {
+      if (integrity === 'ok') continue;
+      const code = integrity === 'changed' ? 'W-VERSION-CAMBIADA' : 'W-VERSION-INCOMPLETA';
+      const file = versionPath(id);
+      warnings.push({ code, file, version: id, message: M[code](file, name) });
+    }
+    if (state !== 'released') continue;
+    const ids = released.get(process);
+    if (ids === undefined) released.set(process, [id]);
+    else ids.push(id);
+  }
+  const names = new Map(processesOf(document).map((p) => [p.id, p.name]));
+  for (const process of [...released.keys()].sort()) {
+    const versions = released.get(process)!;
+    if (versions.length < 2) continue;
+    // A process that is gone is named as its newest released version froze it.
+    const name = names.get(process) ?? versionsOf(document, process).find((card) => card.state === 'released')!.processName;
+    const message = M['W-VERSION-LIBERADAS'](versions.length, name.trim() === '' ? process : name, versions.join(', '));
+    warnings.push({ code: 'W-VERSION-LIBERADAS', process, versions, message });
+  }
+  return warnings;
 }

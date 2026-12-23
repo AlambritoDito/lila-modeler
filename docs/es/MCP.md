@@ -26,11 +26,14 @@ bytes mientras no se edite, y ninguna herramienta lo edita (`E-MODELO-NO-UTF8`,
   ids repetidos en un campo de lista y actividades sin rol Responsable
   (`W-REF-SIN-CATALOGO`, `W-REF-DUPLICADA`, `W-ACTIVIDAD-SIN-RESPONSABLE`,
   [SEMANTICS.md § 17](SEMANTICS.md#17-catálogo-de-errores-y-avisos)); lo omite cuando el modelo del
-  proceso no se puede leer sin perder contenido.
+  proceso no se puede leer sin perder contenido. Para las [versiones guardadas](VERSIONS.md) añade además
+  `W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA` y `W-VERSION-LIBERADAS`, como `lila validate`.
+  `patch_scenario` se niega a escribir en la carpeta de una versión guardada (`E-VERSION`).
   Mientras los registros de calidad están activados, `catalogWarnings` termina con los suyos
   (`W-REGISTRO-AUSENTE`, `W-REGISTRO-ESTADO`, `W-REGISTRO-FECHAS`, `W-REGISTRO-LIMITE`), de todo el
   repositorio.
-  Un elemento de una versión guardada todavía no se comprueba.
+  Un elemento de una versión guardada se busca en su modelo congelado, aunque haya cambiado; mientras
+  falte un archivo de la versión, no da aviso.
 - **`describe_process({ path | xml, process?, scenario?, locale? })`** — parsea un `.bpmn` (por ruta o XML inline,
   uno de los dos, con la misma regla que `validate_bpmn`) y devuelve su IR (`ProcessIR`)
   junto con un resumen legible (la clave `resumen`, en el idioma que diga `locale`): conteo de
@@ -111,12 +114,12 @@ Las tres tools de LILA-054/055 reutilizan `@lila-modeler/engine/cli-shared`, ext
 LILA-054 sin cambiar su salida: `runCommand`/`compareCommand` y las tools corren exactamente el
 mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 
-- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, saveTo?, overwrite?, locale? })`** —
+- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, version?, saveTo?, overwrite?, locale? })`** —
   dibuja el diagrama de un proceso de un `.lila` o de una carpeta de proyecto (`project`), o de un
   `.bpmn` (`path`), como SVG, con el renderizador propio del motor. Devuelve `{ process, svg }` o, con `saveTo`, `{ process, file }`.
   Con `overlay` (`"bottlenecks"` | `"heatmap"`, #669) colorea el diagrama con una corrida guardada,
   como `lila export diagram --overlay` (`docs/es/CLI.md`), y la respuesta añade el `run` usado.
-- **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`** —
+- **`export_document({ project, process?, run?, scenario?, version?, format, saveTo, overwrite?, locale? })`** —
   escribe el documento del proceso (`format`: `docx` o `html`) con los resultados de una corrida
   guardada. Devuelve `{ file, format, project, process, run, notes }`.
 - **`export_manual({ project, processes?, persons?, format, saveTo, overwrite?, locale? })`** —
@@ -144,7 +147,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   setCalledProcess) a un proceso de un `.lila`, todas o ninguna. Devuelve `{ file, slug, name, dryRun, summary, changes, removed,
   scenarioRemovals, notes, warnings, outline }`. Ver [Editar un proceso](#editar-un-proceso).
 
-- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`** —
+- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, uses?, makes?, dryRun?, locale? })`** —
   escribe la descripción, el RACI, las referencias al catálogo y los atributos extendidos de un
   elemento de un proceso de un `.lila`. Devuelve
   `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after, removedFromPools? }`.
@@ -169,8 +172,9 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`get_scenario({ project, process?, scenario, resolved?, locale? })`** (#628) — lee un escenario
   como está guardado, o resuelto por `extends`, con las notas del validador, sin escribir nada.
   Devuelve `{ file, process, entry, revision, resolved, scenario, runnable, notes }`.
-- **`get_process_bpmn({ project, process?, locale? })`** (#632) — lee el XML BPMN de un proceso
-  como está guardado, sin escribir nada. Devuelve `{ file, process, processId, revision, xml }`.
+- **`get_process_bpmn({ project, process?, version?, locale? })`** (#632) — lee el XML BPMN de un proceso
+  como está guardado, sin escribir nada. Devuelve `{ file, process, processId, revision, xml }`; con
+  `version`, `{ file, process, version, xml }` ([una versión guardada](#exportar-sin-la-app)).
 - **`put_process_bpmn({ project, process?, bpmn, mode, name?, layout?, allowUnsimulatable?, dryRun?, locale? })`**
   (#632) — añade un BPMN como proceso nuevo de un `.lila` que ya existe (`mode: "add"`) o
   reemplaza el modelo de uno (`mode: "replace"`). Devuelve `{ file, mode, slug, name, processId,
@@ -191,11 +195,11 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   `.lila`, sin escribir nada. Devuelve `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** (#672) — lee un objeto del catálogo, sin
   escribir nada. Devuelve `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   (#672) — crea un rol, una unidad, un sistema, un documento, un puesto, una persona, una escala de
-  riesgo, un riesgo, un control, un KPI o un producto. Devuelve `{ file, dryRun, changed,
+  riesgo, un riesgo, un control, un KPI, un producto o una entidad de datos. Devuelve `{ file, dryRun, changed,
   written, object, created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   (#672) — renombra un objeto o cambia sus campos. Devuelve lo mismo que `create_catalog_object`.
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   (#772) — fija o quita la evaluación de un riesgo. Devuelve lo mismo que `create_catalog_object`.
@@ -436,7 +440,7 @@ guardó el archivo; `summary` dice en una línea lo que pasó.
 
 El catálogo de un repositorio (`docs/es/REPOSITORY_CONTRACT.md`, #672) guarda los roles, unidades,
 sistemas y documentos a los que se refieren sus modelos, y también puestos, personas, escalas de
-riesgo, riesgos, controles, KPI y productos. Los modelos nunca guardan un nombre, solo
+riesgo, riesgos, controles, KPI, productos y entidades de datos. Los modelos nunca guardan un nombre, solo
 el id del objeto: `annotate_element` lo escribe en `responsibilities[].roleRef` o en `refs`, y lo
 sigue escribiendo tal como se le da, sin comprobarlo contra el catálogo. Estas ocho tools manejan
 los objetos:
@@ -446,14 +450,25 @@ los objetos:
   rol, `parentRef` y `external` en una unidad, `ownerRef` y `url` en un sistema o un documento, `dependsOnRefs` en un sistema, `unitRef`,
   `roleRefs` y `head` en un puesto, `positionRefs` en una persona, `likelihoodLevels`,
   `impactLevels` y `bands` en una escala de riesgo, `ownerRef`, `controlRefs` y la evaluación en un
-  riesgo, `ownerRef`, `kind`, `method`, `frequency`, `key` y `evidenceRefs` en un control, `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric` y `scenario` en un KPI, `ownerRef` y `componentRefs` en un producto). Una
+  riesgo, `ownerRef`, `kind`, `method`, `frequency`, `key` y `evidenceRefs` en un control, `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric` y `scenario` en un KPI, `ownerRef` y `componentRefs` en un producto, `ownerRef`, `dataFields` y `relatesTo` en una entidad de datos). Una
   persona (`person`) es un dato personal que viaja con cada copia del archivo. Los objetos de tipos
   que esta versión no conoce (escritos por una versión más nueva) también se listan, y son de solo
   lectura.
 - Las tools de catálogo solo reciben los miembros listados arriba: cualquier otro es un error que
   lo nombra, y no se escribe nada. Una lista (`roleRefs`, `positionRefs`, `poolLinks`, `controlRefs`,
-  `evidenceRefs`, `componentRefs`, `bands`, `dependsOnRefs`) se reemplaza entera; `null`, o `[]`, la quita. Las dos listas de niveles
+  `evidenceRefs`, `componentRefs`, `dataFields`, `relatesTo`, `bands`, `dependsOnRefs`) se reemplaza entera; `null`, o `[]`, la quita. Las dos listas de niveles
   de una escala de riesgo son obligatorias.
+- **`dataFields`** de una entidad de datos son `[{ name, description? }]`, de 1 a 100 en orden de lectura, cada uno una línea
+  de texto de 80 y 240 caracteres como mucho: lo que se sabe de cada una, nunca un valor. Una entrada con solo esos dos
+  miembros, igual a una guardada, conserva los miembros de la guardada que esta versión no conoce; una entrada con otros
+  miembros propios se escribe tal como llega ([`docs/PRODUCTS_AND_DATA.md`](PRODUCTS_AND_DATA.md) § 3.4). Un miembro
+  llamado `__proto__` no se toma de una llamada.
+- **`relatesTo`** de una entidad de datos es `[{ ref, label? }]`, de 1 a 100: el id de una entidad con la que se relaciona,
+  ella misma incluida, y las palabras de la línea, una línea de 80 caracteres como mucho que nada interpreta (`1..n` es
+  texto). Varias entradas pueden nombrar una entidad con otras etiquetas; el mismo `ref` y `label` dos veces se rechaza.
+  Los demás miembros siguen la regla de `dataFields`. Al borrar, `removeReferences` quita cada entrada con ese `ref`, y
+  `replaceWith` cambia el `ref`, conserva la etiqueta y quita una entrada que repetiría otra o nombraría a la entidad que
+  la tiene.
 - **`create_catalog_object`** da al objeto un id generado, `<tipo>-` y 12 caracteres al azar, y la
   revisión 1. Los nombres no son únicos ni son una clave; refiérete al objeto por su id.
 - **`update_catalog_object`** recibe `baseRevision`, la revisión que leíste. Si el objeto cambió
@@ -461,7 +476,7 @@ los objetos:
   no se pasa se queda, `null` quita uno opcional, y la revisión sube en uno. Un renombre solo escribe
   el archivo del objeto (`catalog/<tipo>/<id>.json`): ningún modelo cambia, porque los modelos
   guardan el id. Una actualización que no cambia nada no escribe nada.
-  Un alta o una actualización que añade una referencia (`unitRef`, `parentRef`, `ownerRef`, `roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`, `componentRefs`) a un id
+  Un alta o una actualización que añade una referencia (`unitRef`, `parentRef`, `ownerRef`, `roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`, `componentRefs`, `relatesTo`) a un id
   que no nombra ningún objeto del tipo esperado se rechaza y no escribe nada (crea la unidad antes de
   lo que la referencia), y también un componente que haría que un producto se contuviera a sí mismo; los ids ya guardados no se vuelven a comprobar. Un sistema nunca se añade a su `dependsOnRefs`
   (`self-reference`).
@@ -612,6 +627,13 @@ proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usa
   `export_results` admite también una carpeta de proyecto o su `lila-project.json`, como
   `lila export diagram|doc|results` (`docs/es/CLI.md`). Ningún archivo de la estructura de proyecto de la carpeta es un destino, con
   `overwrite` o sin él.
+- **Una versión guardada** ([`docs/es/VERSIONS.md`](VERSIONS.md) § 11): `export_diagram`,
+  `export_document` y `get_process_bpmn` admiten `version`, el id de una, como `lila … --version`
+  (`docs/es/CLI.md`). `process` de la respuesta es `null` cuando el proyecto ya no tiene el proceso.
+  `get_process_bpmn` con `version` devuelve siempre `{ file, process, version, xml }`, sin
+  `processId` ni `revision`. Si el contenido cambió después de crear la versión, `export_document` lo
+  dice en el documento y en `notes`, y las otras dos añaden `notes`. El texto de una versión antigua
+  llega a tu proveedor del modelo.
 - **No se sobrescribe nada.** Si ya existe un archivo en `saveTo` (o, en CSV, cualquiera de los
   suyos en el directorio), la tool devuelve `isError` y no escribe nada, salvo con
   `overwrite: true`. El proyecto (o `.bpmn`) que se exporta nunca es un destino, con `overwrite` o
@@ -906,12 +928,15 @@ se rechaza y no se escribe nada.
   `dataObjects`; las columnas no se relacionan por fila. `process` es un slug o el id del proceso
   (cuando el slug de un proceso es el id de otro, gana el id), implícito cuando el proyecto tiene
   uno. `external` en un proveedor o cliente es el id de la unidad marcada como externa más cercana,
-  y `checked: false` significa que los ids no se buscaron. No escribe archivos;
+  y `checked: false` significa que los ids no se buscaron. Una entrada de `inputs` u `outputs` es
+  `{ type?, id, name?, resolved, uses }`: un documento no tiene `type`; lo que el proceso usa va en
+  `inputs` y lo que produce en `outputs`, con `type` `product`, `data-entity` o el texto encontrado
+  ([`docs/es/PRODUCTS_AND_DATA.md`](PRODUCTS_AND_DATA.md) § 5.4). No escribe archivos;
   `lila insights sipoc` tiene `--xlsx` y `--csv`.
 
 - **`get_impact_report({ project, id, type?, section?, offset?, locale? })`** — responde «si esto
   cambia, ¿a qué llega?» ([`docs/es/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 6) para un objeto
-  del catálogo que no sea una persona, una posición ni un producto, o un proceso (`type: "process"`, por su id o
+  del catálogo que no sea una persona, una posición, un producto ni una entidad de datos, o un proceso (`type: "process"`, por su id o
   slug; gana el id). A diferencia de `find_usages` (un paso, solo ids) y `get_object_card` (qué es el
   objeto y dónde se usa, un paso), sigue todos los pasos: un sistema alcanza además a los sistemas
   que dependen de él. Una fila de `maps` tiene `process` (un nodo que muestra un proceso alcanzado) u
@@ -1100,7 +1125,13 @@ cambiaría y no escribe nada.
   [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) reemplazan esa lista de un proceso, nombrado él
   mismo o su pool; `[]` la vacía. Un id que el catálogo no tiene se escribe, como en `refs`; otro
   `type` se rechaza salvo que el proceso ya tenga esa entrada. Las entradas escritas a mano en el
-  pool se quitan de él y `removedFromPools` dice cuántas.
+  pool se quitan de él y `removedFromPools` dice cuántas. `uses` y `makes`
+  (`[{ "type": "product"|"data-entity", "ref": "<id>" }]`,
+  [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5) reemplazan esa lista del elemento nombrado, un
+  proceso o un pool incluidos; `[]` la vacía, y `before` y `after` traen los `uses` y `makes` del
+  elemento. Un `ref` vacío se rechaza; un id que el catálogo no tiene se escribe, como en `refs`;
+  otro `type` se rechaza salvo que el elemento ya tenga esa entrada en esa lista. Como `refs`, se
+  rechazan sobre un proceso dentro de un pool: nombra el pool.
 - **`define_attribute`** declara un atributo extendido (#633) para que `annotate_element` lo
   rellene: `get_project` lista los que define cada proceso. Se pasa siempre la definición entera:
   `name`, `type` (`text`, `number`, `list`, `date`), `appliesTo` (`task`, `gateway`, `event`,
@@ -1311,8 +1342,8 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `delete_scenario` | `lila scenario delete` | `dryRun` es `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
-| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`; `dependsOnRefs` es `--depends-on-ref` repetido; `roleRefs`, `positionRefs`, `poolLinks` son `--role-ref`, `--position-ref`, `--pool-link proceso=pool` repetidos; `head` es `--head`/`--no-head`; `controlRefs`, `evidenceRefs`, `componentRefs` son `--control-ref`, `--evidence-ref`, `--component-ref` repetidos; `key` es `--key`/`--no-key`; `external` es `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` son `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (un número negativo se escribe `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` son `--likelihood-level`, `--impact-level`, `--band desde=nombre` repetidos. |
-| `update_catalog_object` | `lila catalog update` | `baseRevision` es `--base-revision`; `null` es `""`, y `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-depends-on-refs`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-component-refs`, `--clear-bands` para las listas. |
+| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`; `dependsOnRefs` es `--depends-on-ref` repetido; `roleRefs`, `positionRefs`, `poolLinks` son `--role-ref`, `--position-ref`, `--pool-link proceso=pool` repetidos; `head` es `--head`/`--no-head`; `controlRefs`, `evidenceRefs`, `componentRefs` son `--control-ref`, `--evidence-ref`, `--component-ref` repetidos; `dataFields` son `--data-field "nombre: descripción"` repetido; `relatesTo` es `--relation "id: etiqueta"` repetido; `key` es `--key`/`--no-key`; `external` es `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` son `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (un número negativo se escribe `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` son `--likelihood-level`, `--impact-level`, `--band desde=nombre` repetidos. |
+| `update_catalog_object` | `lila catalog update` | `baseRevision` es `--base-revision`; `null` es `""`, y `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-depends-on-refs`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-component-refs`, `--clear-data-fields`, `--clear-relations`, `--clear-bands` para las listas. |
 | `assess_risk` | `lila catalog assess` | `scaleRef` es `--scale`; `inherent` y `residual` son `--inherent P,I` y `--residual P,I`, sus `null` `--clear-inherent` y `--clear-residual`; `assessedOn` es `--assessed-on`. |
 | `get_risk_heatmap` | `lila risk heatmap` | `scale` es `--scale`, `basis` es `--basis`; `--csv` es solo de la CLI. |
 | `get_risk_control_matrix` | `lila risk matrix` | `--csv` es solo de la CLI. |
