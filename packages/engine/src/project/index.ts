@@ -127,6 +127,8 @@ export {
   versionFileReader,
   versionsOf,
 } from './versions.js';
+export { compareVersions, versionRuns } from './version-compare.js';
+export type { ComparedSide, ScenarioChange, ScenarioResults, VersionComparison } from './version-compare.js';
 export type { ReadVersionFile, VersionCard, VersionContent, VersionErrorReason, VersionFile, VersionIntegrity, VersionRead, VersionState } from './versions.js';
 export { MAP_KINDS, MAP_OBJECT_TYPES, MAP_RELATIONS } from './map-registry.js';
 export type { MapKindRow, MapObjectTypeRow, MapRegistryNames, MapRelationFact, MapRelationRow, MapRelationSource } from './map-registry.js';
