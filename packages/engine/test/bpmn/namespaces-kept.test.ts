@@ -1,0 +1,112 @@
+/** A write never moves an element or an attribute to another namespace (#1174). */
+import { describe, expect, it, vi } from 'vitest';
+
+import { annotateElement } from '../../src/bpmn/annotate.js';
+import { drawMissingDiagram, editBpmn } from '../../src/bpmn/edit.js';
+import { marcarExportador } from '../../src/bpmn/ids.js';
+import { roundTripXml } from '../../src/bpmn/parse.js';
+import { withDiagram } from '../../src/project-fs/agent-tools.js';
+
+const BPMN = 'http://www.omg.org/spec/BPMN/20100524/MODEL';
+const SIPOC = 'https://lila-modeler.org/schema/bpmn/sipoc/1';
+const LILA = 'https://lila-modeler.org/schema/bpmn/1';
+
+function model(declarations: string, first: string, second = '>', prolog = ''): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+${prolog}<bpmn:definitions xmlns:bpmn="${BPMN}" ${declarations} id="Defs" targetNamespace="urn:t">
+  <bpmn:process id="P">
+    <bpmn:task id="T"${first}</bpmn:task>
+    <bpmn:task id="U"${second}</bpmn:task>
+    <bpmn:task id="W" name="Do"/>
+  </bpmn:process>
+</bpmn:definitions>
+`;
+}
+const holding = (inner: string, declarations = ''): string => ` ${declarations}><bpmn:extensionElements>${inner}</bpmn:extensionElements>`;
+
+/** A foreign element under a second alias of its namespace, where the first is bound to one of Lila's. */
+const moved = (uri: string, element: string): string =>
+  model('xmlns:acme="urn:acme"', holding(element, `xmlns:acme="${uri}" xmlns:k="urn:acme"`));
+
+const REFUSED: readonly (readonly [string, string])[] = [
+  ['a foreign element would become a supplier', moved(SIPOC, '<k:supplier type="unit" ref="z"/>')],
+  ['a foreign element would become a Lila one', moved(LILA, '<k:riskRef ref="z"/>')],
+  // These ended in the library's "no namespace uri given for prefix <ns0>", or lost the attribute with a console warning.
+  [
+    'a prefix declared on a sibling',
+    model('xmlns:x="urn:a"', holding('<x:one/>', 'xmlns:dc="urn:b"'), holding('<dc:two dc:flag="1"/>', 'xmlns:dc="urn:b"')),
+  ],
+  [
+    'one namespace under two prefixes',
+    model('', holding('<p:a/>', 'xmlns:p="urn:x"'), holding('<q:b q:flag="1"/>', 'xmlns:q="urn:x"')),
+  ],
+  ['an attribute with the prefix of its element', model('xmlns:o="urn:o"', holding('<o:thing o:flag="1"/>'))],
+];
+
+describe.each(REFUSED)('%s', (_name, xml) => {
+  it('is not written, and no text of the library reaches anyone', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const writes = [
+        annotateElement(xml, 'W', { documentation: 'd' }),
+        editBpmn(xml, [{ op: 'rename', id: 'W', name: 'R' }]),
+        roundTripXml(xml),
+      ];
+      for (const write of writes) {
+        const error = await write.then(
+          () => expect.fail('written'),
+          (e: unknown) => e as Error,
+        );
+        expect(error.message).not.toMatch(/no namespace uri|missing namespace information/);
+      }
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+it.each([
+  ['en', 'would not keep its namespace in a write'],
+  ['es', 'no conservaría su espacio de nombres al escribir'],
+] as const)('says what would move (%s)', async (locale, message) => {
+  const edit = editBpmn(moved(SIPOC, '<k:supplier ref="z"/>'), [{ op: 'rename', id: 'W', name: 'R' }], { locale });
+  await expect(edit).rejects.toThrow(`"k:supplier" (urn:acme) ${message}`);
+});
+
+it('says the writing failed, not the reading, when the diagram of a model is not drawn', async () => {
+  const rebound = moved(LILA, '<k:riskRef ref="z"/>');
+  expect((await drawMissingDiagram(rebound)).gap?.kind).toBe('unwritable');
+  const { note } = await withDiagram(rebound, 'P', 'en');
+  expect(note).toContain('would not keep its namespace');
+  expect(note).not.toContain('cannot read the model');
+});
+
+it('writes a file that redeclares the default namespace among the ones it knows, and prefixes for one namespace each', async () => {
+  const xml = model('xmlns:o="urn:o"', holding(`<o:thing flag="1"/><x xmlns="http://www.omg.org/spec/DD/20100524/DC"/><y xmlns="http://www.omg.org/spec/DD/20100524/DI"/>`));
+  await expect(annotateElement(xml, 'W', { documentation: 'd' })).resolves.toContain('<bpmn:documentation>d');
+});
+
+describe('around a namespace IRI that needs escaping (#1148)', () => {
+  const IRI = 'xmlns:o="http://a/?x=1&amp;y=2"';
+
+  it('leaves alone text that spells a stand-in, however it spells it', async () => {
+    const texts = 'urn:lila-modeler:iri0:0: urn:lila-modeler:iri0:7: urn&#58;lila-modeler:iri0:0:';
+    const xml = model(IRI, ` name="${texts}">`, holding('<o:thing/>'));
+    const out = await annotateElement(xml, 'W', { documentation: 'urn:lila-modeler:iri0:0:' });
+    expect(out).toContain('name="urn:lila-modeler:iri0:0: urn:lila-modeler:iri0:7: urn:lila-modeler:iri0:0:"');
+    expect(out).toContain('<bpmn:documentation>urn:lila-modeler:iri0:0:</bpmn:documentation>');
+  });
+
+  it('keeps it after a DOCTYPE whose system id has a [', async () => {
+    const xml = model(IRI, holding('<o:thing/>'), '>', '<!DOCTYPE bpmn:definitions SYSTEM "a[1].dtd">\n');
+    await expect(annotateElement(xml, 'W', { documentation: 'd' })).resolves.toContain(IRI);
+  });
+
+  it("marks the exporter outside an IRI that holds exporter='…'", () => {
+    const xml = `<bpmn:definitions xmlns:o="urn:a exporter='z'>" xmlns:bpmn="${BPMN}" exporter="other">\n</bpmn:definitions>`;
+    const out = marcarExportador(xml);
+    expect(out).toContain(`xmlns:o="urn:a exporter='z'>"`);
+    expect(out).toContain('exporter="Lila Modeler"');
+  });
+});

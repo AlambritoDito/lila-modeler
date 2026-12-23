@@ -1259,6 +1259,8 @@ export const en: Catalog = {
       `line ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} writes its list "options" as an XML attribute, which cannot be kept; put one <lila:option value="…"/> element inside it for each option`,
     lossIriEntity: (entity, line) =>
       `line ${line}: a namespace IRI uses the entity "${entity}", which is not one of XML's own and a write does not keep; put the IRI in full in that declaration`,
+    lossNamespaces: (name, iri) =>
+      `${name === undefined ? 'the namespaces of this file cannot be kept by a write' : `"${name}" (${iri || 'no namespace'}) would not keep its namespace in a write`}; declare each namespace once, with its own prefix, on the root element`,
     lossOther: (detail) => `${detail} (the BPMN reader would drop this content; remove or correct it in the file)`,
     prefixInUse: (prefix, iri) => `this file uses the prefix "${prefix}" for ${iri}, so it cannot be written.`,
     unreadableContentMissing: () => 'the content of this version is not in this copy.',

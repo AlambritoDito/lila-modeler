@@ -29,7 +29,7 @@ import { z } from 'zod';
 
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { isNCName, marcarExportador } from './ids.js';
-import { listAttributeIssues, ContentLossError, describeContentLoss, foreignPrefixUse, namespacesKept, readLossless, shieldIris } from './preserve.js';
+import { listAttributeIssues, ContentLossError, describeContentLoss, foreignPrefixUse, namespacesKept, readLossless, shieldIris, assertNamespacesKept, serialise } from './preserve.js';
 import {
   associationsOf,
   attachData,
@@ -1821,7 +1821,7 @@ function fail(C: CliMessages, issues: EditIssue[], wrap: (detail: string) => str
  * redrawn.
  */
 export type DiagramGap =
-  | { readonly kind: 'prefix-in-use' | 'unreadable'; readonly detail: string }
+  | { readonly kind: 'prefix-in-use' | 'unwritable' | 'unreadable'; readonly detail: string }
   | { readonly kind: 'partial'; readonly missing: readonly string[] };
 
 /**
@@ -1857,12 +1857,13 @@ export async function drawMissingDiagram(
   if (missing.length < nodes.length) return { gap: { kind: 'partial', missing } };
   const editor = new Editor(moddle, definitions, process, messages(options.locale ?? 'en').cli, undefined, 'as-is.scenario.json');
   await relayout({ definitions, process, participant: editor.participant, pool: editor.pool, diagram: editor.diagram });
-  const { xml: out } = await moddle.toXML(rootElement, { format: true });
   try {
-    return { xml: marcarExportador(await namespacesKept(moddle, iris.restore(out), rootElement)) };
+    const out = await namespacesKept(moddle, iris.restore(await serialise(moddle, rootElement, { format: true })), rootElement);
+    assertNamespacesKept(moddle, xml, out);
+    return { xml: marcarExportador(out) };
   } catch (error) {
     if (!(error instanceof ContentLossError)) throw error;
-    return { gap: { kind: 'unreadable', detail: describeContentLoss(error.issues, messages(options.locale ?? 'en').cli) } };
+    return { gap: { kind: 'unwritable', detail: describeContentLoss(error.issues, messages(options.locale ?? 'en').cli) } };
   }
 }
 
