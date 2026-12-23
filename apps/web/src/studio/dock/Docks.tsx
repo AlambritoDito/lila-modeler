@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { useLocale } from '../../i18n';
 import type { PanelId, Side, StoredLayouts } from '../contracts';
 import { gesture } from './gesture';
-import { arrange, currentLayout, limits, PANELS, placeOf, reduce, SIDES, type Action, type WindowSize } from './modelo';
+import { arrange, currentLayout, PANELS, placeOf, reduce, room, SIDES, type Action, type WindowSize } from './modelo';
 import { dropAt, movesOf, type Box, type Drop, type GroupBox, type Move } from './moves';
 import { textos, type Textos } from './textos';
 import './dock.css';
@@ -46,7 +46,7 @@ const boxOf = (el: Element): Box => {
   return { left, top, width, height };
 };
 
-class Boundary extends Component<{ name: string; t: Textos; children: ReactNode }, { broke: boolean }> {
+class Boundary extends Component<{ name: string; t: Textos; children: ReactNode; onRetry: () => void }, { broke: boolean }> {
   override state = { broke: false };
   static getDerivedStateFromError(): { broke: boolean } { return { broke: true }; }
   override render(): ReactNode {
@@ -55,7 +55,7 @@ class Boundary extends Component<{ name: string; t: Textos; children: ReactNode 
     return (
       <div className="dk-broke" role="alert">
         <p>{t.broke(name)}</p>
-        <button type="button" className="btn" onClick={() => this.setState({ broke: false })}>{t.retry}</button>
+        <button type="button" className="btn" onClick={() => this.setState({ broke: false }, this.props.onRetry)}>{t.retry}</button>
       </div>
     );
   }
@@ -77,12 +77,13 @@ function rove(e: ReactKey<HTMLElement>, selector: string, prev: string, next: st
 interface Entry { readonly label: string; readonly run: () => void }
 
 /** The "…" menu, fixed to the window so that no dock cuts it. */
-function Menu({ id, anchor, label, entries, onClose }: {
-  id: string; anchor: () => HTMLElement | null; label: string; entries: Entry[][]; onClose: (refocus: boolean) => void;
+function Menu({ id, panel, anchor, label, entries, onClose }: {
+  id: string; panel: PanelId; anchor: () => HTMLElement | null; label: string; entries: Entry[][];
+  onClose: (refocus: boolean) => void;
 }): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
+  const now = useRef({ anchor, onClose });
+  now.current = { anchor, onClose };
   useLayoutEffect(() => {
     const menu = ref.current!;
     const button = anchor()!.getBoundingClientRect();
@@ -92,24 +93,19 @@ function Menu({ id, anchor, label, entries, onClose }: {
     menu.style.left = `${Math.max(4, Math.min(button.right - w, innerWidth - w - 4))}px`;
     menu.style.top = `${top}px`;
     menu.querySelector<HTMLElement>('[role=menuitem]')?.focus();
-    // Placed once, where it opens: a later move of the button closes it (resize).
+    // Placed once, where it opens: whatever would move the button closes the menu (`Docks`).
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const outside = (e: Event): void => {
       const target = e.target as Node;
-      if (!ref.current?.contains(target) && !anchor()?.contains(target)) close.current(false);
+      if (!ref.current?.contains(target) && !now.current.anchor()?.contains(target)) now.current.onClose(false);
     };
-    const resized = (): void => close.current(true);
     window.addEventListener('pointerdown', outside, true);
-    window.addEventListener('resize', resized);
-    return () => {
-      window.removeEventListener('pointerdown', outside, true);
-      window.removeEventListener('resize', resized);
-    };
-  }, [anchor]);
+    return () => window.removeEventListener('pointerdown', outside, true);
+  }, []);
   return (
     <div
-      ref={ref} id={id} className="menu dk-menu" role="menu" aria-label={label}
+      ref={ref} id={id} className="menu dk-menu" role="menu" aria-label={label} data-panel={panel}
       onKeyDown={(e) => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(true); }
         // Tab leaves from the button, so the order of the page goes on from there.
@@ -141,7 +137,7 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
 
   const [live, setLive] = useState<{ side: Side; size: number } | null>(null);
   const [drawer, setDrawer] = useState<{ side: Side; panel: PanelId; layout: string } | null>(null);
-  const [menu, setMenu] = useState<{ side: Side; group: number } | null>(null);
+  const [menu, setMenu] = useState<{ side: Side; group: number; frame: string } | null>(null);
   const [drag, setDrag] = useState<Dragging | null>(null);
   const [said, setSaid] = useState({ text: '', n: 0 });
   const [railAt, setRailAt] = useState<Partial<Record<Side, PanelId>>>({});
@@ -152,6 +148,9 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
   // A drawer lasts while its dock has no room of its own in this layout.
   const open = drawer && drawer.layout === layout.id && arr[drawer.side].state === 'rail' ? drawer.side : null;
   if (drawer && !open) setDrawer(null);
+  // What is drawn where: what floats over it (the menu, a gesture) does not outlive a change of this.
+  const shape = `${stored.id} ${JSON.stringify(stored.docks)}`;
+  const frame = `${win.width}x${win.height} ${shape}`;
 
   const name = (p: PanelId): string => title?.(p) ?? t.panels[p];
   const say = (text: string): void => setSaid((s) => ({ text, n: s.n + 1 }));
@@ -167,19 +166,28 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
   const find = (f: string): HTMLElement | null => root.current?.querySelector<HTMLElement>(`[data-f="${f}"]`) ?? null;
   const findPanel = (p: string): HTMLElement | null => find(`tab-${p}`) ?? find(`rail-${p}`);
 
-  useLayoutEffect(() => {
-    if (wanted.current !== null) {
-      const el = findPanel(wanted.current) ?? find(wanted.current);
-      wanted.current = null;
-      el?.focus();
-      return;
+  /**
+   * The one place that says where the focus goes, after every change: to what an action asked for;
+   * and, if that or whatever had it is gone, to its panel, to any tab or rail, to the centre. Never
+   * to the body.
+   */
+  const settle = (): void => {
+    const asked = wanted.current;
+    wanted.current = null;
+    let target = asked === null ? null : findPanel(asked) ?? find(asked);
+    if (!target) {
+      const was = last.current;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      // On the body with nothing of ours gone: the user clicked there.
+      if (asked === null && (!was || was.el.isConnected)) return;
+      target = (was?.panel ? findPanel(was.panel) : null)
+        ?? root.current?.querySelector<HTMLElement>('[data-f^="tab-"], [data-f^="rail-"]') ?? find('centre');
     }
-    // Whatever had the focus went away (the window narrowed, the layout changed): never to the body.
-    const was = last.current;
-    if (!was || was.el.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
-    const next = (was.panel && findPanel(was.panel)) || root.current?.querySelector<HTMLElement>('[data-f^="tab-"], [data-f^="rail-"]');
-    (next ?? find('centre'))?.focus();
-  });
+    target?.focus();
+  };
+  useLayoutEffect(settle);
+  const settled = useRef(settle);
+  settled.current = settle;
 
   // ------------------------------------------------------------ actions
 
@@ -242,7 +250,7 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
 
   const sizeBy = (side: Side, delta: number): void => {
     const drawn = arrange(currentLayout(now.current.state), now.current.win)[side].size;
-    const { min, max } = limits(side, now.current.win);
+    const { min, max } = room(currentLayout(now.current.state), side, now.current.win);
     const size = Math.min(max, Math.max(min, drawn + delta));
     if (size !== drawn) apply({ type: 'resize', side, size });
   };
@@ -264,7 +272,8 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
   // ------------------------------------------------------------ gestures
 
   const cancelGesture = useRef<(() => void) | null>(null);
-  useEffect(() => () => cancelGesture.current?.(), []);
+  // The window cancels a gesture by itself; a layout changed under it, or unmounting, from here.
+  useEffect(() => () => cancelGesture.current?.(), [shape]);
   const dragged = useRef(false);
 
   const startTab = (e: ReactPointer<HTMLElement>, p: PanelId): void => {
@@ -332,8 +341,8 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
     const sign = side === 'left' ? 1 : -1;
     const along = (x: number, y: number): number => side === 'bottom' ? y : x;
     const origin = along(e.clientX, e.clientY);
-    const sizeAt = (x: number, y: number): number =>
-      Math.min(limits(side, now.current.win).max, from + sign * (along(x, y) - origin));
+    const { max } = room(currentLayout(now.current.state), side, now.current.win);
+    const sizeAt = (x: number, y: number): number => Math.min(max, from + sign * (along(x, y) - origin));
     const stop = (): void => {
       cancelGesture.current = null;
       setLive(null);
@@ -406,7 +415,9 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
   // Kept while only the frame changes (a drag, a menu), so that no panel draws again for it.
   const inFront = mounted.join();
   const portals = useMemo(
-    () => mounted.map((p) => createPortal(<Boundary name={name(p)} t={t}>{content(p)}</Boundary>, hostOf(p).el, p)),
+    () => mounted.map((p) => createPortal(
+      <Boundary name={name(p)} t={t} onRetry={() => settled.current()}>{content(p)}</Boundary>, hostOf(p).el, p,
+    )),
     [content, title, t, inFront], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
@@ -428,7 +439,7 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
       .map((m) => ({ label: label(m), run: done(() => move(p, m.action)) })));
     const sizes: Entry[] = [];
     if (arr[side].state === 'docked') {
-      const { min, max } = limits(side, win);
+      const { min, max } = room(stored, side, win);
       const { size } = arr[side];
       for (const [text, delta, can] of [[t.bigger(side), BIG_STEP, size < max], [t.smaller(side), -BIG_STEP, size > min]] as const) {
         if (!can) continue;
@@ -456,11 +467,12 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
       >
         <div className="dk-strip">
           <div
-            className="tabs" role="tablist" aria-label={t.docks[side]}
+            className="tabs" role="tablist"
+            aria-label={layout.docks[side].groups.length === 2 ? `${t.docks[side]}, ${t.groups[side][index]!}` : t.docks[side]}
             onKeyDown={(e) => {
               const el = rove(e, '[role=tab]', 'ArrowLeft', 'ArrowRight');
               if (el && body) show(el.dataset.tab as PanelId);
-              if (e.key === 'Delete') { e.preventDefault(); close((e.target as HTMLElement).dataset.tab as PanelId); }
+              if (e.key === 'Delete' && !drag) { e.preventDefault(); close((e.target as HTMLElement).dataset.tab as PanelId); }
             }}
           >
             {g.panels.map((p) => (
@@ -471,6 +483,8 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
                 onPointerDown={(e) => startTab(e, p)}
                 onClick={(e) => {
                   if (dragged.current && e.detail > 0) return;
+                  // The second click of a double click would undo what the first did.
+                  if (side === 'bottom' && e.detail > 1) return;
                   if (side !== 'bottom' || p !== front || !body) show(p);
                   else if (open === 'bottom') setDrawer(null);
                   else fold('bottom');
@@ -484,7 +498,7 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
             type="button" className="btn icon quiet dk-more" data-f={key} aria-label={t.options(name(front))}
             title={t.options(name(front))} aria-haspopup="menu" aria-expanded={expanded}
             aria-controls={expanded ? `${ids}menu` : undefined}
-            onClick={() => setMenu(expanded ? null : { side, group: index })}
+            onClick={() => setMenu(expanded ? null : { side, group: index, frame })}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" /></svg>
           </button>
@@ -530,7 +544,7 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
   const separator = (side: Side): ReactNode => {
     // It stays while it is dragged, also past the point where the dock closes.
     if (arr[side].state !== 'docked' && live?.side !== side) return null;
-    const { min, max } = limits(side, win);
+    const { min, max } = room(stored, side, win);
     const [less, more] = side === 'bottom' ? ['ArrowDown', 'ArrowUp'] : side === 'left' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
     return (
       <div
@@ -577,8 +591,13 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
     );
   };
 
-  const menuGroup = menu ? layout.docks[menu.side].groups[menu.group] : undefined;
-  if (menu && !menuGroup) setMenu(null);
+  // Its button is there as long as its group and the frame it opened in.
+  const menuGroup = menu && menu.frame === frame && (arr[menu.side].state === 'docked' || open === menu.side || menu.side === 'bottom')
+    ? layout.docks[menu.side].groups[menu.group] : undefined;
+  if (menu && !menuGroup) {
+    if (root.current?.querySelector('.dk-menu')?.contains(document.activeElement)) wanted.current = menuKey(menu.side, menu.group);
+    setMenu(null);
+  }
   const menuPanel = menuGroup?.panels[menuGroup.active];
 
   const columns = {
@@ -601,7 +620,7 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
         const side = /^(?:separator|menu)-(left|right|bottom)/.exec(el.dataset.f ?? '')?.[1] as Side | undefined;
         const front = side && layout.docks[side].groups[0];
         const panel = front ? front.panels[front.active]
-          : el.dataset.tab ?? el.closest<HTMLElement>('.dk-host')?.dataset.panel ?? el.dataset.f?.replace(/^rail-/, '');
+          : el.dataset.tab ?? el.closest<HTMLElement>('[data-panel]')?.dataset.panel ?? el.dataset.f?.replace(/^rail-/, '');
         last.current = { el, panel };
       }}
     >
@@ -615,7 +634,7 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
       {portals}
       {menu && menuPanel && (
         <Menu
-          key={`${menu.side}/${menu.group}`} id={`${ids}menu`} label={t.options(name(menuPanel))}
+          key={`${menu.side}/${menu.group}`} id={`${ids}menu`} panel={menuPanel} label={t.options(name(menuPanel))}
           anchor={() => find(menuKey(menu.side, menu.group))} entries={entries(menu.side, menuPanel)}
           onClose={(refocus) => {
             if (refocus) find(menuKey(menu.side, menu.group))?.focus();

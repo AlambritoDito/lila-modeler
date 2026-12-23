@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../i18n';
 import type { PanelId, StoredLayouts } from '../contracts';
 import { Docks } from './Docks';
-import { currentLayout, defaults, placeOf, reduce, type Action } from './modelo';
+import { arrange, currentLayout, defaults, placeOf, reduce, room, type Action } from './modelo';
 import { dropAt, movesOf, type Box, type GroupBox } from './moves';
 import { textos } from './textos';
 
@@ -85,6 +85,16 @@ describe('tabs', () => {
     await key('ArrowLeft');
     expect(focused()).toBe('tab-problems');
     expect([...container.querySelectorAll<HTMLElement>('[data-side=bottom] [role=tab]')].map((t) => t.tabIndex)).toEqual([-1, -1, 0]);
+  });
+
+  it('a double click on a tab that was behind shows it and leaves the dock open; each split strip has its own name', async () => {
+    await mount(after([{ type: 'fold', side: 'bottom', open: true }]));
+    for (const detail of [1, 2]) {
+      await act(async () => { el('tab-uses').dispatchEvent(new MouseEvent('click', { bubbles: true, detail })); });
+    }
+    expect(currentLayout(state).docks.bottom).toMatchObject({ open: true, groups: [{ active: 1 }] });
+    expect([...container.querySelectorAll('[data-side=left] [role=tablist]')].map((l) => l.getAttribute('aria-label')))
+      .toEqual(['Left dock, top group', 'Left dock, bottom group']);
   });
 
   it('closing gives the focus to the neighbour, and the last of a dock to its rail, never to the body', async () => {
@@ -206,6 +216,151 @@ describe('separators', () => {
   });
 });
 
+describe('resizing never makes a dock give way', () => {
+  it('the most a separator takes leaves every dock where it was, in any window', () => {
+    for (let width = 500; width <= 2000; width += 7) {
+      for (const [left, right] of [[200, 260], [236, 300], [420, 480]] as const) {
+        const l = currentLayout(after([{ type: 'resize', side: 'left', size: left }, { type: 'resize', side: 'right', size: right }]));
+        const window = { width, height: 700 };
+        const before = arrange(l, window);
+        for (const side of ['left', 'right'] as const) {
+          if (before[side].state !== 'docked') continue;
+          const { max } = room(l, side, window);
+          expect(max, `${side} at ${width}`).toBeGreaterThanOrEqual(before[side].size);
+          const grown = arrange({ ...l, docks: { ...l.docks, [side]: { ...l.docks[side], size: max } } }, window);
+          expect([grown.left.state, grown.right.state]).toEqual([before.left.state, before.right.state]);
+        }
+      }
+    }
+  });
+
+  it('by End, the arrows, the menu and the pointer', async () => {
+    size(1000, 700);
+    const widest = 1000 - 300 - 400;
+    for (const how of ['End', 'arrows', 'menu', 'pointer']) {
+      await act(async () => root.render(<Host key={how} first={defaults()} />));
+      expect(el('separator-left').getAttribute('aria-valuemax')).toBe(String(widest));
+      await act(async () => el('separator-left').focus());
+      if (how === 'End') await key('End');
+      if (how === 'arrows') for (let i = 0; i < 3; i++) await key('ArrowRight', { shiftKey: true });
+      if (how === 'menu') {
+        await click(el('menu-left-0'));
+        await click(item('Make wider'));
+        await click(el('menu-left-0'));
+        await click(item('Make wider'));
+        await click(el('menu-left-0'));
+        expect(item('Make wider')).toBeUndefined();
+        await key('Escape');
+      }
+      if (how === 'pointer') {
+        await act(async () => { el('separator-left').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, pointerId: 1, isPrimary: true, clientX: 236 })); });
+        await act(async () => { window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 436 })); });
+      }
+      expect(currentLayout(state).docks.left, how).toMatchObject({ size: widest, open: true });
+      expect(container.querySelector('[data-side=left] .dk-rail')).toBeNull();
+    }
+  });
+});
+
+describe('the focus is never left on the body', () => {
+  const one = (): StoredLayouts => after([
+    { type: 'close', panel: 'shapes' }, { type: 'close', panel: 'uses' }, { type: 'close', panel: 'problems' },
+  ]);
+  const states: Record<string, { first: () => StoredLayouts; window?: [number, number]; drawer?: string; broken?: PanelId }> = {
+    docked: { first: () => after([{ type: 'fold', side: 'bottom', open: true }]) },
+    'left drawer': { first: defaults, window: [640, 360], drawer: 'rail-navigator' },
+    'right drawer': { first: defaults, window: [640, 360], drawer: 'rail-inspector' },
+    'bottom drawer': { first: defaults, window: [640, 360], drawer: 'tab-uses' },
+    rail: { first: () => after([{ type: 'fold', side: 'left', open: false }, { type: 'fold', side: 'right', open: false }]) },
+    'last panel': { first: one },
+    'last panel in a drawer': { first: one, window: [640, 360], drawer: 'rail-navigator' },
+    'broken panel': { first: defaults, broken: 'inspector' },
+    'broken panel in a drawer': { first: defaults, window: [640, 360], drawer: 'rail-inspector', broken: 'inspector' },
+  };
+  const controls = (): HTMLElement[] => [...container.querySelectorAll<HTMLElement>('button, [role=separator]')];
+  const lost = (): boolean => document.activeElement === document.body || !document.activeElement!.isConnected;
+
+  it.each(Object.entries(states))('after any action, and Esc after it: %s', async (_, s) => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    size(...(s.window ?? [1440, 900]));
+    let n = 0;
+    const start = async (): Promise<void> => {
+      await act(async () => root.render(<Host key={n++} first={s.first()} broken={s.broken} />));
+      if (s.drawer) await click(el(s.drawer));
+    };
+    const escape = async (): Promise<void> => { await key('Escape'); await key('Escape'); };
+    const check = async (what: string): Promise<void> => {
+      expect(lost(), what).toBe(false);
+      await escape();
+      expect(lost(), `${what}, then Esc`).toBe(false);
+    };
+    await start();
+    const count = controls().length;
+    let ran = 0;
+    for (let i = 0; i < count; i++) {
+      await start();
+      const control = controls()[i]!;
+      const what = control.dataset.f ?? control.textContent!;
+      if (control.getAttribute('role') === 'separator') {
+        for (const k of ['ArrowLeft', 'ArrowUp', 'Home', 'End', 'Enter']) {
+          await start();
+          await act(async () => controls()[i]!.focus());
+          await key(k);
+          await check(`${what} ${k}`);
+          ran++;
+        }
+        continue;
+      }
+      await click(control);
+      const entries = items().length;
+      if (!entries) await check(what);
+      // Every entry of every menu.
+      for (let j = 0; j < entries; j++) {
+        await start();
+        await click(controls()[i]!);
+        const entry = items()[j]!;
+        const label = `${what}: ${entry.textContent}`;
+        await click(entry);
+        await check(label);
+        ran++;
+      }
+      if (control.getAttribute('role') === 'tab') {
+        await start();
+        await act(async () => controls()[i]!.focus());
+        await key('Delete');
+        await check(`${what} Delete`);
+      }
+      ran++;
+    }
+    expect(ran).toBeGreaterThan(10);
+    quiet.mockRestore();
+  }, 60_000);
+});
+
+describe('what floats', () => {
+  it.each([[1000, 700], [640, 360], [1440, 800]])('the menu closes when the window becomes %i × %i, and keeps the focus', async (width, height) => {
+    await mount();
+    await click(el('menu-left-0'));
+    await act(async () => size(width, height));
+    expect(container.querySelector('[role=menu]')).toBeNull();
+    expect(focused()).toMatch(/^(menu-left-0|tab-navigator|rail-navigator)$/);
+  });
+
+  it('the menu closes when the layout changes under it', async () => {
+    let change!: (s: StoredLayouts) => void;
+    function Outer(): ReactNode {
+      const [now, set] = useState(defaults());
+      change = set;
+      return <div className="studio"><Docks state={now} onChange={set} panel={(id) => <p>{id}</p>} /></div>;
+    }
+    await act(async () => root.render(<Outer />));
+    await click(el('menu-right-0'));
+    await act(async () => change(after([{ type: 'fold', side: 'right', open: false }])));
+    expect(container.querySelector('[role=menu]')).toBeNull();
+    expect(focused()).toBe('rail-inspector');
+  });
+});
+
 describe('a small window', () => {
   it('a panel of a rail is a drawer; Esc closes it and returns the focus', async () => {
     size(640, 360);
@@ -305,6 +460,14 @@ describe('a drag', () => {
     const drop = container.querySelector<HTMLElement>('.dk-drop')!;
     expect([drop.textContent, drop.style.width]).toEqual(['Stack here', '260px']);
     rects.mockRestore();
+  });
+
+  it('ends when the left button lets go while another is held', async () => {
+    await mount();
+    await pointer(el('tab-shapes'), 'pointerdown', 10, 10);
+    await pointer(window, 'pointermove', 40, 40);
+    await act(async () => { window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, button: 0, buttons: 2, clientX: 40, clientY: 40 })); });
+    expect(container.querySelector('.dk-ghost')).toBeNull();
   });
 
   it('draws no panel again while it moves', async () => {

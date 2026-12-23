@@ -23,8 +23,11 @@ export function gesture(el: Element, pointerId: number, on: Gesture): () => void
     ['pointermove', (e) => {
       if (!mine(e)) return;
       const p = e as PointerEvent;
+      if (p.buttons & 1) on.move(p.clientX, p.clientY);
+      // The left button let go while another one is held: there is no `pointerup` for it.
+      else if (p.button === 0) end(() => on.up(p.clientX, p.clientY));
       // Released where no event reached the page.
-      if (p.buttons === 0) cancel(); else on.move(p.clientX, p.clientY);
+      else cancel();
     }],
     ['pointerup', (e) => {
       const p = e as PointerEvent;
