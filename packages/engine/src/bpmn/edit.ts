@@ -29,7 +29,7 @@ import { z } from 'zod';
 
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { isNCName, marcarExportador } from './ids.js';
-import { listAttributeIssues, ContentLossError, describeContentLoss, foreignPrefixUse, namespacesKept, readLossless, shield, assertNamespacesKept, serialise } from './preserve.js';
+import { listAttributeIssues, ContentLossError, describeContentLoss, foreignPrefixUse, namespacesKept, readLossless, shield, assertNamespacesKept, keepReferences, serialise } from './preserve.js';
 import {
   associationsOf,
   attachData,
@@ -1860,7 +1860,7 @@ export async function drawMissingDiagram(
   try {
     const out = await namespacesKept(moddle, iris.restore(await serialise(moddle, rootElement, { format: true })), rootElement);
     assertNamespacesKept(moddle, xml, out);
-    return { xml: marcarExportador(out) };
+    return { xml: marcarExportador(keepReferences(xml, out)) };
   } catch (error) {
     if (!(error instanceof ContentLossError)) throw error;
     return { gap: { kind: 'unwritable', detail: describeContentLoss(error.issues, messages(options.locale ?? 'en').cli) } };

@@ -638,6 +638,99 @@ export async function serialise(moddle: Moddle, root: ModdleElement, options?: {
   throw new ContentLossError([{ kind: 'namespaces' }]);
 }
 
+/* ------------------------------------------------------------------------------------------- */
+/* Tabs and carriage returns written as references (#1417)                                       */
+/* ------------------------------------------------------------------------------------------- */
+
+/** A tab or a carriage return written as a reference; captured, so that `split` keeps it. */
+const CONTROL_REFERENCE = /(&#(?:x0*[9dD]|0*(?:9|13));)/;
+
+/** How moddle-xml escapes a character, in an attribute and in text. */
+const IN_ATTRIBUTE: Readonly<Record<string, string>> = { '\n': '&#10;', '\n\r': '&#10;', '"': '&#34;', "'": '&#39;', '<': '&#60;', '>': '&#62;', '&': '&#38;' };
+const asAttribute = (value: string): string => value.replace(/\n\r|[\n"'<>&]/g, (c) => IN_ATTRIBUTE[c]!);
+const asText = (value: string): string => value.replace(/[<>&]/g, (c) => (c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&amp;'));
+
+/** A CDATA section, whose content is captured, or a comment or processing instruction. */
+const NOT_TEXT = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g;
+
+/** The text of an element from its source, as `[raw, isCdata]`; white space alone is not read. */
+function textParts(segment: string): (readonly [string, boolean])[] {
+  const parts: (readonly [string, boolean])[] = [];
+  let last = 0;
+  const chunk = (to: number): void => {
+    const raw = segment.slice(last, to);
+    if (unescapeXml(raw).trim() !== '') parts.push([raw, false]);
+  };
+  for (const match of segment.matchAll(NOT_TEXT)) {
+    chunk(match.index);
+    if (match[1] !== undefined) parts.push([match[1], true]);
+    last = match.index + match[0].length;
+  }
+  chunk(segment.length);
+  return parts;
+}
+
+/**
+ * What moddle-xml writes for a value of the source, and the same with the tabs and returns that
+ * were references still as references; `undefined` when there are none.
+ */
+function referenceForms(parts: readonly (readonly [string, boolean])[], escape: (value: string) => string): [string, string] | undefined {
+  let value = '';
+  let kept = '';
+  let found = false;
+  for (const [raw, cdata] of parts) {
+    for (const [index, piece] of (cdata ? [raw] : raw.split(CONTROL_REFERENCE)).entries()) {
+      const read = cdata ? piece : unescapeXml(piece);
+      value += read;
+      kept += index % 2 === 1 ? piece : escape(read);
+      found ||= index % 2 === 1;
+    }
+  }
+  return found ? [escape(value), kept] : undefined;
+}
+
+/** The elements of `xml` that hold no element, as their open tag and the text in them; all others with no text. */
+function* leaves(xml: string): Generator<readonly [Tag, number]> {
+  let open: Tag | undefined;
+  for (const tag of tags(xml)) {
+    if (open !== undefined) yield [open, tag.kind === 'close' ? tag.start : open.end];
+    open = tag.kind === 'open' ? tag : undefined;
+    if (tag.kind === 'self') yield [tag, tag.end];
+  }
+}
+
+/**
+ * `out`, a write of `source`, with the tabs and carriage returns that the source wrote as
+ * references written so again: moddle-xml writes the characters, which XML reads back as spaces (a
+ * return in text, as a line feed). A literal one stays as it is. A value is known by its text, so
+ * one the change made is left as the writer has it.
+ */
+export function keepReferences(source: string, out: string): string {
+  if (!CONTROL_REFERENCE.test(source)) return out;
+  const attributes = new Map<string, string>();
+  const texts = new Map<string, string>();
+  for (const [tag, end] of leaves(source)) {
+    for (const [name, raw] of tag.attrs) {
+      const forms = referenceForms([[raw, false]], asAttribute);
+      if (forms !== undefined) attributes.set(`${local(name)}=${forms[0]}`, forms[1]);
+    }
+    const forms = referenceForms(textParts(source.slice(tag.end, end)), asText);
+    if (forms !== undefined) texts.set(forms[0], forms[1]);
+  }
+  const edits: TextEdit[] = [];
+  for (const [tag, end] of leaves(out)) {
+    const head = out.slice(tag.start, tag.end);
+    const kept = head.replace(ATTRIBUTE, (whole, name: string, double?: string, single?: string) => {
+      const value = attributes.get(`${local(name)}=${double ?? single ?? ''}`);
+      return value === undefined ? whole : `${name}="${value}"`;
+    });
+    if (kept !== head) edits.push({ from: tag.start, to: tag.end, text: kept });
+    const text = texts.get(out.slice(tag.end, end));
+    if (end > tag.end && text !== undefined) edits.push({ from: tag.end, to: end, text });
+  }
+  return applyEdits(out, edits);
+}
+
 /** An element set aside: its source text and where it stood. */
 interface Fragment {
   readonly text: string;
@@ -1168,7 +1261,9 @@ export async function readLossless(source: string, { readOnly = false } = {}): P
   const moddle = BpmnModdle(LILA_MODDLE, { unicodeIds: readOnly });
   /** `write`, refused too when it would not keep the namespaces of the file (#1174). */
   const guarded = async (write: LosslessBpmn['write']): Promise<LosslessBpmn['write']> => {
-    if (readOnly || plainNamespaces(moddle, source)) return write;
+    if (readOnly) return write;
+    const whole: LosslessBpmn['write'] = async (options) => keepReferences(source, await write(options));
+    if (plainNamespaces(moddle, source)) return whole;
     const before = expandedNames(moddle, source);
     // Asked now, of the model as read, so that what a change removes later is not taken for lost.
     const asRead = await write().then(
@@ -1176,7 +1271,7 @@ export async function readLossless(source: string, { readOnly = false } = {}): P
       (error: unknown) => error,
     );
     return async (options) => {
-      const out = await write(options);
+      const out = await whole(options);
       const error = asRead ?? namesGained(moddle, before, expandedNames(moddle, out));
       if (error !== undefined) throw error;
       return out;
