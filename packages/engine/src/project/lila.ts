@@ -611,6 +611,9 @@ function archiveFiles() {
   return { files, put };
 }
 
+/** A name under `attachments/`, also spelled `./attachments/x`, `attachments//x` or `attachments/.`; not a file `attachments`. */
+const UNDER_ATTACHMENTS = /^(?:\.?\/)*attachments\//;
+
 /**
  * The `.lila` `bytes`, which the caller has decoded, written again for a copy (RM-04 § 9.1): every
  * entry with its content untouched, in its order, so no file is re-serialized. Litter and folder
@@ -627,7 +630,7 @@ export function copyLilaEntries(
   for (const name of Object.keys(source)) {
     // By the name the copy will be read by.
     const read = strFromU8(strToU8(name));
-    if (isLitter(read) || read.endsWith('/') || (options.withoutAttachments === true && folderEntryPath(read).startsWith('attachments/'))) continue;
+    if (isLitter(read) || read.endsWith('/') || (options.withoutAttachments === true && UNDER_ATTACHMENTS.test(read))) continue;
     put(name, source[name]!);
     entries[name] = source[name]!;
   }

@@ -74,6 +74,9 @@ function awkward(): Uint8Array {
   entries['maps/broken.json'] = strToU8('not json');
   entries['records/process-version/constructor/frozen.txt'] = strToU8('frozen');
   entries['./attachments/dotted.txt'] = strToU8('dotted');
+  entries['attachments/.'] = strToU8('dot');
+  entries['./attachments/./.'] = strToU8('dots');
+  entries['attachments'] = strToU8('a file, not the folder');
   // fflate cannot be handed the name `__proto__`: a twin of the same length is renamed in the bytes.
   entries['__prota__'] = strToU8('proto');
   const bytes = Buffer.from(zipSync(entries));
