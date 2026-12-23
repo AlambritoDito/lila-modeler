@@ -4140,7 +4140,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         lienzo={modelador === null ? undefined : {
           revision,
           carga,
-          elemento: (id) => modelador.elemento?.(id),
+          ocupado: ioBusy,
+          // #1043: never an element of what was loaded after this render.
+          elemento: (id) => (carga === cargaRef.current ? modelador.elemento?.(id) : undefined),
           escritor: () => { try { return modelador.servicios; } catch { return null; } },
           // `alCambiarModelo` runs inside the command (`commandStack.changed`): a step was taken when the revision moved.
           deshacer: () => { const antes = revisionRef.current; modelador.deshacer?.(); return revisionRef.current !== antes; },

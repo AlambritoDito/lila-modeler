@@ -415,8 +415,15 @@ export function DataTable<Row>({
   useEffect(() => {
     if (edicion !== null && !edicion.ocupada && (!forma.rowIndex.has(edicion.row) || !forma.columnIndex.has(edicion.column))) {
       const texto = perdida(edicion);
-      if (texto !== null) setAnuncio(texto);
+      if (texto !== null) (onDiscard ?? setAnuncio)(texto);
       setEdicion(null);
+    } else if (edicion !== null && !edicion.ocupada && edicion.rechazo === null && edicion.texto === aLf(edicion.original)) {
+      // #1043: nothing typed yet and the cell changed (a reload): the editor starts again from what the cell holds.
+      const row = mostradas[forma.rowIndex.get(edicion.row)!]!;
+      const ahora = texto(cellValue(row, edicion.column));
+      if (ahora === edicion.original || !esEditable(row, visibles[forma.columnIndex.get(edicion.column)!]!)) return;
+      if (marco.current?.querySelector('.editando')?.contains(document.activeElement)) enfocada.current = null;
+      setEdicion({ ...edicion, fila: row, original: ahora, texto: aLf(ahora) });
     }
   }, [edicion, forma]); // eslint-disable-line react-hooks/exhaustive-deps
   // An open edit with typed text holds the dialog's close (QA of #869): the caller asks for Enter or Esc first.
@@ -1044,7 +1051,7 @@ export function DataTable<Row>({
                           }}
                         >
                           {enEdicion
-                            ? <>
+                            ? <Fragment key={edicion.original}>
                               {((p: EditorProps) => renderEditor?.(row, c, p) ?? editorDeTexto(p))({
                                 value: edicion.texto,
                                 onChange: (t) => setEdicion((x) => (x === null ? x : { ...x, texto: t })),
@@ -1056,7 +1063,7 @@ export function DataTable<Row>({
                                 focusRef: enfocarEditor,
                               })}
                               {idRechazo !== undefined && <span id={idRechazo} className="tabla-rechazo">{edicion.rechazo}</span>}
-                            </>
+                            </Fragment>
                             : <>
                               {renderCell === undefined ? valor : renderCell(row, c)}
                               {avisoAqui !== null && <span className="tabla-aviso">{avisoAqui}</span>}

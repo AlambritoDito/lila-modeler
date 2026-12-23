@@ -2851,6 +2851,7 @@ export const es: Strings = {
       listaInvalida: 'No es una lista de ids: sepáralos con «;» o escribe un arreglo JSON de ids.',
       control: (codigo: string): string => `El texto tiene un carácter que un archivo BPMN no admite (${codigo}): quítalo.`,
       sinElemento: 'Este elemento ya no está en el diagrama: no se escribió nada.',
+      otraLectura: 'El proyecto se volvió a leer después de esta fila: no se escribió nada.',
       noEsBooleano: 'Escribe TRUE o FALSE, o déjala vacía.',
       noEsOpcion: (valores: string): string => `Escribe uno de estos: ${valores}.`,
       variosValores: 'Varios valores: una celda de atributo admite uno. No se escribió nada.',

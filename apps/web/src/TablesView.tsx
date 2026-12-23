@@ -121,6 +121,8 @@ export interface LienzoTabla {
   readonly revision: number;
   /** #1043: goes up when a document is put on the canvas (a reload from disk). */
   readonly carga?: number;
+  /** #1043: a file operation is running (a reload may load two processes, one after the other): the rows are read after it. */
+  readonly ocupado?: boolean;
   /** The canvas element whose id is `id` in the exported XML (`originalIds`). */
   elemento: (id: string) => ElementoLienzo | undefined;
   /** The canvas's `modeling`, `bpmnFactory` and `lote`; `null` when there is no canvas. */
@@ -372,15 +374,34 @@ export function TablesView({
   /** #810: the canvas process as last read again after a change; spliced into each table read later. */
   const propioLeido = useRef<ProcesoLeido | null>(null);
   const lecturas = useRef(0);
+  /** #1043: the canvas load (`lienzo.carga`) the rows of the canvas process were read from. */
+  const cargaLeida = useRef(lienzo?.carga);
+  /** Takes `l` as the only reading: nothing read before it is shown or written. */
+  function tomar(l: NonNullable<typeof leido>): void {
+    leidas.current = new Map();
+    propioLeido.current = null;
+    cargaLeida.current = lienzo?.carga;
+    setElementos(null);
+    setLeido(l);
+  }
   /** #810: reads the canvas process again (its rows only) and splices them into the tables kept for this opening. */
   async function releerLienzo(): Promise<void> {
     const n = ++lecturas.current;
     try {
       const l = await leer();
+      if (!montada.current || n !== lecturas.current) return;
+      // #1043: another process is on the canvas (a reload took the other one away): its rows and open cell go.
+      if (l.enLienzo !== leido?.enLienzo) {
+        if (dialogo.current?.querySelector('.tabla-datos')?.contains(document.activeElement)) dialogo.current.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+        tomar(l);
+        setError(null);
+        return;
+      }
       const tabla = await repositoryElementTable(l.documento, { processes: [l.enLienzo] });
       if (!montada.current || n !== lecturas.current) return;
       const propio = { slug: l.enLienzo, orden: processesOf(l.documento).map((p) => p.slug), tabla };
       propioLeido.current = propio;
+      cargaLeida.current = lienzo?.carga;
       const nuevas = new Map<RepositoryElementTable, RepositoryElementTable>();
       for (const [a, t] of leidas.current) {
         const u = conProceso(t, propio);
@@ -395,7 +416,7 @@ export function TablesView({
   }
   /** Reads the repository; again after an import (#825), when the kept element tables are dropped too. */
   function releer(): void {
-    leer().then((l) => { if (montada.current) { leidas.current.clear(); propioLeido.current = null; setLeido(l); } }, (e: unknown) => { if (montada.current) setError(e instanceof Error ? e.message : String(e)); });
+    leer().then((l) => { if (montada.current) tomar(l); }, (e: unknown) => { if (montada.current) setError(e instanceof Error ? e.message : String(e)); });
   }
 
   useEffect(() => {
@@ -413,6 +434,7 @@ export function TablesView({
     setElementos(guardada ?? null);
     if (guardada !== undefined) return undefined;
     let vigente = true;
+    const destino = leidas.current;
     // #824 (N1): the read is one long task; let «Reading the processes…» paint before it starts.
     new Promise<void>((listo) => { requestAnimationFrame(() => { setTimeout(listo, 0); }); })
       .then(() => (vigente ? repositoryElementTable(leido.documento, alcance === 'proceso' ? { processes: [leido.enLienzo] } : {}) : null))
@@ -420,7 +442,7 @@ export function TablesView({
         if (leida === null) return;
         // #810: read before the last change of the canvas process: its rows as read after it.
         const t = propioLeido.current === null ? leida : conProceso(leida, propioLeido.current);
-        leidas.current.set(alcance, t);
+        destino.set(alcance, t);
         if (vigente) setElementos(t);
       }, (e: unknown) => { if (vigente) setError(e instanceof Error ? e.message : String(e)); });
     return () => { vigente = false; };
@@ -431,10 +453,10 @@ export function TablesView({
   const revisionLienzo = lienzo && `${lienzo.carga ?? 0}/${lienzo.revision}`;
   const revisionVista = useRef(revisionLienzo);
   useEffect(() => {
-    if (revisionVista.current === revisionLienzo) return;
+    if (lienzo?.ocupado === true || revisionVista.current === revisionLienzo) return;
     revisionVista.current = revisionLienzo;
     void releerLienzo();
-  }, [revisionLienzo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [revisionLienzo, lienzo?.ocupado]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Closes and puts the focus back where it was. Opened from the File menu, that was an entry the
@@ -709,6 +731,11 @@ export function TablesView({
       case 'tiene-varios': return S.atributos.varios(r.n);
     }
   }
+  /** #1043: a row is written only to the process and the canvas load it was read from: its element, or why there is none. */
+  function elementoDe(fila: FilaElemento): ElementoLienzo | string {
+    if (fila.row.process !== leido?.enLienzo || cargaLeida.current !== lienzo?.carga) return S.tabla.motivo.otraLectura;
+    return lienzo?.elemento(fila.row.id) ?? S.tabla.motivo.sinElemento;
+  }
   /**
    * #810: one `Elements` cell of the canvas process committed (RM-03 § 10): the element's new value
    * built from what it holds now (`tablaElementos.ts`), checked, and — when it differs — written with
@@ -718,8 +745,9 @@ export function TablesView({
   async function confirmarElemento(columnKey: string, texto: string, fila: FilaElemento): Promise<CommitResult> {
     const celda = celdaElemento(columnKey, atributos?.porId);
     const escritor = lienzo?.escritor() ?? null;
-    const elemento = lienzo?.elemento(fila.row.id);
-    if (celda === null || escritor === null || elemento === undefined) return { refused: S.tabla.motivo.sinElemento };
+    const elemento = elementoDe(fila);
+    if (typeof elemento === 'string') return { refused: elemento };
+    if (celda === null || escritor === null) return { refused: S.tabla.motivo.sinElemento };
     const estado = leerElemento(elemento);
     const nombre = (n: string): string => (n === '' ? fila.row.id : n);
     // A list picker whose picks did not change hands back the cell's own names: nothing to write.
@@ -983,8 +1011,9 @@ export function TablesView({
     const porElemento = new Map<string, { readonly elemento: NonNullable<ReturnType<LienzoTabla['elemento']>>; estado: EstadoElemento; readonly edit: Edicion }>();
     for (const c of celdas) {
       const celda = celdaElemento(c.column.key, definiciones);
-      const elemento = lienzo?.elemento(c.row.row.id);
-      if (celda === null || escritor === null || elemento === undefined) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.motivo.sinElemento }); continue; }
+      const elemento = elementoDe(c.row);
+      if (typeof elemento === 'string') { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: elemento }); continue; }
+      if (celda === null || escritor === null) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.motivo.sinElemento }); continue; }
       let p = porElemento.get(c.row.row.id);
       if (p === undefined) porElemento.set(c.row.row.id, (p = { elemento, estado: leerElemento(elemento), edit: {} }));
       let texto = c.text;

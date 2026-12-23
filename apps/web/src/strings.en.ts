@@ -2960,6 +2960,7 @@ export const en = {
       listaInvalida: 'Not a list of ids: separate them with «;», or write a JSON array of ids.',
       control: (codigo: string): string => `The text has a character a BPMN file cannot hold (${codigo}): remove it.`,
       sinElemento: 'This element is no longer on the diagram: nothing was written.',
+      otraLectura: 'The project was read again after this row was: nothing was written.',
       noEsBooleano: 'Write TRUE or FALSE, or leave it empty.',
       noEsOpcion: (valores: string): string => `Write one of: ${valores}.`,
       /** #812: a JSON array of several values pasted or filled into an attribute cell. */

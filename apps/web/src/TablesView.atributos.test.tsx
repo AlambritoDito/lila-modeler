@@ -98,13 +98,15 @@ async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = fa
   const registro = modeler.get<{ get(id: string): ElementoLienzo | undefined }>('elementRegistry');
   const pila = modeler.get<CommandStack>('commandStack');
   const exportar = async (): Promise<string> => finalizarExportacion((await modeler.saveXML({ format: true })).xml ?? '', originalIds);
-  const estado = { revision: 0, lecturas: 0, documento: doc, falla: false };
+  const estado = { revision: 0, lecturas: 0, documento: doc, falla: false, enLienzo: slug };
   modeler.get<{ on(e: string, f: () => void): void }>('eventBus').on('commandStack.changed', () => { estado.revision += 1; });
   const leer = async () => {
     estado.lecturas += 1;
     if (estado.falla) throw new Error('crossed');
     estado.documento = leido ?? conXml(doc, slug, await exportar());
-    return { documento: estado.documento, enLienzo: slug };
+    // Another process on the canvas, the one read first gone: here, the same drawing under another slug.
+    if (estado.enLienzo !== slug) estado.documento = withProcesses(doc, processesOf(estado.documento).filter((p) => p.slug === slug).map((p) => ({ ...p, slug: estado.enLienzo })));
+    return { documento: estado.documento, enLienzo: estado.enLienzo };
   };
   const elemento = (id: string): ElementoLienzo | undefined => registro.get(id) ?? (() => {
     const interno = [...originalIds].find(([, original]) => original === id)?.[0];
@@ -114,13 +116,14 @@ async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = fa
     modeling: modeler.get('modeling'), bpmnFactory: modeler.get('bpmnFactory'), lote: modeler.get<LilaLote>('lilaLote').ejecutar,
   });
   let fijarCatalogo: (doc: ProjectDocument) => void = () => {};
-  let recargar: () => void = () => {};
+  let recargar: (ocupado: boolean) => void = () => {};
   function Arnes(): React.JSX.Element {
     const [revision, setRevision] = useState(0);
     const [catalogo, setCatalogo] = useState(doc.catalog);
     fijarCatalogo = (d) => setCatalogo(d.catalog);
     const [carga, setCarga] = useState(0);
-    recargar = () => setCarga((n) => n + 1);
+    const [ocupado, setOcupado] = useState(false);
+    recargar = (o) => { setOcupado(o); setCarga((n) => n + 1); };
     useEffect(() => {
       const bus = modeler.get<{ on(e: string, f: () => void): void; off(e: string, f: () => void): void }>('eventBus');
       const subir = (): void => { setRevision((r) => r + 1); };
@@ -128,7 +131,7 @@ async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = fa
       return () => bus.off('commandStack.changed', subir);
     }, []);
     const lienzo: LienzoTabla = {
-      revision, carga, elemento, escritor,
+      revision, carga, ocupado, elemento, escritor,
       deshacer: () => { const a = estado.revision; if (pila.canUndo()) pila.undo(); return estado.revision !== a; },
       rehacer: () => { const a = estado.revision; if (pila.canRedo()) pila.redo(); return estado.revision !== a; },
     };
@@ -148,7 +151,8 @@ async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = fa
       const ext = elemento(id)!.businessObject.extensionElements as { values: unknown[] };
       ext.values.push(Object.assign(modeler.get<Escritor['bpmnFactory']>('bpmnFactory').create('lila:AttributeValue', { ref, value }), { $parent: ext }));
     },
-    recargar: async () => { await act(async () => { recargar(); }); },
+    /** A canvas load; `ocupado`: the file operation goes on, so its rows are not read yet. */
+    recargar: async (ocupado = false) => { await act(async () => { recargar(ocupado); }); },
     catalogo: async (d: ProjectDocument) => { await act(async () => { fijarCatalogo(d); }); },
   };
 }
@@ -763,5 +767,100 @@ describe('#1043: the element holds more values than the row shows (a reload from
     expect(celda('Greet guest', 'Cost centre').textContent).toBe('B-1, B-2');
     expect(await valores(m)).toEqual(DOS);
     expect(pasos(m.pila)).toBe(0);
+  });
+
+  const leidas = (): string[] => filas().map((f) => f.firstElementChild!.textContent!);
+
+  it.each(['Enter', 'paste', 'fill down', 'Ctrl+Enter', 'Delete'])('%s on rows read before the canvas was loaded again is refused with the reason', async (via) => {
+    const m = await montarViejo();
+    const antes = await m.exportar();
+    await m.recargar(true);
+    const motivoLectura = T.tabla.motivo.otraLectura;
+    const c = celda('Greet guest', 'Name');
+    await enfocar(c);
+    if (via === 'Enter') {
+      await editarCelda('Greet guest', 'Name', 'Q');
+      expect(rechazo()).toBe(motivoLectura);
+    } else {
+      if (via === 'paste') await pegar('Q');
+      if (via === 'Delete') await tecla(c, 'Delete');
+      if (via === 'Ctrl+Enter') { await tecla(c, 'F2'); await escribir(editor()!, 'Q'); await tecla(editor()!, 'Enter', { ctrlKey: true }); }
+      if (via === 'fill down') { await seleccionar(c, celda('Verify booking', 'Name')); await tecla(document.activeElement!, 'd', { ctrlKey: true }); }
+      await esperar(() => { expect(lista()[0]).toContain(motivoLectura); });
+    }
+    expect(await m.exportar()).toBe(antes);
+    expect(pasos(m.pila)).toBe(0);
+  });
+
+  it.each([['untouched', null], ['typed', 'WRONG']])('the canvas process is gone: its rows and its %s editor go, and only the new rows are written', async (_n, texto) => {
+    const m = await montarViejo();
+    const antes = await m.exportar();
+    const n = filas().length;
+    await enfocar(celda('Greet guest', 'Name'));
+    await tecla(celda('Greet guest', 'Name'), 'F2');
+    if (texto !== null) await escribir(editor()!, texto);
+    m.estado.enLienzo = 'otro';
+    await m.recargar();
+    await esperar(() => { expect(new Set(leidas())).toEqual(new Set(['otro'])); });
+    expect(filas()).toHaveLength(n);
+    expect(editor()).toBeNull();
+    expect([...dialogo().querySelectorAll('.catalogo-aviso')].map((p) => p.textContent)).toEqual(texto === null ? [] : [T.tabla.descartada('Name', 'Greet guest')]);
+    expect(hayBorradorPendiente()).toBe(false);
+    expect(document.activeElement!.getAttribute('role')).toBe('tab');
+    expect(await m.exportar()).toBe(antes);
+    await editarCelda('Greet guest', 'Name', 'Right');
+    expect(await m.exportar()).toContain('name="Right"');
+  });
+
+  it('a reload that passes by another process keeps the rows and the open cell of the one it comes back to', async () => {
+    const m = await montarViejo();
+    await enfocar(celda('Greet guest', 'Name'));
+    await tecla(celda('Greet guest', 'Name'), 'F2');
+    const campo = editor();
+    m.estado.enLienzo = 'otro';
+    await m.recargar(true);
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 60); }); });
+    m.estado.enLienzo = 'check-in';
+    const lecturas = m.estado.lecturas;
+    await m.recargar();
+    await esperar(() => { expect(m.estado.lecturas).toBeGreaterThan(lecturas); });
+    expect(leidas()[0]).toBe('check-in');
+    expect(editor()).toBe(campo);
+  });
+
+  it('an untouched editor starts again from the value a reload brings, a picker too; typed text stays', async () => {
+    const m = await montarViejo();
+    const poner = (value: string): void => { (m.elemento('Task_Greet')!.businessObject.extensionElements as { values: { ref?: string; value: string }[] }).values.find((v) => v.ref === 'Attr_cost')!.value = value; };
+    await enfocar(celda('Greet guest', 'Cost centre'));
+    await tecla(celda('Greet guest', 'Cost centre'), 'F2');
+    poner('C-1');
+    await m.recargar();
+    await esperar(() => { expect(editor()!.value).toBe('C-1'); });
+    expect(document.activeElement).toBe(editor());
+    await escribir(editor()!, 'C-1Q');
+    poner('D-1');
+    await m.recargar();
+    await esperar(() => { expect(filas().length).toBeGreaterThan(0); });
+    expect(editor()!.value).toBe('C-1Q');
+    await tecla(editor()!, 'Escape');
+    // The list picker keeps its picks in a state of its own.
+    const r = celda('Greet guest', 'Informed (I)');
+    await enfocar(r);
+    await tecla(r, 'F2');
+    const picks = dialogo().querySelectorAll('[role="option"][aria-selected="true"]').length;
+    const ext = m.elemento('Task_Greet')!.businessObject.extensionElements as { values: unknown[] };
+    ext.values.push(Object.assign(m.modeler.get<Escritor['bpmnFactory']>('bpmnFactory').create('lila:Responsibility', { type: 'I', roleRef: m.estado.documento.catalog!.find((o) => o.type === 'role' && o.name === 'Auditor')!.id }), { $parent: ext }));
+    await m.recargar();
+    await esperar(() => { expect(dialogo().querySelectorAll('[role="option"][aria-selected="true"]')).toHaveLength(picks + 1); });
+  });
+
+  it('typed text whose column is hidden is told in view', async () => {
+    await montarViejo();
+    await enfocar(celda('Greet guest', 'Cost centre'));
+    await tecla(celda('Greet guest', 'Cost centre'), 'F2');
+    await escribir(editor()!, 'Q');
+    const casilla = [...dialogo().querySelectorAll('.tabla-columnas label')].find((l) => l.textContent === 'Cost centre')!.querySelector('input')!;
+    await act(async () => { casilla.click(); });
+    expect([...dialogo().querySelectorAll('.catalogo-aviso')].map((p) => p.textContent)).toEqual([T.tabla.descartada('Cost centre', 'Greet guest')]);
   });
 });

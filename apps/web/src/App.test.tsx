@@ -6340,6 +6340,55 @@ it('#1043: a reload with the tables open reads their rows again', async () => {
   expect(filas()).not.toContain('Greet guest');
 });
 
+it('#1043: a reload keeps the open cell when the process is still there, though it loads the first one before; gone, its rows go', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  await act(async () => { pestanasProceso().find((b) => b.textContent === 'Billing')!.click(); });
+  const espera = async (comprobar: () => void): Promise<void> => vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); comprobar(); }, { timeout: 5000 });
+  await espera(() => { expect(pestanasProceso().find((b) => b.textContent === 'Billing')!.getAttribute('aria-current')).toBe('true'); });
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  await act(async () => { [...vistaTablas()!.querySelectorAll<HTMLElement>('[role="tab"]')].at(-1)!.click(); });
+  const procesos = () => [...new Set([...vistaTablas()!.querySelectorAll('tbody tr[data-fila]')].map((f) => f.firstElementChild!.textContent))];
+  await espera(() => { expect(procesos()).toEqual(['billing']); });
+  // A slow second load: the first process stays on the canvas long enough to be read.
+  const abrir = mocks.abrir.getMockImplementation()!;
+  mocks.abrir.mockImplementation(async (xml: string) => { if (xml.includes('Process_Billing')) await new Promise((r) => setTimeout(r, 200)); return abrir(xml); });
+  const celda = [...vistaTablas()!.querySelectorAll<HTMLElement>('tbody tr[data-fila] [role="rowheader"]')][0]!;
+  await act(async () => { celda.focus(); });
+  await act(async () => { celda.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); });
+  const campo = vistaTablas()!.querySelector('.tabla-editor');
+  expect(campo).not.toBeNull();
+  const cargas = mocks.abrir.mock.calls.length;
+  reload.mockResolvedValue(hotelTables());
+  await avisar();
+  await espera(() => { expect(mocks.abrir.mock.calls.length).toBe(cargas + 2); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+  expect(procesos()).toEqual(['billing']);
+  expect(vistaTablas()!.querySelector('.tabla-editor')).toBe(campo);
+  const doc = hotelTables();
+  reload.mockResolvedValue({ ...doc, processes: doc.processes!.filter((p) => p.slug !== 'billing') });
+  const elemento = vi.fn(() => undefined);
+  mocks.elemento = elemento;
+  await act(async () => {
+    await avisar();
+    await new Promise((r) => setTimeout(r, 300));
+    // The other process is on the canvas and React has not painted it: the old row still takes the key.
+    expect(procesos()).toEqual(['billing']);
+    elemento.mockClear();
+    const vieja = [...vistaTablas()!.querySelectorAll<HTMLElement>('tbody tr[data-fila]')][1]!.querySelectorAll<HTMLElement>('[data-celda]')[[...vistaTablas()!.querySelectorAll('thead th')].findIndex((h) => h.textContent!.startsWith('Name'))]!;
+    vieja.focus();
+    vieja.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  expect(elemento).not.toHaveBeenCalled();
+  mocks.elemento = undefined;
+  await espera(() => { expect(procesos()).toEqual(['check-in']); });
+  expect(vistaTablas()!.querySelector('.tabla-editor')).toBeNull();
+});
+
 it('with unsaved changes it asks: «Keep mine» keeps them, «Reload» reads the file again (#539)', async () => {
   const { avisar, reload } = await montarConVigilancia();
   reload.mockResolvedValue(null);
