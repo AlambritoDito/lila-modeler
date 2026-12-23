@@ -413,7 +413,8 @@ folder → folder copy copies each kept entry file to file, whatever its size
 What a `.lila` takes once unpacked must also be under 2 GiB (#933): over every record of the
 directory, the larger of its compressed and its uncompressed size. Every reader refuses the rest
 before inflating anything, with the same code (`reason: 'inflated'` in the engine) and a message
-that says that the file is intact, and that it can be unzipped and the folder opened as a project;
+that says that the file was not changed, that it says it would take that much, and that it can be
+unzipped and the folder opened as a project;
 the writer refuses to write one.
 
 A JSON file of a project (manifest, catalog object, scenario, run, measurement file) longer than
@@ -470,6 +471,13 @@ way. Any other mismatch (the manifest, a model, content that still reads, an ent
 not read) refuses the archive, naming the entry. Litter and folder records are not checked. An entry
 whose name only one of its two headers marks as UTF-8 is read as the directory says, and a folder
 record (a name that ends in `/`) that holds bytes is ignored; `problems` names both.
+
+To rescue the files of a refused archive, unzip a copy with a tool that reports damaged files, such
+as Info-ZIP `unzip` (some stop at the first one, others say nothing), remove from the folder the
+entry the message names and any other the tool reports, and open the folder as a project in the
+desktop app. A folder keeps no checksum, so a damaged file left in it is read as good. A folder
+without a project's `model.bpmn` does not open; in a repository, each folder inside `processes/` can
+still be opened on its own.
 
 The engine's codes are `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (the container) and `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`,
