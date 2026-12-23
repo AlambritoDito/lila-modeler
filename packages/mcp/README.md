@@ -52,7 +52,7 @@ accepts `locale: "en" | "es"`.
 
 ## Tools
 
-Sixty tools, among them `validate_bpmn`, `describe_process`, `run_simulation`, `compare_scenarios`,
+The tools include `validate_bpmn`, `describe_process`, `run_simulation`, `compare_scenarios`,
 `patch_scenario`, `create_process`, `get_process_outline`, `edit_process`, `export_diagram`,
 `export_document`, `export_results`, `annotate_element`, `define_attribute`, `get_raci_matrix`,
 `import_scenario_sheet`, `export_scenario_template`, `create_project`, `get_project`,
