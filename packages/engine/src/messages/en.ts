@@ -933,6 +933,8 @@ export const en: Catalog = {
       `"${name}" is not a scenario name inside a .lila: use a flat <name>.scenario.json, without folders.`,
     lilaBusy: (file) =>
       `another program is saving ${file} right now; nothing was written. Try again in a moment.`,
+    lilaModelNotUtf8: (file, entry) =>
+      `"${entry}" in ${file} is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Convert that model to UTF-8 and import it again with "lila process import --replace", or open the project in the app, correct the names and save.`,
     lilaReadOnly: (file) =>
       `${file} is read-only; nothing was written. Make it writable, or save to another file.`,
     lilaBrokenLink: (file) =>
