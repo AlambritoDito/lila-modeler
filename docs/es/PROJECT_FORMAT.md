@@ -548,8 +548,11 @@ de un proceso de un repositorio se escribe con el bloqueo del repositorio.
   quitarle el bloqueo. Vuelve a leer su token antes de cada archivo: si ya no está, se detiene, borra
   sus propios temporales y no deshace nada, porque deshacer podría borrar lo que guardó el otro. Si no
   había escrito nada responde `E-ARCHIVO-OCUPADO`; si no, `E-GUARDADO-CORTADO`. Si lo que falta es la
-  carpeta (se movió o se borró durante el guardado), responde `E-DESTINO-INVALIDO`: nadie tomó el
-  relevo.
+  carpeta (se movió o se borró durante el guardado), responde `E-DESTINO-INVALIDO` (`patch_scenario`
+  lo dice con palabras): nadie tomó el relevo. La carpeta no se vuelve a crear en su ruta anterior; si
+  se movió, lo que ya se había escrito se fue con ella. Mientras una
+  carpeta grande aún se está borrando archivo por archivo todavía no falta, y el guardado puede
+  responder con lo primero que haya fallado.
 - **Quitar un bloqueo.** Un bloqueo solo lo quita, su dueño u otro, quien tiene el archivo de reclamo
   de ese mismo bloqueo (`*.lock.stale-*`, creación exclusiva), así que de varios que encuentran el
   bloqueo de un cierre inesperado ninguno quita el que otro acaba de tomar. Un cierre en ese instante

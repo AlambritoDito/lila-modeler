@@ -526,7 +526,10 @@ a repository is written under the lock of the repository.
   deletes its own temporary files and undoes nothing, because undoing could erase the other's save.
   When nothing had been written the answer is `E-ARCHIVO-OCUPADO`, otherwise `E-GUARDADO-CORTADO`.
   If the folder itself is gone (moved or deleted during the save), the answer is
-  `E-DESTINO-INVALIDO` instead: nobody took over.
+  `E-DESTINO-INVALIDO` instead (`patch_scenario` says it in words): nobody took over. The folder is
+  not created again at its old path; if it was moved, what had been written went with it. While a
+  large folder is still being deleted file by file it is not gone yet, and the save can answer with
+  whatever failed first.
 - **Taking a lock over.** A lock is removed, by its owner or by another writer, only while holding
   a claim file for that very lock (`*.lock.stale-*`, exclusive create), so of several writers that
   find a crash's lock none removes the one another has just taken. A crash at that moment can leave

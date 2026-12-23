@@ -1841,6 +1841,10 @@ export const en = {
     errorGuardadoCortado: (ruta: string): string =>
       `E-GUARDADO-CORTADO: another program took over ${ruta} while this save was paused, so it stopped halfway and some files may be new and some old. ` +
       'Each replaced file has its previous copy beside it (*.prev-*). Open it again and check, or use Save As to write yours whole elsewhere.',
+    /** `E-DESTINO-INVALIDO` from the disk (#1172): the folder was moved or deleted during the save. */
+    errorCarpetaDesaparecida: (ruta: string): string =>
+      `E-DESTINO-INVALIDO: ${ruta} was moved or deleted while it was being saved, so the save did not finish. ` +
+      'If the folder is elsewhere now, check its files: some may be new and some old. Use Save As to write yours whole.',
     /** `E-CAMBIO-EXTERNO` from the disk (#539): `nombre` changed outside Lila since it was last read. */
     errorCambioExterno: (nombre: string): string =>
       `E-CAMBIO-EXTERNO: ${nombre} changed or was removed outside Lila since Lila last read or saved it, so nothing was saved. ` +

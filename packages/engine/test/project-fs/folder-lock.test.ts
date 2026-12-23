@@ -17,19 +17,30 @@ import {
   withLilaLock,
   writeLilaFile,
   writeProjectFolder,
+  writeProjectFolderScenario,
   type WriteProjectFsImpl,
 } from '../../src/project-fs/index.js';
 
 /** Called before each file the engine looks at. */
 let onStat: (path: string) => Promise<void> = async () => {};
+/** Called before each file or folder the engine makes. */
+let onMake: (path: string) => Promise<void> = async () => {};
 /** Called before each file the engine reads. */
 let onRead: (path: string) => Promise<void> = async () => {};
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   const read = fs.readFile as (...args: unknown[]) => Promise<unknown>;
   const look = fs.stat as (...args: unknown[]) => Promise<unknown>;
+  const hooked =
+    (make: unknown) =>
+    async (...args: unknown[]): Promise<unknown> => {
+      await onMake(String(args[0]));
+      return (make as (...all: unknown[]) => Promise<unknown>)(...args);
+    };
   return {
     ...fs,
+    mkdir: hooked(fs.mkdir),
+    writeFile: hooked(fs.writeFile),
     readFile: async (...args: unknown[]) => { await onRead(String(args[0])); return read(...args); },
     stat: async (...args: unknown[]) => { await onStat(String(args[0])); return look(...args); },
   };
@@ -41,7 +52,7 @@ beforeEach(async () => {
   base = await mkdtemp(join(tmpdir(), 'lila-1031-'));
   dir = await mkdtemp(join(base, 'project-'));
 });
-afterEach(async () => { onRead = onStat = async () => {}; await rm(base, { recursive: true, force: true }); });
+afterEach(async () => { onRead = onStat = onMake = async () => {}; await rm(base, { recursive: true, force: true }); });
 
 const MANIFEST = 'lila-project.json';
 const AS_IS = 'as-is.scenario.json';
@@ -281,6 +292,44 @@ describe('a writer that lost its lock', () => {
         expect((error as Error).message).not.toMatch(/Otro programa|prev-/);
       }
     }
+  });
+
+  it.each([
+    ['before the first temporary file', v1('old'), v1('new'), /\.tmp-/],
+    ['halfway through the temporary files', repository('old'), repository('new'), /billing.*\.tmp-/],
+    ['while the process folders are made', v1('old'), repository('new'), /processes$/],
+    ['while a new process folder is made', v1('old'), repository('new'), /billing$/],
+  ])('the folder moved or deleted %s: it says that, and the old path stays gone', async (_when, before, after, at) => {
+    for (const away of [(): Promise<void> => rm(dir, { recursive: true }), (): Promise<void> => rename(dir, `${dir}-moved`)]) {
+      dir = await mkdtemp(join(base, 'project-'));
+      await writeProjectFolder(dir, before);
+      let taken = false;
+      onMake = async (path) => {
+        if (taken || !at.test(path)) return;
+        taken = true;
+        await away();
+      };
+      const error = await writeProjectFolder(dir, after).catch((e: unknown) => e);
+      onMake = async () => {};
+      expect(taken).toBe(true);
+      expect(error).toMatchObject({ code: 'E-DESTINO-INVALIDO', message: expect.stringMatching(/se movió o se borró.*No se guardó nada/) });
+      await expect(stat(dir)).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+  });
+
+  it('patch_scenario says the same in the language of the call', async () => {
+    await writeProjectFolder(dir, v1('old'));
+    const file = join(dir, AS_IS);
+    const patched = writeProjectFolderScenario(file, { version: 1, name: 'patched', model: 'model.bpmn' }, 'en', around(1, { after: () => rm(dir, { recursive: true }) }));
+    await expect(patched).rejects.toThrow(/was moved or deleted while this write was running/);
+  });
+
+  it('a file or a folder inside it that goes missing is not the project folder gone', async () => {
+    await writeProjectFolder(dir, repository('old'));
+    onMake = async (path) => {
+      if (path.includes('.tmp-') && path.includes('billing')) await rm(join(dir, 'processes', 'billing'), { recursive: true, force: true });
+    };
+    await expect(writeProjectFolder(dir, repository('new'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('does not replace a .lila either', async () => {

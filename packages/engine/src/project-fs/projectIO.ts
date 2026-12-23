@@ -1277,18 +1277,33 @@ const STREAM_FROM = 8n * 1024n * 1024n;
  * Creates `folders` (parents first) and returns the ones that did not exist, for `removeFolders`.
  * When one cannot be created, those already created are removed.
  */
-async function makeFolders(folders: Iterable<string>): Promise<string[]> {
+async function makeFolders(dir: string, folders: Iterable<string>): Promise<string[]> {
   const created: string[] = [];
   try {
     for (const folder of [...folders].sort((a, b) => a.length - b.length)) {
-      if (!(await pathExists(folder))) created.push(folder);
-      await mkdir(folder, { recursive: true });
+      // One level at a time from `dir`, never `dir` itself: a project folder moved or deleted while
+      // it is saved does not come back empty at its old path (#1172).
+      let path = dir;
+      for (const part of relative(dir, folder).split(sep)) {
+        path = join(path, part);
+        await mkdir(path).then(
+          () => created.push(path),
+          (error: unknown) => {
+            if ((error as { code?: unknown }).code !== 'EEXIST') throw error;
+          },
+        );
+      }
     }
   } catch (error) {
     await removeFolders(created);
     throw error;
   }
   return created;
+}
+
+/** `true` when there is nothing at `dir` any more. */
+export async function isGone(dir: string): Promise<boolean> {
+  return stat(dir).then(() => false, isNotFound);
 }
 
 /** After a refused write: removes the folders it created, deepest first, when they are still empty. */
@@ -2309,17 +2324,7 @@ async function commitWithRollback(
       await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
       // No rollback: putting old contents back could undo what the other writer saved. The `.prev-*`
       // copies stay, and the next open reports them (`cutSave`).
-      // The lock went with the folder: nobody took it over (#1172).
-      const gone = await stat(dir).then(() => false, isNotFound);
-      const wrote = steps.some((step) => step.tmpMoved || (step.moved && step.movedToPrev));
-      if (gone) {
-        throw new ProjectIOError(
-          'E-DESTINO-INVALIDO',
-          `La carpeta del proyecto se movió o se borró mientras se guardaba y el guardado no terminó: ${dir}. ` +
-            (wrote ? 'Si está en otro sitio, puede tener archivos nuevos y anteriores.' : 'No se guardó nada.'),
-        );
-      }
-      if (wrote) {
+      if (steps.some((step) => step.tmpMoved || (step.moved && step.movedToPrev))) {
         throw new ProjectIOError(
           'E-GUARDADO-CORTADO',
           'Otro programa tomó el bloqueo mientras este guardado estaba detenido y se cortó a la mitad: puede haber ' +
@@ -2390,9 +2395,21 @@ export async function writeProjectFolder(
   const lockable =
     (await stat(root).then((info) => info.isDirectory(), () => false)) && (await access(root, constants.W_OK).then(() => true, () => false));
   const write = (held?: LockHeld): Promise<void> => writeFolder(dir, document, options, fsImpl, held);
+  const existed = !(await isGone(dir));
   try {
     await (lockable ? withLilaLock(join(root, MANIFEST_FILE), write) : write());
   } catch (error) {
+    // #1172: moved or deleted at any moment of the save, whatever that made fail (a missing temporary
+    // file, a lock that went with the folder). Only the commit, `E-GUARDADO-CORTADO`, had written.
+    if (existed && (await isGone(dir))) {
+      throw new ProjectIOError(
+        'E-DESTINO-INVALIDO',
+        `La carpeta del proyecto se movió o se borró mientras se guardaba y el guardado no terminó: ${dir}. ` +
+          ((error as { code?: unknown }).code === 'E-GUARDADO-CORTADO'
+            ? 'Si está en otro sitio, puede tener archivos nuevos y anteriores.'
+            : 'No se guardó nada.'),
+      );
+    }
     // Only a copy: a save in place keeps the system's error.
     throw options.kept === undefined ? error : asPathTooLong(dir, error);
   }
@@ -2533,7 +2550,7 @@ async function writeFolder(
   }
 
   // A refused write removes the folders it created (still empty), so a copy leaves nothing behind.
-  const created = await makeFolders([...(runWrites.length > 0 ? [runsDir] : []), ...folders]);
+  const created = await makeFolders(dir, [...(runWrites.length > 0 ? [runsDir] : []), ...folders]);
   try {
 
     // Fase 1: todos los temporales. Si alguno falla, se borran los ya creados y no se renombra
@@ -2820,7 +2837,7 @@ async function writeRepositoryFolder(
   for (const { dest, content } of writes) {
     if (content !== null) await assertValidDestination(dest, creatable);
   }
-  const created = await makeFolders(creatable);
+  const created = await makeFolders(dir, creatable);
   try {
     await dropLeftoverTemps(writes, held);
     const tmpPaths: string[] = [];
