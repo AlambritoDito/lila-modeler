@@ -446,6 +446,13 @@ async function welcomeScreen(desk) {
   await step(s, 'welcome: New process', welcome(s, 'New process'), { answers: [desk.path('new-folder')], expect: all(open, saved, wrote('new-folder/model.bpmn')) });
   await desk.kill();
 
+  // A project folder given by its `model.bpmn`, as a double click does.
+  s = await desk.launch({ args: [desk.path('new-folder', 'model.bpmn')] });
+  await s.page.waitForSelector('.djs-container g.djs-element');
+  await step(s, 'launched with the model of a project folder', async () => {}, { expect: all(open, saved, notAsked, nothing) });
+  await step(s, 'save it in place', save(s), { expect: all(wrote('new-folder/model.bpmn'), saved, notAsked) });
+  await desk.kill();
+
   s = await desk.launch();
   await step(s, 'launch again: the recent is listed', async () => {}, { expect: all(welcomed, (a) => a.welcome.recents.length === 1 || 'no recent') });
   await step(s, 'welcome: the recent', () => s.page.click('.bienvenida-recientes button'), { expect: all(open, saved, notAsked) });
@@ -756,8 +763,8 @@ async function closing(desk) {
   await gone(s, 'close after a map change only: Save', win, ['Save'], all(wrote('hotel.lila'), noCopy));
   s = await launch();
   await halfType(s, 'Half at close');
-  await step(s, 'close with a value half typed: what it asks', win, { answers: ['Cancel'] });
-  await step(s, 'save what was typed', save(s), { expect: all(holds('hotel.lila', CHECKIN, 'Half at close'), saved) });
+  await gone(s, 'close with a value half typed: Save', win, ['Save'], all(holds('hotel.lila', CHECKIN, 'Half at close'), noCopy));
+  s = await launch();
 
   // Never saved: the save on closing asks where.
   writeFileSync(desk.path('foreign.xml'), readFileSync(desk.path('import.bpmn')));
