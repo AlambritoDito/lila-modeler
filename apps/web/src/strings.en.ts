@@ -2613,7 +2613,9 @@ export const en = {
     reemplazar: 'Replace stored values that differ',
     existentes: (n: number): string =>
       `${n === 1 ? '1 row has' : `${n} rows have`} another value than the stored one. Tick «Replace stored values that differ» to write ${n === 1 ? 'it' : 'them'}.`,
-    seDescartan: (n: number): string => (n === 1 ? '1 stored value will be discarded. It is listed below.' : `${n} stored values will be discarded. They are listed below.`),
+    seDescartan: (n: number, ocultas: number): string =>
+      (n === 1 ? '1 stored value will be discarded. It is listed below.'
+        : `${n} stored values will be discarded. They are listed below${ocultas === 0 ? '.' : `; ${ocultas} of them are not shown yet, use «Show more».`}`),
     futuras: (n: number): string =>
       (n === 1 ? '1 value is dated after today. It will not be the last value until that day.' : `${n} values are dated after today. They will not be the last value until that day.`),
     futura: 'future date',
@@ -2631,7 +2633,10 @@ export const en = {
       iguales: 'Nothing to write: the file says what is already stored.',
       sinFilas: 'Nothing to write: no row has a date and a value.',
     },
-    cambiado: 'The project changed since this preview, so the file was planned again. Check it before you apply.',
+    cambiado: (antes: string, ahora: string, filas: string, mas: number): string =>
+      `The project changed since this preview, so the file was planned again. Check it before you apply.${
+        filas === '' ? '' : ` Rows that differ: ${filas}${mas === 0 ? '' : ` and ${mas} more`}.`} ${
+        antes === ahora ? `The counts are the same: ${ahora}` : `Before: ${antes} Now: ${ahora}`}`,
     ocupado: 'Nothing was written: a file is being read or saved. Try again when it finishes.',
     hecho: (nuevas: number, sustituidas: number, deshacer: string): string =>
       (nuevas + sustituidas === 0 ? 'Nothing changed.' : `Imported: ${nuevas} added, ${sustituidas} replaced. «${deshacer}» takes it all back.`),
@@ -2670,7 +2675,7 @@ export const en = {
   /** #968: the KPI board. */
   tableroKpi: {
     importar: 'Import values…',
-    exportar: (formato: string): string => `Export values (${formato})`,
+    exportar: (formato: string, filtrado = false): string => `Export ${filtrado ? 'all values' : 'values'} (${formato})`,
     archivo: 'KPI values',
     errorExportar: (detalle: string): string => `The values were not exported: ${detalle}`,
     exportIncompleto: (n: number): string => (n === 1 ? 'The export is not complete: 1 cell lost text or its row was left out.' : `The export is not complete: ${n} cells lost text or their rows were left out.`),

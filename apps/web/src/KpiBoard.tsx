@@ -339,7 +339,7 @@ export function KpiBoard({ leer, revision, apertura, mostrarIds, onIr, onAbrirKp
         </label>}
         {onImportar !== undefined && <button type="button" className="boton" onClick={onImportar}>{K.importar}</button>}
         {onExportar !== undefined && (['xlsx', 'csv'] as const).map((formato) => (
-          <button key={formato} type="button" className="boton" onClick={() => void exportar(formato)}>{K.exportar(formato.toUpperCase())}</button>
+          <button key={formato} type="button" className="boton" onClick={() => void exportar(formato)}>{K.exportar(formato.toUpperCase(), elegido !== '')}</button>
         ))}
         <button type="button" className="boton" onClick={cerrar}>{K.cerrar}</button>
       </header>

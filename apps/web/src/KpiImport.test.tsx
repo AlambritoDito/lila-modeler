@@ -104,6 +104,15 @@ async function pick(content: string | Uint8Array | File, name?: string): Promise
   await act(async () => { choose(content, name); });
   await settle();
 }
+const CHANGED = 'The project changed since this preview';
+/** The notice with `words`: outside the scrolling list, and the focus is on it. */
+function seen(words: string): HTMLElement {
+  const notice = dialog().querySelector<HTMLElement>('.importar-kpi-avisos [role="alert"]')!;
+  expect(notice.textContent).toContain(words);
+  expect(notice.closest('.registro-cuerpo')).toBeNull();
+  expect(document.activeElement).toBe(notice);
+  return notice;
+}
 const fileOf = (doc: ProjectDocument, kpi = CHECK_IN_TIME): readonly Measurement[] => doc.measurements?.find((f) => f.id === kpi)?.measurements ?? [];
 const text = (): string => dialog().textContent!;
 const values = (doc: ProjectDocument, date: string): number[] => fileOf(doc).filter((m) => m.date === date && m.process === undefined).map((m) => m.value);
@@ -143,7 +152,7 @@ describe('the preview of #971', () => {
     await pick(AC);
     await tick();
     expect(box().checked).toBe(true);
-    expect(text()).toContain(K.seDescartan(3));
+    expect(text()).toContain(K.seDescartan(3, 0));
     const gone = lines('sustituidas');
     expect(gone).toHaveLength(3);
     expect(gone[0]).toMatch(/2026-11-30 \| 4\.6 min.*→ 4\.4 min/);
@@ -187,8 +196,11 @@ describe('the preview of #971', () => {
       const changed = change(b.document);
       await b.change(changed, silent);
       // `silent`: the dialog had not heard of the change; the write checks it.
-      if (silent) await press(K.aplicar);
-      expect(text()).toContain(K.cambiado);
+      if (silent) {
+        button(K.aplicar).focus();
+        await press(K.aplicar);
+      }
+      seen(CHANGED);
       expect(b.document).toBe(changed);
       expect(b.writes).toBe(0);
       desmontar.pop()!();
@@ -199,8 +211,49 @@ describe('the preview of #971', () => {
     const b = await mount(await hotel());
     await pick(AC);
     await b.change({ ...b.document, catalog: KPI_CATALOG.map((o) => (o.id === CHECK_IN_TIME ? { ...o, name: 'Renamed' } : o)) });
-    expect(text()).not.toContain(K.cambiado);
+    expect(text()).not.toContain(CHANGED);
     expect(lines('nuevas')[0]).toContain('Renamed');
+  });
+
+  it('takes the focus off Apply with a notice over the list, whichever way the plan changed, and says where', async () => {
+    for (const silent of [false, true]) {
+      const b = await mount(await hotel());
+      await pick(AC);
+      await tick();
+      // A change of what row 3 discards: the counts stay.
+      const changed = withMeasurements(b.document, [{ ...CONFLICT, measurements: CONFLICT.measurements.map((m) => (m.value === 4.6 ? { ...m, value: 7777 } : m)) }]);
+      button(K.aplicar).focus();
+      await b.change(changed, silent);
+      if (silent) await act(async () => { button(K.aplicar).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+      const notice = seen(CHANGED);
+      const counts = K.cuentas(1, 2, 0, 3);
+      expect(notice.textContent).toBe(K.cambiado(counts, counts, '3', 0));
+      // The second click of a double click, and a key held down, write nothing.
+      await act(async () => { button(K.aplicar).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })); });
+      const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+      button(K.aplicar).dispatchEvent(held);
+      expect(held.defaultPrevented).toBe(true);
+      expect(b.writes).toBe(0);
+      desmontar.pop()!();
+    }
+  });
+
+  it('keeps the focus on the «Replace» box, and says every outcome over the list', async () => {
+    const b = await mount(await hotel());
+    await pick(AC);
+    box().focus();
+    await tick();
+    expect(document.activeElement).toBe(box());
+    expect(text()).toContain(K.seDescartan(3, 0));
+    b.busy = true;
+    await press(K.aplicar);
+    seen(K.ocupado);
+    b.busy = false;
+    await press(K.aplicar);
+    seen(K.hecho(1, 2, T.catalogo.deshacer));
+    expect(text()).not.toContain(K.seDescartan(3, 0));
+    await pick('not a workbook', 'a.xlsx');
+    seen(T.escenario.importarIlegible);
   });
 
   it('writes once on a double Apply, and not while a file is being saved', async () => {
@@ -273,6 +326,7 @@ describe('the preview of #971', () => {
     await mount(await hotel([stored]));
     await pick(csv(...days.map((d) => `${CHECK_IN_TIME},${d},2`)));
     await tick();
+    expect(text()).toContain(K.seDescartan(days.length, 20));
     expect(lines('sustituidas')).toHaveLength(FILAS_POR_TANDA);
     await press(T.tableroKpi.mas(FILAS_POR_TANDA, days.length));
     expect(lines('sustituidas')).toHaveLength(days.length);

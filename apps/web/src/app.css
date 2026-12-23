@@ -5822,6 +5822,9 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 
 /* #971: the import of KPI values. Words are not cut; only a run longer than the line is. */
 .importar-kpi .registro-cuerpo { overflow-wrap: break-word; }
+.importar-kpi-avisos { flex: none; max-height: 40%; overflow: auto; overflow-wrap: break-word; }
+.importar-kpi-avisos p { border-bottom: 1px solid var(--border); color: var(--status-warning); margin: 0; padding: calc(8px * var(--espacio, 1)) 16px; }
+.importar-kpi-avisos.importado p { color: var(--fg-primary); }
 .importar-kpi h3 { font-size: 1em; margin: 16px 0 6px; }
 .importar-kpi input[type='file'] { max-width: 100%; }
 .importar-kpi input[type='checkbox'] { padding: 0; width: 14px; }

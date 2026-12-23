@@ -2513,11 +2513,13 @@ export const es: Strings = {
     leyendo: 'Leyendo el archivo…',
     error: (detalle: string): string => `No se puede importar el archivo: ${detalle}`,
     cuentas: (nuevas: number, sustituidas: number, iguales: number, rechazadas: number): string =>
-      `${nuevas} por agregar, ${sustituidas} por reemplazar, ${iguales} sin cambios, ${rechazadas} rechazadas.`,
+      `${nuevas} por agregar, ${sustituidas} por reemplazar, ${iguales} sin cambios, ${rechazadas} ${rechazadas === 1 ? 'rechazada' : 'rechazadas'}.`,
     reemplazar: 'Reemplazar los valores guardados que difieran',
     existentes: (n: number): string =>
       `${n === 1 ? '1 fila trae' : `${n} filas traen`} un valor distinto del guardado. Marca «Reemplazar los valores guardados que difieran» para escribirlo${n === 1 ? '' : 's'}.`,
-    seDescartan: (n: number): string => (n === 1 ? 'Se descartará 1 valor guardado. Está en la lista.' : `Se descartarán ${n} valores guardados. Están en la lista.`),
+    seDescartan: (n: number, ocultas: number): string =>
+      (n === 1 ? 'Se descartará 1 valor guardado. Está en la lista.'
+        : `Se descartarán ${n} valores guardados. Están en la lista${ocultas === 0 ? '.' : `; ${ocultas === 1 ? '1 aún no se muestra' : `${ocultas} aún no se muestran`}, usa «Mostrar más».`}`),
     futuras: (n: number): string =>
       (n === 1 ? '1 valor tiene fecha posterior a hoy. No será el último valor hasta ese día.' : `${n} valores tienen fecha posterior a hoy. No serán el último valor hasta ese día.`),
     futura: 'fecha futura',
@@ -2535,10 +2537,13 @@ export const es: Strings = {
       iguales: 'No hay nada que escribir: el archivo dice lo que ya está guardado.',
       sinFilas: 'No hay nada que escribir: ninguna fila tiene fecha y valor.',
     },
-    cambiado: 'El proyecto cambió desde esta vista previa y el archivo se volvió a planear. Revísalo antes de aplicar.',
+    cambiado: (antes: string, ahora: string, filas: string, mas: number): string =>
+      `El proyecto cambió desde esta vista previa y el archivo se volvió a planear. Revísalo antes de aplicar.${
+        filas === '' ? '' : ` Filas que difieren: ${filas}${mas === 0 ? '' : ` y ${mas} más`}.`} ${
+        antes === ahora ? `Los totales son los mismos: ${ahora}` : `Antes: ${antes} Ahora: ${ahora}`}`,
     ocupado: 'No se escribió nada: se está leyendo o guardando un archivo. Vuelve a intentarlo cuando termine.',
     hecho: (nuevas: number, sustituidas: number, deshacer: string): string =>
-      (nuevas + sustituidas === 0 ? 'No cambió nada.' : `Importado: ${nuevas} agregados, ${sustituidas} reemplazados. «${deshacer}» lo revierte todo.`),
+      (nuevas + sustituidas === 0 ? 'No cambió nada.' : `Importado: ${nuevas} ${nuevas === 1 ? 'agregado' : 'agregados'}, ${sustituidas} ${sustituidas === 1 ? 'reemplazado' : 'reemplazados'}. «${deshacer}» lo revierte todo.`),
     aplicar: 'Aplicar',
     cancelar: 'Cancelar',
     cerrar: 'Cerrar',
@@ -2574,7 +2579,7 @@ export const es: Strings = {
   /** #968: el tablero de KPI. */
   tableroKpi: {
     importar: 'Importar valores…',
-    exportar: (formato: string): string => `Exportar valores (${formato})`,
+    exportar: (formato: string, filtrado = false): string => `Exportar ${filtrado ? 'todos los valores' : 'valores'} (${formato})`,
     archivo: 'Valores de KPI',
     errorExportar: (detalle: string): string => `No se exportaron los valores: ${detalle}`,
     exportIncompleto: (n: number): string => (n === 1 ? 'La exportación no está completa: 1 celda perdió texto o su fila quedó fuera.' : `La exportación no está completa: ${n} celdas perdieron texto o sus filas quedaron fuera.`),

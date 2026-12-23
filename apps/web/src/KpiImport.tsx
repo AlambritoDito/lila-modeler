@@ -15,7 +15,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { WorkbookReadError, type ReadSheet } from '@lila-modeler/engine/scenario-sheets';
 import { useEffect, useId, useRef, useState } from 'react';
-import { sinDobleClic } from './confirmacion';
+import { AvisoConfirmacion, sinDobleClic, type Aviso } from './confirmacion';
 import { useStrings } from './i18n';
 import { MAX_BYTES, unCuadro } from './ImportarCatalogo';
 import { leerArchivo } from './ImportarExcel';
@@ -28,6 +28,18 @@ import type { Strings } from './strings.types';
 
 /** Stored values an `exists` line writes out; the rest are counted. They are kept, not discarded. */
 const CITADOS = 5;
+
+/** The sheet rows that do something else in `b` than they did in `a`. */
+function filasDistintas(a: MeasurementPlan, b: MeasurementPlan): readonly number[] {
+  const porFila = (p: MeasurementPlan): Map<number, string> => new Map([...p.rows, ...p.refused].map((r) => [r.row, JSON.stringify(r)]));
+  const [antes, ahora] = [porFila(a), porFila(b)];
+  return [...new Set([...antes.keys(), ...ahora.keys()])].filter((fila) => antes.get(fila) !== ahora.get(fila)).sort((x, y) => x - y);
+}
+
+function cuentas(S: Strings, plan: MeasurementPlan): string {
+  const de = (accion: PlannedMeasurement['action']): number => plan.rows.filter((r) => r.action === accion).length;
+  return S.importarKpi.cuentas(de('add'), de('replace'), de('unchanged'), plan.refused.length);
+}
 
 /** Why a row is not written, in the words of the app. */
 export function importReason(S: Strings, problem: MeasurementProblem): string {
@@ -69,11 +81,6 @@ interface Informe {
   readonly plan: MeasurementPlan;
 }
 
-interface Hecho {
-  readonly added: number;
-  readonly replaced: number;
-}
-
 export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onAplicar, onCerrar }: KpiImportProps): React.JSX.Element {
   const S = useStrings();
   const T = S.importarKpi;
@@ -86,9 +93,9 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
   const abierto = useRef(apertura).current;
   const [informe, setInforme] = useState<Informe | null>(null);
   const [leyendo, setLeyendo] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<'cambiado' | 'ocupado' | null>(null);
-  const [hecho, setHecho] = useState<Hecho | null>(null);
+  /** What just happened. It is shown over the list and takes the focus, off Apply (#1045). */
+  const [aviso, setAviso] = useState<Aviso | null>(null);
+  const [hecho, setHecho] = useState(false);
   const [limites, setLimites] = useState({ sustituidas: FILAS_POR_TANDA, rechazadas: FILAS_POR_TANDA, nuevas: FILAS_POR_TANDA });
   const [nombres, setNombres] = useState<ReadonlyMap<string, ReadonlyMap<string, string>>>(new Map());
   /** The box as ticked, also while the file is being planned with it. */
@@ -118,6 +125,14 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
     setLimites({ sustituidas: FILAS_POR_TANDA, rechazadas: FILAS_POR_TANDA, nuevas: FILAS_POR_TANDA });
   }
 
+  /** The file planned again under the person: what differs is said, and Apply loses the focus. */
+  function cambiado(antes: Informe, plan: MeasurementPlan): void {
+    mostrar({ archivo: antes.archivo, plan });
+    const filas = filasDistintas(antes.plan, plan);
+    setAviso({ texto: T.cambiado(cuentas(S, antes.plan), cuentas(S, plan), filas.slice(0, CITADOS).join(', '), Math.max(0, filas.length - CITADOS)), fin: false });
+  }
+  const fallo = (texto: string): void => setAviso({ texto, fin: true });
+
   /** Plans `hojas` against the document of this moment, after «Reading the file…» had a frame to paint. */
   async function planear(archivo: string, hojas: readonly ReadSheet[], replace: boolean, mio: number): Promise<void> {
     await unCuadro();
@@ -126,7 +141,7 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
       mostrar({ archivo, plan: planMeasurementImport(documento(), hojas, { replace }) });
     } catch (e) {
       setInforme(null);
-      setError(T.error(unaLinea(e)));
+      fallo(T.error(unaLinea(e)));
     }
     setLeyendo(false);
   }
@@ -135,9 +150,8 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
     turno.current += 1;
     usado.current = true; // Nothing is applied while another file or option is being planned.
     setLeyendo(true);
-    setError(null);
     setAviso(null);
-    setHecho(null);
+    setHecho(false);
     return turno.current;
   }
 
@@ -156,18 +170,17 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
       if (mio !== turno.current) return;
       setLeyendo(false);
       const razon = e instanceof WorkbookReadError ? e.reason : 'not-a-workbook';
-      setError(razon === 'too-large' ? S.escenario.importarDemasiadoGrande : razon === 'out-of-bounds' ? S.escenario.importarFueraDeLimites : S.escenario.importarIlegible);
+      fallo(razon === 'too-large' ? S.escenario.importarDemasiadoGrande : razon === 'out-of-bounds' ? S.escenario.importarFueraDeLimites : S.escenario.importarIlegible);
     }
   }
 
   // The project changed under the preview (a reload, an undo): what it shows may not be what Apply does.
   useEffect(() => {
-    if (informe === null || hecho !== null || leyendo || apertura !== abierto) return;
+    if (informe === null || hecho || leyendo || apertura !== abierto) return;
     const plan = planMeasurementImport(documento(), informe.plan.sheets, { replace: informe.plan.replace });
     // Also when nothing differs, so that the names are those of now.
     if (samePlan(plan, informe.plan)) { setInforme({ archivo: informe.archivo, plan }); return; }
-    mostrar({ archivo: informe.archivo, plan });
-    setAviso('cambiado');
+    cambiado(informe, plan);
   }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (apertura !== abierto) cerrar(); }, [apertura]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -195,16 +208,20 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
     try {
       intento = onAplicar({ opened: abierto, plan: informe.plan });
     } catch (e) {
-      setError(T.error(unaLinea(e)));
+      fallo(T.error(unaLinea(e)));
       return;
     }
     switch (intento.state) {
-      case 'busy': usado.current = false; setAviso('ocupado'); return;
+      case 'busy': usado.current = false; setAviso({ texto: T.ocupado, fin: false }); return;
       case 'gone': cerrar(); return;
-      case 'asked': mostrar({ archivo: informe.archivo, plan: intento.says.plan }); setAviso('cambiado'); return;
-      case 'unchanged': setHecho({ added: 0, replaced: 0 }); return;
-      case 'done': setHecho({ added: intento.added, replaced: intento.replaced });
+      case 'asked': cambiado(informe, intento.says.plan); return;
+      case 'unchanged': importado(0, 0); return;
+      case 'done': importado(intento.added, intento.replaced);
     }
+  }
+  function importado(added: number, replaced: number): void {
+    setHecho(true);
+    setAviso({ texto: T.hecho(added, replaced, S.catalogo.deshacer), fin: true });
   }
 
   const plan = informe?.plan;
@@ -280,11 +297,19 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
       aria-labelledby={`${base}-titulo`}
       // The file input's own `cancel` (the picker closed without a file) bubbles here.
       onCancel={(e) => { if (e.target !== e.currentTarget) return; e.preventDefault(); cerrar(); }}
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) cerrar(); } }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) cerrar(); }
+        else if (e.key === 'Enter' && e.repeat) e.preventDefault();
+      }}
     >
       <header className="catalogo-encabezado">
         <h2 id={`${base}-titulo`}>{T.titulo}</h2>
       </header>
+      {/* Outside the scrolling list: seen wherever the list is. */}
+      <div className={hecho ? 'importar-kpi-avisos importado' : 'importar-kpi-avisos'}>
+        {leyendo && <p className="catalogo-vacio" role="status">{T.leyendo}</p>}
+        {aviso !== null && <AvisoConfirmacion aviso={aviso} detalle={`${base}-cuentas`} />}
+      </div>
       <div className="registro-cuerpo" role="region" aria-labelledby={`${base}-titulo`} tabIndex={0}>
         <label className="importar-kpi-archivo">
           {T.archivo}{' '}
@@ -292,31 +317,28 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
             ref={entrada}
             type="file"
             accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+            // Emptied before the picker, not after: the name stays beside the preview, and the same file can be read again.
+            onClick={(e) => { e.currentTarget.value = ''; }}
             onChange={(e) => {
               const elegido = e.target.files?.[0];
-              e.target.value = '';
               if (elegido !== undefined) void importar(elegido);
             }}
           />
         </label>
         <p className="catalogo-nota">{S.detalleKpi.copias}</p>
         <p className="catalogo-nota">{S.valoresKpi.origenNota}</p>
-        {leyendo && <p className="catalogo-vacio" role="status">{T.leyendo}</p>}
-        {error !== null && <p className="catalogo-error" role="alert">{error}</p>}
-        {aviso !== null && <p className="catalogo-error" role="alert">{aviso === 'cambiado' ? T.cambiado : T.ocupado}</p>}
-        {hecho !== null && <p className="importado" role="status">{T.hecho(hecho.added, hecho.replaced, S.catalogo.deshacer)}</p>}
         {informe !== null && plan !== undefined && <>
-          <p role="status"><strong>{texto(S.escenario.importarTitulo(informe.archivo))}</strong>{' — '}{T.cuentas(nuevas.length, reemplazos.length, iguales, rechazadas.length)}</p>
+          <p id={`${base}-cuentas`} role="status"><strong>{texto(S.escenario.importarTitulo(informe.archivo))}</strong>{' — '}{T.cuentas(nuevas.length, reemplazos.length, iguales, rechazadas.length)}</p>
           <label className="importar-kpi-reemplazar">
-            <input type="checkbox" checked={reemplazar} disabled={hecho !== null} onChange={(e) => {
+            <input type="checkbox" checked={reemplazar} disabled={hecho} onChange={(e) => {
               setReemplazar(e.target.checked);
               const mio = empezar();
               void planear(informe.archivo, plan.sheets, e.target.checked, mio);
             }} />
             {' '}{T.reemplazar}
           </label>
-          {existentes > 0 && !plan.replace && <p className="catalogo-aviso">{T.existentes(existentes)}</p>}
-          {sustituidas.length > 0 && <p className="catalogo-aviso">{T.seDescartan(sustituidas.length)}</p>}
+          {existentes > 0 && !plan.replace && !hecho && <p className="catalogo-aviso">{T.existentes(existentes)}</p>}
+          {sustituidas.length > 0 && !hecho && <p className="catalogo-aviso">{T.seDescartan(sustituidas.length, Math.max(0, sustituidas.length - limites.sustituidas))}</p>}
           {futuras > 0 && <p className="catalogo-aviso">{T.futuras(futuras)}</p>}
           {plan.ignoredColumns.length > 0 && <p>{T.columnasIgnoradas}: {texto(plan.ignoredColumns.join(', '))}</p>}
           {plan.warnings.length > 0 && <p>{T.sinComprobar(plan.warnings.length)}</p>}
@@ -332,13 +354,13 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
         </>}
       </div>
       <div className="importar-kpi-pie">
-        {porQueNada !== null && hecho === null && <p id={`${base}-nada`} className="catalogo-nota" role="status">{porQueNada}</p>}
-        {informe !== null && hecho === null && (
+        {porQueNada !== null && !hecho && <p id={`${base}-nada`} className="catalogo-nota" role="status">{porQueNada}</p>}
+        {informe !== null && !hecho && (
           <button type="button" className="boton primario" disabled={nada || leyendo} aria-describedby={porQueNada === null ? undefined : `${base}-nada`} onClickCapture={sinDobleClic} onClick={aplicar}>
             {T.aplicar}
           </button>
         )}
-        <button ref={cerrarBoton} type="button" className="boton" onClick={cerrar}>{hecho === null ? T.cancelar : T.cerrar}</button>
+        <button ref={cerrarBoton} type="button" className="boton" onClick={cerrar}>{!hecho ? T.cancelar : T.cerrar}</button>
       </div>
     </dialog>
   );
