@@ -483,7 +483,7 @@ function marcaDeMapas(doc: Pick<ProjectDocument, 'maps' | 'measurements'>): stri
 }
 
 /** #92: what a document holds beyond its processes, which the app carries as it is (`extrasDelRepositorio`). */
-type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps' | 'measurements' | 'quality' | 'qualityRecords'>;
+type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps' | 'measurements' | 'versions' | 'quality' | 'qualityRecords'>;
 
 /** The version 3 mark, the catalog and the `limits` of `doc`, the ones it has. */
 function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
@@ -495,6 +495,7 @@ function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
     ...(doc.qualityRecords !== undefined ? { qualityRecords: doc.qualityRecords } : {}),
     ...(doc.maps !== undefined ? { maps: doc.maps } : {}),
     ...(doc.measurements !== undefined ? { measurements: doc.measurements } : {}),
+    ...(doc.versions !== undefined ? { versions: doc.versions } : {}),
   };
 }
 

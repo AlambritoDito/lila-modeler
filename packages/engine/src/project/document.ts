@@ -16,6 +16,7 @@ import { isMapDocument } from './maps.js';
 import { isMeasurementFile } from './measurements.js';
 import { isQualityRecord, isQualitySettings, qualityRecordPath, type QualityRecord } from './quality.js';
 import { isProcessSlug, processesOf } from './repository.js';
+import { isVersionCard } from './versions.js';
 import type { ProjectDocument } from './types.js';
 
 /**
@@ -171,6 +172,13 @@ function hasValidQuality(value: Record<string, unknown>): boolean {
   return new Set(value.qualityRecords.map((record: QualityRecord) => qualityRecordPath(record))).size === value.qualityRecords.length;
 }
 
+/** `versions` (RM-09 § 2): valid cards, no id twice. */
+function hasValidVersions(value: Record<string, unknown>): boolean {
+  if (value.versions === undefined) return true;
+  if (!Array.isArray(value.versions) || !value.versions.every(isVersionCard)) return false;
+  return new Set(value.versions.map((v: { id: string }) => v.id)).size === value.versions.length;
+}
+
 /** Structural validation; scenarios may hold drafts that do not validate yet. */
 export function readProjectDocument(value: unknown): ProjectDocument {
   if (
@@ -183,7 +191,8 @@ export function readProjectDocument(value: unknown): ProjectDocument {
     !hasValidProcesses(value) ||
     !hasValidCatalog(value) ||
     !hasValidMaps(value) ||
-    !hasValidMeasurements(value)
+    !hasValidMeasurements(value) ||
+    !hasValidVersions(value)
   ) {
     throw new ProjectFormatError('LILA-DOCUMENT', 'the value is not a Lila project document.');
   }

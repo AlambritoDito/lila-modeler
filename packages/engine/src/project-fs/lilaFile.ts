@@ -11,7 +11,7 @@
 import { lstat, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
-import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved } from '../project/index.js';
+import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved, VERSIONS_DIR } from '../project/index.js';
 import { isQualityEntry } from '../project/index.js';
 import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem } from '../project/index.js';
 import {
@@ -19,6 +19,7 @@ import {
   assertPathsUnchanged,
   excludedMeasurements,
   refusedQuality,
+  excludedVersion,
   ProjectIOError,
   forgetSnapshots,
   rememberSnapshot,
@@ -135,7 +136,7 @@ export function asProjectIOError(error: unknown): never {
     if (error.file !== undefined && isQualityEntry(error.file)) {
       throw new ProjectIOError(code, refusedQuality(error.file, error.reason === 'too-large' ? 'too-large' : 'unreadable'));
     }
-    if (error.file !== undefined) throw new ProjectIOError(code, excludedMeasurements(error.file));
+    if (error.file !== undefined) throw new ProjectIOError(code, (error.file.startsWith(`${VERSIONS_DIR}/`) ? excludedVersion : excludedMeasurements)(error.file));
     // An entry-path refusal names the entry and the reason (#725), a name clash the two names
     // (RM-04 § 9.1): the fixed text alone would not.
     const named = error.code === 'LILA-ENTRY-PATH' || error.code === 'LILA-NAME-CLASH' || error.code === 'LILA-MAP-LIMIT';

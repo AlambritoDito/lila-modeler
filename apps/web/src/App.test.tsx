@@ -3669,6 +3669,20 @@ it('a version 3 project keeps its catalog, its version and its process id throug
   expect(lilaEntryNames(encodeLila(guardado))).toContain(`processes/${v3.process!.slug}/model.bpmn`);
 });
 
+it('version cards go through the app: a save writes every file under records/ as it was opened (#1222)', async () => {
+  const card = '{"formatVersion":1,"type":"process-version","id":"constructor","process":"process-h1chk1n0a2b3","processName":"Check-in",'
+    + `"name":"1.0","createdAt":"2026-12-02T09:30:00.000Z","state":"draft","files":[{"name":"model.bpmn","size":4,"sha256":"${'a'.repeat(64)}"}]}`;
+  const records: Record<string, string> = { 'records/process-version/constructor.json': card, 'records/process-version/constructor/model.bpmn': '<a/>' };
+  const hotel = readLila(await hotelWith(records));
+  vi.mocked(session.openProject).mockResolvedValueOnce(hotel);
+  await click(T.app.abrir);
+  await click(T.app.guardar);
+  const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  expect(guardado.versions).toEqual(hotel.versions);
+  const escritos = Object.entries(unzipSync(encodeProject(guardado))).filter(([n]) => n.startsWith('records/process-version/'));
+  expect(Object.fromEntries(escritos.map(([n, b]) => [n, strFromU8(b)]))).toEqual(records);
+});
+
 it('KPI measurements go through the app: a save, a new process, a catalog change and its undo keep every file under records/ (#959)', async () => {
   const records: Record<string, string> = { [TIME_ENTRY]: TIME, [SATISFACTION_ENTRY]: SATISFACTION, 'records/kpi-observation/Bad.json': '{' };
   const hotel = readLila(await hotelWith(records));
