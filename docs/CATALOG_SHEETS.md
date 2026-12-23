@@ -125,7 +125,8 @@ its JSON is left out without notice. A stored one keeps its members.
   of rows undo the parent, or the components, of one another is not checked to the end: the rows left are refused
   (`invalid`) and the import applies nothing; import the units, or the products, in smaller sheets.
 - **Read-only objects** (a field this build cannot read) are exported like any other; a row that
-  would change one is refused (`read-only`).
+  would change one is refused (`read-only`). In a companion column, an entry of its list that cannot be
+  worded as text (such as `{"toString": 1}`) is its JSON in brackets.
 - **Companion columns** (`unitRef.name`, `roleRefs.name`…) and **attachment columns**
   (`attachment.name`, `attachment.size`) are never read: if you edit them, the plan says so and
   ignores the edit. An import never adds, changes or removes an attachment.

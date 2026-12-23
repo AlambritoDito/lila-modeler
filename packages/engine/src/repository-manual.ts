@@ -16,6 +16,7 @@ import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import { build, catalogName, draftOriginLines, draftsLine, indexCatalog, pictureScale, storedValueText, WIDE, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
 import { readableField, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
 import { CONTROL_TOKENS, KPI_TOKENS, TIME_UNITS } from './project/catalog-values.js';
+import { externalUnits } from './project/external-units.js';
 import { personRule, withoutPersonValues } from './project/insights-persons.js';
 import { kpiReadings, type KpiReading } from './project/kpi-readings.js';
 import { processTree, type ProcessTree } from './project/process-tree.js';
@@ -581,7 +582,13 @@ async function catalogParts(
   }
 
   const withoutPersons = persons !== true;
-  const named = (type: KnownCatalogType, id: string): string => catalogName(types, type, id, locale, withoutPersons, true);
+  const external = externalUnits(catalog);
+  const plain = (type: KnownCatalogType, id: string): string => catalogName(types, type, id, locale, withoutPersons, true);
+  /** The name of the object; an external unit carries its mark wherever it is named (#1145). */
+  const named = (type: KnownCatalogType, id: string): string => {
+    const from = type === 'unit' ? external.get(id) : undefined;
+    return from === undefined ? plain(type, id) : `${plain(type, id)}, ${C.docExternal(from === id ? undefined : plain('unit', from))}`;
+  };
   /** The objects the field `field` of `object` names, read as the process document reads them. */
   const refs = (object: CatalogObject, field: string): string =>
     referencesOf(object).flatMap((r) => (r.field === field && r.id !== '' ? [named(r.type as KnownCatalogType, r.id)] : [])).join(', ');
