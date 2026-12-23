@@ -803,11 +803,15 @@ proyecto se rechaza.
 - `lila insights object <proyecto.lila> --id id [--type tipo]`: la ficha de un rol, unidad, sistema,
   documento, riesgo o control: sus campos y referencias, los procesos y objetos que lo usan y, en un
   rol, sus titulares y vínculos con pools; en un riesgo, ambas evaluaciones. `--type` hace falta
-  cuando objetos de varios tipos tienen el id.
+  cuando objetos de varios tipos tienen el id. Un objeto que los mapas muestran lista además esos
+  nodos (mapa, nodo, nombre y el grupo en que está), y su libro tiene una hoja `Mapas`.
 - `lila insights summary <proyecto.lila>`: actividades sin responsable, referencias, llamadas,
   vínculos con pools y destinos de mapa sin resolver, objetos sin uso, riesgos sin control o sin
   evaluación y elementos con un riesgo sin control. Cada sección dice cuánto revisó, si no se revisó
-  y por qué, y si es parcial porque un proceso no se pudo leer.
+  y por qué, y si es parcial porque un proceso no se pudo leer. Un nodo de mapa cuyo objeto falta es
+  un destino de mapa con su tipo e id, y un objeto sin uso que los mapas muestran dice en cuántos
+  (`onMaps` en `--json`; la columna `En mapas`, solo cuando alguna fila la tiene). Sin `--persons`, el
+  id de persona que nombre un nodo de mapa se omite, también como nombre de una caja sin nombre propio.
 - `lila insights sipoc <proyecto.lila> [--process slug] [--csv salida.csv]`: la tabla SIPOC de un
   proceso ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): un bloque por cada `bpmn:process` de su
   modelo, con proveedores, entradas, tareas (en orden de lectura), salidas y clientes. Las columnas
@@ -824,7 +828,13 @@ proyecto se rechaza.
   sea una persona ni una posición, o de un proceso (`--type process`, por su id o slug; cuando el
   slug de un proceso es el id de otro, gana el id). `--type` solo hace falta cuando el id es de
   objetos de dos tipos, procesos incluidos, y el error los nombra. Lista los objetos, elementos,
-  procesos y nodos de mapa alcanzados, directos e indirectos por separado, y luego los ciclos y
+  procesos y nodos de mapa alcanzados, directos e indirectos por separado. Un sistema alcanza a los
+  sistemas que dependen de él (`dependsOnRefs`), nunca a aquellos de los que depende. Un nodo de mapa
+  muestra un proceso alcanzado o un objeto ([MAP_KINDS.md](../MAP_KINDS.md) § 11.3): el sujeto, o un
+  sistema o documento que el informe sigue, no uno que solo se lista porque un rol es su dueño. En
+  `--json` esa fila tiene `object` (`{ type, id }`) en lugar de `process`; en el CSV y en el libro su
+  `process` queda vacío y `through` lleva `<type>/<id>`. Después van los ciclos, de llamadas, unidades
+  o sistemas, y
   cuántos procesos se leyeron, cuántas llamadas no resuelven a ningún proceso y cuántas ambiguas
   podrían alcanzar también el informe. Con un proceso ilegible dice primero que el informe es parcial
   y lo nombra; si no alcanza nada, `No se encontró nada en N procesos.` `--json` imprime el informe,

@@ -868,6 +868,7 @@ is refused and nothing is written.
   unit, system, document, risk or control: `{ object, references, processUses, objectUses,
   unreadable }`, plus `holders` and `poolLinks` for a role and `inherent`, `residual` and `controls`
   for a risk. `type` is needed when objects of several types have the id (the error names them).
+  An object that maps show also has `mapUses`, each `{ map, mapName, node, nodeName, group? }`.
 - **`get_repository_summary({ project, section?, offset?, persons?, locale? })`** returns
   `unreadable` and nine sections: `activitiesWithoutResponsible`, `unresolvedReferences`,
   `unresolvedCalls`, `unresolvedPoolLinks`, `unresolvedMapTargets`, `unusedObjects`,
@@ -875,6 +876,9 @@ is refused and nothing is written.
   is `{ checked, examined, total, rows, partial? }`, an unchecked one `{ checked: false, reason }`.
   Each section brings at most 500 `rows` (fewer when the page would be too large); ask for the
   rest with `section` and `offset`. `total` is the only member the CLI's `--json` does not have.
+  A row of `unresolvedMapTargets` names what is missing in `process`, `missingMap` or
+  `missingObject: { type, id }`; a row of `unusedObjects` whose object maps show has `onMaps`, the
+  number of maps.
 
 - **`get_process_sipoc({ project, process?, persons?, locale? })`** returns the SIPOC table of one
   process ([`docs/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 4): `{ id?, slug, name, checked,
@@ -890,7 +894,9 @@ is refused and nothing is written.
   changes, what does it reach?" ([`docs/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 6) for a
   catalog object other than a person or a position, or a process (`type: "process"`, by its id or
   slug; the id wins). Unlike `find_usages` (one step, ids only) and `get_object_card` (what the
-  object is and where it is used, one step), it follows every step. `type` is needed only when the
+  object is and where it is used, one step), it follows every step: a system also reaches the systems
+  that depend on it. A row of `maps` has `process` (a node that shows a reached process) or `object`
+  (`{ type, id }`: a node that shows the subject or a followed system or document). `type` is needed only when the
   id belongs to objects of two types. Returns `{ subject, partial, processesRead, unresolvedCalls,
   ambiguousCalls }` and six lists, `objects`, `elements`, `processes`, `maps`, `cycles` and
   `unreadable`, each `{ total, rows, nextOffset? }`; the rows are those of

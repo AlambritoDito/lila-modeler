@@ -224,7 +224,8 @@ export function RepositorySummary({ leer, revision, mostrarIds, tapada, onExport
       case 'unresolvedMapTargets':
         return de(r.unresolvedMapTargets).map((m, i) => par(i,
           boton(conId(m.nodeName || m.node, m.node), F.abrirNodo(m.nodeName || m.node, m.mapName), () => fuera(() => onMapa(m.map, m.node))),
-          <><span>{m.mapName}</span><span className="ficha-marca">{m.process === undefined ? F.falta(F.mapa, m.missingMap ?? '') : F.falta(F.proceso, m.process)}</span></>));
+          <><span>{m.mapName}</span><span className="ficha-marca">{m.missingObject !== undefined ? F.falta(nombreTipo(m.missingObject.type), m.missingObject.id)
+            : m.process === undefined ? F.falta(F.mapa, m.missingMap ?? '') : F.falta(F.proceso, m.process)}</span></>));
       case 'unusedObjects':
         return de(r.unusedObjects).map((o, i) => par(i, objeto(o), <span className="ficha-campo">{nombreTipo(o.type)}</span>));
       case 'risksWithoutControl':
