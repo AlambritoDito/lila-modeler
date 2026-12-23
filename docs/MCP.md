@@ -904,11 +904,12 @@ is refused and nothing is written.
 
 - **`get_impact_report({ project, id, type?, section?, offset?, locale? })`** answers "if this
   changes, what does it reach?" ([`docs/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 6) for a
-  catalog object other than a person, a position, a product or a data entity, or a process (`type: "process"`, by its id or
+  catalog object other than a person or a position, or a process (`type: "process"`, by its id or
   slug; the id wins). Unlike `find_usages` (one step, ids only) and `get_object_card` (what the
   object is and where it is used, one step), it follows every step: a system also reaches the systems
-  that depend on it. A row of `maps` has `process` (a node that shows a reached process) or `object`
-  (`{ type, id }`: a node that shows the subject or a followed system or document). `type` is needed only when the
+  that depend on it, and a product the products that contain it; the entities that relate to a data
+  entity, and the products and entities a role owns, are listed and not followed. A row of `maps` has `process` (a node that shows a reached process) or `object`
+  (`{ type, id }`: a node that shows the subject or a followed system, document or product). `type` is needed only when the
   id belongs to objects of two types. Returns `{ subject, partial, processesRead, unresolvedCalls,
   ambiguousCalls }` and six lists, `objects`, `elements`, `processes`, `maps`, `cycles` and
   `unreadable`, each `{ total, rows, nextOffset? }`; the rows are those of
