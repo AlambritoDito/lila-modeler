@@ -43,7 +43,8 @@ function impactRows(report: ImpactReport): Row[] {
   const processes = report.processes.map((p) =>
     row(p.slug, 'process', p.distance, 'process', p.id ?? p.slug, p.name, p.slug, '',
       p.calls.map((call) => `${call.element} → ${call.target}`).join('; ')));
-  const maps = report.maps.map((m) => row(`${m.map}/${m.node}`, 'map', m.distance, 'map', m.map, m.mapName, m.process, m.node, ''));
+  const maps = report.maps.map((m) => row(`${m.map}/${m.node}`, 'map', m.distance, 'map', m.map, m.mapName, m.process ?? '', m.node,
+    m.object === undefined ? '' : `${m.object.type}/${m.object.id}`));
   const unreadable = report.unreadable.map((p) =>
     row(p.slug, 'unreadable', null, 'process', p.id ?? p.slug, p.name, p.slug, '', cut(p.message)));
   return [...objects, ...elements, ...processes, ...maps, ...unreadable];
