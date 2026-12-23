@@ -19,8 +19,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
-import { VersionError } from '../src/project/index.js';
-import { INTERNAL_CODES, en, es, messages, type Catalog, type ProblemCode } from '../src/messages/index.js';
+import { INTERNAL_CODES, agentToolMessages, en, es, messages, type Catalog, type ProblemCode } from '../src/messages/index.js';
+import { recordProblemText, VersionError, type RecordProblem } from '../src/project/index.js';
 
 const REPOSITORY_ROOT = new URL('../../../', import.meta.url);
 const ENGINE_SRC = fileURLToPath(new URL('packages/engine/src', REPOSITORY_ROOT));
@@ -186,6 +186,8 @@ describe('catálogo de mensajes (LILA-211)', () => {
     // `E-MEDICION` (RM-05 § 9.3) is how a refused write of a measurement is shown (`LILA-MEASUREMENT`),
     // as `E-OBJETO-EN-USO` is for a catalog one: an operation, not a problem of a model or scenario.
     found.delete('E-MEDICION');
+    // And `E-REGISTRO` (RM-10 § 9.2) a refused write of a quality record (`LILA-RECORD`).
+    found.delete('E-REGISTRO');
     // `E-VERSION` (RM-09 § 9) is the same for a refused operation on a version (`LILA-VERSION`).
     found.delete('E-VERSION');
     expect([...found].sort()).toEqual(CODES);
@@ -361,6 +363,64 @@ describe('#630 — counts take the singular for one', () => {
     expect(en.cli.outlineDroppedArtifacts(1)).toBe('1 annotation, group or association is not part of the outline and was left out.');
     expect(es.codes['W-MSGFLOW']('Process_1', 1)).toBe('Process_1: se ignoró 1 flujo de mensaje (bpmn:messageFlow).');
     expect(en.codes['W-MSGFLOW']('Process_1', 2)).toBe('Process_1: 2 message flows (bpmn:messageFlow) were ignored.');
+  });
+});
+
+describe('quality records (RM-10 §§ 3.3, 4.1, 9.2)', () => {
+  const ids = Array.from({ length: 22 }, (_, i) => `a${i}`);
+  const first = ids.slice(0, 20).join(', ');
+  // Every reason, in the order of the table of § 9.2; the type makes one without its row a type error.
+  const REFUSALS: { [R in RecordProblem['reason']]: readonly [Extract<RecordProblem, { reason: R }>, string, string] } = {
+    'settings-unreadable': [{ reason: 'settings-unreadable' }, 'records/quality.json could not be read; fix or remove it by hand first.', 'records/quality.json no se pudo leer; corrígelo o quítalo antes a mano.'],
+    off: [{ reason: 'off' }, 'quality records are turned off for this repository.', 'los registros de calidad están desactivados en este repositorio.'],
+    unreadable: [{ reason: 'unreadable', file: 'f.json' }, 'f.json could not be read; fix it by hand first.', 'f.json no se pudo leer; corrígelo antes a mano.'],
+    'no-record': [{ reason: 'no-record', id: 'x' }, 'there is no quality record x.', 'no hay ningún registro de calidad x.'],
+    'ambiguous-id': [
+      { reason: 'ambiguous-id', id: 'x', types: ['quality-action', 'quality-audit'] },
+      'x is the id of records of several types (quality-action, quality-audit); give <type>/<id>.',
+      'x es el id de registros de varios tipos (quality-action, quality-audit); indica <type>/<id>.',
+    ],
+    invalid: [{ reason: 'invalid', field: 'name' }, '"name" is not valid.', '«name» no es válido.'],
+    transition: [
+      { reason: 'transition', type: 'quality-audit', from: 'cancelled', to: 'done' },
+      'quality-audit cannot go from cancelled to done.',
+      'quality-audit no puede pasar de cancelled a done.',
+    ],
+    'no-reference': [{ reason: 'no-reference', field: 'ownerRef', target: 'role/x' }, '"ownerRef" names role/x, which is not in the repository.', '«ownerRef» nombra role/x, que no está en el repositorio.'],
+    'open-actions': [
+      { reason: 'open-actions', id: 'f', state: 'closed', actions: ids },
+      `the finding f cannot be closed while these actions are open: ${first}, and 2 more.`,
+      `el hallazgo f no puede estar en closed mientras estas acciones estén abiertas: ${first}, y 2 más.`,
+    ],
+    'in-use': [
+      { reason: 'in-use', id: 'x', uses: ['a', 'b'] },
+      'x is named by 2 records: a, b. Say that the reference may be removed.',
+      'x está nombrado en 2 registros: a, b. Indica que se puede quitar la referencia.',
+    ],
+    limit: [{ reason: 'limit', limit: 5000 }, '5000 quality records at most in a repository.', '5000 registros de calidad como máximo en un repositorio.'],
+  };
+
+  test.each(Object.values(REFUSALS))('%j', (problem, english, spanish) => {
+    expect(recordProblemText(problem)).toBe(`E-REGISTRO: ${english}`);
+    expect(recordProblemText(problem, 'es')).toBe(`E-REGISTRO: ${spanish}`);
+  });
+
+  test('the state labels and the normative texts are those of the contract, in both languages', () => {
+    const contract = ['docs/QUALITY_RECORDS.md', 'docs/es/QUALITY_RECORDS.md'].map((file) => readFileSync(fileURLToPath(new URL(file, REPOSITORY_ROOT)), 'utf8'));
+    const versions = readFileSync(fileURLToPath(new URL('docs/VERSIONS.md', REPOSITORY_ROOT)), 'utf8');
+    const [english, spanish] = [agentToolMessages('en'), agentToolMessages('es')];
+    expect(versions).toContain(`| \`${english.qualityFreeText()}\` | \`${spanish.qualityFreeText()}\` |`);
+    for (const T of [english, spanish]) {
+      for (const text of [T.qualityNotRecommended(), T.qualityOwnNotes(), T.qualityTurningOff(7), T.qualityHidden(7), T.qualityEvidenceAdded()]) {
+        expect(contract[0]!.replaceAll('<n>', '7')).toContain(`\`${text}\``);
+      }
+    }
+    for (const [type, labels] of Object.entries(english.qualityStateLabels())) {
+      for (const [state, label] of Object.entries(labels)) {
+        const translated = spanish.qualityStateLabels()[type as 'quality-audit'][state]!;
+        expect(contract[0]).toContain(`| \`${state}\` | ${label} | ${translated} |`);
+      }
+    }
   });
 });
 
