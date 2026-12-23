@@ -7,7 +7,7 @@ export { isProcessSlug, processesOf, processIds, processSlug, withProcesses } fr
 export { ProjectFormatError, readProjectDocument, runProblem } from './document.js';
 export type { ProjectErrorCode } from './document.js';
 export { JSON_CHARS_PER_VALUE, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason } from './json-bounds.js';
-export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, version3ManifestOf } from './lila.js';
+export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, keepUnseenVersions, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, unsupportedLilaVersion, version3ManifestOf } from './lila.js';
 export type { DecodedLila, LilaPreserved, ProcessManifest, RepositoryManifest } from './lila.js';
 export {
   ATTACHMENT_TYPES,
@@ -20,6 +20,8 @@ export {
   attachmentPath,
   attachmentProblem,
   attachmentReferences,
+  catalogTextOf,
+  referredEntries,
   checkNewAttachment,
   DEFAULT_LIMITS,
   detachFile,
@@ -37,6 +39,7 @@ export {
   withAttachments,
 } from './attachments.js';
 export type { AttachmentEntry, AttachmentIndex, AttachmentProblem, AttachmentRef, AttachmentRefusal, AttachmentState, UnloadedCatalogFile } from './attachments.js';
+export { formatEntryLines, parseEntryLine, parseEntryLines } from './entry-lines.js';
 export {
   CATALOG_TYPES,
   CONTROL_TOKENS,
@@ -141,15 +144,27 @@ export type { QualityFields, RecordKey, RecordProblem, RecordResult, RecordWrite
 export {
   compareVersionCards,
   isVersionCard,
+  isVersionCardPath,
   newVersionId,
   readVersionCardBytes,
   sameVersionCardBytes,
   versionCardBytes,
+  versionCardPaths,
   versionCardText,
   versionPath,
   VERSIONS_DIR,
+  deletedVersionFiles,
+  versionContentFiles,
+  withoutSavedVersionContents,
+  isExpired,
+  readVersion,
+  VersionError,
+  versionFileReader,
+  versionsOf,
 } from './versions.js';
-export type { VersionCard, VersionFile, VersionState } from './versions.js';
+export { compareVersions, versionRuns } from './version-compare.js';
+export type { ComparedSide, ScenarioChange, ScenarioResults, VersionComparison } from './version-compare.js';
+export type { ReadVersionFile, VersionCard, VersionContent, VersionErrorReason, VersionFile, VersionIntegrity, VersionRead, VersionState } from './versions.js';
 export { MAP_KINDS, MAP_OBJECT_TYPES, MAP_RELATIONS } from './map-registry.js';
 export type { MapKindRow, MapObjectTypeRow, MapRegistryNames, MapRelationFact, MapRelationRow, MapRelationSource } from './map-registry.js';
 export { MapError } from './map-error.js';
@@ -169,16 +184,16 @@ export type { MapWarning, MapWarningCode } from './map-lint.js';
 export { createMap, deleteMap, detachProcess, mapWriteProblem, updateMap } from './map-ops.js';
 export type { MapDetachResult, MapOperationResult, MapWriteResult } from './map-ops.js';
 export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './upgrade.js';
-export { catalogKey, expectedTypeOf, isUnknownParty, objectUses, REFERENCE_FIELDS, referencesOf, relationOf, usageIndex, usageOfReadable } from './usage.js';
+export { catalogKey, expectedTypeOf, isUnknownTyped, objectUses, REFERENCE_FIELDS, referencesOf, refOfEntry, relationOf, usageIndex, usageOfReadable } from './usage.js';
 export type { CatalogUse, ObjectUse, Pause, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
 export { externalUnits } from './external-units.js';
 export { impactReport } from './impact.js';
 export type { ImpactCycle, ImpactElement, ImpactMap, ImpactObject, ImpactProcess, ImpactReport } from './impact.js';
 export { impactReportCsv, impactReportWorkbook } from './impact-exports.js';
-export { lintCatalog, measurementWarnings, objectWarnings } from './catalog-lint.js';
+export { lintCatalog, measurementWarnings, objectWarnings, versionWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
-export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning } from './catalog-lint.js';
+export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning, VersionCatalogWarning } from './catalog-lint.js';
 export {
   assessRisk,
   DEFAULT_SCALE_LABELS,
@@ -214,7 +229,7 @@ export { raciView, raciViewCsv, raciViewWorkbook, roleAssignments, unitsUnder, u
 export type { RaciView, RaciViewOptions, RaciViewProcess, RaciViewRole, RoleAssignments, UnitNode } from './raci-view.js';
 export { orgChart, roleHolders } from './org-chart.js';
 export type { OrgPosition, OrgUnitNode } from './org-chart.js';
-export { ELEMENT_TABLE_COLUMNS, elementTable, elementTableCells, elementTableCsv, elementTableWorkbook, RACI_KEYS, sequenceFlowsOf } from '../element-table.js';
+export { ELEMENT_TABLE_COLUMNS, elementTable, elementTableCells, elementTableColumns, elementTableCsv, elementTableWorkbook, RACI_KEYS, sequenceFlowsOf } from '../element-table.js';
 export type { ElementCall, ElementNext, ElementRefs, ElementRow, ElementTable, ElementTableContext, UnreadableProcess } from '../element-table.js';
 export { repositoryElementTable } from './element-table.js';
 export type { RepositoryElementTable } from './element-table.js';

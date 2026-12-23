@@ -175,6 +175,37 @@ describe('MapsMenu: Rename… and Delete… on the map tab (#793)', () => {
     expect(llamadas.onBorrar).toHaveBeenCalledExactlyOnceWith('map-b4ck0ff1c3x9');
   });
 
+  it('#1045: nodes that changed behind the confirmation are shown and asked again; the same ones in another order are not', async () => {
+    await pintar({ mapa: MAPAS[0]!, usos: () => ['Hotel › A', 'Hotel › B'] });
+    await act(async () => porEtiqueta(T.mapas.borrarMapa('Back office'))!.click());
+    // The canvas went back to a process and the maps moved: the map asked for is still the one.
+    await pintar({ mapa: null, mapas: [MAPAS[1]!, MAPAS[0]!], usos: (id) => (id === MAPAS[0]!.id ? ['Hotel › B', 'Hotel › C'] : []) });
+    await act(async () => aceptar().click());
+    expect(llamadas.onBorrar).not.toHaveBeenCalled();
+    const alerta = dialogo()!.querySelector('[role="alert"]')!;
+    expect(alerta.textContent).toBe(T.app.confirmarCambio);
+    expect(document.activeElement).toBe(alerta);
+    expect([...dialogo()!.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Hotel › B', 'Hotel › C']);
+    await pintar({ mapa: null, usos: () => ['Hotel › C', 'Hotel › B'] });
+    await act(async () => aceptar().click());
+    expect(llamadas.onBorrar).toHaveBeenCalledExactlyOnceWith(MAPAS[0]!.id);
+  });
+
+  it.each([['gone', { mapas: [MAPAS[1]!] }], ['of another project', { proyecto: 'p2' }]])('#1045: a map %s: Delete and Rename say it and do nothing', async (_, extra) => {
+    for (const etiqueta of [T.mapas.borrarMapa('Back office'), T.mapas.renombrarMapa('Back office')]) {
+      await pintar({ mapa: MAPAS[0]! });
+      await act(async () => porEtiqueta(etiqueta)!.click());
+      await pintar({ mapa: null, ...extra });
+      await act(async () => aceptar().click());
+      expect(dialogo()!.querySelector('[role="alert"]')!.textContent).toBe(T.app.confirmarPerdido('Back office'));
+      expect([...dialogo()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual([T.app.cerrar]);
+      await act(async () => boton(T.app.cerrar)!.click());
+      expect(dialogo()).toBeNull();
+    }
+    expect(llamadas.onBorrar).not.toHaveBeenCalled();
+    expect(llamadas.onRenombrar).not.toHaveBeenCalled();
+  });
+
   it('reads in Spanish', async () => {
     setLocale('es');
     await pintar({ mapa: MAPAS[0]! });

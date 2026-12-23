@@ -1,7 +1,8 @@
 /**
  * Operations on the catalog of a repository (#672, RM-01 § 2.3, § 3.4, § 5.4): list, read, create,
  * update, delete and adopt catalog objects. One mechanism for the known catalog types (role, unit,
- * system, document, position, person, risk scale, risk, control, KPI, product).
+ * system, document, position, person, risk scale, risk, control, KPI, product, data
+ * entity).
  *
  * Every operation is pure: it takes a document and returns a new one plus a change summary, and
  * never mutates its input, so a caller can keep the previous document as an undo snapshot (#93)
@@ -29,6 +30,8 @@ import {
   type CatalogAttribute,
   type CatalogObject,
 } from './catalog.js';
+import { ENTRY_KEYS } from './catalog-cells.js';
+import { tooDeep } from './entry-lines.js';
 import { components, mapIndex, type MapUse } from './map-index.js';
 import { rewriteObjectNodes } from './map-ops.js';
 import { MAP_OBJECT_TYPES } from './map-registry.js';
@@ -39,7 +42,7 @@ import { unitsUnder } from './raci-view.js';
 import { processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument } from './types.js';
 import { upgradesToVersion3, withCatalog } from './upgrade.js';
-import { catalogKey, expectedTypeOf, REFERENCE_FIELDS, referencesOf, usageIndex, type CatalogUse, type ReferenceTable } from './usage.js';
+import { catalogKey, entryKey, expectedTypeOf, ofProcess, REFERENCE_FIELDS, referencesOf, refOfEntry, usageIndex, type CatalogUse, type ReferenceTable } from './usage.js';
 
 /** Stable codes of a refused catalog operation (see the header). */
 export type CatalogErrorCode = 'LILA-NO-OBJECT' | 'LILA-REVISION' | 'LILA-OBJECT-IN-USE' | 'LILA-CATALOG';
@@ -198,7 +201,7 @@ export interface CatalogOperationResult {
  * The editable fields of an object, by name. On create a field left out is not set; on update a
  * field left out stays, and `null` removes an optional one. The type fields are those of
  * RM-01 § 2.2, RM-03 § 4 and RM-07 § 5 (`unitRef`, `parentRef`, `ownerRef`, `url`, `dependsOnRefs`, `roleRefs`, `head`,
- * `positionRefs`, `external`) and RM-08 § 2 (`componentRefs`); a list is replaced whole.
+ * `positionRefs`, `external`) and RM-08 § 2 and § 3 (`componentRefs`, `dataFields`, `relatesTo`); a list is replaced whole.
  */
 export interface CatalogFields {
   readonly name?: string | undefined;
@@ -221,6 +224,7 @@ export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
   kpi: TYPE_FIELDS.kpi,
   product: TYPE_FIELDS.product,
+  'data-entity': TYPE_FIELDS['data-entity'],
 };
 /** Every field a request may name: a type that does not take one refuses it (`unknown-field`). */
 const TYPE_FIELD_NAMES = [...new Set([...Object.values(SETTABLE).flat(), ...TYPE_FIELDS.risk])];
@@ -282,7 +286,7 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
     if (value === undefined) continue;
     if (!settable.includes(field)) fail({ reason: 'unknown-field', type: base.type, field });
     const reference = REFERENCE_FIELDS[base.type]?.[field];
-    if (reference !== undefined && reference.many !== true && value !== null && !isCatalogId(value)) {
+    if (reference !== undefined && reference.many === undefined && value !== null && !isCatalogId(value)) {
       fail({ reason: 'invalid', detail: `"${field}" must be the id of an object (^[a-z0-9][a-z0-9-]{0,63}$).` });
     }
     // #1005: `external` has no read rule (a value of another tool keeps the unit editable), so it is checked here.
@@ -291,12 +295,14 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
       if (value === false && base[field] === false) continue; // a stored `false` is not rewritten
     }
     // An absent boolean is `false` and an absent list is empty: neither is stored (RM-03 § 4.1).
-    const list = reference?.many === true || field === 'bands' || field === 'poolLinks';
+    const list = reference?.many !== undefined || field === 'bands' || field === 'poolLinks' || field === 'dataFields';
     const empty = field === 'head' || field === 'key' || field === 'external' ? value === false : list && Array.isArray(value) && value.length === 0;
     // A list is copied, and so is each band: the caller's objects never become the document's.
     const copy = (entry: unknown): unknown => (typeof entry === 'object' && entry !== null ? { ...entry } : entry);
     set(field, empty ? null : Array.isArray(value) ? (value as unknown[]).map(copy) : value);
   }
+  // First: it refuses what nests too deeply for `listWriteProblem` to compare.
+  writeEntries(base, out);
   const listProblem = listWriteProblem(base, out as CatalogObject);
   if (listProblem !== null) fail(listProblem);
   writePoolLinks(base, out);
@@ -376,6 +382,75 @@ function writeBands(base: CatalogObject, out: Record<string, unknown>): void {
   });
 }
 
+/** Leaves the data fields and the relations being written as RM-08 § 3.4 says. */
+function writeEntries(base: CatalogObject, out: Record<string, unknown>): void {
+  if (base.type === 'data-entity') for (const [field, [head, rest]] of Object.entries(ENTRY_KEYS)) writeEntryList(base, out, field, head, rest);
+}
+
+/**
+ * One list of entries: an entry with only the known members `head` and `rest` is
+ * written as the stored one with the same two, its other members included, each
+ * stored entry answering for one; any other is written as given, the known members first. A value
+ * that is not a list of objects is left for the field rules.
+ */
+function writeEntryList(base: CatalogObject, out: Record<string, unknown>, field: string, head: string, rest: string): void {
+  type Entry = Record<string, unknown>;
+  const isEntry = (entry: unknown): entry is Entry => typeof entry === 'object' && entry !== null && !Array.isArray(entry);
+  const value = out[field];
+  // A longer list is refused by the field rules: no work over it first.
+  if (!Array.isArray(value) || value.length > 100 || !value.every(isEntry)) return;
+  const before: unknown[] = Array.isArray(base[field]) ? base[field] : [];
+  const ordered = (entry: Entry): Entry =>
+    Object.fromEntries([
+      ...[head, rest].flatMap((member) => (entry[member] === undefined ? [] : [[member, entry[member]] as const])),
+      ...Object.entries(entry).filter(([member]) => member !== head && member !== rest),
+    ]);
+  const written = value.map(ordered);
+  // Other members can come from an MCP call, which has no depth check of its own, and writing recurses over them.
+  const refuse = (): never => fail({ reason: 'invalid', detail: `"${field}" is nested too deeply.` });
+  let texts: string[];
+  try {
+    texts = written.map((entry) => JSON.stringify(entry));
+  } catch {
+    return refuse();
+  }
+  // As stored: nothing to check or to match.
+  if (JSON.stringify(value) === JSON.stringify(base[field])) return;
+  // Within the list, as the JSON of a sheet cell has it: what is written here must import back.
+  if (texts.some((text) => tooDeep(`[${text}]`))) refuse();
+  const stored = before.filter(isEntry);
+  const free = new Set(stored);
+  const queues = (key: (entry: Entry) => string): Map<string, Entry[]> => {
+    const found = new Map<string, Entry[]>();
+    for (const entry of stored) {
+      const list = found.get(key(entry));
+      if (list === undefined) found.set(key(entry), [entry]);
+      else list.push(entry);
+    }
+    // Reversed, so that `pop` takes them in their order.
+    for (const list of found.values()) list.reverse();
+    return found;
+  };
+  const known = (entry: Entry): string => JSON.stringify([entry[head], entry[rest]]);
+  const own = (entry: Entry): boolean => Object.keys(entry).some((member) => member !== head && member !== rest);
+  // An entry given with members of its own that is one stored entry answers for it first.
+  const whole = queues((entry) => JSON.stringify(ordered(entry)));
+  written.forEach((entry, at) => {
+    const same = own(entry) ? whole.get(texts[at]!)?.pop() : undefined;
+    if (same !== undefined) free.delete(same);
+  });
+  const matching = queues(known);
+  out[field] = written.map((entry) => {
+    if (own(entry)) return entry;
+    const list = matching.get(known(entry));
+    let old = list?.pop();
+    while (old !== undefined && !free.has(old)) old = list!.pop();
+    if (old === undefined) return entry;
+    free.delete(old);
+    return old;
+  });
+}
+
 /**
  * Refuses a pair `after` adds to `poolLinks` whose process is not in `document` (RM-03 § 8.2,
  * `no-reference`). The pool itself is not looked for: scenarios are edited separately.
@@ -393,11 +468,32 @@ export function assertPoolLinkProcesses(document: ProjectDocument, after: Catalo
   }
 }
 
+/** `listWriteProblem` for the list of entries `value`, `old` as stored. */
+function entriesWriteProblem(after: CatalogObject, field: string, value: unknown, old: unknown): CatalogProblem | null {
+  // The rules of the field first: they bound the list, and what does not hold is `invalid` before it is a repeat.
+  const detail = catalogFieldProblems(after).find((problem) => problem.startsWith(`"${field}" `));
+  if (detail !== undefined) return { reason: 'invalid', detail };
+  if (JSON.stringify(value) === JSON.stringify(old)) return null;
+  const stored = new Set<unknown>(Array.isArray(old) ? old.map(refOfEntry) : []);
+  const entries = value as readonly { readonly ref: string }[];
+  if (!entries.every(({ ref }) => isCatalogId(ref) || stored.has(ref))) {
+    return { reason: 'invalid', detail: `"${field}" must hold in "ref" the id of an object (^[a-z0-9][a-z0-9-]{0,63}$).` };
+  }
+  const seen = new Set<string | null>();
+  for (const entry of entries) {
+    const key = entryKey(entry);
+    if (seen.has(key)) return { reason: 'duplicate-reference', field, id: entry.ref };
+    seen.add(key);
+  }
+  return null;
+}
+
 /**
  * Why a list reference field cannot be written as `after` has it (RM-03 § 4.1, § 8.2): a repeated id
  * (`duplicate-reference`), an entry that is not text or an added one outside the id grammar (`invalid`),
  * or a system that adds itself to `dependsOnRefs` (`self-reference`, RM-07 § 5). `null` when it can,
- * and for a list left as `before` stores it: stored ids are never re-checked.
+ * and for a list left as `before` stores it: stored ids are never re-checked. In a list of entries
+ * (RM-08 § 3.3) the id is the `ref` of each, and what may not repeat is the `ref` with its `label`.
  * @internal exported for its test.
  */
 export function listWriteProblem(before: CatalogObject, after: CatalogObject, table: ReferenceTable = REFERENCE_FIELDS): CatalogProblem | null {
@@ -405,7 +501,13 @@ export function listWriteProblem(before: CatalogObject, after: CatalogObject, ta
   for (const [field, { many }] of Object.entries(table[after.type]!)) {
     const value = Object.hasOwn(after, field) ? after[field] : undefined;
     const old = Object.hasOwn(before, field) ? before[field] : undefined;
-    if (many !== true || value === undefined || JSON.stringify(value) === JSON.stringify(old)) continue;
+    if (many === undefined || value === undefined) continue;
+    if (many === 'entries') {
+      const problem = entriesWriteProblem(after, field, value, old);
+      if (problem !== null) return problem;
+      continue;
+    }
+    if (JSON.stringify(value) === JSON.stringify(old)) continue;
     const stored = new Set<unknown>(Array.isArray(old) ? old : []);
     if (!Array.isArray(value) || !value.every((id) => isCatalogId(id) || (typeof id === 'string' && stored.has(id)))) {
       return { reason: 'invalid', detail: `"${field}" must be a list of object ids (^[a-z0-9][a-z0-9-]{0,63}$).` };
@@ -660,7 +762,9 @@ async function rewriteProcesses(
   const touched = new Map<string, number>();
   const processes: ProcessDocument[] = [];
   for (const process of processesOf(document)) {
-    const { xml, changed } = await rewriteCatalogReferences(process.model.xml, rewrite);
+    const { xml, changed } = await rewriteCatalogReferences(process.model.xml, rewrite).catch((error: unknown) => {
+      throw ofProcess(error, process.slug);
+    });
     if (changed === 0) {
       processes.push(process);
       continue;
@@ -673,10 +777,30 @@ async function rewriteProcesses(
 }
 
 /**
+ * A list of entries with `id` replaced by `target` in place, the label and the other members kept, or
+ * its entries dropped when `target` is `null`; one that would repeat the `ref` and `label` of another
+ * is dropped too (RM-08 § 6). `null` when none is left.
+ */
+function rewriteEntries(list: readonly unknown[], id: string, target: string | null): unknown[] | null {
+  const seen = new Set(list.flatMap((entry) => (refOfEntry(entry) === id ? [] : [entryKey(entry)])));
+  const rewritten = list.flatMap((entry) => {
+    if (refOfEntry(entry) !== id) return [entry];
+    if (target === null) return [];
+    const moved = { ...(entry as object), ref: target };
+    const key = entryKey(moved);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [moved];
+  });
+  return rewritten.length === 0 ? null : rewritten;
+}
+
+/**
  * The catalog with the reference fields of other objects that point at `type`/`id` rewritten to
  * `to`, each such object one revision up, and the keys it changed (RM-03 § 8.4). A scalar takes `to`,
  * or is removed when `to` is `null`. A list replaces `id` in place (or drops it when `to` is `null`
- * or already listed) and is written without repeats; a list left empty is removed. The object `to`
+ * or already listed) and is written without repeats; a list left empty is removed.
+ * A list of entries is `rewriteEntries`. The object `to`
  * itself loses the reference instead: pointing it at itself (a unit its own parent) would make a cycle.
  * A risk that loses its `scaleRef` loses its assessment with it: numbers without a scale mean nothing.
  */
@@ -695,7 +819,9 @@ export function rewriteObjectFields(
     const target = object.type === type && object.id === to ? null : to;
     for (const { field } of fields) {
       let value: unknown = target;
-      if (table[object.type]![field]!.many === true) {
+      const { many } = table[object.type]![field]!;
+      if (many === 'entries') value = rewriteEntries(object[field] as readonly unknown[], id, target);
+      if (many === true) {
         const list = object[field] as readonly unknown[];
         const drop = target === null || list.includes(target);
         const rewritten = [...new Set(list.flatMap((entry) => (entry !== id ? [entry] : drop ? [] : [target])))];

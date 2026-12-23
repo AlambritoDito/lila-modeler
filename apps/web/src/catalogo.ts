@@ -13,7 +13,7 @@ import {
   catalogKey,
   objectUses,
   unitTree,
-  isUnknownParty,
+  isUnknownTyped,
   usageIndex,
   type CatalogObject,
   type CatalogUse,
@@ -75,6 +75,16 @@ export function groupCatalog(catalog: readonly CatalogObject[], query = ''): Cat
 export function repeatsName(catalog: readonly CatalogObject[], type: string, name: string, exceptId?: string): boolean {
   const folded = fold(name);
   return folded !== '' && catalog.some((o) => o.type === type && o.id !== exceptId && fold(o.name) === folded);
+}
+
+/** #1050: `repeatsName` for many names at once: the same folding, one pass over the catalog. */
+export function nameTaken(catalog: readonly CatalogObject[]): (type: string, name: string) => string | undefined {
+  const taken = new Set(catalog.map((o) => `${o.type}/${fold(o.name)}`));
+  // The key, so that a caller can say each name once.
+  return (type, name) => {
+    const key = `${type}/${fold(name)}`;
+    return fold(name) !== '' && taken.has(key) ? key : undefined;
+  };
 }
 
 /**
@@ -276,7 +286,7 @@ export function buildIndex(catalog: readonly CatalogObject[], scans: readonly Pr
   };
   for (const scan of scans) {
     for (const { type, id, ...use } of scan.references) {
-      if (isUnknownParty(use.relation)) unresolved.push({ ...use, type, id });
+      if (isUnknownTyped(use.relation)) unresolved.push({ ...use, type, id });
       else add(type, id, use);
     }
   }

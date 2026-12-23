@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from './i18n';
 import { ProcessTree } from './ProcessTree';
 import { hotelWithMapsDocument } from './maps.fixture';
+import { MODELOS_ILEGIBLES } from './modelosIlegibles.fixture';
 import { hotelRepository } from './RaciView.fixture';
 import { en as T } from './strings.en';
 import { es as ES } from './strings.es';
@@ -298,5 +299,70 @@ describe('«On maps» under «Used in» (#796, RM-02 § 6)', () => {
     await montar(hotelRepository());
     await elegir('Billing');
     expect(detalle()).not.toContain(A.enMapas);
+  });
+});
+
+describe('processes that cannot be read (#1050)', () => {
+  /** A model that still declares its id, and that the reader refuses. */
+  const tareaRota = (xml: string): string => xml.replace(/(<(?:bpmn:)?process\b[^>]*>)/, '$1<bpmn:task id="1-x" />');
+  const rotos = (doc: ProjectDocument, ...slugs: string[]): ProjectDocument => slugs.reduce((d, slug) => conXml(d, slug, () => '<nope {'), doc);
+  const motivos = (): string[] => [...document.querySelectorAll('.arbol-ilegible')].map((m) => m.textContent!);
+  const aviso = (): string => dialogo()!.querySelector('p[role="status"]')!.textContent!;
+  /** The models are parsed after the tree is up. */
+  const leidos = (): Promise<void> => act(async () => { await new Promise((listo) => { setTimeout(listo, 300); }); });
+
+  it('the tree names Billing as unreadable, with words only, and says so for a call to it; also with the process id `constructor`', async () => {
+    const doc = hotelRepository();
+    const conId = withProcesses(doc, processesOf(doc).map((p) => (p.slug === 'billing' ? { ...p, model: { ...p.model, id: 'constructor' } } : p)));
+    const llama = conXml(conId, 'check-in', (xml) => xml.replace(/calledElement="[^"]*"/, 'calledElement="constructor"'));
+    await montar(rotos(llama, 'billing'));
+    await leidos();
+    expect(motivos()).toEqual([A.ilegible(T.catalogo.xmlRoto)]);
+    expect(nodos('Billing')[0]!.textContent).toContain('Lila cannot read or rewrite it: its BPMN is not valid XML');
+    expect(aviso()).toBe(A.ilegibles(1));
+    expect(document.querySelector('.arbol-sin-resolver')!.textContent).toContain(A.llamadaIlegible('Billing', T.catalogo.xmlRoto));
+    expect(dialogo()!.textContent).not.toContain('{');
+    await act(async () => { setLocale('es'); });
+    expect(aviso()).toBe(ES.arbolProcesos.ilegibles(1));
+  });
+
+  it.each(MODELOS_ILEGIBLES)('%s: a reason in words, in EN and ES', async (_nombre, romper, razon) => {
+    await montar(conXml(hotelRepository(), 'archive', romper));
+    await leidos();
+    expect(new Set(motivos())).toEqual(new Set([A.ilegible(T.catalogo[razon])]));
+    await act(async () => { setLocale('es'); });
+    // Read when the tree opened: the sentence changes with the language, the reason on the next opening.
+    for (const d of desmontar.splice(0)) d();
+    document.body.replaceChildren();
+    await montar(conXml(hotelRepository(), 'archive', romper));
+    await leidos();
+    expect(new Set(motivos())).toEqual(new Set([ES.arbolProcesos.ilegible(ES.catalogo[razon])]));
+  });
+
+  it('a model that declares another id is not the one a call to its held id means', async () => {
+    const doc = hotelRepository();
+    const caduco = withProcesses(doc, processesOf(doc).map((p) => (p.slug === 'billing'
+      ? { ...p, model: { ...p.model, id: 'Process_Gone', xml: tareaRota(p.model.xml) } } : p)));
+    await montar(conXml(caduco, 'check-in', (xml) => xml.replace(/calledElement="[^"]*"/, 'calledElement="Process_Gone"')));
+    await leidos();
+    expect(motivos()).toHaveLength(1);
+    expect(document.querySelector('.arbol-sin-resolver')!.textContent).toContain(A.noExiste('Process_Gone'));
+  });
+
+  it('every process unreadable: each is listed with why', async () => {
+    const doc = hotelRepository();
+    const slugs = processesOf(doc).map((p) => p.slug);
+    await montar(rotos(doc, ...slugs));
+    await leidos();
+    expect(motivos()).toHaveLength(slugs.length);
+    expect(dibujado().map((n) => n.nombre)).toEqual(processesOf(doc).map((p) => p.name));
+    expect(aviso()).toBe(A.ilegibles(slugs.length));
+  });
+
+  it('a repository that reads whole says nothing', async () => {
+    await montar(hotelRepository());
+    await leidos();
+    expect(motivos()).toEqual([]);
+    expect(aviso()).toBe('');
   });
 });

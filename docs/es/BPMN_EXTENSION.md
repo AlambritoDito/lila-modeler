@@ -32,8 +32,8 @@ bpmn-moddle descarta un elemento cuyo namespace conoce y cuyo tipo no. El crecim
 arriba terminó por eso con 1.0.0 (ADR-039). Los tipos de elemento nuevos van en un **namespace
 hermano** con su propio descriptor y un prefijo que empieza por `lila`; todas las apps anteriores
 conservan sus elementos al abrir, editar y guardar, salvo en un elemento que allí se copia, se corta y se pega o
-cambia de tipo ([RM-08](PRODUCTS_AND_DATA.md) § 5.2). El primero está hecho (#1003, sección 2); del
-segundo, solo el descriptor (#1243):
+cambia de tipo ([RM-08](PRODUCTS_AND_DATA.md) § 5.2). Los dos están hechos
+(#1003 y #1247, sección 2):
 
 | Namespace | Prefijo | Elementos | Contrato |
 |---|---|---|---|
@@ -226,17 +226,43 @@ ligar ese otro prefijo, más adentro, a un segundo namespace, y un elemento de L
 cambiaría de namespace al escribir, la escritura también se rechaza, como contenido que no se puede escribir de
 vuelta.
 
-### Lo que una tarea hace y usa: el descriptor (#1243)
+### Lo que una tarea produce y usa (#1243, #1247)
 
-`lilaobjects:uses` y `lilaobjects:makes`, con los atributos `type` y `ref`, nombran los productos y las
-entidades de datos que un elemento usa y hace ([RM-08](PRODUCTS_AND_DATA.md) § 5). Hoy solo tienen su
-descriptor, `packages/engine/src/bpmn/lilaobjects.moddle.json`, exportado como
-`@lila-modeler/engine/bpmn/lilaobjects.moddle.json`: todavía nada los lee, escribe ni muestra.
+`lilaobjects:uses` y `lilaobjects:makes` nombran los productos y las entidades de datos que un elemento
+usa y produce ([RM-08](PRODUCTS_AND_DATA.md) § 5), en el namespace
+`https://lila-modeler.org/schema/bpmn/objects/1`:
 
-- Con él, el lienzo conserva los elementos de un archivo en una tarea que se copia, se corta y se pega
-  o cambia de tipo, y en un pool que se corta y se pega. Una app sin el descriptor los pierde ahí.
-- Una escritura de cualquier otra cosa los conserva. Uno escrito a mano con los atributos en otro orden
-  vuelve con `type` y `ref` primero.
+```xml
+<bpmn:task id="Task_Verify" name="Verify booking">
+  <bpmn:extensionElements>
+    <lilaobjects:uses type="data-entity" ref="data-entity-h0b00k1ng0a1" />
+    <lilaobjects:makes type="data-entity" ref="data-entity-h0b00k1ng0a1" />
+  </bpmn:extensionElements>
+</bpmn:task>
+```
+
+| Elemento | Atributos | Qué documenta | Apunta a |
+|---|---|---|---|
+| `lilaobjects:uses` | `type` (`product`\|`data-entity`), `ref` | Lo que el elemento necesita, trabaja o lee. | id del objeto `product` o `data-entity`. |
+| `lilaobjects:makes` | `type` (`product`\|`data-entity`), `ref` | Lo que produce, entrega, crea, cambia o borra. | id del objeto `product` o `data-entity`. |
+
+El descriptor es `packages/engine/src/bpmn/lilaobjects.moddle.json`, exportado como
+`@lila-modeler/engine/bpmn/lilaobjects.moddle.json`.
+
+- Son referencias al catálogo: «dónde se usa», el aviso de referencia sin resolver y el borrado seguro
+  las ven. El documento del proceso, el manual del repositorio y el informe de riesgos no las listan, y
+  una simulación nunca las lee.
+- Van donde pueda ir `lila:input`, incluidos un proceso y un pool. La lista es del elemento que la tiene:
+  a diferencia de la de proveedores, la de un pool se queda en el pool.
+- Una escritura reemplaza una lista de un elemento, `uses` o `makes`, y deja la otra como estaba. Los
+  elementos nuevos van después de `lilasipoc:customer` y antes de `lila:versionTag`, primero `uses`. Cada
+  `type` y `ref` se escribe una vez, y una entrada que ya estaba se escribe como estaba, con los
+  atributos que tenga.
+- Una escritura acepta solo los tipos `product` y `data-entity`, salvo que el elemento ya tenga esa
+  entrada. Un lector entrega un tipo desconocido tal como está, y no coincide con ningún objeto. Un `ref`
+  vacío se rechaza.
+- El lienzo los conserva en una tarea que se copia, se corta y se pega o cambia de tipo, y en un pool que
+  se corta y se pega. Una app sin el descriptor los pierde ahí; en todo lo demás los conserva.
 - Sin estos elementos, un archivo no declara el namespace y sus bytes son los de antes.
 
 ### Qué NO es v1

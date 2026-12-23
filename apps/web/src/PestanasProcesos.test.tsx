@@ -146,3 +146,112 @@ describe('PestanasProcesos: the roles in the delete confirmation (#803)', () => 
     expect(parrafos()).toEqual([T.procesos.confirmarBorrar('Check-in'), T.procesos.confirmarBorrarEnRoles(2, 'Cashier, Receptionist')]);
   });
 });
+
+describe('PestanasProcesos: a dialog does what it showed, or asks again (#1045)', () => {
+  const ALFA = { slug: 'alpha', name: 'Alpha', id: 'process-aaaaaaaaaaaa' };
+  const BETA = { slug: 'beta', name: 'Beta', id: 'process-bbbbbbbbbbbb' };
+  const GAMMA = { slug: 'gamma', name: 'Gamma', id: 'process-cccccccccccc' };
+  const onBorrar = vi.fn();
+  const onRenombrar = vi.fn();
+  /** What the project holds: name → what the delete lists. */
+  const ver = (procesos: Props['procesos'], extra: Partial<Props> & { usos?: readonly string[]; roles?: readonly string[] } = {}): Promise<void> => {
+    const { usos = [], roles = [], ...resto } = extra;
+    const deBeta = <L,>(lista: L[] | readonly L[]) => (i: number): readonly L[] => (procesos[i]?.name.startsWith('Beta') ? lista : []);
+    return pintar({ proyecto: 'p1', procesos, activo: procesos.findIndex((p) => p.name === 'Beta'), usosDeProceso: deBeta(usos), rolesDeProceso: deBeta(roles), onBorrar, onRenombrar, ...resto });
+  };
+  const dialogo = () => container.querySelector<HTMLDialogElement>('dialog.dialogo-proceso');
+  const boton = (texto: string) => [...dialogo()!.querySelectorAll('button')].find((b) => b.textContent === texto)!;
+  const pulsar = async (texto: string, detail = 1): Promise<void> => {
+    await act(async () => { boton(texto).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail })); });
+  };
+  const alerta = () => dialogo()!.querySelector<HTMLElement>('[role="alert"]');
+  const abrir = async (etiqueta: string): Promise<void> => { await act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="${etiqueta}"]`)!.click()); };
+  beforeEach(() => {
+    onBorrar.mockReset(); onRenombrar.mockReset();
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+  });
+
+  it('a list that changed is shown, focused off the button, and goes on the next confirm; the second click of a double click does not count', async () => {
+    await ver([ALFA, BETA], { roles: ['Cashier'] });
+    await abrir(T.procesos.borrarProceso('Beta'));
+    expect(alerta()).toBeNull();
+    // As many roles as before, but another one: compared by content, not by number.
+    await ver([ALFA, BETA], { roles: ['Receptionist'] });
+    await pulsar(T.procesos.borrar);
+    expect(onBorrar).not.toHaveBeenCalled();
+    expect(alerta()!.textContent).toBe(T.app.confirmarCambio);
+    expect(document.activeElement).toBe(alerta());
+    expect(document.getElementById(alerta()!.getAttribute('aria-describedby')!)!.textContent).toContain(T.procesos.confirmarBorrarEnRoles(1, 'Receptionist'));
+    expect(dialogo()!.textContent).not.toContain('Cashier');
+    await pulsar(T.procesos.borrar, 2);
+    expect(onBorrar).not.toHaveBeenCalled();
+    await pulsar(T.procesos.borrar);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1);
+    expect(dialogo()).toBeNull();
+  });
+
+  it('new arrays with the same content, in another order, and other processes moving do not ask twice; Beta goes from where it is now', async () => {
+    await ver([ALFA, BETA], { roles: ['A', 'B'], usos: ['M › x', 'N › y'] });
+    await abrir(T.procesos.borrarProceso('Beta'));
+    await ver([BETA, GAMMA, ALFA], { roles: ['B', 'A'], usos: ['N › y', 'M › x'], activo: 2 });
+    await pulsar(T.procesos.borrar);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0);
+    expect(dialogo()).toBeNull();
+  });
+
+  it('renamed behind the dialog: it asks again with the new name', async () => {
+    await ver([ALFA, BETA]);
+    await abrir(T.procesos.borrarProceso('Beta'));
+    await ver([ALFA, { ...BETA, name: 'Beta 2' }], { activo: 0 });
+    expect(dialogo()!.textContent).toContain(T.procesos.confirmarBorrar('Beta'));
+    await pulsar(T.procesos.borrar);
+    expect(onBorrar).not.toHaveBeenCalled();
+    expect(dialogo()!.textContent).toContain(T.procesos.confirmarBorrar('Beta 2'));
+    await pulsar(T.procesos.borrar);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it.each([
+    ['gone', [ALFA, GAMMA], {}, T.app.confirmarPerdido('Beta')],
+    ['another process with its slug and name', [ALFA, { ...BETA, id: 'process-dddddddddddd' }], {}, T.app.confirmarPerdido('Beta')],
+    ['the same process in another project', [ALFA, BETA], { proyecto: 'p2' }, T.app.confirmarPerdido('Beta')],
+    ['the only process left', [{ slug: 'beta', name: 'Beta' }], {}, T.procesos.soloUno],
+  ])('%s: says it and does nothing, on Delete and on Rename', async (_, procesos, extra, texto) => {
+    for (const [etiqueta, accion] of [[T.procesos.borrarProceso('Beta'), T.procesos.borrar], [T.procesos.renombrarProceso('Beta'), T.procesos.renombrar]] as const) {
+      await ver([ALFA, BETA]);
+      await abrir(etiqueta);
+      await ver(procesos, extra);
+      await pulsar(accion);
+      expect(alerta()!.textContent).toBe(texto);
+      expect(document.activeElement).toBe(alerta());
+      expect([...dialogo()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual([T.app.cerrar]);
+      await pulsar(T.app.cerrar);
+      expect(dialogo()).toBeNull();
+    }
+    expect(onBorrar).not.toHaveBeenCalled();
+    expect(onRenombrar).not.toHaveBeenCalled();
+  });
+
+  it('without ids (version 1 and 2) the slug tells the process, also once it is given an id; Rename follows it', async () => {
+    const [a, b] = [{ slug: 'constructor', name: 'Alpha' }, { slug: 'beta', name: 'Beta' }];
+    await ver([a, b]);
+    await abrir(T.procesos.renombrarProceso('Beta'));
+    await ver([BETA, { ...a, id: ALFA.id }]);
+    await pulsar(T.procesos.renombrar);
+    expect(onRenombrar).toHaveBeenCalledExactlyOnceWith(0, 'Beta');
+  });
+
+  it('while a file operation holds the app a confirm neither closes the dialog nor deletes', async () => {
+    await ver([ALFA, BETA]);
+    await abrir(T.procesos.borrarProceso('Beta'));
+    await ver([ALFA, BETA], { deshabilitado: true });
+    expect(boton(T.procesos.borrar).getAttribute('aria-disabled')).toBe('true');
+    await pulsar(T.procesos.borrar);
+    expect(onBorrar).not.toHaveBeenCalled();
+    expect(dialogo()!.open).toBe(true);
+    await ver([ALFA, BETA]);
+    await pulsar(T.procesos.borrar);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1);
+  });
+});

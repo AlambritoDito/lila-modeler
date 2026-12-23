@@ -14,7 +14,7 @@
  *   listed in a `DataTable`, which draws only those in view.
  */
 import {
-  CATALOG_TABLE_TYPES, isKnownCatalogType, planCatalogImport, processesOf, readCatalogSheets, REFERENCE_FIELDS,
+  CATALOG_TABLE_TYPES, isKnownCatalogType, parseEntryLines, planCatalogImport, processesOf, readCatalogSheets, REFERENCE_FIELDS, refOfEntry,
   type CatalogBatchResult, type CatalogImportPlan, type PlannedRow, type ProjectDocument, type RefusedRow,
 } from '@lila-modeler/engine/project';
 import { parseIdListCell } from '@lila-modeler/engine/bpmn';
@@ -24,6 +24,7 @@ import { DataTable, type DataColumn } from './DataTable';
 import { useStrings } from './i18n';
 import { leerArchivo } from './ImportarExcel';
 import { recortar } from './TablesView';
+import { nameTaken } from './catalogo';
 
 /** The reader's limit (`MAX_UNCOMPRESSED` of the engine's XLSX reader): a CSV has no other, so a larger file is refused before it is read. */
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -222,6 +223,14 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
       const destinos = Object.hasOwn(REFERENCE_FIELDS, type) ? REFERENCE_FIELDS[type]! : {};
       const destino = Object.hasOwn(destinos, campo) ? destinos[campo]!.type : undefined;
       if (destino !== undefined && typeof v === 'string') return nombreDe(destino, v);
+      // An entry of `relatesTo`: the entity and its words; one that holds anything else, as it is.
+      if (destino !== undefined && destinos[campo]!.many === 'entries' && Array.isArray(v)) {
+        return v.map((e: unknown) => {
+          const { ref, label, ...mas } = (e ?? {}) as { ref?: unknown; label?: unknown };
+          if (typeof ref !== 'string' || (label !== undefined && typeof label !== 'string') || Object.keys(mas).length > 0) return JSON.stringify(e);
+          return label === undefined ? nombreDe(destino, ref) : `${nombreDe(destino, ref)}: ${label}`;
+        }).join('; ');
+      }
       if (destino !== undefined && Array.isArray(v)) return v.map((id) => (typeof id === 'string' ? nombreDe(destino, id) : JSON.stringify(id))).join('; ');
       if (typeof v === 'boolean') return v ? P.si : P.no;
       const opciones = P.opciones as Record<string, Record<string, string>>;
@@ -254,6 +263,10 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
           }
           // #881: of a list, only the ids that name nothing, here or among the rows the plan creates.
           const destinos = Object.hasOwn(REFERENCE_FIELDS, type) ? REFERENCE_FIELDS[type]! : {};
+          if (Object.hasOwn(destinos, campo) && destinos[campo]!.many === 'entries') {
+            const refs = new Set((parseEntryLines(escrito, 'ref', 'label') as unknown[]).map(refOfEntry));
+            return M.sinReferencia(etiquetaCampo(campo), [...refs].filter((id) => typeof id === 'string' && !nombres.has(`${destinos[campo]!.type}/${id}`)).join(', '));
+          }
           const leida = Object.hasOwn(destinos, campo) && destinos[campo]!.many === true ? parseIdListCell(escrito) : null;
           const faltan = leida !== null && 'ids' in leida ? leida.ids.filter((id) => !nombres.has(`${destinos[campo]!.type}/${id}`)) : [];
           return M.sinReferencia(etiquetaCampo(campo), faltan.length > 0 ? faltan.join(', ') : escrito);
@@ -296,6 +309,23 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
   const columnas = useMemo((): DataColumn[] => (['donde', 'accion', 'objeto', 'detalle'] as const)
     .map((key) => ({ key, label: T.columnas[key], kind: 'text', defaultVisible: true })), [T]);
 
+  // #1050: a sheet without ids imported again would create every object a second time: said, not refused.
+  const repetidos = useMemo(() => {
+    /** How many rows, and each name once, as its first row writes it. */
+    const nombres = new Map<string, string>();
+    let filas = 0;
+    if (informe !== null) {
+      const existe = nameTaken(informe.planeado.catalog ?? []);
+      for (const r of informe.plan.rows) {
+        if (r.action !== 'create' || r.id !== undefined || typeof r.changes.name !== 'string') continue;
+        const clave = existe(r.type, r.changes.name);
+        if (clave === undefined) continue;
+        filas += 1;
+        if (!nombres.has(clave)) nombres.set(clave, r.changes.name.trim());
+      }
+    }
+    return { filas, nombres: [...nombres.values()] };
+  }, [informe]);
   const crear = plan?.rows.filter((r) => r.action === 'create').length ?? 0;
   const actualizar = plan?.rows.filter((r) => r.action === 'update').length ?? 0;
   const igual = plan?.rows.filter((r) => r.action === 'nothing').length ?? 0;
@@ -350,6 +380,10 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
           {plan.rows.some((r) => r.type === 'kpi' && r.action === 'create') && <p className="catalogo-aviso">{S.kpi.sinMediciones}</p>}
           {plan.wouldUpgrade && !nada && hecho === null && <p className="catalogo-aviso">{S.catalogo.mejoraTexto(__LILA_VERSION__)}</p>}
           {!nada && rechazadas > 0 && hecho === null && <p className="catalogo-aviso">{T.parcial}</p>}
+          {repetidos.filas > 0 && hecho === null && <p id={`${base}-repetidos`} className="catalogo-aviso importar-repetidos" role="status">
+            {T.repetidos(repetidos.filas, repetidos.nombres.slice(0, 20).map((n) => recortar(n)).join(', ')
+              + (repetidos.nombres.length > 20 ? `; ${S.tablas.yMas(repetidos.nombres.length - 20)}` : ''))}
+          </p>}
           {verCrearConIds && (
             <label>
               <input type="checkbox" checked={informe.crearConIds} disabled={hecho !== null} onChange={(e) => replanear({ crearConIds: e.target.checked })} />
@@ -378,7 +412,7 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
         </>}
         <div className="acciones">
           {informe !== null && hecho === null && (
-            <button type="button" className="boton primario" disabled={nada || aplicando} onClick={() => void alAplicar()}>
+            <button type="button" className="boton primario" disabled={nada || aplicando} aria-describedby={repetidos.filas > 0 ? `${base}-repetidos` : undefined} onClick={() => void alAplicar()}>
               {nada ? T.nadaQueCambiar : T.aplicar}
             </button>
           )}

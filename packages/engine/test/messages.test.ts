@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 import { INTERNAL_CODES, agentToolMessages, en, es, messages, type Catalog, type ProblemCode } from '../src/messages/index.js';
-import { recordProblemText, type RecordProblem } from '../src/project/index.js';
+import { recordProblemText, VersionError, type RecordProblem } from '../src/project/index.js';
 
 const REPOSITORY_ROOT = new URL('../../../', import.meta.url);
 const ENGINE_SRC = fileURLToPath(new URL('packages/engine/src', REPOSITORY_ROOT));
@@ -116,6 +116,9 @@ const COVERAGE: Record<ProblemCode, true> = {
   'W-MEDICION-DUPLICADA': true,
   'W-MEDICION-CONFLICTO': true,
   'W-MEDICION-AMBITO': true,
+  'W-VERSION-CAMBIADA': true,
+  'W-VERSION-INCOMPLETA': true,
+  'W-VERSION-LIBERADAS': true,
   // RM-03 § 8.2 (#96).
   'W-ENLACE-POOL': true,
   'W-REF-SIN-CATALOGO': true,
@@ -161,13 +164,13 @@ function callWithDummies(fn: (...args: unknown[]) => string): string {
 }
 
 describe('catálogo de mensajes (LILA-211)', () => {
-  test('el catálogo cubre exactamente los 91 códigos del motor', () => {
-    expect(CODES).toHaveLength(91);
+  test('el catálogo cubre exactamente los 94 códigos del motor', () => {
+    expect(CODES).toHaveLength(94);
     const fromCatalog = new Set(Object.keys(en.codes).map(codeOf));
     expect([...fromCatalog].sort()).toEqual(CODES);
   });
 
-  test('los 91 códigos son los que aparecen en `packages/engine/src`', () => {
+  test('los 94 códigos son los que aparecen en `packages/engine/src`', () => {
     const found = new Set<string>();
     // `src/project-fs/` is the project disk IO that moved from the desktop (#466): its `E-*` codes
     // (`E-CAMBIO-EXTERNO`, `E-CARPETA-OCUPADA`, …) are the desktop bridge's own vocabulary
@@ -185,6 +188,8 @@ describe('catálogo de mensajes (LILA-211)', () => {
     found.delete('E-MEDICION');
     // And `E-REGISTRO` (RM-10 § 9.2) a refused write of a quality record (`LILA-RECORD`).
     found.delete('E-REGISTRO');
+    // `E-VERSION` (RM-09 § 9) is the same for a refused operation on a version (`LILA-VERSION`).
+    found.delete('E-VERSION');
     expect([...found].sort()).toEqual(CODES);
   });
 
@@ -237,7 +242,7 @@ describe('catálogo de mensajes (LILA-211)', () => {
     );
     const público = CODES.filter((code) => !INTERNAL_CODES.has(code));
 
-    expect(público).toHaveLength(80);
+    expect(público).toHaveLength(83);
     expect(INTERNAL_CODES.size).toBe(11);
     expect(público.filter((code) => !documented.has(code))).toEqual([]);
     expect([...documented].filter((code) => !CODES.includes(code as ProblemCode))).toEqual([]);
@@ -416,5 +421,78 @@ describe('quality records (RM-10 §§ 3.3, 4.1, 9.2)', () => {
         expect(contract[0]).toContain(`| \`${state}\` | ${label} | ${translated} |`);
       }
     }
+  });
+});
+
+/** #1224: the texts of `docs/VERSIONS.md` (§§ 2.4, 4.1, 4.4, 9), compared with the contract as it prints them. */
+describe('the texts of versions are those of the contract', () => {
+  const contract = readFileSync(fileURLToPath(new URL('docs/VERSIONS.md', REPOSITORY_ROOT)), 'utf8');
+  /** The rows of the table of the section `heading` that starts with `| <first> |`: cells without their backticks. */
+  function table(heading: string, first: string): string[][] {
+    const section = contract.slice(contract.search(new RegExp(`\n##+ ${heading.replace('.', '\\.')}[ .]`)));
+    const lines = section.slice(section.indexOf(`\n| ${first} |`) + 1).split('\n');
+    return lines
+      .slice(2, lines.findIndex((line) => !line.startsWith('|')))
+      .map((line) => line.slice(2, -2).split(' | ').map((cell) => cell.replace(/^`(.*)`$/, '$1')));
+  }
+
+  test.each([['en', 1], ['es', 2]] as const)('%s', (locale, column) => {
+    const M = messages(locale);
+    const V = M.versions;
+    const E = V.errors;
+
+    expect(table('4.1', 'Token').map((row) => [row[0], row[column]])).toEqual(Object.entries(V.states));
+
+    const join = (...parts: string[]) => parts.join(' ');
+    expect(table('4.4', 'Where').map((row) => row[column])).toEqual([
+      V.stateNote(), V.textNote(), V.listNote(),
+      V.beforeCreate('<bytes>', '<packed>'),
+      join(V.created('<name>', '<bytes>', '<packed>'), V.createdSave()),
+      V.expired('<date>'), V.changed(), V.missing(),
+      join(V.deleteConfirm(), V.deleteSave()),
+      V.namesToday(),
+    ]);
+
+    const W = M.codes;
+    expect(table('2.4', 'Code').map((row) => [row[0], row[column]])).toEqual([
+      ['W-VERSION-CAMBIADA', W['W-VERSION-CAMBIADA']('<file>', '<name>')],
+      ['W-VERSION-INCOMPLETA', W['W-VERSION-INCOMPLETA']('<file>', '<name>')],
+      ['W-VERSION-LIBERADAS', W['W-VERSION-LIBERADAS']('<n>' as unknown as number, '<process>', '<ids>')],
+    ]);
+
+    // A cell with `<a/b>` is one of two texts.
+    const either = (text: string, which: 0 | 1): string => text.replace(/<([^<>]*(?:<other>[^<>]*)?)\/([^<>]*(?:<other>[^<>]*)?)>/, (_all, a: string, b: string) => [a, b][which]!);
+    const states = ['draft', 'archived'] as const;
+    const expected = table('9', 'Reason').flatMap((row) => {
+      const [reason, text] = [row[0]!, row[column]!];
+      if (reason === 'scenario-name' || reason === 'limit') return [[reason, either(text, 0)], [reason, either(text, 1)]];
+      return [[reason, reason === 'transition' ? states.reduce((out, state) => out.replace('<state>', V.states[state]), text) : text]];
+    });
+    expect(table('9', 'Reason')).toHaveLength(16);
+    expect(Object.keys(E)).toEqual(table('9', 'Reason').map((row) => row[0]));
+    expect([
+      ['no-version', E['no-version']('<id>')],
+      ['unreadable-card', E['unreadable-card']('<file>')],
+      ['no-process', E['no-process']('<id>')],
+      ['invalid', E.invalid('<field>')],
+      ['scenario-name', E['scenario-name']('<name>')],
+      ['scenario-name', E['scenario-name']('<name>', '<other>')],
+      ['no-changes', E['no-changes']('<name>', '<id>')],
+      ['transition', E.transition(...states)],
+      ['content-changed', E['content-changed']()],
+      ['content-missing', E['content-missing']()],
+      ['released-exists', E['released-exists']('<name>', '<id>')],
+      ['released', E.released()],
+      ['draft-not-saved', E['draft-not-saved']()],
+      ['unreadable-scenario', E['unreadable-scenario']('<file>')],
+      ['other-process', E['other-process']()],
+      ['limit', E.limit('<n>' as unknown as number, 'process')],
+      ['limit', E.limit('<n>' as unknown as number, 'repository')],
+      ['frozen', E.frozen('<repository>')],
+    ]).toEqual(expected);
+    expect(M.cli.unreadableContentMissing()).toBe(E['content-missing']());
+
+    const error = new VersionError('transition', 'draft', 'archived');
+    expect([error.code, error.reason, error.textIn(locale)]).toEqual(['LILA-VERSION', 'transition', `E-VERSION: ${E.transition(...states)}`]);
   });
 });

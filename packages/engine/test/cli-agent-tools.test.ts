@@ -12,10 +12,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
-import { decodeLila, processesOf, elementTableCsv, elementTableWorkbook, encodeLila, raciView, repositoryElementTable, withProcesses, type ProjectDocument } from '../src/project/index.js';
+import { decodeLila, processesOf, elementTableCsv, elementTableWorkbook, encodeLila, raciView, repositoryElementTable, lintCatalog, withProcesses, type ProjectDocument } from '../src/project/index.js';
 import { readCsv } from '../src/scenario-sheets.js';
 import { insightsHotelLila } from './project/fixtures/insights-hotel.js';
 import { GUEST, NIGHT_CLEANING, PERSON_SUPPLIER, sipocHotelLila } from './project/fixtures/sipoc-hotel.js';
+import { BOOKING, productsHotelLila } from './project/fixtures/products-hotel.js';
 import { hotelTables, hotelTablesIds } from './project/fixtures/hotel-tables.js';
 
 const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
@@ -191,4 +192,54 @@ test('entries written by hand on the pool are removed by a write of the process,
   expect(done.out).toContain(`Suppliers: unit=${FINANCE_UNIT}, role=role-hand`);
   const again = JSON.parse((await annotate(file, 'Pool', 'billing', ...argv, '--json')).out) as { changed: boolean; removedFromPools: number };
   expect(again).toMatchObject({ changed: false, removedFromPools: 0 });
+});
+
+/* process annotate --uses/--makes (#1248) */
+
+test('--uses and --makes write the XML of RM-08 § 5.1; a dry run writes nothing; each clear has its line', async () => {
+  const file = writeBytes('products.lila', productsHotelLila());
+  const [before, original] = [hash(file), modelOf(file, 'check-in')];
+  const booking = `data-entity=${BOOKING}`;
+  const argv = ['--uses', booking, '--makes', booking];
+  const dry = await annotate(file, 'Task_Verify', 'check-in', ...argv, '--dry-run');
+  expect(dry.code, dry.err).toBe(0);
+  expect(dry.out).toContain(`Uses: ${booking}\n  Makes: ${booking}`);
+  expect(hash(file)).toBe(before);
+
+  const done = await annotate(file, 'Task_Verify', 'check-in', ...argv, '--lang', 'es');
+  expect(done.out).toContain(`Usa: ${booking}\n  Produce: ${booking}`);
+  expect(modelOf(file, 'check-in')).toMatch(new RegExp(`<lilaobjects:uses type="data-entity" ref="${BOOKING}" />\\s*<lilaobjects:makes type="data-entity" ref="${BOOKING}" />`));
+
+  // Only the list written has its line; `--clear-makes` removes only `makes`.
+  const cleared = await annotate(file, 'Task_Verify', 'check-in', '--clear-makes');
+  expect(cleared.out).toContain('Makes: ·');
+  expect(cleared.out).not.toContain('Uses');
+  expect(modelOf(file, 'check-in')).toContain('<lilaobjects:uses ');
+  expect(modelOf(file, 'check-in')).not.toContain('<lilaobjects:makes ');
+  const last = JSON.parse((await annotate(file, 'Task_Verify', 'check-in', '--clear-uses', '--json')).out) as { before: object; after: object };
+  expect(last.before).toMatchObject({ uses: [{ type: 'data-entity', ref: BOOKING }] });
+  expect(last.after).not.toHaveProperty('uses');
+  expect(modelOf(file, 'check-in')).not.toContain('<lilaobjects:');
+  expect(original).not.toContain('<lilaobjects:');
+
+  const written = hash(file);
+  const refusals: [string[], RegExp][] = [
+    [['--uses', 'document=x'], /an element makes or uses a product or a data-entity, not "document"\./],
+    [['--uses', 'document=x', '--lang', 'es'], /un elemento produce o usa un product o una data-entity, no "document"\./],
+    [['--uses', 'product='], /a uses reference cannot be empty\./],
+    [['--makes', 'product'], /--makes/],
+    [['--uses', booking, '--clear-uses'], /--uses and --clear-uses cannot be used together\./],
+    [['--makes', booking, '--clear-makes'], /--makes and --clear-makes cannot be used together\./],
+  ];
+  for (const [bad, message] of refusals) {
+    const result = await annotate(file, 'Task_Verify', 'check-in', ...bad);
+    expect(result.code, bad.join(' ')).toBe(1);
+    expect(result.err).toMatch(message);
+    expect(hash(file)).toBe(written);
+  }
+
+  // An id of no object is written, and lint reports it, as for `--ref`.
+  expect((await annotate(file, 'Task_Verify', 'check-in', '--uses', 'product=nope')).code).toBe(0);
+  const unresolved = await lintCatalog(decodeLila(new Uint8Array(readFileSync(file))));
+  expect(unresolved).toEqual(expect.arrayContaining([expect.objectContaining({ ref: 'nope', relation: 'uses:product' })]));
 });

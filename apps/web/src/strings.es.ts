@@ -242,6 +242,8 @@ export const es: Strings = {
     cambioExterno: 'El archivo cambió fuera de Lila',
     recargarCambioExterno: 'Recargar',
     mantenerMios: 'Conservar los míos',
+    confirmarCambio: 'El proyecto cambió mientras esto estaba abierto. Esto es lo que se borrará o cambiará ahora: revísalo y confirma otra vez.',
+    confirmarPerdido: (nombre: string): string => `«${nombre}» ya no está en el proyecto. No se cambió nada.`,
     datosDelPoolPerdidos: 'Al eliminar el único pool, su proceso perdió sus datos (nombre, documentación, referencias). Si deshaces, los recuperas.',
     cerrarAvisoPool: 'Cerrar',
     diagramaSuelto: 'Diagrama suelto: los escenarios y las corridas no se guardan hasta «Guardar como»',
@@ -1754,6 +1756,7 @@ export const es: Strings = {
     confirmarBorrar: (nombre: string): string =>
       `¿Borrar «${nombre}» con sus escenarios y corridas? Los demás procesos del proyecto se quedan.`,
     confirmarBorrarEnMapas: 'Estos nodos de mapa lo muestran. Se quedan en sus mapas como marcadores, con el nombre que muestran ahora, sin apuntar a nada:',
+    soloUno: 'El proyecto ahora tiene un solo proceso, que aquí no se puede renombrar ni borrar. No se cambió nada.',
     confirmarBorrarEnRoles: (n: number, roles: string): string =>
       `${n === 1 ? '1 rol pierde su vínculo' : `${n} roles pierden su vínculo`} con los pools de recursos de este proceso: ${roles}`,
     /** Miga de pan de vuelta desde un proceso llamado (#461). */
@@ -2029,6 +2032,9 @@ export const es: Strings = {
       opciones: (nombre: string): string => `La lista ${nombre} necesita al menos una opción.`,
       porDefecto: (nombre: string): string => `El valor por defecto de ${nombre} no encaja con su tipo.`,
     },
+    /** #1045: the diagram changed, or went, behind the dialog. */
+    cambioLista: 'El proyecto cambió mientras esto estaba abierto. Esta es la lista de ahora, con tus cambios: revísala y guarda otra vez.',
+    cerradoSolo: '«Definir atributos extendidos» se cerró porque el proyecto cambió por detrás. No se cambió nada.',
     confirmarTitulo: 'Valores existentes',
     confirmarTexto: 'Estos cambios afectan a atributos que ya tienen valores en algunos elementos. Elige qué hacer con ellos.',
     renombrado: (antes: string, ahora: string): string => `${antes} pasa a llamarse ${ahora}.`,
@@ -2253,7 +2259,7 @@ export const es: Strings = {
     avisoOk: 'Entendido',
   },
   catalogo: {
-    pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala', kpi: 'Elige un KPI', product: 'Elige un producto' },
+    pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala', kpi: 'Elige un KPI', product: 'Elige un producto', 'data-entity': 'Elige una entidad de datos' },
     noEnCatalogo: (id: string): string => `${id} — no está en el catálogo`,
     opciones: (campo: string): string => `${campo}: catálogo`,
     sinResultados: 'Sin coincidencias',
@@ -2278,6 +2284,11 @@ export const es: Strings = {
     error: (detalle: string): string => `El catálogo no cambió: ${detalle}`,
     deshacerEditado: (procesos: string): string =>
       `${procesos} se editó después de ese cambio del catálogo. Ábrelo y deshaz desde ahí, para conservar esa edición.`,
+    /** #1050: a change refused by one process, and why its model cannot be read or written back. */
+    procesoRechazado: (proceso: string, motivo: string): string => `No se puede reescribir ${proceso}: ${motivo}`,
+    xmlRoto: 'su BPMN no es XML válido',
+    noEsBpmn: 'es XML, pero no es un modelo BPMN',
+    noSeLee: 'su BPMN tiene contenido que Lila no entiende',
     panel: {
       abrir: 'Catálogo…',
       datosPersonales: 'Lo que escribas sobre una persona (nombre, descripción, atributos) viaja con cada copia de este archivo.',
@@ -2286,8 +2297,8 @@ export const es: Strings = {
       buscar: 'Buscar en el catálogo',
       pistaBuscar: 'Busca por nombre o id',
       objetos: 'Objetos del catálogo',
-      tipos: { role: 'Roles', unit: 'Unidades', system: 'Sistemas', document: 'Documentos', position: 'Puestos', person: 'Personas', control: 'Controles', 'risk-scale': 'Escalas de riesgo', risk: 'Riesgos', kpi: 'KPI', product: 'Productos' },
-      tipo: { role: 'Rol', unit: 'Unidad', system: 'Sistema', document: 'Documento', position: 'Puesto', person: 'Persona', control: 'Control', 'risk-scale': 'Escala de riesgo', risk: 'Riesgo', kpi: 'KPI', product: 'Producto' },
+      tipos: { role: 'Roles', unit: 'Unidades', system: 'Sistemas', document: 'Documentos', position: 'Puestos', person: 'Personas', control: 'Controles', 'risk-scale': 'Escalas de riesgo', risk: 'Riesgos', kpi: 'KPI', product: 'Productos', 'data-entity': 'Entidades de datos' },
+      tipo: { role: 'Rol', unit: 'Unidad', system: 'Sistema', document: 'Documento', position: 'Puesto', person: 'Persona', control: 'Control', 'risk-scale': 'Escala de riesgo', risk: 'Riesgo', kpi: 'KPI', product: 'Producto', 'data-entity': 'Entidad de datos' },
       vacio: 'Ninguno todavía',
       sinResultados: 'Nada del catálogo coincide',
       usos: (n: number): string => (n === 1 ? '1 uso' : `${n} usos`),
@@ -2310,9 +2321,9 @@ export const es: Strings = {
       id: 'Id',
       tipoCampo: 'Tipo',
       descripcion: 'Descripción',
-      sinFormulario: 'Esta versión lista los productos aquí, pero aún no tiene un formulario para ellos. Edítalos en Tablas.',
+      sinFormulario: 'Esta versión lista estos objetos aquí, pero aún no tiene un formulario para ellos. Edítalos en Tablas.',
       soloLectura: (tipo: string): string => `Este objeto es de un tipo (${tipo}) de una versión más nueva de Lila. Se muestra tal cual y aquí no se puede editar.`,
-      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', dependsOnRefs: 'Depende de', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', componentRefs: 'Componentes', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
+      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', dependsOnRefs: 'Depende de', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', componentRefs: 'Componentes', dataFields: 'Campos de datos', relatesTo: 'Relaciones', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
       opciones: {
         kind: { preventive: 'Preventivo', detective: 'Detectivo', corrective: 'Correctivo' },
         method: { manual: 'Manual', 'semi-automated': 'Semiautomático', automated: 'Automático' },
@@ -2444,6 +2455,7 @@ export const es: Strings = {
         'responsibility:R': 'Responsable (R)', 'responsibility:A': 'Aprobador (A)', 'responsibility:C': 'Consultado (C)', 'responsibility:I': 'Informado (I)',
         systemRef: 'Sistema', documentRef: 'Documento', input: 'Entrada', output: 'Salida', riskRef: 'Riesgo', controlRef: 'Control', kpiRef: 'KPI',
         'supplier:role': 'Proveedor', 'supplier:unit': 'Proveedor', 'customer:role': 'Cliente', 'customer:unit': 'Cliente',
+        'uses:product': 'Usa', 'uses:data-entity': 'Usa', 'makes:product': 'Produce', 'makes:data-entity': 'Produce',
       },
       sinResolver: 'Referencias sin resolver',
       sinResolverNinguna: 'Ninguna: todas las referencias apuntan a un objeto del catálogo.',
@@ -2791,6 +2803,9 @@ export const es: Strings = {
     rutasTruncadas: 'Solo se muestran las rutas más cortas: hay más.',
     enMapas: 'En mapas',
     enNingunMapa: 'No está en ningún mapa',
+    ilegible: (motivo: string): string => `Lila no puede leerlo o reescribirlo: ${motivo}`,
+    llamadaIlegible: (proceso: string, motivo: string): string => `Lila no puede leer o reescribir ${proceso}: ${motivo}`,
+    ilegibles: (n: number): string => `Lila no puede leer o reescribir ${n === 1 ? '1 proceso' : `${n} procesos`}; en cada uno se dice por qué.`,
   },
   organigrama: {
     abrir: 'Organigrama…',
@@ -2842,7 +2857,7 @@ export const es: Strings = {
     rehechoLienzo: 'Cambio del diagrama rehecho.',
     nadaQueDeshacerLienzo: 'No hay nada que deshacer en el diagrama.',
     nadaQueRehacerLienzo: 'No hay nada que rehacer en el diagrama.',
-    tipos: { role: 'rol', unit: 'unidad', system: 'sistema', document: 'documento', position: 'puesto', person: 'persona', 'risk-scale': 'escala de riesgo', risk: 'riesgo', control: 'control', kpi: 'KPI', product: 'producto' } as Record<string, string>,
+    tipos: { role: 'rol', unit: 'unidad', system: 'sistema', document: 'documento', position: 'puesto', person: 'persona', 'risk-scale': 'escala de riesgo', risk: 'riesgo', control: 'control', kpi: 'KPI', product: 'producto', 'data-entity': 'entidad de datos' } as Record<string, string>,
     motivo: {
       revision: (nombre: string, esperada: number, actual: number): string =>
         `${nombre} cambió desde que empezaste a editar (revisión ${esperada} → ${actual}). Tu texto se conserva: Enter lo aplica a la versión actual, Esc lo descarta.`,
@@ -2857,6 +2872,7 @@ export const es: Strings = {
       sinReferenciaOtroTipo: (tipo: string, id: string, otro: string): string => `Ningún objeto de tipo ${tipo} tiene el id ${id}: es de un objeto de tipo ${otro}.`,
       repetida: (tipo: string, id: string): string => `${id} aparece dos veces: cada ${tipo} va una sola vez.`,
       listaInvalida: 'No es una lista de ids: sepáralos con «;» o escribe un arreglo JSON de ids.',
+      relacionRepetida: 'La misma relación aparece dos veces: la misma entidad con las mismas palabras.',
       control: (codigo: string): string => `El texto tiene un carácter que un archivo BPMN no admite (${codigo}): quítalo.`,
       sinElemento: 'Este elemento ya no está en el diagrama: no se escribió nada.',
       noEsBooleano: 'Escribe TRUE o FALSE, o déjala vacía.',
@@ -2942,6 +2958,8 @@ export const es: Strings = {
         `Hoja ${hoja}, fila ${fila}${columna === null ? '' : `, columna ${columna}`}: ${texto}`,
       hojasIgnoradas: (hojas: string): string => `Hojas que no se leen: ${hojas}.`,
       columnasIgnoradas: (columnas: string): string => `Columnas ignoradas: ${columnas}.`,
+      repetidos: (n: number, nombres: string): string =>
+        `${n === 1 ? '1 fila sin id crea un objeto con un nombre que ya existe' : `${n} filas sin id crean objetos con nombres que ya existen`}: ${nombres}. Aplicar ${n === 1 ? 'agrega un segundo' : 'los agrega otra vez'}; para actualizar ${n === 1 ? 'el que ya tienes' : 'los que ya tienes'}, llena la columna del id.`,
       companeras: (celdas: string): string => `Los cambios en las columnas de nombre se ignoran; edita la columna del id: ${celdas}.`,
       adjuntos: (celdas: string): string => `Los cambios en las columnas del adjunto se ignoran: una importación nunca cambia un adjunto: ${celdas}.`,
       sinColumnaId: (hojas: readonly string[]): string =>
@@ -2977,12 +2995,13 @@ export const es: Strings = {
       systemRef: 'Sistemas (id)', 'systemRef.name': 'Sistemas', documentRef: 'Documentos (id)', 'documentRef.name': 'Documentos',
       riskRef: 'Riesgos (id)', 'riskRef.name': 'Riesgos', controlRef: 'Controles (id)', 'controlRef.name': 'Controles',
       kpiRef: 'KPI (id)', 'kpiRef.name': 'KPI', input: 'Entradas (id)', 'input.name': 'Entradas', output: 'Salidas (id)', 'output.name': 'Salidas',
+      uses: 'Usa (id)', 'uses.name': 'Usa', makes: 'Produce (id)', 'makes.name': 'Produce',
       calls: 'Llama a', next: 'Siguiente',
       roleRefs: 'Roles que ejerce (id)', 'roleRefs.name': 'Roles que ejerce', head: 'Encabeza su unidad', positionRefs: 'Puestos que ocupa (id)', 'positionRefs.name': 'Puestos que ocupa',
       poolLinks: 'Grupos de recursos', likelihoodLevels: 'Niveles de probabilidad', impactLevels: 'Niveles de impacto', bands: 'Bandas',
       controlRefs: 'Controles (id)', 'controlRefs.name': 'Controles', scaleRef: 'Escala (id)', 'scaleRef.name': 'Escala',
       inherentLikelihood: 'Probabilidad inherente', inherentImpact: 'Impacto inherente', residualLikelihood: 'Probabilidad residual', residualImpact: 'Impacto residual',
-      assessedOn: 'Evaluado el', kind: 'Tipo de control', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia (id)', 'evidenceRefs.name': 'Evidencia', componentRefs: 'Componentes (id)', 'componentRefs.name': 'Componentes',
+      assessedOn: 'Evaluado el', kind: 'Tipo de control', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia (id)', 'evidenceRefs.name': 'Evidencia', componentRefs: 'Componentes (id)', 'componentRefs.name': 'Componentes', dataFields: 'Campos de datos', relatesTo: 'Relaciones', 'relatesTo.name': 'Entidades relacionadas',
       unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario',
     },
   },

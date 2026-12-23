@@ -6,6 +6,7 @@
 import { csvUnprefix } from '../csv.js';
 import type { ReadCell } from '../xlsx-read.js';
 import { CONTROL_TOKENS, isDate, KPI_TOKENS, parseIdListCell } from './catalog-values.js';
+import { parseEntryLines, tooDeep } from './entry-lines.js';
 import type { CatalogAttribute } from './catalog.js';
 
 /**
@@ -24,7 +25,8 @@ type TableColumnKind =
   | 'boolean'
   | 'number'
   | 'date'
-  | 'enum';
+  | 'enum'
+  | 'entries';
 
 /** A cell parsed for its column: the value (`undefined` = absent), or why the cell is refused. */
 export type ParsedCatalogCell =
@@ -39,25 +41,11 @@ export interface ParseCatalogCellOptions {
   readonly key?: string | undefined;
 }
 
-/** The nesting a JSON cell may have: no field of the catalog needs more, and writing recurses over it. */
-const MAX_DEPTH = 64;
-
-/** `true` when `text` opens more than `MAX_DEPTH` arrays or objects inside one another. */
-function tooDeep(text: string): boolean {
-  let depth = 0;
-  let quoted = false;
-  for (let at = 0; at < text.length; at++) {
-    const c = text[at];
-    if (quoted) {
-      if (c === '\\') at++;
-      else if (c === '"') quoted = false;
-    } else if (c === '"') quoted = true;
-    else if (c === '[' || c === '{') {
-      if (++depth > MAX_DEPTH) return true;
-    } else if (c === ']' || c === '}') depth--;
-  }
-  return false;
-}
+/** By column key, the two members of the entries of an `entries` column (RM-08 § 4). */
+export const ENTRY_KEYS: Readonly<Record<string, readonly [string, string]>> = {
+  dataFields: ['name', 'description'],
+  relatesTo: ['ref', 'label'],
+};
 
 /** The tokens of every `enum` column, by its key; a key two types share has the same tokens in both. */
 const ENUM_TOKENS: Readonly<Record<string, readonly string[]>> = { ...CONTROL_TOKENS, ...KPI_TOKENS };
@@ -94,7 +82,8 @@ function attributesOf(value: unknown): readonly CatalogAttribute[] | null {
  * `TRUE`). Companion and attachment cells are read as text, never as a value to write. A CSV cell
  * first loses the `'` its export added (`csvUnprefix`). A boolean is `TRUE`/`true`/`1` or, meaning
  * absent, `FALSE`/`false`/`0`; a date is the text `YYYY-MM-DD`; an enum is its token; a list of ids
- * is `parseIdListCell`; every `json` column holds a list.
+ * is `parseIdListCell`; every `json` column holds a list; an `entries` column is the text of
+ * `parseEntryLines` (RM-08 § 4).
  */
 export function parseCatalogCell(kind: TableColumnKind, cell: ReadCell | undefined, options: ParseCatalogCellOptions): ParsedCatalogCell {
   const key = options.key ?? kind;
@@ -131,6 +120,19 @@ export function parseCatalogCell(kind: TableColumnKind, cell: ReadCell | undefin
         return { reason: 'invalid', message: `"${key}" must be a JSON list.` };
       }
       return { value: Array.isArray(value) && value.length === 0 ? undefined : value };
+    }
+    case 'entries': {
+      if (options.date === true) return dateRefused;
+      if (text === undefined) return { value: undefined };
+      const [head, rest] = ENTRY_KEYS[key]!;
+      try {
+        const value = parseEntryLines(text, head, rest);
+        return { value: Array.isArray(value) && value.length === 0 ? undefined : value };
+      } catch (error) {
+        // The second text is fixed by RM-08 § 7.
+        const why = error instanceof RangeError ? 'is nested too deeply.' : 'starts with "[", so it is read as JSON, and it is not valid JSON: write the list as JSON, or put another entry first.';
+        return { reason: 'invalid', message: `"${key}" ${why}` };
+      }
     }
     case 'revision':
     case 'attachmentSize': {

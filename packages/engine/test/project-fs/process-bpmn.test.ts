@@ -24,6 +24,7 @@ import {
   writeLilaScenario,
 } from '../../src/project-fs/index.js';
 import { CREDIT } from '../fixtures/outlines.js';
+import { RELEASED, ARCHIVED, frozenEntry, versionsHotel, versionsHotelLila } from '../project/fixtures/versions-hotel.js';
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const exampleLila = join(repo, 'examples/pedido.lila');
@@ -311,5 +312,34 @@ describe('lila process export-bpmn and import', () => {
     out = [];
     expect(await main(['process', 'import', '-p', file])).toBe(1);
     expect(out[0]).toBe('lila process import: needs --bpmn <file.bpmn>.');
+  });
+});
+
+describe('lila process export-bpmn --version (#1230)', () => {
+  test('the frozen model byte for byte; a changed one is said, a missing one writes nothing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lila-bpmn-version-'));
+    const lila = join(dir, 'h.lila');
+    const out = join(dir, 'm.bpmn');
+    const m1 = (await versionsHotel()).files[frozenEntry(RELEASED, 'model.bpmn')]!;
+    const err: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation((...args) => void err.push(args.join(' ')));
+    writeFileSync(lila, await versionsHotelLila());
+    expect(await main(['process', 'export-bpmn', '-p', lila, '--version', RELEASED, '--out', out])).toBe(0);
+    expect(readFileSync(out, 'utf8')).toBe(m1);
+    expect(err).toEqual([]);
+    expect(await readLilaProcessBpmn(lila, { version: ARCHIVED })).toMatchObject({ process: 'check-in', version: ARCHIVED });
+
+    writeFileSync(lila, await versionsHotelLila({ [frozenEntry(RELEASED, 'model.bpmn')]: `${m1}\n` }));
+    expect(await main(['process', 'export-bpmn', '-p', lila, '--version', RELEASED, '--out', out, '--force'])).toBe(0);
+    expect(err).toEqual(['The content changed after the version was created.']);
+
+    writeFileSync(lila, await versionsHotelLila({ [frozenEntry(RELEASED, 'model.bpmn')]: null }));
+    rmSync(out);
+    expect(await main(['process', 'export-bpmn', '-p', lila, '--version', RELEASED, '--out', out])).toBe(1);
+    expect(err.at(-1)).toContain('E-VERSION: the content of this version is not in this copy.');
+    expect(() => readFileSync(out)).toThrow();
+    vi.restoreAllMocks();
+    rmSync(dir, { recursive: true, force: true });
   });
 });

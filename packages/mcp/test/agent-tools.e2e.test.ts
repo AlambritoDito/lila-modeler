@@ -25,7 +25,7 @@ import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js'
 import { DATA_LEAK, NO_SHOW, RECONCILIATION, riskHotelLila, SCALE_5X5, TOKENISATION } from '../../engine/test/project/fixtures/risk-hotel.js';
 import { INSIGHTS_CATALOG, insightsHotelLila } from '../../engine/test/project/fixtures/insights-hotel.js';
 import { kpiHotelLila } from '../../engine/test/project/fixtures/kpi-hotel.js';
-import { HOTEL_STAY, productsHotelLila, ROOM_NIGHT } from '../../engine/test/project/fixtures/products-hotel.js';
+import { BOOKING, GUEST, HOTEL_STAY, productsHotelLila, ROOM_NIGHT } from '../../engine/test/project/fixtures/products-hotel.js';
 import { APPLICATIONS_MAP_ID, mapKindsHotel, mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../engine/test/project/fixtures/map-kinds-hotel.js';
 import { leakyHotelLila } from '../../engine/test/project/fixtures/insights-leaky.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
@@ -145,6 +145,35 @@ test('annotate_element and get_raci_matrix on a repository; the other process st
   expect(readFileSync(join(temp, 'repo.lila'))).toEqual(bytes);
 }, 120_000);
 
+test('annotate_element with uses and makes writes the bytes of the CLI (#1248); dryRun and refusals write nothing', async () => {
+  writeFileSync(join(temp, 'mcp-uses.lila'), productsHotelLila());
+  writeFileSync(join(temp, 'cli-uses.lila'), productsHotelLila());
+  const booking = [{ type: 'data-entity', ref: BOOKING }];
+  const request = { project: 'mcp-uses.lila', process: 'check-in', elementId: 'Task_Verify' };
+  const bytes = (file: string): Buffer => readFileSync(join(temp, file));
+  const model = (file: string): string => processesOf(decodeLila(bytes(file))).find((p) => p.slug === 'check-in')!.model.xml;
+  const original = bytes('mcp-uses.lila');
+
+  const dry = JSON.parse((await call('annotate_element', { ...request, uses: booking, makes: booking, dryRun: true })).text);
+  expect(dry).toMatchObject({ dryRun: true, changed: true, written: false, after: { uses: booking, makes: booking } });
+  expect(dry.before).not.toHaveProperty('uses');
+  const bad = await call('annotate_element', { ...request, uses: [{ type: 'document', ref: 'x' }], locale: 'es' });
+  expect(bad).toEqual({ isError: true, text: 'annotate_element: un elemento produce o usa un product o una data-entity, no "document".' });
+  const empty = await call('annotate_element', { ...request, makes: [{ type: 'product', ref: '' }] });
+  expect(empty).toEqual({ isError: true, text: 'annotate_element: a makes reference cannot be empty.' });
+  expect(bytes('mcp-uses.lila')).toEqual(original);
+
+  expect((await call('annotate_element', { ...request, uses: booking, makes: booking })).isError).toBe(false);
+  const cli = spawnSync(process.execPath, [lilaBin, 'process', 'annotate', 'cli-uses.lila', 'Task_Verify', '--process', 'check-in', '--uses', `data-entity=${BOOKING}`, '--makes', `data-entity=${BOOKING}`], { cwd: temp, encoding: 'utf8' });
+  expect(cli.status, cli.stderr).toBe(0);
+  expect(model('mcp-uses.lila')).toBe(model('cli-uses.lila'));
+  expect(model('mcp-uses.lila')).toContain(`<lilaobjects:uses type="data-entity" ref="${BOOKING}" />`);
+
+  const cleared = JSON.parse((await call('annotate_element', { ...request, makes: [] })).text);
+  expect(cleared.after).not.toHaveProperty('makes');
+  expect(cleared.after.uses).toEqual(booking);
+}, 120_000);
+
 test('export_scenario_template, then import_scenario_sheet: dry run, write, and a refused plan', async () => {
   writeFileSync(join(temp, 'sheets.lila'), readFileSync(exampleLila));
   const template = await call('export_scenario_template', { project: 'sheets.lila', scenario: 'as-is', saveTo: 'as-is.xlsx' });
@@ -260,7 +289,7 @@ test('the catalog sheet tools (#823): export, a dry run that writes nothing, one
   const exported = await call('export_catalog_sheet', { project: 'hotel-tables.lila', format: 'xlsx', saveTo: 'cat.xlsx' });
   expect(exported.isError, exported.text).toBe(false);
   expect(JSON.parse(exported.text)).toEqual({
-    file: join(temp, 'cat.xlsx'), project: file, format: 'xlsx', types: ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control', 'kpi', 'product'],
+    file: join(temp, 'cat.xlsx'), project: file, format: 'xlsx', types: ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control', 'kpi', 'product', 'data-entity'],
     report: { unknownTypes: 0, excluded: 0, lossy: [], tooLong: [] },
   });
   expect(sha(readFileSync(join(temp, 'cat.xlsx')))).toBe(sha(catalogWorkbook(document).bytes));
@@ -631,6 +660,50 @@ test('products (#1244): a create writes the bytes of the CLI; a loop of componen
   const cleared = await call('update_catalog_object', { project: 'products.lila', id: HOTEL_STAY, baseRevision: 1, componentRefs: null });
   expect((JSON.parse(cleared.text) as { object: object }).object).not.toHaveProperty('componentRefs');
   expect((await call('get_impact_report', { project: 'products.lila', id: ROOM_NIGHT })).isError).toBe(true);
+}, 120_000);
+
+test('data entities (#1245): a create writes the bytes of the CLI; other members of an entry are kept', async () => {
+  const [mine, cli] = [join(temp, 'entities.lila'), join(temp, 'entities-cli.lila')];
+  for (const file of [mine, cli]) writeFileSync(file, productsHotelLila());
+  const dataFields = [{ name: 'Arrival', description: 'The first night' }, { name: 'Nights' }];
+  const made = await call('create_catalog_object', { project: 'entities.lila', type: 'data-entity', name: 'Booking', dataFields });
+  expect(made.isError, made.text).toBe(false);
+  const spawned = spawnSync(process.execPath, [lilaBin, 'catalog', 'create', cli, '--type', 'data-entity', '--name', 'Booking', '--data-field', 'Arrival: The first night', '--data-field', 'Nights', '--json'], { encoding: 'utf8' });
+  const text = (file: string, answer: string): string => {
+    const { id } = (JSON.parse(answer) as { object: { id: string } }).object;
+    return Buffer.from(unzipSync(readFileSync(file))[`catalog/data-entity/${id}.json`]!).toString('utf8').replace(id, 'ID');
+  };
+  expect(text(mine, made.text)).toBe(text(cli, spawned.stdout));
+
+  const object = async (args: object) => {
+    const answer = await call('update_catalog_object', { project: 'entities.lila', id: BOOKING, ...args });
+    expect(answer.isError, answer.text).toBe(false);
+    return (JSON.parse(answer.text) as { object: Record<string, unknown> }).object;
+  };
+  const own = [{ name: 'Address: street', constructor: 'c', unit: { x: 1 } }];
+  expect(JSON.stringify((await object({ baseRevision: 1, dataFields: own }))['dataFields'])).toBe(JSON.stringify(own));
+  const again = await object({ baseRevision: 2, dataFields: [{ name: 'Nights' }, { name: 'Address: street' }] });
+  expect(JSON.stringify(again['dataFields'])).toBe(JSON.stringify([{ name: 'Nights' }, ...own]));
+  const refused = await call('update_catalog_object', { project: 'entities.lila', id: BOOKING, baseRevision: 3, dataFields: [{ name: 'a\nb' }] });
+  expect([refused.isError, refused.text]).toEqual([true, expect.stringContaining('"dataFields" must be a list of 1 to 100')]);
+  expect(await object({ baseRevision: 3, dataFields: [] })).not.toHaveProperty('dataFields');
+  expect((await call('get_impact_report', { project: 'entities.lila', id: BOOKING })).isError).toBe(true);
+}, 120_000);
+
+test('relations between data entities (#1246): the bytes of the CLI, listed by find_usages; a repeat is refused', async () => {
+  const [mine, cli] = [join(temp, 'relations.lila'), join(temp, 'relations-cli.lila')];
+  for (const file of [mine, cli]) writeFileSync(file, productsHotelLila());
+  const change = (baseRevision: number, relatesTo: unknown) => call('update_catalog_object', { project: 'relations.lila', id: BOOKING, baseRevision, relatesTo });
+  expect((await change(1, [{ ref: GUEST, label: 'made by' }])).isError).toBe(false);
+  spawnSync(process.execPath, [lilaBin, 'catalog', 'update', cli, BOOKING, '--base-revision', '1', '--relation', `${GUEST}: made by`], { encoding: 'utf8' });
+  const entry = (file: string): string => Buffer.from(unzipSync(readFileSync(file))[`catalog/data-entity/${BOOKING}.json`]!).toString('utf8');
+  expect(entry(mine)).toBe(entry(cli));
+  expect(JSON.parse(entry(mine))).toMatchObject({ revision: 2, relatesTo: [{ ref: GUEST, label: 'made by' }] });
+  const usages = await call('find_usages', { project: 'relations.lila', id: GUEST });
+  expect((JSON.parse(usages.text) as { uses: unknown }).uses).toEqual([{ object: `data-entity/${BOOKING}`, field: 'relatesTo' }]);
+  const refused = await change(2, [{ ref: GUEST, label: 'a' }, { ref: GUEST, label: 'a' }]);
+  expect([refused.isError, refused.text]).toEqual([true, expect.stringContaining('relatesTo lists')]);
+  expect((JSON.parse((await change(2, null)).text) as { object: object }).object).not.toHaveProperty('relatesTo');
 }, 120_000);
 
 test('insights (#993): no tool answers with a person id written where something else is expected', async () => {
