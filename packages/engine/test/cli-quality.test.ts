@@ -15,7 +15,9 @@ import { main } from '../src/cli.js';
 import { readLossless } from '../src/bpmn/preserve.js';
 import { agentToolMessages } from '../src/messages/index.js';
 import { lilaQualityList, lilaQualityShow } from '../src/project-fs/index.js';
-import { decodeLila, qualityList, qualityShow, recordModels } from '../src/project/index.js';
+import { openLilaProject } from '../src/project-fs/input.js';
+import { qualityList, qualityShow, recordModels, versionModelReader } from '../src/project/index.js';
+import { readVersion } from '../src/project/versions.js';
 import {
   ACTION_DONE, ACTION_OVERDUE, ACTION_VERIFIED, AUDIT_DONE, AUDIT_PLANNED, BILLING, CHECK_IN, entryOf, fileText, FINDING, FINDING_KEYS,
   PHOTO, QUALITY_FILES, QUALITY_RECORDS, SAVED_VERSION, SWITCH_ENTRY,
@@ -23,12 +25,19 @@ import {
 import { qualityHotelLila } from './project/fixtures/quality-hotel-lila.js';
 import { RECONCILIATION } from './project/fixtures/risk-hotel.js';
 import { SHIFT_SUPERVISOR } from './project/fixtures/hotel.js';
-import { RELEASED } from './project/fixtures/versions-hotel.js';
+import { versionsQualityLila } from './project/fixtures/quality-versions.js';
+import { BILLING_2026, frozenEntry, RELEASED, versionsHotel } from './project/fixtures/versions-hotel.js';
 
 // The model reader as it is, counted.
 vi.mock('../src/bpmn/preserve.js', async (original) => {
   const real = await original<typeof import('../src/bpmn/preserve.js')>();
   return { ...real, readLossless: vi.fn(real.readLossless) };
+});
+
+// Reading a saved version as it is, counted.
+vi.mock('../src/project/versions.js', async (original) => {
+  const real = await original<typeof import('../src/project/versions.js')>();
+  return { ...real, readVersion: vi.fn(real.readVersion) };
 });
 
 const TODAY = '2027-01-05';
@@ -292,7 +301,7 @@ test('text: an element not read, one without a name and a hidden person each rea
     { process: CHECK_IN, element: 'Flow_1' },
     { process: CHECK_IN, element: 'person-x' },
   ];
-  await write({ ...QUALITY_FILES, ...Object.fromEntries([entry({ ...record(FINDING), about })]) });
+  writeFileSync(file, await versionsQualityLila({ [frozenEntry(RELEASED, 'model.bpmn')]: null }, QUALITY_RECORDS.map((r) => (r.id === FINDING ? { ...r, about } : r))));
   const out = (await lila('quality', 'show', file, FINDING)).out;
   const version = (await json('show', file, FINDING)).record.about[0].version.name as string;
   expect(out).toContain(`about: Check-in (${version}) / Task_Verify (model not read); Check-in / Flow_1; Check-in / a person (name left out)\n`);
@@ -302,8 +311,8 @@ test('the models of the records an answer prints, and no other: the same answer 
   const at = (id: string, process: string) => entry({ ...record(id), about: [{ process, element: 'Task_Verify' }] });
   // Check-in: the finding, which two actions name. Billing: the audit of the spring, which nothing links.
   await write({ ...QUALITY_FILES, ...Object.fromEntries([at(FINDING, CHECK_IN), at(AUDIT_PLANNED, BILLING)]) });
-  const document = decodeLila(readFileSync(file));
-  const all = await recordModels(document);
+  const { document, processes } = await openLilaProject(file);
+  const all = await recordModels(document, versionModelReader(document, processes[0]!.readVersionFile));
   expect(all.drafts.size).toBe(2);
   const parsed = async <T>(answer: () => Promise<T>): Promise<[T, number]> => {
     vi.mocked(readLossless).mockClear();
@@ -325,6 +334,38 @@ test('the models of the records an answer prints, and no other: the same answer 
     expect({ ...answer, file: undefined }).toEqual({ ...qualityList(document, all, { ...options, today: TODAY }), file: undefined });
     expect(count, JSON.stringify(options)).toBe(models);
   }
+});
+
+test('the elements of saved versions are named from their frozen models, a changed one included (#1224)', async () => {
+  const model = frozenEntry(RELEASED, 'model.bpmn');
+  const text = (await versionsHotel()).files[model]!;
+  const found = async (extra: Record<string, string | null>) => {
+    writeFileSync(file, await versionsQualityLila(extra));
+    const shown = (await json('show', file, FINDING, '--today', TODAY)).record.about[0];
+    expect((await list()).records.find((r: { id: string }) => r.id === FINDING).about[0]).toEqual(shown);
+    return [shown.version.name, shown.element.name, shown.element.resolved];
+  };
+  expect(await found({})).toEqual(['1.0', 'Verify booking', true]);
+  expect((await lila('quality', 'show', file, FINDING)).out).toContain('Check-in (1.0) / Verify booking');
+  expect(await found({ [model]: text.replace('name="Verify booking"', 'name="Verify twice"') })).toEqual(['1.0', 'Verify twice', true]);
+  expect(await found({ [model]: text.replaceAll('Task_Verify', 'Task_Verifi') })).toEqual(['1.0', null, false]);
+  expect(await found({ [model]: null })).toEqual(['1.0', null, null]);
+  expect(await found({ [frozenEntry(RELEASED, 'to-be.scenario.json')]: null })).toEqual(['1.0', null, null]);
+});
+
+test('only the versions that printed records name are read', async () => {
+  const spring = { ...record(AUDIT_PLANNED), about: [{ process: BILLING, version: BILLING_2026, element: 'Task_Invoice' }] };
+  writeFileSync(file, await versionsQualityLila({}, QUALITY_RECORDS.map((r) => (r.id === AUDIT_PLANNED ? spring : r))));
+  const read = async (answer: () => Promise<unknown>): Promise<string[]> => {
+    vi.mocked(readVersion).mockClear();
+    await answer();
+    return vi.mocked(readVersion).mock.calls.map((call) => call[2]).sort();
+  };
+  expect(await read(() => lilaQualityShow({ file, record: FINDING }))).toEqual([RELEASED]);
+  expect(await read(() => lilaQualityShow({ file, record: AUDIT_PLANNED }))).toEqual([BILLING_2026]);
+  expect(await read(() => lilaQualityShow({ file, record: ACTION_OVERDUE }))).toEqual([]);
+  expect(await read(() => lilaQualityList({ file, type: 'quality-action' }))).toEqual([]);
+  expect(await read(() => lilaQualityList({ file }))).toEqual([RELEASED, BILLING_2026].sort());
 });
 
 test('usage: an unknown subcommand, a missing file and no paging flags', async () => {

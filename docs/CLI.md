@@ -1014,6 +1014,8 @@ do not show that a standard is met.
 Both take `--today YYYY-MM-DD` (default the local date, which the answer carries), `--persons`,
 `--locale en|es` and `--json`. Without `--persons`, a person's id written where something else is
 expected reads `a person (name left out)`; `name`, `description` and `cause` are printed as written.
+An element of a saved version is named from its frozen model; while a file of the version is missing
+it is not read (`resolved: null`).
 One answer holds at most 50,000 references; a list that is cut says how many are left
 (`aboutNotListed` and the like). Refusals exit `1` with `E-REGISTRO`.
 

@@ -1039,7 +1039,8 @@ rechazan. Son notas de tu propio trabajo y no demuestran que se cumpla ninguna n
 Los dos aceptan `--today AAAA-MM-DD` (por omisión la fecha local, que la respuesta lleva),
 `--persons`, `--locale en|es` y `--json`. Sin `--persons`, el id de una persona escrito donde se
 espera otra cosa se lee `una persona (nombre omitido)`; `name`, `description` y `cause` se imprimen
-tal como están escritos. Una respuesta tiene como máximo 50.000 referencias; una lista recortada
+tal como están escritos. Un elemento de una versión guardada toma su nombre del modelo congelado;
+mientras falte un archivo de la versión no se lee (`resolved: null`). Una respuesta tiene como máximo 50.000 referencias; una lista recortada
 dice cuántas quedan fuera (`aboutNotListed` y similares). Los rechazos terminan con `1` y
 `E-REGISTRO`.
 

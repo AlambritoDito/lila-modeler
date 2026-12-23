@@ -18,10 +18,12 @@ import {
   type QualityShow,
   type QualityShowOptions,
   type RecordModels,
+  versionModelReader,
 } from '../project/quality-list.js';
 import { RecordError, recordProblemText } from '../project/quality-ops.js';
 import { processesOf } from '../project/repository.js';
 import type { ProjectDocument } from '../project/types.js';
+import type { ReadVersionFile } from '../project/versions.js';
 import { today as localToday } from './exports.js';
 import { openLilaProject } from './input.js';
 import { isLilaPath } from './paths.js';
@@ -44,19 +46,22 @@ async function open(file: string, today: string | undefined, locale: Locale) {
   if (!isLilaPath(given) || (existsSync(given) && statSync(given).isDirectory())) throw new Error(messages(locale).cli.processNotLila(given));
   const day = today ?? localToday();
   if (!isDate(day)) throw new Error(agentToolMessages(locale).kpiBadDate(day));
-  const { file: path, document } = await openLilaProject(file, { locale });
-  return { path, document, today: day };
+  const { file: path, document, processes } = await openLilaProject(file, { locale });
+  // Any process carries the reader of the whole archive's frozen files.
+  return { path, document, today: day, readVersionFile: processes[0]!.readVersionFile };
 }
 
 /** For the first reading of an answer, which says what it prints: filters and order use no model (§ 7.1). */
 const UNREAD: RecordModels = { drafts: new Map(), versions: new Map() };
 
-/** The models of the records an answer prints, so no other is parsed. */
-function modelsOf(document: ProjectDocument, printed: readonly { readonly type: string; readonly id: string }[]): Promise<RecordModels> {
+/** The models of the records an answer prints, so no other draft or saved version is read. */
+function modelsOf(
+  { document, readVersionFile }: { readonly document: ProjectDocument; readonly readVersionFile: ReadVersionFile },
+  printed: readonly { readonly type: string; readonly id: string }[],
+): Promise<RecordModels> {
   const keys = new Set(printed.map(({ type, id }) => `${type}/${id}`));
   const qualityRecords = (document.qualityRecords ?? []).filter(({ type, id }) => keys.has(`${type}/${id}`));
-  // #1224: `readVersion` goes here, as the second argument.
-  return recordModels({ ...document, qualityRecords });
+  return recordModels({ ...document, qualityRecords }, versionModelReader(document, readVersionFile));
 }
 
 /** A refusal of § 9.2 in the language of the call; anything else as it is. */
@@ -76,7 +81,7 @@ export async function lilaQualityList(request: LilaQualityListRequest): Promise<
   const slugged = process === undefined ? undefined : processesOf(read.document).find((p) => p.slug === process)?.id;
   const list = (models: RecordModels): QualityList =>
     inLocale(locale, () => qualityList(read.document, models, { ...options, process: slugged ?? process, today: read.today }));
-  const models = await modelsOf(read.document, list(UNREAD).records);
+  const models = await modelsOf(read, list(UNREAD).records);
   return { file: read.path, ...list(models) };
 }
 
@@ -90,6 +95,6 @@ export async function lilaQualityShow(request: LilaQualityShowRequest): Promise<
   // `through` comes from the findings of an action.
   const own = read.document.qualityRecords!.find((r) => r.type === unread.record.type && r.id === unread.record.id)!;
   const findings = own.type === 'quality-action' ? ((own.findingRefs as readonly string[] | undefined) ?? []) : [];
-  const models = await modelsOf(read.document, [unread.record, ...unread.linked, ...findings.map((id) => ({ type: 'quality-finding', id }))]);
+  const models = await modelsOf(read, [unread.record, ...unread.linked, ...findings.map((id) => ({ type: 'quality-finding', id }))]);
   return { file: read.path, ...show(models) };
 }

@@ -16,6 +16,8 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { createServer } from '../src/server.js';
 import { ACTION_DONE, ACTION_VERIFIED, AUDIT_DONE, CHECK_IN, entryOf, fileText, FINDING, QUALITY_FILES, QUALITY_RECORDS, SWITCH_ENTRY } from '../../engine/test/project/fixtures/quality-hotel.js';
 import { qualityHotelLila } from '../../engine/test/project/fixtures/quality-hotel-lila.js';
+import { versionsQualityLila } from '../../engine/test/project/fixtures/quality-versions.js';
+import { frozenEntry, RELEASED } from '../../engine/test/project/fixtures/versions-hotel.js';
 
 const LILA = fileURLToPath(new URL('../../engine/bin/lila.js', import.meta.url));
 const TODAY = '2027-01-05';
@@ -140,6 +142,16 @@ test('a project folder and its lila-project.json are refused (§ 7.4)', async ()
     const refused = `${given.replaceAll('\\', '/')} is not a .lila file.`;
     expect(await call('list_quality_records', { project: given })).toEqual({ isError: true, text: `list_quality_records: ${refused}` });
     expect(await call('get_quality_record', { project: given, id: FINDING })).toEqual({ isError: true, text: `get_quality_record: ${refused}` });
+  }
+});
+
+test('the elements of saved versions, one with a missing file included: as the CLI (#1224)', async () => {
+  for (const [extra, name] of [[{}, 'Verify booking'], [{ [frozenEntry(RELEASED, 'model.bpmn')]: null }, null]] as const) {
+    writeFileSync(project, await versionsQualityLila(extra));
+    const shown = await answer('get_quality_record', { id: FINDING, today: TODAY });
+    expect(shown.record.about[0].element.name).toBe(name);
+    expect(shown).toEqual(cli('show', project, FINDING, '--today', TODAY));
+    expect(await answer('list_quality_records', { today: TODAY })).toEqual(cli('list', project, '--today', TODAY));
   }
 });
 
