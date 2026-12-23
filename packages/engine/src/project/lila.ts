@@ -94,6 +94,7 @@ import {
   versionCardBytes,
   versionCardPaths,
   versionContentFiles,
+  sameValue,
   versionPath,
   type VersionCard,
 } from './versions.js';
@@ -188,8 +189,8 @@ export interface LilaPreserved {
   /**
    * The bytes each catalog object, each map (`maps/<id>.json`, RM-02 § 2.5), each measurement file
    * (RM-05 § 2.4), each version card (RM-09 § 2.2), each quality record and their switch (RM-10 § 2.2)
-   * and each model that is not UTF-8 (#1147) was read from, by entry name: an unchanged one is written
-   * back with them.
+   * and each model (#1147) and scenario (#1361) that is not UTF-8 was read from, by entry name: an
+   * unchanged one is written back with them.
    */
   readonly objects: Readonly<Record<string, Uint8Array>>;
   /**
@@ -226,12 +227,13 @@ export function lilaRecordPaths(document: ProjectDocument): Set<string> {
 /**
  * `preserved` with each loaded record whose entry name is not in `seen` moved from `objects` to
  * `entries`: a record this session never read or wrote (another program's) is written back and never
- * taken for a deleted one, as a folder keeps its file (#1338). The bytes of a model are no record.
+ * taken for a deleted one, as a folder keeps its file (#1338). The bytes of a model or a scenario are
+ * no record.
  */
 export function keepUnseenRecords(
   preserved: LilaPreserved,
   seen: ReadonlySet<string>,
-  isRecord: (name: string) => boolean = (name) => !name.endsWith(MODEL_FILE),
+  isRecord: (name: string) => boolean = (name) => !name.endsWith(MODEL_FILE) && !name.endsWith(SCENARIO_SUFFIX),
 ): LilaPreserved {
   const unseen = Object.keys(preserved.objects).filter((name) => isRecord(name) && !seen.has(name));
   if (unseen.length === 0) return preserved;
@@ -451,7 +453,7 @@ function keepUnreadable(name: string, raw: Uint8Array, error: unknown, extras: E
   extras.problems.push({ file: name, message: `${why}${why.endsWith('.') ? '' : '.'} Not loaded; kept as is.` });
 }
 
-function isUtf8(raw: Uint8Array): boolean {
+export function isUtf8(raw: Uint8Array): boolean {
   try {
     new TextDecoder('utf-8', { fatal: true }).decode(raw);
     return true;
@@ -460,14 +462,59 @@ function isUtf8(raw: Uint8Array): boolean {
   }
 }
 
-/** #726: a `.lila` is UTF-8; a model that is not is read as before, with a problem saying so. */
-function modelText(file: string, raw: Uint8Array, { problems, objects }: Extras): string {
-  if (!isUtf8(raw)) {
-    objects[file] = raw; // #1147: its text does not give these bytes back
-    const message = 'is not UTF-8, as a .lila requires; unreadable characters were replaced. Check names before saving.';
-    problems.push({ file, message, encoding: { kind: 'replaced', readAs: 'UTF-8' } });
-  }
+/** #726, #1361: a `.lila` is UTF-8; a model or scenario that is not is read as before, with a problem saying so. */
+function noteEncoding(file: string, raw: Uint8Array, { problems, objects }: Extras): void {
+  if (isUtf8(raw)) return;
+  objects[file] = raw; // #1147: its text does not give these bytes back
+  const message = 'is not UTF-8, as a .lila requires; unreadable characters were replaced. Check names before saving.';
+  problems.push({ file, message, encoding: { kind: 'replaced', readAs: 'UTF-8' } });
+}
+
+function modelText(file: string, raw: Uint8Array, extras: Extras): string {
+  noteEncoding(file, raw, extras);
   return textOf(file, raw);
+}
+
+/**
+ * #1361: from the bytes of `objects`, those a scenario that is not UTF-8 was read from, for one about
+ * to be written as entry `path`: the ones of that path or, after a move or a copy, those of the same
+ * file name elsewhere, while the scenario still says what they say (`sameValue`). `stays` tells the
+ * paths still written, so the bytes of one that left are taken first.
+ */
+export function scenarioOriginals(
+  objects: Iterable<readonly [string, Uint8Array]>,
+  stays: (path: string) => boolean = () => false,
+): (path: string, scenario: unknown) => Uint8Array | undefined {
+  const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+  const byPath = new Map<string, Uint8Array>();
+  const byName = new Map<string, [string, Uint8Array][]>();
+  for (const [path, bytes] of objects) {
+    if (!path.endsWith(SCENARIO_SUFFIX) || isUtf8(bytes)) continue;
+    byPath.set(path, bytes);
+    const same = byName.get(fileName(path));
+    if (same === undefined) byName.set(fileName(path), [[path, bytes]]);
+    else same.push([path, bytes]);
+  }
+  const read = new Map<Uint8Array, unknown>();
+  const says = (bytes: Uint8Array, scenario: unknown): boolean => {
+    if (!read.has(bytes)) {
+      try {
+        read.set(bytes, readScenarioEntry(bytes));
+      } catch {
+        read.set(bytes, undefined); // a file of a folder that is not a scenario by now says nothing
+      }
+    }
+    return sameValue(read.get(bytes), scenario);
+  };
+  return (path, scenario) => {
+    const own = byPath.get(path);
+    if (own !== undefined && says(own, scenario)) return own;
+    const others = byName.get(fileName(path)) ?? [];
+    for (const left of [true, false]) {
+      for (const [name, bytes] of others) if (stays(name) !== left && says(bytes, scenario)) return bytes;
+    }
+    return undefined;
+  };
 }
 
 function preservedOf(extras: Extras): LilaPreserved {
@@ -708,6 +755,14 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
   assertNotSkipped(preserved);
   const valid = readProjectDocument(document);
   const { files, put } = archiveFiles();
+  // #1361: a scenario that was not UTF-8 and that still says the same keeps its bytes.
+  let written: Set<string> | undefined;
+  const originalScenario = scenarioOriginals(Object.entries(preserved?.objects ?? {}), (path) => {
+    written ??= new Set(
+      processesOf(valid).flatMap((p) => Object.keys(p.scenarios).map((name) => (formatVersionOf(valid) === 1 ? name : `${PROCESSES_DIR}/${p.slug}/${name}`))),
+    );
+    return written.has(path);
+  });
   /** One process's version 1 layout under `prefix` (`''` for a version 1 archive). */
   const putProcess = (prefix: string, process: Pick<ProcessDocument, 'model' | 'scenarios' | 'runs'>, movedFrom?: string): void => {
     // #1147: a model that was not UTF-8 and whose text is unchanged keeps its bytes.
@@ -722,7 +777,7 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
           `scenario names must be a flat "<name>${SCENARIO_SUFFIX}"; got ${JSON.stringify(name)}.`,
         );
       }
-      put(`${prefix}${name}`, json(process.scenarios[name]));
+      put(`${prefix}${name}`, originalScenario(`${prefix}${name}`, process.scenarios[name]) ?? json(process.scenarios[name]));
     }
     for (const run of [...process.runs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
       const name = `${RUNS_DIR}/${run.id}${RUN_SUFFIX}`;
@@ -1324,6 +1379,7 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
     if (isScenarioEntry(name)) {
       try {
         scenarios[name] = readScenarioEntry(raw);
+        noteEncoding(name, raw, extras);
       } catch (error) {
         keepUnreadable(name, raw, error, extras);
       }
@@ -1417,8 +1473,10 @@ export function readLilaPreserved(bytes: Uint8Array): {
     const rest = inLayout(name);
     if (rest !== null && (isScenarioEntry(rest) || isRunEntry(rest))) {
       try {
-        if (isScenarioEntry(rest)) readScenarioEntry(raw);
-        else readRunEntry(raw);
+        if (isScenarioEntry(rest)) {
+          readScenarioEntry(raw);
+          if (!isUtf8(raw)) extras.objects[name] = raw; // #1361, as the models above
+        } else readRunEntry(raw);
       } catch (error) {
         keepUnreadable(name, raw, error, extras);
       }
@@ -1566,6 +1624,7 @@ function decodeRepository(
     if (target !== undefined && isScenarioEntry(rest)) {
       try {
         target.scenarios[rest] = readScenarioEntry(raw);
+        noteEncoding(name, raw, extras);
       } catch (error) {
         keepUnreadable(name, raw, error, extras);
       }

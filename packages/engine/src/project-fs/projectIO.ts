@@ -93,6 +93,8 @@ import {
   repositoryManifestOf,
   sameCatalogObject,
   sameCatalogObjectBytes,
+  isUtf8,
+  scenarioOriginals,
   sameMapBytes,
   sameMeasurementBytes,
   refusedQualityFile,
@@ -462,6 +464,7 @@ async function readManifest(dir: string, problems: ProjectProblem[]): Promise<Ma
 async function readScenarios(
   dir: string,
   problems: ProjectProblem[],
+  notUtf8: Map<string, Uint8Array>,
 ): Promise<Record<string, ScenarioDocument>> {
   let entries: string[];
   try {
@@ -485,13 +488,14 @@ async function readScenarios(
       if (await isSymlink(filePath)) {
         throw new Error('es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).');
       }
-      const raw = await readFile(filePath, 'utf8');
+      const bytes = await readFile(filePath);
       await rememberSnapshot(filePath);
-      const parsed = parseProjectJson(raw);
+      const parsed = parseProjectJson(textOf(bytes));
       if (!isPlainObject(parsed)) {
         throw new Error('el contenido no es un objeto JSON.');
       }
       scenarios[name] = parsed;
+      if (!isUtf8(bytes)) notUtf8.set(name, bytes);
     } catch (error) {
       problems.push({ file: name, message: (error as Error).message });
     }
@@ -571,6 +575,14 @@ async function assertNotMiscasedInProject(dir: string, modelFile: string): Promi
 
 /** #1070: the model of a folder reads as the one of a `.lila`, which is read without the mark. */
 const withoutMark = (xml: string): string => xml.replace(/^\uFEFF/, '');
+
+/** #1361: says so about each scenario of `notUtf8` and keeps its bytes for a copy, under `prefix`. */
+function noteScenarioBytes(prefix: string, notUtf8: ReadonlyMap<string, Uint8Array>, problems: ProjectProblem[], objects: Map<string, Uint8Array>): void {
+  for (const [name, bytes] of notUtf8) {
+    problems.push(...encodingProblems(`${prefix}${name}`, { xml: '', encoding: { kind: 'replaced', readAs: 'UTF-8' } }));
+    objects.set(`${prefix}${name}`, bytes);
+  }
+}
 
 /** #726: a `model.bpmn` or loose diagram that was not plain UTF-8 is read, and says how. */
 function encodingProblems(file: string, { encoding }: DecodedBpmn): ProjectProblem[] {
@@ -709,7 +721,8 @@ async function readFolderOnce(dir: string, modelFile: string, loaded: Map<string
   // Kept apart first, then added in the same order: the files of these problems are the scenarios
   // and runs that could not be read, kept entries of the folder (RM-04 § 9.1).
   const unread: ProjectProblem[] = [];
-  const scenarios = await readScenarios(dir, unread);
+  const notUtf8 = new Map<string, Uint8Array>();
+  const scenarios = await readScenarios(dir, unread, notUtf8);
   loaded.set(dir, Object.keys(scenarios));
   // The folder's runs were taken on its `model.bpmn`: another `.bpmn` opened next to it has none of
   // its own (#613). With them, a run of `model.bpmn` at the same revision counted as the current
@@ -737,6 +750,7 @@ async function readFolderOnce(dir: string, modelFile: string, loaded: Map<string
   const measurements = loose ? null : await readMeasurements(dir, problems, catalog!.bytes);
   const quality = loose ? null : await readQuality(dir, problems, catalog!.bytes);
   const versions = loose ? null : await readVersions(dir, problems, catalog!.bytes);
+  noteScenarioBytes('', notUtf8, problems, catalog?.bytes ?? new Map());
 
   const read: ProjectDocument = {
     version: 1,
@@ -1361,6 +1375,7 @@ async function readRepositoryFolder(
   const problems: ProjectProblem[] = [];
   const unread: string[] = [];
   const processes: ProcessDocument[] = [];
+  const bytes = new Map<string, Uint8Array>();
   for (const manifest of manifests) {
     const prefix = `${PROCESSES_DIR}/${manifest.slug}/`;
     const processDir = join(processesDir, manifest.slug);
@@ -1380,8 +1395,10 @@ async function readRepositoryFolder(
     const xml = withoutMark(decoded.xml);
     problems.push(...encodingProblems(`${prefix}${MODEL_FILE}`, decoded));
     const own: ProjectProblem[] = [];
-    const scenarios = await readScenarios(processDir, own);
+    const notUtf8 = new Map<string, Uint8Array>();
+    const scenarios = await readScenarios(processDir, own, notUtf8);
     loaded.set(processDir, Object.keys(scenarios));
+    noteScenarioBytes(prefix, notUtf8, problems, bytes);
     const runs = await readRuns(processDir, own);
     problems.push(...own.map((p) => ({ file: `${prefix}${p.file}`, message: p.message })));
     unread.push(...own.map((p) => `${prefix}${p.file}`));
@@ -1398,6 +1415,7 @@ async function readRepositoryFolder(
   const version3 = parsed.version === 3;
   if (version3 && parsed.limits !== undefined) checkLimits(parsed.limits, problems);
   const catalog = await readCatalog(dir, problems);
+  for (const [name, raw] of bytes) catalog.bytes.set(name, raw);
   const maps = await readMaps(dir, problems, catalog.bytes);
   const measurements = await readMeasurements(dir, problems, catalog.bytes);
   const quality = await readQuality(dir, problems, catalog.bytes);
@@ -3351,6 +3369,7 @@ async function writeFolder(
     ? { gone: [], removals: [] }
     : await scenarioRemovals(dir, document.scenarios, async () => options.saveAs !== true && (await isRootProcess(dir, document.model.id)));
   await assertNoExternalChanges([...trackedWrites, ...removals, ...dropped.removals], options.overwrite === true);
+  await keepScenarioBytes(dir, trackedWrites, copy?.objects);
   await keepMarked(trackedWrites);
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
 
@@ -3423,6 +3442,30 @@ async function markedOriginal(dest: string, content: string): Promise<Buffer | n
 async function keepMarked(writes: readonly PendingWrite[]): Promise<void> {
   for (const write of writes) {
     if (typeof write.content === 'string') write.content = (await markedOriginal(write.dest, write.content)) ?? write.content;
+  }
+}
+
+/**
+ * #1361: gives each scenario write of `writes` the bytes that are not UTF-8 and already say it
+ * (`scenarioOriginals`): those of the file it replaces, those of a file this process read or wrote
+ * elsewhere in the folder (a process that moved) or those a copy brings (`copied`).
+ */
+async function keepScenarioBytes(dir: string, writes: readonly PendingWrite[], copied: ReadonlyMap<string, Uint8Array> = new Map()): Promise<void> {
+  const scenarioWrites = writes.filter((w) => w.dest.endsWith(SCENARIO_SUFFIX) && typeof w.content === 'string');
+  const entry = (path: string): string => relative(dir, path).split(sep).join('/');
+  const paths = new Set(scenarioWrites.map((w) => w.dest));
+  for (const path of ownedScenarios.keys()) if (path.startsWith(join(dir, sep))) paths.add(path);
+  const originals = new Map<string, Uint8Array>();
+  for (const path of paths) {
+    const bytes = (await isRegularFile(path)) ? await readFile(path).catch(() => null) : null;
+    if (bytes !== null && !isUtf8(bytes)) originals.set(entry(path), bytes);
+  }
+  for (const [name, bytes] of copied) originals.set(name, bytes);
+  if (originals.size === 0) return;
+  const stays = new Set(scenarioWrites.map((w) => entry(w.dest)));
+  const original = scenarioOriginals(originals, (path) => stays.has(path));
+  for (const write of scenarioWrites) {
+    write.content = original(entry(write.dest), JSON.parse(write.content as string)) ?? write.content;
   }
 }
 
@@ -3663,6 +3706,7 @@ async function writeRepositoryFolder(
   const moved = (enDisco === null ? Object.entries(processes[0]!.scenarios) : []).map(
     ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` }),
   );
+  await keepScenarioBytes(dir, [...trackedWrites, ...moved], copy?.objects);
   await keepMarked([manifestWrite, ...trackedWrites, ...moved]);
   await assertNothingAppeared(dir, [...trackedWrites, ...catalog.writes, ...moved], options.overwrite === true);
   // The manifest goes after every process file and before the retirements (QA of #511, nit 4): a

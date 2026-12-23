@@ -21,7 +21,9 @@ read as Windows-1252. When the encoding had to be guessed, or the declaration do
 bytes, the answer says so (`encodingWarning`, `notes` or a second text block; the CLI writes it to
 stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the project's problems, keeps
 its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UTF8`,
-[PROJECT_FORMAT.md](PROJECT_FORMAT.md#layout)).
+[PROJECT_FORMAT.md](PROJECT_FORMAT.md#layout)). The same holds for a scenario that is not UTF-8, also
+one in a project folder or written by path (`E-ESCENARIO-NO-UTF8`), except that a change leaving no
+U+FFFD in it is accepted.
 
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
   as `lila validate --json`: IR, `ignoredProcessIds`, `errors` and `warnings`. Supply exactly

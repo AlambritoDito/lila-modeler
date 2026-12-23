@@ -65,6 +65,16 @@ guardar, aunque no hayas editado nada, los bytes se sustituyen por UTF-8 con los
 sustitución. Solo los conservan los procesos que no se abrieron. «Guardar como» en una carpeta de
 proyecto también escribe los caracteres de sustitución; el `.lila` de origen no se toca.
 
+Un `*.scenario.json` también es UTF-8. De uno que no lo es, en un `.lila` o en una carpeta de
+proyecto, se avisa igual, nombrando el archivo. Un guardado que no cambia lo que dice el escenario (el
+valor JSON, sea cual sea su formato o el orden de sus claves) vuelve a escribir los bytes que tenía:
+desde la CLI, MCP o la aplicación, en el mismo sitio o como copia a un `.lila` o a una carpeta, también
+cuando su proceso cambia de carpeta o se duplica. Las herramientas de la CLI y de MCP rechazan un
+cambio que dejaría U+FFFD en él (`E-ESCENARIO-NO-UTF8`): sustituye en ese cambio todos los caracteres
+ilegibles, o convierte el archivo a UTF-8 (en un `.lila`, descomprímelo, convierte el archivo y
+comprímelo de nuevo). Se aceptan escribir sobre él un escenario sin U+FFFD y borrarlo. La aplicación
+escribe en UTF-8 un escenario que edites, con los U+FFFD que tenga.
+
 ### Cuándo se guardó una corrida
 
 Una corrida puede llevar `savedAt`, el momento en que se guardó, tal como lo escribe

@@ -1075,6 +1075,10 @@ export const es: Catalog = {
       `"${name}" no es un nombre de escenario dentro de un .lila: usa un <nombre>.scenario.json plano, sin carpetas.`,
     lilaBusy: (file) =>
       `otro programa está guardando ${file} ahora mismo; no se escribió nada. Vuelve a intentarlo en un momento.`,
+    lilaScenarioNotUtf8: (file, entry) =>
+      `"${entry}" de ${file} no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Sustituye todos los caracteres ilegibles en el mismo cambio, o descomprime el .lila, convierte ese archivo a UTF-8 y comprímelo de nuevo.`,
+    scenarioNotUtf8: (file) =>
+      `"${file}" no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Convierte ese archivo a UTF-8, o sustituye todos los caracteres ilegibles en el mismo cambio.`,
     lilaModelNotUtf8: (file, entry) =>
       `"${entry}" de ${file} no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Convierte ese modelo a UTF-8 e impórtalo de nuevo con «lila process import --replace», o abre el proyecto en la aplicación, corrige los nombres y guarda.`,
     lilaReadOnly: (file) =>

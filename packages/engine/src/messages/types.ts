@@ -538,6 +538,10 @@ export interface CliMessages {
   lilaScenarioEntryName: (name: string) => string;
   /** #1147: `entry` (a `model.bpmn` of `file`) is not UTF-8 and the write would change it. */
   lilaModelNotUtf8: (file: string, entry: string) => string;
+  /** #1361: the same for `entry`, a scenario of `file`. */
+  lilaScenarioNotUtf8: (file: string, entry: string) => string;
+  /** #1361: the same for a scenario file written where it lies. */
+  scenarioNotUtf8: (file: string) => string;
   lilaChangedOnDisk: (file: string) => string;
   /** Another writer held the file's lock for too long (the busy code of `project-fs/lilaFile.ts`). */
   lilaBusy: (file: string) => string;

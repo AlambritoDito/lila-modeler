@@ -222,6 +222,7 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
   // #725: the scenarios and runs it could not read are kept as they are; deleting would lose them.
   const prefix = `processes/${deleted.slug}/`;
   const unreadable = (input.document.problems ?? [])
+    .filter((p) => p.encoding === undefined) // #1361: that one was read
     .map((p) => p.file)
     .filter((file) => file.startsWith(prefix) && /^(?:[^/]+\.scenario\.json|runs\/[^/]+\.result\.json)$/.test(file.slice(prefix.length)));
   if (unreadable.length > 0) throw new Error(T.manageProcessHoldsUnreadable(deleted.slug, unreadable.join(', ')));

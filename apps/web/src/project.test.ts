@@ -156,3 +156,11 @@ it('a damaged entry is refused with the way to rescue the other files, in both l
   setLocale('es');
   expect(() => localizado(refused)).toThrow(/"notes\.md".*descomprime una copia.*en la app de escritorio.*"processes"/);
 });
+
+it('#1361: a scenario that is not UTF-8 is reported, and a save of the file keeps its bytes', () => {
+  const doc: ProjectDocument = { version: 1, id: 'latin', name: 'Latin', model: { id: 'm', name: 'model.bpmn', xml: seedModelXml(), revision: 0 }, scenarios: { 'as-is.scenario.json': { version: 1 } }, scenarioRevisions: {}, runs: [] };
+  const bytes = Uint8Array.from(Buffer.from('{"version":1,"name":"Caf\u00e9"}', 'latin1'));
+  const leido = readLila(zipSync({ ...unzipSync(encodeLila(doc)), 'as-is.scenario.json': bytes }));
+  expect(leido.problems).toEqual([expect.objectContaining({ file: 'as-is.scenario.json', encoding: { kind: 'replaced', readAs: 'UTF-8' } })]);
+  expect(unzipSync(encodeProject({ ...leido, name: 'Other' }))['as-is.scenario.json']).toEqual(bytes);
+});
