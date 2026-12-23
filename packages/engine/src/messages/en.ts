@@ -163,6 +163,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila catalog create <project.lila> --type ${CATALOG_TYPES.join('|')}
                            --name name [--description text] [--attribute name=value ...]
                            [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
+                           [--depends-on-ref id ...]
                            [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
                            [--control-ref id ...] [--evidence-ref id ...] [--kind kind] [--method method]
                            [--unit text] [--target number] [--tolerance number] [--direction token]
@@ -174,6 +175,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                            [--description text] [--attribute name=value ...]
                            [--clear-attributes] [--unit-ref id] [--parent-ref id] [--external|--no-external]
                            [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
+                           [--depends-on-ref id ...|--clear-depends-on-refs]
                            [--head|--no-head] [--position-ref id ...|--clear-position-refs]
                            [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
                            [--kind kind] [--method method] [--frequency frequency] [--key|--no-key]
@@ -473,6 +475,8 @@ export const en: Catalog = {
       `${object}: the ${pair} assessment has ${field} without ${partner}; it is kept as it is and not placed.`,
     'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: the assessment has values and no scaleRef; it is kept as it is and not placed.`,
     'W-UNIDAD-EXTERNA': (object) => `${object}: "external" is not true or false; it counts as not marked and is kept as it is.`,
+    'W-SISTEMA-DEPENDENCIA': (object) => `${object}: dependsOnRefs is not a list of system ids; it is kept as it is.`,
+    'W-SISTEMA-DEPENDENCIA/propio': (object) => `${object}: dependsOnRefs lists the system itself; it is kept as it is and not drawn.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: the resource pool link "${pool}" names process ${process}, which is not in the repository; it is kept as it is.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>
@@ -926,6 +930,10 @@ export const en: Catalog = {
       `"${name}" is not a scenario name inside a .lila: use a flat <name>.scenario.json, without folders.`,
     lilaBusy: (file) =>
       `another program is saving ${file} right now; nothing was written. Try again in a moment.`,
+    lilaReadOnly: (file) =>
+      `${file} is read-only; nothing was written. Make it writable, or save to another file.`,
+    lilaBrokenLink: (file) =>
+      `${file} is a symbolic link that leads to no file; nothing was written. Point it at an existing file, or remove the link.`,
     lilaChangedOnDisk: (file) =>
       `${file} changed on disk while this call was working on it; nothing was written. Try again.`,
 
@@ -1108,6 +1116,8 @@ export const en: Catalog = {
       `the attribute ${attribute} of "${element}" is not BPMN and would be written without its prefix; remove it, write it without the prefix, or give it a namespace of its own`,
     lossDanglingRef: (property, ref, element) =>
       `"${element}" refers to "${ref}" (${property}), an id no element has, and what this change makes of "${element}" has no place for that reference; remove the reference from the model first, or leave "${element}" out of the change`,
+    lossListAttribute: (tag, id, line) =>
+      `line ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} writes its list "options" as an XML attribute, which cannot be kept; put one <lila:option value="…"/> element inside it for each option`,
     lossOther: (detail) => `${detail} (the BPMN reader would drop this content; remove or correct it in the file)`,
     prefixInUse: (prefix, iri) => `this file uses the prefix "${prefix}" for ${iri}, so it cannot be written.`,
     editUnknownId: (id) => `"${id}" is not the id of an element of the model.`,

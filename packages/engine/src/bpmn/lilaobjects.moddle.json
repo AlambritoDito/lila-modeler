@@ -1,0 +1,28 @@
+{
+  "name": "LilaObjects",
+  "uri": "https://lila-modeler.org/schema/bpmn/objects/1",
+  "prefix": "lilaobjects",
+  "xml": {
+    "tagAlias": "lowerCase"
+  },
+  "types": [
+    {
+      "name": "Uses",
+      "superClass": ["Element"],
+      "meta": { "allowedIn": ["bpmn:ExtensionElements"] },
+      "properties": [
+        { "name": "type", "isAttr": true, "type": "String" },
+        { "name": "ref", "isAttr": true, "type": "String" }
+      ]
+    },
+    {
+      "name": "Makes",
+      "superClass": ["Element"],
+      "meta": { "allowedIn": ["bpmn:ExtensionElements"] },
+      "properties": [
+        { "name": "type", "isAttr": true, "type": "String" },
+        { "name": "ref", "isAttr": true, "type": "String" }
+      ]
+    }
+  ]
+}

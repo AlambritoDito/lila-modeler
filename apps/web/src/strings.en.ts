@@ -264,6 +264,8 @@ export const en = {
     cambioExterno: 'The file changed outside Lila',
     recargarCambioExterno: 'Reload',
     mantenerMios: 'Keep mine',
+    datosDelPoolPerdidos: 'Deleting the only pool removed the data of its process (name, documentation, references). Undo brings it back.',
+    cerrarAvisoPool: 'Close',
     diagramaSuelto: 'Loose diagram: scenarios and runs are not saved until «Save as»',
     perdidaAlExportar: (n: number, lista: string): string =>
       `${n} ${n === 1 ? 'element or reference' : 'elements or references'} will be lost on export: ${lista}`,
@@ -1829,6 +1831,12 @@ export const en = {
     errorArchivoOcupado: (ruta: string): string =>
       `E-ARCHIVO-OCUPADO: another program is saving ${ruta} right now, so nothing was saved. ` +
       'Try again in a moment.',
+    /** `E-SOLO-LECTURA` from the disk (#1042): the `.lila` has no write permission. */
+    errorSoloLectura: (ruta: string): string =>
+      `E-SOLO-LECTURA: ${ruta} is read-only, so nothing was saved. Make it writable, or use Save As to keep yours in another file.`,
+    /** `E-ENLACE-ROTO` from the disk (#1042): the `.lila` is a link that leads to no file. */
+    errorEnlaceRoto: (ruta: string): string =>
+      `E-ENLACE-ROTO: ${ruta} is a link that leads to no file, so nothing was saved. Use Save As to keep yours in another file.`,
     /** `E-GUARDADO-CORTADO` from the disk (#1031): the save lost its lock halfway. */
     errorGuardadoCortado: (ruta: string): string =>
       `E-GUARDADO-CORTADO: another program took over ${ruta} while this save was paused, so it stopped halfway and some files are new and some old. ` +
@@ -2383,7 +2391,7 @@ export const en = {
       tipoCampo: 'Type',
       descripcion: 'Description',
       soloLectura: (tipo: string): string => `This object is of a type (${tipo}) from a newer version of Lila. It is shown as it is and cannot be edited here.`,
-      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
+      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', dependsOnRefs: 'Depends on', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
       /** #773: the fixed tokens of a control (RM-03 § 4.6), shown translated. */
       opciones: {
         kind: { preventive: 'Preventive', detective: 'Detective', corrective: 'Corrective' },
@@ -3070,7 +3078,7 @@ export const en = {
     encabezados: {
       id: 'Id', name: 'Name', description: 'Description', revision: 'Revision', attributes: 'Attributes',
       unitRef: 'Unit (id)', 'unitRef.name': 'Unit', parentRef: 'Parent unit (id)', 'parentRef.name': 'Parent unit', external: 'External',
-      ownerRef: 'Owner (id)', 'ownerRef.name': 'Owner', url: 'URL', 'attachment.name': 'Attachment', 'attachment.size': 'Attachment size (bytes)',
+      ownerRef: 'Owner (id)', 'ownerRef.name': 'Owner', url: 'URL', dependsOnRefs: 'Depends on (ids)', 'dependsOnRefs.name': 'Depends on', 'attachment.name': 'Attachment', 'attachment.size': 'Attachment size (bytes)',
       process: 'Process', type: 'Type', lane: 'Lane', subprocess: 'Sub-process', documentation: 'Documentation',
       R: 'Responsible (id)', 'R.name': 'Responsible (R)', A: 'Accountable (id)', 'A.name': 'Accountable (A)',
       C: 'Consulted (id)', 'C.name': 'Consulted (C)', I: 'Informed (id)', 'I.name': 'Informed (I)',

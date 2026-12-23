@@ -25,7 +25,7 @@
  * and why it does not touch the XML: the canvas draws the tree, it does not serialize it.
  */
 import Modeler from 'bpmn-js/lib/Modeler';
-import type { Moddle } from 'bpmn-moddle';
+import type { Moddle, ModdleElement } from 'bpmn-moddle';
 import { LILA_MODDLE, readAnnotations } from '@lila-modeler/engine/bpmn';
 import { processesOf } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
@@ -120,4 +120,23 @@ describe('suppliers and customers of a process', () => {
     expect(out).toContain('name="Welcome guest"');
     expect((await readAnnotations(out))['Process_CheckIn']).toMatchObject(SIPOC_PARTIES['check-in']);
   });
+});
+
+/**
+ * #1243: a change of type, a copy and a cut make a new element, and bpmn-js fills it with
+ * `moddleCopy`, which takes only the extension elements that have a descriptor.
+ */
+it('what a task makes and uses goes with it to the element bpmn-js makes from it', async () => {
+  const modeler = new Modeler({ container: document.createElement('div'), moddleExtensions: LILA_MODDLE });
+  const moddle = modeler.get('moddle') as Moddle;
+  const elements = '<lilaobjects:uses type="data-entity" ref="data-entity-1" /><lilaobjects:makes type="product" ref="constructor" />';
+  const { rootElement, elementsById } = await moddle.fromXML(
+    `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lilaobjects="https://lila-modeler.org/schema/bpmn/objects/1"><bpmn:process id="P"><bpmn:task id="T"><bpmn:extensionElements>${elements}</bpmn:extensionElements></bpmn:task></bpmn:process></bpmn:definitions>`,
+    'bpmn:Definitions',
+  );
+  const copier = modeler.get<{ copyElement(source: ModdleElement, target: ModdleElement): ModdleElement }>('moddleCopy');
+  for (const type of ['bpmn:Task', 'bpmn:UserTask', 'bpmn:SubProcess']) {
+    rootElement.rootElements![0]!.flowElements!.push(copier.copyElement(elementsById!['T']!, moddle.create(type, { id: type.slice(5) })));
+  }
+  expect((await moddle.toXML(rootElement)).xml.split(elements)).toHaveLength(5);
 });

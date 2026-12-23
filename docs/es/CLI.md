@@ -376,7 +376,8 @@ El lado CLI de las tools MCP `patch_scenario` (para un `.lila`) y `create_projec
   `--scenario nombre=archivo.json` (repetible) añade un escenario que se guarda como
   `nombre.scenario.json`; uno que todavía no puede correr se guarda como borrador y se lista con lo
   que le falta. Un modelo sin diagrama recibe uno. El archivo se escribe entero o nada, y un
-  archivo que ya existe sale con `1` salvo con `--force`. `--json` imprime
+  archivo que ya existe sale con `1` salvo con `--force`. Sobre un enlace simbólico, `--force`
+  escribe el archivo al que apunta el enlace, se llame como se llame. `--json` imprime
   `{ file, name, processId, laidOut, warnings, notes, scenarios }`.
 
 ```bash
@@ -534,7 +535,8 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
   `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),
   `--parent-ref id` (una unidad), `--external`/`--no-external` (una unidad que está fuera de la
-  organización, y con ella todas las que cuelgan de ella), `--owner-ref id` y `--url url` (un sistema o un documento),
+  organización, y con ella todas las que cuelgan de ella), `--owner-ref id` y `--url url` (un sistema o un documento), `--depends-on-ref id` (un sistema que
+  necesita para funcionar; repetible, nunca él mismo),
   `--role-ref id` (un puesto; repetible, en orden), `--head`/`--no-head` (un puesto),
   `--position-ref id` (una persona; repetible, en orden) y `--pool-link proceso=pool` (un rol;
   repetible; el pool es todo lo que sigue al primer `=`) fijan sus campos. Una persona (`person`)
@@ -558,7 +560,7 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `""` quita un campo opcional (el `null` del MCP; en `create`, `""` se guarda tal cual, como lo
   guarda el MCP); `--attribute` reemplaza la lista entera y `--clear-attributes` la quita. Igual `--role-ref`,
   `--position-ref` y `--pool-link` con sus listas, que quitan `--clear-role-refs`,
-  `--clear-position-refs` y `--clear-pool-links`; `--no-head` quita `head` y `--no-external` quita `external`. Lo mismo con
+  `--clear-position-refs` y `--clear-pool-links`; `--depends-on-ref` también reemplaza su lista, que quita `--clear-depends-on-refs`; `--no-head` quita `head` y `--no-external` quita `external`. Lo mismo con
   `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
   y `--no-key`; las dos listas de niveles de una escala son obligatorias, así que quitarlas se
   rechaza. Una revisión distinta de la del objeto sale con `1` y

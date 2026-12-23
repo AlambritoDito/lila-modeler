@@ -29,7 +29,7 @@ import { z } from 'zod';
 
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { isNCName, marcarExportador } from './ids.js';
-import { ContentLossError, describeContentLoss, foreignPrefixUse, namespacesKept, readLossless } from './preserve.js';
+import { listAttributeIssues, ContentLossError, describeContentLoss, foreignPrefixUse, namespacesKept, readLossless } from './preserve.js';
 import {
   associationsOf,
   attachData,
@@ -1845,6 +1845,8 @@ export async function drawMissingDiagram(
   const drawn = new Diagram(definitions, (type, attrs) => moddle.create(type, attrs) as unknown as El, (base) => base);
   const missing = nodes.filter((node) => !drawn.shapes.has(node.id)).map((node) => node.id);
   if (missing.length === 0) return {};
+  const lists = listAttributeIssues(xml);
+  if (lists.length > 0) return { gap: { kind: 'unreadable', detail: describeContentLoss(lists, messages(options.locale ?? 'en').cli) } };
   const foreign = foreignPrefixUse(xml);
   if (foreign !== undefined && missing.length === nodes.length) {
     return { gap: { kind: 'prefix-in-use', detail: messages(options.locale ?? 'en').cli.prefixInUse(foreign.prefix, foreign.namespace) } };
