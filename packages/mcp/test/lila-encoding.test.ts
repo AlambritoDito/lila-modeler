@@ -132,18 +132,78 @@ describe('a model and a scenario that are not UTF-8', () => {
     });
   });
 
-  test.each([
-    ['edit_process', { operations: [{ op: 'rename', id: 'Task_Empacar', name: 'Box it' }] }],
-    ['annotate_element', { elementId: 'Task_Empacar', documentation: 'x' }],
-    ['define_attribute', { name: 'SLA', type: 'text', appliesTo: 'task' }],
-    ['rename_scenario', { scenario: 'as-is', name: 'Now' }],
-    ['patch_scenario', { scenario: 'as-is', patch: [{ op: 'replace', path: '/run/seed', value: 99 }] }],
-  ])('%s with dryRun refuses what the real call refuses', async (name, args) => {
-    const before = readFileSync(both);
-    const [dry, real] = [await call(name, { project: both, ...args, dryRun: true }), await call(name, { project: both, ...args })];
-    expect(dry.isError, dry.texts.join('\n')).toBe(true);
-    expect(dry).toEqual(real);
-    expect(readFileSync(both).equals(before)).toBe(true);
+  // Each writing tool whose `dryRun` can meet the refusal, on a repository with the catalog, the
+  // sheet and the version it needs: the model and the `as-is` scenario are damaged afterwards.
+  describe('dryRun refuses what the real call refuses', () => {
+    const repository = join(dir, 'repository.lila');
+    const work = join(dir, 'work.lila');
+    const sheet = join(dir, 'sheet.xlsx');
+    const bpmn = join(dir, 'put.bpmn');
+    let role = '';
+    let version = '';
+
+    beforeAll(async () => {
+      const latin1 = (text: string) => Uint8Array.from(Buffer.from(text, 'latin1'));
+      const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+      const json = async (name: string, args: Record<string, unknown>) => {
+        const { isError, texts } = await call(name, args);
+        expect(isError, texts.join('\n')).toBe(false);
+        return JSON.parse(texts[0]!) as { id?: string; object?: { id: string } };
+      };
+      const source = unzipSync(new Uint8Array(readFileSync(plain)));
+      const scenario = text(source['as-is.scenario.json']!).replace(/"description": *"/, '"description": "Café ');
+      writeFileSync(repository, zipSync({ ...source, 'as-is.scenario.json': new TextEncoder().encode(scenario) }));
+      writeFileSync(work, readFileSync(repository));
+      await json('patch_scenario', { project: work, scenario: 'as-is', patch: [{ op: 'replace', path: '/run/seed', value: 4321 }] });
+      await json('export_scenario_template', { project: work, scenario: 'as-is', saveTo: sheet });
+      role = (await json('create_catalog_object', { project: repository, type: 'role', name: 'Cashier' })).object!.id;
+      await json('annotate_element', { project: repository, elementId: 'Task_Empacar', responsibilities: [{ type: 'R', roleRef: role }] });
+      // Damages the two files of `file`; the model keeps what was written in it.
+      const damage = (file: string, edit: (model: string) => string = (model) => model) => {
+        const entries = unzipSync(new Uint8Array(readFileSync(file)));
+        const name = (end: string) => Object.keys(entries).find((entry) => entry.endsWith(end) && !entry.startsWith('records/'))!;
+        for (const [entry, change] of [[name('model.bpmn'), edit], [name('as-is.scenario.json'), (t: string) => t]] as const) {
+          // Already damaged bytes are left as they are.
+          if (!text(entries[entry]!).includes('\uFFFD')) entries[entry] = latin1(change(text(entries[entry]!)));
+        }
+        writeFileSync(file, zipSync(entries));
+        return text(entries[name('model.bpmn')]!);
+      };
+      const built = unzipSync(new Uint8Array(readFileSync(repository)));
+      const current = built[Object.keys(built).find((entry) => entry.endsWith('model.bpmn') && !entry.startsWith('records/'))!]!;
+      writeFileSync(bpmn, text(current).replace('Café', 'Caf\uFFFD'));
+      // A version frozen from the damaged model, which then changes: recovering it would write U+FFFD.
+      damage(repository);
+      version = (await json('create_process_version', { project: repository, name: '1' })).id!;
+      const entries = unzipSync(new Uint8Array(readFileSync(repository)));
+      const model = Object.keys(entries).find((entry) => entry.endsWith('model.bpmn') && !entry.startsWith('records/'))!;
+      const at = Buffer.from(entries[model]!).indexOf('Caf');
+      entries[model] = Buffer.concat([entries[model]!.slice(0, at), Buffer.from('Un '), entries[model]!.slice(at)]);
+      writeFileSync(repository, zipSync(entries));
+    }, 60_000);
+
+    test.each([
+      ['edit_process', () => ({ operations: [{ op: 'rename', id: 'Task_Empacar', name: 'Box it' }] })],
+      ['annotate_element', () => ({ elementId: 'Task_Empacar', documentation: 'x' })],
+      ['define_attribute', () => ({ name: 'SLA', type: 'text', appliesTo: 'task' })],
+      ['put_process_bpmn', () => ({ bpmn, mode: 'replace' })],
+      ['patch_scenario', () => ({ scenario: 'as-is', patch: [{ op: 'replace', path: '/run/seed', value: 99 }] })],
+      ['import_scenario_sheet', () => ({ scenario: 'as-is', sheet })],
+      ['rename_scenario', () => ({ scenario: 'as-is', name: 'Now' })],
+      ['delete_catalog_object', () => ({ id: role, baseRevision: 1, removeReferences: true })],
+      ['recover_process_version', () => ({ id: version, as: 'draft', discardDraft: true })],
+    ] as const)('%s', async (name, args) => {
+      const run = async (dryRun: boolean) => {
+        writeFileSync(work, readFileSync(repository));
+        const answer = await call(name, { project: work, ...args(), dryRun });
+        return { ...answer, kept: readFileSync(work).equals(readFileSync(repository)) };
+      };
+      const [dry, real] = [await run(true), await run(false)];
+      expect(real.isError, real.texts.join('\n')).toBe(true);
+      expect(real.texts[0]).toContain('is not UTF-8');
+      expect(dry).toEqual(real);
+      expect(dry.kept).toBe(true);
+    });
   });
 
   test('patch_scenario on a .json that is not UTF-8: dryRun refuses what the real call refuses', async () => {
