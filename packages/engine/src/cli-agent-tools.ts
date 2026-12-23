@@ -785,7 +785,7 @@ async function projectLimitsCommand(argv: readonly string[], locale: Locale): Pr
     return 0;
   }
   if (attachmentBytes !== undefined || repositoryBytes !== undefined) {
-    console.log(!result.changed ? T.noChange() : result.dryRun ? T.limitsDryRun(result.file) : T.limitsSaved(result.file));
+    console.log(!result.changed ? T.limitsNoChange() : result.dryRun ? T.limitsDryRun(result.file) : T.limitsSaved(result.file));
   }
   console.log(T.limits(result.limits.attachmentBytes, result.limits.repositoryBytes));
   if (result.wouldUpgrade) console.log(T.limitsUpgradeNote());

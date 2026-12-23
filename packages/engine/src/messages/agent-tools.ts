@@ -366,6 +366,7 @@ export interface AgentToolMessages {
   limits: (attachmentBytes: number, repositoryBytes: number) => string;
   limitsSaved: (file: string) => string;
   limitsDryRun: (file: string) => string;
+  limitsNoChange: () => string;
   limitsUpgradeNote: () => string;
   catalogRewritten: (slug: string, references: number, removed: boolean) => string;
   catalogAlsoUpdated: (key: string) => string;
@@ -1135,6 +1136,7 @@ const en: AgentToolMessages = {
   badLimit: (option, value, max) => `${option} must be a whole number of bytes from 1 to ${max}; got ${JSON.stringify(value)}.`,
   limits: (attachmentBytes, repositoryBytes) => `attachmentBytes: ${attachmentBytes} (one file), repositoryBytes: ${repositoryBytes} (all files)`,
   limitsSaved: (file) => `Saved the limits in ${file}.`,
+  limitsNoChange: () => 'Nothing changes: the file already has these limits. Nothing was written.',
   limitsDryRun: (file) => `Would save these limits in ${file}; nothing was written.`,
   limitsUpgradeNote: () =>
     'Setting limits saves the file as repository version 3. Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
@@ -1737,6 +1739,7 @@ const es: AgentToolMessages = {
   badLimit: (option, value, max) => `${option} debe ser un número entero de bytes entre 1 y ${max}; se recibió ${JSON.stringify(value)}.`,
   limits: (attachmentBytes, repositoryBytes) => `attachmentBytes: ${attachmentBytes} (un archivo), repositoryBytes: ${repositoryBytes} (todos los archivos)`,
   limitsSaved: (file) => `Límites guardados en ${file}.`,
+  limitsNoChange: () => 'No cambia nada: el archivo ya tiene estos límites. No se escribió nada.',
   limitsDryRun: (file) => `Se guardarían estos límites en ${file}; no se escribió nada.`,
   limitsUpgradeNote: () =>
     'Fijar límites guarda el archivo como repositorio versión 3. Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no pueden abrirlo; la actualización no se puede deshacer.',

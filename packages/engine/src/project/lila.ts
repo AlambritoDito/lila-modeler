@@ -627,7 +627,7 @@ export function copyLilaEntries(
   for (const name of Object.keys(source)) {
     // By the name the copy will be read by.
     const read = strFromU8(strToU8(name));
-    if (isLitter(read) || read.endsWith('/') || (options.withoutAttachments === true && read.startsWith('attachments/'))) continue;
+    if (isLitter(read) || read.endsWith('/') || (options.withoutAttachments === true && folderEntryPath(read).startsWith('attachments/'))) continue;
     put(name, source[name]!);
     entries[name] = source[name]!;
   }

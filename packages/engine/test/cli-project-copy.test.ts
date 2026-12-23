@@ -73,6 +73,7 @@ function awkward(): Uint8Array {
   entries['processes/front-desk/draft.scenario.json'] = strToU8('{ "name":"Draft" }');
   entries['maps/broken.json'] = strToU8('not json');
   entries['records/process-version/constructor/frozen.txt'] = strToU8('frozen');
+  entries['./attachments/dotted.txt'] = strToU8('dotted');
   // fflate cannot be handed the name `__proto__`: a twin of the same length is renamed in the bytes.
   entries['__prota__'] = strToU8('proto');
   const bytes = Buffer.from(zipSync(entries));
@@ -119,7 +120,7 @@ describe('project copy', () => {
     expect(result['attachmentsDamaged']).toEqual([]);
     expect(result['attachmentsNotIncluded']).toContain(ENTRY.pdf);
     const expected = hashes(file);
-    for (const name of [...expected.keys()]) if (name.startsWith('attachments/')) expected.delete(name);
+    for (const name of [...expected.keys()]) if (/^(\.\/)?attachments\//.test(name)) expected.delete(name);
     expect(expected.has(FOREIGN)).toBe(false);
     expect(hashes(out)).toEqual(expected);
 
@@ -223,6 +224,7 @@ describe('project limits', () => {
       limits: { future: 'x', attachmentBytes: 5, repositoryBytes: 7 },
     });
     expect(await limits('--repository-bytes', '7')).toMatchObject({ changed: false, written: false });
+    expect((await lila('project', 'limits', file, '--repository-bytes', '7')).out).toContain('already has these limits');
   });
 
   test.each(['0', '1073741825', 'abc', '1e3', ' 5', '', '1.5', '05', '0x10'])('%j is refused and nothing is written', async (value) => {
