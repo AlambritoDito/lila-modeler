@@ -1005,7 +1005,7 @@ One answer holds at most 1,000 references; a list that is cut has `<member>NotLi
   while the records are turned off, and refused when the workbook would hold more than 50,000,000
   characters. Characters a workbook cannot hold are dropped from their cell
   ([RM-03](CATALOG_TYPES.md) § 10): only then the answer also has `lossy`, `[{ type, id, column }]`
-  (100 at most, then `lossyNotListed`; on the `unreadable` sheet `id` is the name of the file). A name
+  (100 at most, then `lossyNotListed`; on the `unreadable` sheet `id` is the name of the file, 200 characters at most). A name
   in a saved version is not read yet: its element is written by its id.
 
 ```json

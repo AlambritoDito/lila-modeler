@@ -1026,7 +1026,7 @@ lado.
   tendría más de 50.000.000 de caracteres. Los caracteres que un libro no admite se quitan de su celda
   ([RM-03](CATALOG_TYPES.md) § 10): solo entonces la respuesta lleva además `lossy`,
   `[{ type, id, column }]` (100 como máximo, y después `lossyNotListed`; en la hoja `unreadable` el
-  `id` es el nombre del archivo). Los nombres dentro de una versión guardada aún no se leen: su
+  `id` es el nombre del archivo, de 200 caracteres como máximo). Los nombres dentro de una versión guardada aún no se leen: su
   elemento se escribe con su id.
 
 ```json

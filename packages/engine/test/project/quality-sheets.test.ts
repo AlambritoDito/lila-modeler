@@ -194,6 +194,21 @@ describe('the sheets (§ 7.3)', () => {
     expect((await book(document, { persons: true })).lossy.map((l) => l.id)).toContain('person-ana');
   });
 
+  test('a record keeps its own id in the report; the name of an unreadable file is bounded', async () => {
+    const id = 'person-rec';
+    const long = `${'a'.repeat(300)}`;
+    const { lossy, rows } = await book({
+      ...HOTEL,
+      qualityRecords: [{ ...recordOf(FINDING), id, name: 'x\uFFFF' }],
+      problems: [{ file: `records/quality-audit/${long}.json`, message: 'bad\u0007' }],
+    });
+    expect(row(rows('quality-finding'), id)['name']).toBe('x');
+    expect(lossy).toEqual([
+      { type: 'quality-finding', id, column: 'name' },
+      { type: 'quality-audit', id: `${'a'.repeat(199)}…`, column: 'message' },
+    ]);
+  });
+
   test('past the characters an export may hold, the whole of it is refused', async () => {
     await expect(book(HOTEL, { maxChars: 1_000 })).rejects.toThrow('The export is too large to write. Nothing was exported.');
     await expect(book(HOTEL, { maxChars: 1_000, locale: 'es' })).rejects.toThrow('La exportación es demasiado grande');

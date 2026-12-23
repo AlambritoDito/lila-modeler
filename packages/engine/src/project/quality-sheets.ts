@@ -12,6 +12,7 @@ import { personScrubber } from './insights-persons.js';
 import {
   answer,
   checkToday,
+  cut,
   qualityList,
   refuseHidden,
   unreadableFiles,
@@ -40,7 +41,7 @@ export interface QualityLeftOut {
 
 /**
  * A cell whose text the workbook cannot hold whole (RM-03 § 10): those characters are dropped. On
- * the `unreadable` sheet `id` is the name of the file.
+ * the `unreadable` sheet `id` is the name of the file, at most 200 characters.
  */
 export interface QualityLossy {
   readonly type: RecordType;
@@ -122,12 +123,12 @@ export function qualityWorkbook(document: ProjectDocument, models: RecordModels,
   const { row } = answer(document, models, { today, persons, locale, references: Infinity, wholeNames: true });
   const leftOut: QualityLeftOut[] = [];
   const lossy: QualityLossy[] = [];
-  // The report is read outside the workbook: no control character in it and, unless asked, no person.
+  // The file of the `unreadable` sheet may be named anything; a record's id is the one its row prints.
   const scrub = persons === true ? (text: string): string => text : personScrubber(document, locale);
   const report = (type: RecordType, id: string, headers: readonly string[], values: readonly CellValue[]): void => {
     values.forEach((cell, at) => {
       if (typeof cell !== 'string' || !REFUSED_BY_XML.test(cell)) return;
-      lossy.push({ type, id: scrub(xmlSafe(id).replace(/\p{Cc}/gu, '')), column: headers[at]! });
+      lossy.push({ type, id, column: headers[at]! });
     });
   };
   const records = [...(document.qualityRecords ?? [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -164,7 +165,8 @@ export function qualityWorkbook(document: ProjectDocument, models: RecordModels,
     const rows = excluded.map(({ file, message }) => {
       const values = [file.length > MAX_CELL ? `${file.slice(0, MAX_CELL - 1)}…` : file, message];
       const { type, name } = qualityRecordEntry(file)!;
-      report(type, name, headers, values);
+      // No control character and, unless asked, no person; bounded as a name is.
+      report(type, cut(scrub(xmlSafe(name).replace(/\p{Cc}/gu, ''))), headers, values);
       return values;
     });
     sheets.push({ name: 'unreadable', headers, rows });

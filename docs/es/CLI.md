@@ -1017,7 +1017,7 @@ rechazan. Son notas de tu propio trabajo y no demuestran que se cumpla ninguna n
   comando lo nombra. Una exportación de más de 50.000.000 de caracteres se rechaza. Los caracteres que
   un libro no admite se quitan de su celda ([RM-03](CATALOG_TYPES.md) § 10); el comando nombra el
   registro y la columna, y `--json` añade `lossy` (`[{ type, id, column }]`, 100 como máximo, con
-  `lossyNotListed`), solo cuando hay alguno. En la hoja `unreadable` el `id` es el nombre del archivo. Los nombres
+  `lossyNotListed`), solo cuando hay alguno. En la hoja `unreadable` el `id` es el nombre del archivo, de 200 caracteres como máximo. Los nombres
   dentro de una versión guardada aún no se leen: su elemento se escribe con su id. `--json` imprime
   `{ file, project, today, rows, leftOut, unreadable }`: `leftOut` es `[{ type, id, field }]`, 100 como
   máximo, con `leftOutNotListed`, y `unreadable` es un número.

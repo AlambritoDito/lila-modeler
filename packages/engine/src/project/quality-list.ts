@@ -288,7 +288,8 @@ export function recordLookups(document: ProjectDocument, models: RecordModels) {
   };
 }
 
-function cut(text: string): string {
+/** @internal A name as an answer bounds it (§ 7.5). */
+export function cut(text: string): string {
   if (text.length <= MAX_TEXT) return text;
   const points = [...text];
   return points.length <= MAX_TEXT ? text : `${points.slice(0, MAX_TEXT - 1).join('')}…`;
