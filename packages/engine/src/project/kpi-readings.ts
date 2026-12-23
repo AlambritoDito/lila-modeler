@@ -143,6 +143,12 @@ export function linkedPlaces(kpi: CatalogObject, index: UsageIndex, roots: Proce
   return linked;
 }
 
+/** The places the KPI `kpi` is linked from (`lila:kpiRef`), whether or not they have a value; `index` as in `kpiReadings`. */
+export function kpiLinkedPlaces(document: ProjectDocument, index: UsageIndex, kpi: string): KpiPlace[] {
+  const object = document.catalog?.find((o) => o.type === 'kpi' && o.id === kpi);
+  return object === undefined ? [] : [...linkedPlaces(object, index, processRoots(document)).values()].sort(comparePlaces);
+}
+
 /**
  * The readings of every KPI (one per series, or one without a value), or with `process` those of
  * that process and its elements, one per place; by KPI name, then id, then place. `index` is

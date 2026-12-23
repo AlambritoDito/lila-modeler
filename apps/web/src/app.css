@@ -5796,6 +5796,19 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .kpi-junto { white-space: nowrap; }
 .kpi-marca-fila { display: block; }
 .detalle-kpi .catalogo-nota { margin: 12px 0 0; }
+/* #970: the form and the questions over the values. */
+.kpi-escritura > .acciones, .kpi-formulario .acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.kpi-escritura > .acciones { margin-bottom: 12px; }
+.kpi-formulario .campo { align-items: stretch; }
+.kpi-escritura .boton { height: auto; max-width: 100%; min-height: 28px; overflow-wrap: break-word; text-align: left; white-space: normal; }
+.detalle-kpi .kpi-escritura > .catalogo-nota { margin: 0 0 8px; }
+.kpi-formulario, .kpi-escritura > .kpi-confirmar { border: 1px solid var(--border); margin: 0 0 12px; max-width: 560px; padding: 12px; }
+.kpi-formulario h3 { margin: 0; }
+.kpi-formulario input[aria-invalid='true'], .kpi-formulario select[aria-invalid='true'] { border-color: var(--status-warning); }
+.kpi-guardados { list-style: none; margin: 0; overflow-wrap: break-word; padding: 0; }
+.kpi-escritura p, .kpi-escritura output { overflow-wrap: break-word; }
+.kpi-confirmar .kpi-ultimo { margin-bottom: 8px; }
+.kpi-acciones .boton { margin: 0 4px 4px 0; }
 /* Eight columns do not fit a narrow window or 200 % zoom: each row is read as a card, nothing clipped. */
 @media (max-width: 860px) {
   .kpi-tabla, .kpi-tabla caption, .kpi-tabla tbody, .kpi-tabla tbody tr, .kpi-tabla tbody th, .kpi-tabla td { display: block; }

@@ -71,6 +71,8 @@ export interface KpiBoardProps {
   leer: () => Promise<{ readonly documento: ProjectDocument }>;
   /** A new value when the repository changed: the board reads it again. */
   revision?: unknown;
+  /** Which opened document this is: a copy of the project has the same id, a reload keeps the number. */
+  apertura: number;
   /** Settings → Advanced: KPIs and elements show their id too. */
   mostrarIds: boolean;
   /** Opens the process and selects `element`, or nothing for the process itself; the board has closed. */
@@ -82,7 +84,7 @@ export interface KpiBoardProps {
   onCerrar: () => void;
 }
 
-export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorrar, onCerrar }: KpiBoardProps): React.JSX.Element {
+export function KpiBoard({ leer, revision, apertura, mostrarIds, onIr, onAbrirKpi, onBorrar, onCerrar }: KpiBoardProps): React.JSX.Element {
   const S = useStrings();
   const K = S.tableroKpi;
   const locale = useLocale();
@@ -181,7 +183,7 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
 
   // #1045: what was being confirmed is gone (its KPI came back, another project): said, not dropped.
   const perdido = borrando !== null && documento !== undefined
-    && (documento.id !== borrando.project || !huerfanas.some((f) => f.id === borrando.kpi));
+    && (borrando.opened !== apertura || !huerfanas.some((f) => f.id === borrando.kpi));
   useEffect(() => {
     if (!perdido) return;
     setBorrando(null);
@@ -287,7 +289,7 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
   function pedirBorrado(kpi: string): void {
     const file = huerfanas.find((f) => f.id === kpi)!;
     setAviso(null);
-    setBorrando({ project: documento!.id, kpi, measurements: file.measurements });
+    setBorrando({ opened: apertura, kpi, measurements: file.measurements });
   }
 
   return (

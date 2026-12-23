@@ -49,23 +49,23 @@ async function montar(documento: ProjectDocument, props: Partial<KpiBoardProps> 
   document.body.append(boton, contenedor);
   boton.focus();
   const raiz = createRoot(contenedor);
-  const estado = { documento };
+  const estado = { documento, apertura: 1 };
   const ir = vi.fn<KpiBoardProps['onIr']>();
   const abrir = vi.fn<KpiBoardProps['onAbrirKpi']>();
-  const borrar = vi.fn((visto: OrphanStatement) => attemptDeleteOrphan(estado.documento, visto));
+  const borrar = vi.fn((visto: OrphanStatement) => attemptDeleteOrphan(estado.documento, estado.apertura, visto));
   let cambiar = (_documento: ProjectDocument): void => undefined;
   function Arnes(): React.JSX.Element | null {
     const [abierto, setAbierto] = useState(true);
     const [revision, setRevision] = useState(0);
     cambiar = (nuevo) => { estado.documento = nuevo; setRevision((r) => r + 1); };
     if (!abierto) return null;
-    return <KpiBoard leer={async () => ({ documento: estado.documento })} revision={revision} mostrarIds={false}
+    return <KpiBoard leer={async () => ({ documento: estado.documento })} revision={revision} apertura={estado.apertura} mostrarIds={false}
       onIr={ir} onAbrirKpi={abrir} onBorrar={borrar} onCerrar={() => setAbierto(false)} {...props} />;
   }
   await act(async () => { raiz.render(<Arnes />); });
   desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
   await listo();
-  return { boton, ir, abrir, borrar, cambiar: async (d: ProjectDocument) => { await act(async () => { cambiar(d); }); await listo(); } };
+  return { boton, ir, abrir, borrar, abrirOtro: async (d: ProjectDocument) => { estado.apertura++; await act(async () => { cambiar(d); }); await listo(); }, cambiar: async (d: ProjectDocument) => { await act(async () => { cambiar(d); }); await listo(); } };
 }
 /** Rows and warnings read: both are computed after the first paint. */
 async function listo(): Promise<void> {
@@ -243,12 +243,13 @@ describe('measurements without a KPI', () => {
     expect(vista.borrar.mock.results[0]!.value).toMatchObject({ state: 'asked' });
     expect(dialogo().textContent).toContain(K.cambiado);
     expect(dialogo().textContent).toContain(K.confirmar(1, KPI_MISSING, T.catalogo.deshacer));
-    await vista.cambiar({ ...doc, id: 'another-project' });
+    // A copy: the same project id, the same measurements.
+    await vista.abrirOtro({ ...doc, measurements: [TIME_FILE, { ...GHOST, measurements: GHOST.measurements.slice(1) }] });
     expect(boton(K.borrarSi)).toBeUndefined();
     expect(dialogo().textContent).toContain(K.yaNoEsta);
     expect(vista.borrar).toHaveBeenCalledOnce();
     // The guard of the write itself, whatever the board shows.
-    expect(attemptDeleteOrphan(doc, { project: 'another-project', kpi: KPI_MISSING, measurements: GHOST.measurements })).toEqual({ state: 'gone' });
+    expect(attemptDeleteOrphan(doc, 2, { opened: 1, kpi: KPI_MISSING, measurements: GHOST.measurements })).toEqual({ state: 'gone' });
   });
 
   it('says so when their KPI comes back behind the confirmation', async () => {

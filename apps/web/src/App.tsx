@@ -21,7 +21,7 @@ import type { ProcessTokenPart } from './project';
 import { conIds } from './procesoIds';
 import { adoptReference, applyCatalogBatch, localizedReason, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, type KpiPlace, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
-import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
+import { editedSince, measurementUndo, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, attemptDeleteOrphan, motivoDelModelo, rewrittenProcesses, type DeleteChoice, type DeleteStatement, type OrphanAttempt, type OrphanStatement, type ReferenceChanges } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
@@ -33,6 +33,7 @@ import { devolverFoco, ProcessCard, type DestinoFicha } from './ProcessCard';
 import { RiskRegister } from './RiskRegister';
 import { KpiBoard } from './KpiBoard';
 import { KpiDetail } from './KpiDetail';
+import { attemptDeleteValues, attemptRecord, attemptRelabel, type Busy } from './kpiWrite';
 import { RiskHeatmap } from './RiskHeatmap';
 import { RiskControlMatrix } from './RiskControlMatrix';
 import { TablesView } from './TablesView';
@@ -111,7 +112,7 @@ import './theme/tokens.css';
 import './app.css';
 import './theme/montana.css';
 import { DialogoPerdido } from './confirmacion';
-import { confirmarEdicionEnCurso, useBorradorPendiente } from './edicionEnCurso';
+import { confirmarEdicionEnCurso, hayBorradorPendiente, hayFormularioPendiente, useBorradorPendiente } from './edicionEnCurso';
 import { abrirReporte } from './reportarProblema';
 import { storageKey } from './channel';
 
@@ -631,6 +632,13 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   useEffect(() => { if (modelador === null && estado.error !== null) failStartup(); }, [modelador, estado.error]);
   const [procesoId, setProcesoId] = useState(PROCESO_INICIAL);
   const [projectId, setProjectId] = useState('demo-pedido');
+  /**
+   * #970: which opened document this is. A copy of a project has its id, so the id cannot tell a dialog
+   * that another one was opened under it; a reload of the same file keeps the number. The ref moves
+   * with `extrasDelRepositorio`, for the writes; the state, with the render.
+   */
+  const aperturaActual = useRef(0);
+  const [apertura, setApertura] = useState(0);
   const [projectName, setProjectName] = useState<string>(S.app.proyectoDemo);
   const [savedToken, setSavedToken] = useState(() => repositoryToken('demo-pedido', [{ slug: processSlug(S.app.proyectoDemo), name: S.app.proyectoDemo, revision: 0, scenarioRevisions: {}, runIds: [] }]));
   const [projectProblems, setProjectProblems] = useState<NonNullable<ProjectDocument['problems']>>([]);
@@ -1343,12 +1351,41 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** #968: the one write of the board, as any catalog change: unsaved, autosaved and one undo step. */
   function borrarMedicionesSinKpi(visto: OrphanStatement): OrphanAttempt {
     const antes = documentoDelCatalogo();
-    const hecho = attemptDeleteOrphan(antes, visto);
+    const hecho = attemptDeleteOrphan(antes, aperturaActual.current, visto);
     if (hecho.state === 'deleted') {
       fijarExtras(extrasDe(hecho.result.document));
       setDeshacerCatalogo((previa) => nextCatalogUndo(previa, antes, hecho.result));
     }
     return hecho;
+  }
+  /**
+   * #970: the document the measurement writes read: the processes, to know a place, and the files that
+   * could not be read, so that none is written over. A one-process project without a list has one too.
+   */
+  function documentoDeMediciones(): ProjectDocument {
+    const base = { ...documentoDelCatalogo(), problems: projectProblems };
+    const uno: ProcessDocument = { ...(idSinLista.current !== undefined ? { id: idSinLista.current } : {}), slug: processSlug(projectName), name: projectName,
+      model: base.model, scenarios: {}, scenarioRevisions: {}, runs: [] };
+    return withProcesses(base, procesos.length > 0 ? procesos : [uno]);
+  }
+  /**
+   * #970: one write of a KPI's measurements (`kpiWrite.ts`), as any catalog change: unsaved, autosaved
+   * and one undo step. Not while a file is read or written: a reload would drop it.
+   */
+  function escribirMediciones<R extends { readonly state: string }>(kpi: string, operar: (doc: ProjectDocument) => R): R | Busy {
+    if (ioLock.current) return { state: 'busy' };
+    const antes = documentoDelCatalogo();
+    const hecho = operar(documentoDeMediciones());
+    if ('document' in hecho) {
+      fijarExtras(extrasDe(hecho.document as ProjectDocument));
+      setDeshacerCatalogo(measurementUndo(antes, kpi));
+    }
+    return hecho;
+  }
+  /** #970: the measurements of the process at `indice`, which stay when it is deleted (RM-05 § 10.4). */
+  function medicionesDeProceso(indice: number): number {
+    const id = procesos[indice]?.id;
+    return id === undefined ? 0 : (extrasDelRepositorio.current.measurements ?? []).reduce((n, f) => n + f.measurements.filter((m) => m.process === id).length, 0);
   }
   /** #928: the process card, under the same conditions as the catalog panel. */
   function abrirFicha(): void {
@@ -1969,12 +2006,15 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       // B puede cerrar antes del siguiente efecto de React; publicar el dirty confirmado.
       const unchanged = token === tokenRef.current && revisionGuardada === revisionRef.current
         && catalogToken(doc) === catalogToken(extrasDelRepositorio.current) && marcaDeMapas(doc) === marcaDeMapas(extrasDelRepositorio.current);
-      adapter.setDirty?.(!unchanged);
-      return unchanged ? 'saved' : previo !== null ? 'diagram-only' : 'cancelled';
+      // #970: typed text that could not go into the file is still to be saved: a close or an open waits for it.
+      const pendiente = hayBorradorPendiente();
+      adapter.setDirty?.(!unchanged || pendiente);
+      if (hayFormularioPendiente()) setIoError(S.app.formularioSinGuardar);
+      return unchanged ? (pendiente ? 'cancelled' : 'saved') : previo !== null ? 'diagram-only' : 'cancelled';
     } catch (e) { setIoError(e instanceof Error ? e.message : String(e)); return 'failed'; }
     finally { soltar(); }
   }
-  async function activate(raw: ProjectDocument, saved: boolean, expectedToken: string): Promise<boolean> {
+  async function activate(raw: ProjectDocument, saved: boolean, expectedToken: string, recarga = false): Promise<boolean> {
     if (modelador === null) return false;
     const doc = readProject(raw);
     // #498: a repository opens on its first process; a version 1 project has no list at all. A
@@ -2002,6 +2042,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     setProjectProblems(doc.problems ?? []);
     const leidos = extrasDe(doc);
     fijarExtras(leidos);
+    if (!recarga || doc.id !== projectId) { aperturaActual.current += 1; setApertura(aperturaActual.current); }
     setCatalogoGuardado(catalogToken(leidos));
     setMapasGuardados(marcaDeMapas(leidos));
     mapasLeidos.current = new Map((leidos.maps ?? []).map((m) => [m.id, m]));
@@ -2372,7 +2413,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       const raw = await adapter.reload();
       // Deleted on disk: `openRecent` already took it off the recents, and says so.
       if (raw === null) { setIoError(S.app.errorRecienteAusente); return; }
-      if (!await activate(raw, true, beforeToken)) return;
+      if (!await activate(raw, true, beforeToken, true)) return;
       const doc = readProject(raw);
       const lista = (doc.processes?.length ?? 0) > 0 ? processesOf(doc) : [];
       const indice = slug === undefined ? -1 : lista.findIndex((p) => p.slug === slug);
@@ -3511,10 +3552,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       setIoError(S.app.exportacionOcupada);
       return;
     }
+    // Before the lock: a KPI value being typed (#970) is not written while a file is.
+    confirmarEdicion();
     const soltar = tomarIoLock()!; // Checked just above, in this same synchronous step.
     setIoError(null);
     try {
-      confirmarEdicion();
       // #498: the document is of the process on the canvas, and its cover says which one.
       const titulo = procesos.length > 1 ? procesos[activo]?.name ?? projectName : projectName;
       const nombre = nombreArchivo(titulo);
@@ -4142,6 +4184,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       {kpisAbierto && <KpiBoard
         leer={leerParaRaci}
         revision={revisionDeKpis}
+        apertura={apertura}
         mostrarIds={avanzado}
         onIr={(destino, delProceso) => void irAUsoDeRiesgo(destino, delProceso)}
         onAbrirKpi={(kpi, lugar) => setKpiVisto({ kpi, lugar })}
@@ -4151,6 +4194,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       {kpiVisto !== null && <KpiDetail
         leer={leerParaRaci}
         revision={revisionDeKpis}
+        apertura={apertura}
         kpi={kpiVisto.kpi}
         lugar={kpiVisto.lugar}
         mostrarIds={avanzado}
@@ -4161,6 +4205,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           devolverFoco(previoKpis.current);
           if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'kpi', id }));
         } : undefined}
+        onRecord={(visto) => escribirMediciones(visto.kpi, (doc) => attemptRecord(doc, aperturaActual.current, visto))}
+        onDelete={(visto) => escribirMediciones(visto.kpi, (doc) => attemptDeleteValues(doc, aperturaActual.current, visto))}
+        onRelabel={(visto) => escribirMediciones(visto.kpi, (doc) => attemptRelabel(doc, aperturaActual.current, visto))}
         onCerrar={() => setKpiVisto(null)}
       />}
       {mapaAbierto && <RiskHeatmap
@@ -4910,6 +4957,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         usosDeMapa={usosDeMapa}
         usosDeProceso={usosDeProceso}
         rolesDeProceso={rolesConEnlaceAlProceso}
+        medicionesDeProceso={medicionesDeProceso}
       />
 
       {/* Barra de estado del artefacto: validación, escenario y semilla a la izquierda; densidad

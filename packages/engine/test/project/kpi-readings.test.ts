@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   decodeLila,
   decodeLilaArchive,
+  kpiLinkedPlaces,
   kpiReadings,
   kpiSeries,
   kpiSeriesPlace,
@@ -338,6 +339,16 @@ describe('ids and references that are unusual', () => {
     const catalog = [kpi({}, 'z', 'alpha'), kpi({}, 'b', 'Beta'), kpi({}, 'a', 'beta'), { type: 'role', id: 'r', name: 'r', revision: 1 }];
     const readings = await kpiReadings({ ...doc([]), catalog, measurements: [] }, EMPTY, { today: TODAY });
     expect(readings.map((r) => r.kpi)).toEqual(['z', 'a', 'b']);
+  });
+});
+
+describe('the places a KPI is linked from', () => {
+  it('has them with or without a value: the process itself, then its elements; none for another KPI', async () => {
+    const document = decodeLila(await hotelWith({}));
+    const index = await usageIndex(document);
+    expect(kpiLinkedPlaces(document, index, CHECK_IN_TIME)).toEqual([{ process: CHECK_IN }, { process: CHECK_IN, element: 'Task_Verify' }]);
+    expect(kpiLinkedPlaces(document, index, GUEST_SATISFACTION)).toEqual([]);
+    expect(kpiLinkedPlaces(document, index, 'toString')).toEqual([]);
   });
 });
 
