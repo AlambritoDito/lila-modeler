@@ -69,6 +69,7 @@ export interface AgentToolMessages {
   createExists: (path: string) => string;
   createDirectory: (path: string) => string;
   createModelUnparsable: (detail: string) => string;
+  createModelLossy: (detail: string) => string;
   createModelInvalid: (count: number, detail: string) => string;
   createScenarioNotObject: (name: string) => string;
   createScenarioDuplicate: (entry: string) => string;
@@ -252,6 +253,13 @@ export interface AgentToolMessages {
   catalogInUse: (key: string, count: number, uses: string) => string;
   catalogUseInProcess: (slug: string, element: string, relation: string) => string;
   catalogUseInObject: (object: string, field: string) => string;
+  /** A map node that shows the object (RM-07 § 10.3). */
+  catalogUseInMap: (map: string, node: string) => string;
+  /** The heading of the map nodes in `catalog usages`, apart from the uses. */
+  catalogShownOnMaps: (count: number) => string;
+  /** A map a delete rewrote: `now` is the `<type>/<id>` its nodes show instead, `null` for placeholders. */
+  catalogMapRewritten: (map: string, count: number, now: string | null) => string;
+  catalogRewrittenMapTooLarge: (map: string) => string;
   catalogUnknownType: (type: string, accepted: string) => string;
   catalogReadOnly: (key: string) => string;
   catalogReadOnlyField: (key: string) => string;
@@ -260,6 +268,7 @@ export interface AgentToolMessages {
   catalogInvalid: (detail: string) => string;
   catalogReplaceAndRemove: () => string;
   catalogReplaceSelf: (id: string) => string;
+  catalogSelfDependency: (ref: string) => string;
   catalogReplaceType: (key: string, replaceWith: string, replaceType: string) => string;
   catalogAlreadyResolved: (key: string) => string;
   catalogEmptyRef: () => string;
@@ -346,6 +355,9 @@ export interface AgentToolMessages {
   insightReferencesSheet: () => string;
   insightProcessUsesSheet: () => string;
   insightObjectUsesSheet: () => string;
+  insightMapsSheet: () => string;
+  insightGroup: () => string;
+  insightOnMaps: () => string;
   insightUnreadableSheet: () => string;
   insightHoldersSheet: () => string;
   insightPoolLinksSheet: () => string;
@@ -429,6 +441,10 @@ export interface AgentToolMessages {
   insightNoCard: (type: string, accepted: string) => string;
   insightNotFound: () => string;
   insightPersonHidden: () => string;
+  // The bounds of a JSON file of a project (#1080)
+  jsonTooDeep: (levels: number) => string;
+  jsonTooManyValues: () => string;
+  jsonNotLoaded: () => string;
   // KPI status and measurements (#965)
   kpiStatusHeader: (file: string, today: string) => string;
   kpiNone: () => string;
@@ -458,6 +474,20 @@ export interface AgentToolMessages {
   kpiMeasurementsGone: (count: number, dryRun: boolean) => string;
   insightNoData: () => string;
   insightOffsetNeedsSection: () => string;
+  impactHeading: () => string;
+  impactObjects: () => string;
+  impactElements: () => string;
+  impactProcesses: () => string;
+  impactMaps: () => string;
+  impactCycles: () => string;
+  impactDirect: () => string;
+  impactIndirect: () => string;
+  impactDistance: (distance: number) => string;
+  impactCycle: (kind: 'call' | 'unit' | 'system') => string;
+  impactAmbiguous: () => string;
+  impactNothing: (processes: number) => string;
+  impactPartial: (processes: number, names: string) => string;
+  impactCounts: (processes: number, unresolved: number, ambiguous: number) => string;
 }
 
 /** Extended-attribute element types (`appliesTo`), as the app's attribute dialog names them. */
@@ -529,6 +559,7 @@ const en: AgentToolMessages = {
   createExists: (path) => `${path} already exists; nothing was written. Pass \`overwrite\` to replace it.`,
   createDirectory: (path) => `${path} is a directory; nothing was written.`,
   createModelUnparsable: (detail) => `the BPMN cannot be read; nothing was written: ${detail}`,
+  createModelLossy: (detail) => `the BPMN has content that cannot be kept; nothing was written: ${detail}`,
   createModelInvalid: (count, detail) =>
     `the model has ${count} validation ${count === 1 ? 'error' : 'errors'}; nothing was written: ${detail}. To keep it as a diagram that does not simulate, pass allowUnsimulatable (--allow-unsimulatable).`,
   createScenarioNotObject: (name) => `scenario "${name}" must be a JSON object.`,
@@ -687,6 +718,9 @@ const en: AgentToolMessages = {
   insightReferencesSheet: () => 'References',
   insightProcessUsesSheet: () => 'Used in processes',
   insightObjectUsesSheet: () => 'Used by objects',
+  insightMapsSheet: () => 'Maps',
+  insightGroup: () => 'Group',
+  insightOnMaps: () => 'On maps',
   insightUnreadableSheet: () => 'Unreadable processes',
   insightHoldersSheet: () => 'Holders',
   insightPoolLinksSheet: () => 'Pool links',
@@ -768,6 +802,9 @@ const en: AgentToolMessages = {
   insightNoCard: (type, accepted) => `a ${type} has no object card; the types with one are ${accepted}.`,
   insightNotFound: () => 'not found',
   insightPersonHidden: () => 'a person (name left out)',
+  jsonTooDeep: (levels) => `the JSON is nested more than ${levels} levels deep, more than a project file needs; it was not parsed.`,
+  jsonTooManyValues: () => 'the JSON holds too many values for its length, unlike any project file; it was not parsed.',
+  jsonNotLoaded: () => 'Not loaded; kept as is.',
   kpiStatusHeader: (file, today) => `KPIs of ${file} on ${today}:`,
   kpiNone: () => 'no KPI to show',
   kpiWhole: () => 'whole indicator',
@@ -813,6 +850,22 @@ const en: AgentToolMessages = {
   kpiMeasurementsGone: (count, dryRun) => `${count === 1 ? '1 measurement' : `${count} measurements`} ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
   insightNoData: () => 'no data',
   insightOffsetNeedsSection: () => '`offset` pages one section: pass `section` too.',
+  impactHeading: () => 'Impact report',
+  impactObjects: () => 'Objects',
+  impactElements: () => 'Elements',
+  impactProcesses: () => 'Processes',
+  impactMaps: () => 'Map nodes',
+  impactCycles: () => 'Cycles',
+  impactDirect: () => 'Direct',
+  impactIndirect: () => 'Indirect',
+  impactDistance: (distance) => `distance ${distance}`,
+  impactCycle: (kind) => kind,
+  impactAmbiguous: () => 'ambiguous',
+  impactNothing: (processes) => `Nothing found in ${processes} ${processes === 1 ? 'process' : 'processes'}.`,
+  impactPartial: (processes, names) =>
+    `Partial report: ${processes === 1 ? '1 process' : `${processes} processes`} cannot be read, so the subject may be used there: ${names}.`,
+  impactCounts: (processes, unresolved, ambiguous) =>
+    `Processes read: ${processes}. Calls that resolve to no process: ${unresolved}. Ambiguous calls that could also resolve to a process of this report: ${ambiguous}.`,
   riskProcessUnreadable: (name, slug, message) => `Process "${name}" (${slug}) cannot be read, so nothing was exported: ${message}`,
   // `lila risk` (#777)
   riskNoCatalog: (file) => `${file} has no catalog.`,
@@ -902,6 +955,11 @@ const en: AgentToolMessages = {
     `${key} is in use (${count} ${count === 1 ? 'use' : 'uses'}: ${uses}). Nothing was written; delete it with replaceWith (another object of the same type) or removeReferences.`,
   catalogUseInProcess: (slug, element, relation) => `${slug} ${element} ${relation}`,
   catalogUseInObject: (object, field) => `${object} ${field}`,
+  catalogUseInMap: (map, node) => `map ${map}/${node}`,
+  catalogShownOnMaps: (count) => `shown on maps (${count}):`,
+  catalogMapRewritten: (map, count, now) => `map ${map}: ${count} nodes ${now === null ? 'became placeholders' : `now show ${now}`}`,
+  catalogRewrittenMapTooLarge: (map) =>
+    `map ${map} would be larger than it may be (2 MiB) once its nodes of the object are rewritten. Give the object a shorter name, or remove some of those nodes, and delete again. Nothing was written.`,
   catalogUnknownType: (type, accepted) => `"${type}" is not a catalog type this build can create; accepted: ${accepted}.`,
   catalogReadOnly: (key) => `${key} is of a type this build does not know: it is read-only.`,
   catalogReadOnlyField: (key) => `${key} has a field this build cannot read (see the project's problems); it is read-only until the file is fixed.`,
@@ -910,6 +968,7 @@ const en: AgentToolMessages = {
   catalogInvalid: (detail) => `the object would be invalid: ${detail}`,
   catalogReplaceAndRemove: () => 'give replaceWith or removeReferences, not both.',
   catalogReplaceSelf: (id) => `${id} cannot replace itself.`,
+  catalogSelfDependency: (ref) => `${ref} cannot depend on itself.`,
   catalogReplaceType: (key, replaceWith, replaceType) => `${replaceWith} is a ${replaceType}: it cannot replace ${key}, which is of another type.`,
   catalogAlreadyResolved: (key) => `${key} is already in the catalog: the reference resolves.`,
   catalogEmptyRef: () => 'the reference to adopt is empty.',
@@ -917,7 +976,7 @@ const en: AgentToolMessages = {
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `the ${field} reference "${id}" matches no process of the repository.`
-      : `the ${field} reference "${id}" matches no ${type} object in the catalog${found === undefined ? '' : ` (a ${found} has that id)`}.`,
+      : `the ${field} reference "${id}" matches no ${type === '' ? '' : `${type} `}object in the catalog${found === undefined ? '' : ` (a ${found} has that id)`}.`,
   catalogDuplicateReference: (field, id) => `${field} lists "${id}" more than once.`,
   catalogScaleInUse: (key, risks) => `${key} cannot have that number of levels: these risks hold a higher value: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" is ${level}, above the ${levels} levels of ${key}.`,
@@ -1063,6 +1122,7 @@ const es: AgentToolMessages = {
   createExists: (path) => `${path} ya existe; no se escribió nada. Pasa \`overwrite\` para reemplazarlo.`,
   createDirectory: (path) => `${path} es una carpeta; no se escribió nada.`,
   createModelUnparsable: (detail) => `el BPMN no se puede leer; no se escribió nada: ${detail}`,
+  createModelLossy: (detail) => `el BPMN tiene contenido que no se puede conservar; no se escribió nada: ${detail}`,
   createModelInvalid: (count, detail) =>
     `el modelo tiene ${count} ${count === 1 ? 'error' : 'errores'} de validación; no se escribió nada: ${detail}. Para guardarlo como diagrama que no se simula, pasa allowUnsimulatable (--allow-unsimulatable).`,
   createScenarioNotObject: (name) => `el escenario "${name}" debe ser un objeto JSON.`,
@@ -1221,6 +1281,9 @@ const es: AgentToolMessages = {
   insightReferencesSheet: () => 'Referencias',
   insightProcessUsesSheet: () => 'Uso en procesos',
   insightObjectUsesSheet: () => 'Uso en objetos',
+  insightMapsSheet: () => 'Mapas',
+  insightGroup: () => 'Grupo',
+  insightOnMaps: () => 'En mapas',
   insightUnreadableSheet: () => 'Procesos ilegibles',
   insightHoldersSheet: () => 'Titulares',
   insightPoolLinksSheet: () => 'Vínculos con pools',
@@ -1302,6 +1365,9 @@ const es: AgentToolMessages = {
   insightNoCard: (type, accepted) => `un ${type} no tiene ficha de objeto; los tipos que la tienen son ${accepted}.`,
   insightNotFound: () => 'no encontrado',
   insightPersonHidden: () => 'una persona (nombre omitido)',
+  jsonTooDeep: (levels) => `el JSON está anidado a más de ${levels} niveles, más de lo que necesita un archivo de proyecto; no se analizó.`,
+  jsonTooManyValues: () => 'el JSON contiene demasiados valores para su longitud, a diferencia de cualquier archivo de proyecto; no se analizó.',
+  jsonNotLoaded: () => 'No se cargó; se conserva tal cual.',
   kpiStatusHeader: (file, today) => `KPI de ${file} al ${today}:`,
   kpiNone: () => 'no hay ningún KPI que mostrar',
   kpiWhole: () => 'indicador completo',
@@ -1348,6 +1414,22 @@ const es: AgentToolMessages = {
     count === 1 ? `${dryRun ? 'Se borraría' : 'Se borró'} con él 1 medición.` : `${dryRun ? 'Se borrarían' : 'Se borraron'} con él ${count} mediciones.`,
   insightNoData: () => 'sin datos',
   insightOffsetNeedsSection: () => '`offset` pagina una sección: pasa también `section`.',
+  impactHeading: () => 'Informe de impacto',
+  impactObjects: () => 'Objetos',
+  impactElements: () => 'Elementos',
+  impactProcesses: () => 'Procesos',
+  impactMaps: () => 'Nodos de mapa',
+  impactCycles: () => 'Ciclos',
+  impactDirect: () => 'Directos',
+  impactIndirect: () => 'Indirectos',
+  impactDistance: (distance) => `distancia ${distance}`,
+  impactCycle: (kind) => ({ call: 'llamada', unit: 'unidad', system: 'sistema' })[kind],
+  impactAmbiguous: () => 'ambigua',
+  impactNothing: (processes) => `No se encontró nada en ${processes} ${processes === 1 ? 'proceso' : 'procesos'}.`,
+  impactPartial: (processes, names) =>
+    `Informe parcial: ${processes === 1 ? '1 proceso no se puede leer' : `${processes} procesos no se pueden leer`}, así que el sujeto puede usarse ahí: ${names}.`,
+  impactCounts: (processes, unresolved, ambiguous) =>
+    `Procesos leídos: ${processes}. Llamadas que no resuelven a ningún proceso: ${unresolved}. Llamadas ambiguas que también podrían resolver a un proceso de este informe: ${ambiguous}.`,
   riskProcessUnreadable: (name, slug, message) => `No se puede leer el proceso "${name}" (${slug}), así que no se exportó nada: ${message}`,
   // `lila risk` (#777)
   riskNoCatalog: (file) => `${file} no tiene catálogo.`,
@@ -1437,6 +1519,11 @@ const es: AgentToolMessages = {
     `${key} está en uso (${count} ${count === 1 ? 'uso' : 'usos'}: ${uses}). No se escribió nada; bórralo con replaceWith (otro objeto del mismo tipo) o removeReferences.`,
   catalogUseInProcess: (slug, element, relation) => `${slug} ${element} ${relation}`,
   catalogUseInObject: (object, field) => `${object} ${field}`,
+  catalogUseInMap: (map, node) => `mapa ${map}/${node}`,
+  catalogShownOnMaps: (count) => `en mapas (${count}):`,
+  catalogMapRewritten: (map, count, now) => `mapa ${map}: ${count} nodos ${now === null ? 'pasaron a ser marcadores' : `muestran ahora ${now}`}`,
+  catalogRewrittenMapTooLarge: (map) =>
+    `el mapa ${map} pasaría de su tamaño máximo (2 MiB) al reescribir sus nodos del objeto. Ponle un nombre más corto al objeto, o quita algunos de esos nodos, y bórralo de nuevo. No se escribió nada.`,
   catalogUnknownType: (type, accepted) => `"${type}" no es un tipo de catálogo que esta versión pueda crear; se aceptan: ${accepted}.`,
   catalogReadOnly: (key) => `${key} es de un tipo que esta versión no conoce: es de solo lectura.`,
   catalogReadOnlyField: (key) => `${key} tiene un campo que esta versión no puede leer (ver los problemas del proyecto); es de solo lectura hasta que se corrija el archivo.`,
@@ -1445,6 +1532,7 @@ const es: AgentToolMessages = {
   catalogInvalid: (detail) => `el objeto quedaría inválido: ${detail}`,
   catalogReplaceAndRemove: () => 'indica replaceWith o removeReferences, no los dos.',
   catalogReplaceSelf: (id) => `${id} no puede reemplazarse a sí mismo.`,
+  catalogSelfDependency: (ref) => `${ref} no puede depender de sí mismo.`,
   catalogReplaceType: (key, replaceWith, replaceType) => `${replaceWith} es un ${replaceType}: no puede reemplazar a ${key}, que es de otro tipo.`,
   catalogAlreadyResolved: (key) => `${key} ya está en el catálogo: la referencia se resuelve.`,
   catalogEmptyRef: () => 'la referencia que se quiere adoptar está vacía.',
@@ -1452,7 +1540,7 @@ const es: AgentToolMessages = {
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `la referencia ${field} "${id}" no coincide con ningún proceso del repositorio.`
-      : `la referencia ${field} "${id}" no coincide con ningún objeto ${type} del catálogo${found === undefined ? '' : ` (un ${found} tiene ese id)`}.`,
+      : `la referencia ${field} "${id}" no coincide con ningún objeto${type === '' ? '' : ` ${type}`} del catálogo${found === undefined ? '' : ` (un ${found} tiene ese id)`}.`,
   catalogDuplicateReference: (field, id) => `${field} lista "${id}" más de una vez.`,
   catalogScaleInUse: (key, risks) => `${key} no puede tener ese número de niveles: estos riesgos tienen un valor mayor: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de ${key}.`,

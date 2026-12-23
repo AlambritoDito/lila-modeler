@@ -8,6 +8,7 @@
 import { catalogKey, type CatalogFields, type CatalogObject } from '@lila-modeler/engine/project';
 import { useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { useSalida, type Salida } from './borradorPanel';
 import { CampoTexto } from './CampoTexto';
 import { useStrings } from './i18n';
 
@@ -22,6 +23,7 @@ interface Props {
   /** The risks whose `scaleRef` is this scale. */
   riesgos: readonly CatalogObject[];
   descartar: { readonly current: boolean };
+  salida: Salida;
   /** Writes `campos`; `null` when nothing was written, `enUso` told which risks refuse it. */
   onCambiar: (campos: CatalogFields, enUso?: (riesgos: readonly string[]) => void) => Promise<CatalogObject | null>;
   /** Shows the risk `risk/<id>` in the panel. */
@@ -32,7 +34,7 @@ const MINIMO = 2;
 const MAXIMO = 10;
 const ENTERO = /^\s*0*[1-9]\d*\s*$/;
 
-export function EditorEscala({ escala, editable, riesgos, descartar, onCambiar, onElegirRiesgo }: Props): React.JSX.Element {
+export function EditorEscala({ escala, editable, riesgos, descartar, salida, onCambiar, onElegirRiesgo }: Props): React.JSX.Element {
   const S = useStrings();
   const E = S.catalogo.panel.escala;
   const base = useId();
@@ -44,6 +46,14 @@ export function EditorEscala({ escala, editable, riesgos, descartar, onCambiar, 
   const [bandaNombre, setBandaNombre] = useState('');
   const [bandaDesde, setBandaDesde] = useState('');
   const raiz = useRef<HTMLDivElement>(null);
+  useSalida(salida, () => {
+    const lista = [
+      ...(nivelNuevo.likelihoodLevels.trim() !== '' ? [E.probabilidad] : []),
+      ...(nivelNuevo.impactLevels.trim() !== '' ? [E.impacto] : []),
+      ...(bandaNombre.trim() !== '' || bandaDesde.trim() !== '' ? [E.bandas] : []),
+    ];
+    return lista.length > 0 ? lista.join(', ') : null;
+  });
 
   /** A read-only scale may hold anything: what is not a list shows as one entry, as the file has it. */
   const lista = (valor: unknown): readonly unknown[] => (Array.isArray(valor) ? valor : valor === undefined ? [] : [valor]);

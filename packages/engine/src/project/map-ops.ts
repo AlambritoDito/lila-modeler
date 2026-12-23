@@ -147,10 +147,10 @@ function placeholder(node: MapNode, name: string | undefined): MapNode {
 }
 
 /**
- * `maps` with the nodes of `uses` turned into placeholders named `name`, each touched map at
- * `revision + 1` and checked; the others the same objects. Linear in the uses plus the touched maps.
+ * `maps` with the nodes of `uses` rewritten by `edit`, each touched map at `revision + 1` and
+ * checked; the others the same objects. Linear in the uses plus the touched maps.
  */
-function detachIn(maps: readonly MapDocument[], uses: readonly MapUse[], name: string | undefined): MapDocument[] {
+function editIn(maps: readonly MapDocument[], uses: readonly MapUse[], edit: (node: MapNode) => MapNode): MapDocument[] {
   const byMap = new Map<string, Set<string>>();
   for (const use of uses) {
     const ids = byMap.get(use.map);
@@ -165,10 +165,27 @@ function detachIn(maps: readonly MapDocument[], uses: readonly MapUse[], name: s
     const nodes = map.nodes.map((item) => {
       if (isFaultyMapItem(item) || seen.has(item.id)) return item;
       seen.add(item.id);
-      return ids.has(item.id) ? placeholder(item, name) : item;
+      return ids.has(item.id) ? edit(item) : item;
     });
     return checked({ ...map, revision: map.revision + 1, nodes });
   });
+}
+
+/** `maps` with the nodes of `uses` turned into placeholders named `name`. */
+function detachIn(maps: readonly MapDocument[], uses: readonly MapUse[], name: string | undefined): MapDocument[] {
+  return editIn(maps, uses, (node) => placeholder(node, name));
+}
+
+/**
+ * The maps after the object `name` shown by the nodes of `uses` is deleted (RM-07 § 10.3): with `to`
+ * they show that id instead, a `name` of their own kept; with `null` they become placeholders named
+ * `name`, as `detachProcess` leaves them. Each touched map goes one revision up, once; one that
+ * would pass a bound throws `LILA-MAP-INVALID`. @internal
+ */
+export function rewriteObjectNodes(maps: readonly MapDocument[], uses: readonly MapUse[], to: string | null, name: string): MapDocument[] {
+  if (to === null) return detachIn(maps, uses, name);
+  // A use of the object index is a node whose target is `{ type, object }`.
+  return editIn(maps, uses, (node) => ({ ...node, target: { ...(node.target as { type: string; object: string }), object: to } }));
 }
 
 /**

@@ -26,6 +26,7 @@ export {
   readQuietly,
   rememberSnapshot,
   writeProjectFolder,
+  WindowsNamesError,
 } from './projectIO.js';
 export type { DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions } from './projectIO.js';
 export { asProjectIOError, readLilaFile, withLilaLock, writeLilaFile } from './lilaFile.js';
@@ -79,6 +80,7 @@ export {
   lilaProcessCard,
   lilaProcessSipoc,
   lilaProcessSipocExports,
+  lilaImpactReport,
   lilaProcessCardWorkbook,
   lilaObjectCard,
   lilaObjectCardWorkbook,
@@ -106,6 +108,7 @@ export type {
   LilaObjectCard,
   LilaObjectCardRequest,
   LilaProcessCardRequest,
+  LilaImpactRequest,
   LilaSummaryRequest,
   RiskHeatmapRequest,
   LilaTarget,
@@ -123,7 +126,7 @@ export {
   lilaUsages,
   updateLilaCatalogObject,
 } from './catalog.js';
-export type { LilaCatalogList, LilaCatalogTarget, LilaCatalogWrite, LilaObjectUsages } from './catalog.js';
+export type { LilaCatalogList, LilaCatalogTarget, LilaCatalogWrite, LilaObjectUsages, LilaUsageIndex } from './catalog.js';
 export {
   deleteLilaKpiMeasurements,
   exportLilaKpiSheet,

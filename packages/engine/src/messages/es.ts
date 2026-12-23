@@ -116,7 +116,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
               [--save]
      lila compare <modelo.bpmn|proyecto.lila> <a> <b> [...] [--process slug] [--seed n]
                   [--replications n] [--json resultado.json] [--xlsx libro.xlsx] [--all]
-     lila export diagram <modelo.bpmn|proyecto.lila> [--process slug] [--out archivo.svg] [--force]
+     lila export diagram <modelo.bpmn|proyecto.lila|carpeta> [--process slug] [--out archivo.svg] [--force]
                          [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario nombre]
      lila export doc <proyecto.lila|carpeta> --out archivo.docx|archivo.html [--format docx|html]
                      [--process slug] [--run id|latest] [--scenario nombre] [--force]
@@ -167,6 +167,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila catalog create <proyecto.lila> --type ${CATALOG_TYPES.join('|')}
                          --name nombre [--description texto] [--attribute nombre=valor ...]
                          [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
+                         [--depends-on-ref id ...]
                          [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
                          [--control-ref id ...] [--evidence-ref id ...] [--kind clase] [--method método]
                          [--unit texto] [--target número] [--tolerance número] [--direction valor]
@@ -178,6 +179,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--description texto] [--attribute nombre=valor ...]
                          [--clear-attributes] [--unit-ref id] [--parent-ref id] [--external|--no-external]
                          [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
+                         [--depends-on-ref id ...|--clear-depends-on-refs]
                          [--head|--no-head] [--position-ref id ...|--clear-position-refs]
                          [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
                          [--kind clase] [--method método] [--frequency frecuencia] [--key|--no-key]
@@ -207,8 +209,9 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila insights object <proyecto.lila> --id id [--type tipo]
      lila insights summary <proyecto.lila>
      lila insights sipoc <proyecto.lila> [--process slug] [--csv salida.csv]
+     lila insights impact <proyecto.lila> --id id [--type tipo] [--csv salida.csv]
                         (todo subcomando de lila insights acepta además [--json]
-                        [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es])
+                        [--xlsx salida.xlsx [--force]] [--locale en|es] y, salvo impact, [--persons])
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
      lila kpi export <proyecto.lila> --out archivo.xlsx|archivo.csv [--force]
      lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv> [--replace] [--dry-run]
@@ -259,8 +262,9 @@ Comandos:
              Ver docs/es/CLI.md.
   insights   Solo lectura: process (la ficha de un proceso), object (la ficha de un rol, unidad,
              sistema, documento, riesgo o control: dónde se usa), summary (lo que falta en el
-             repositorio) y sipoc (proveedores, entradas, tareas, salidas y clientes de un
-             proceso). Los nombres y ids de personas se omiten salvo con --persons; son datos
+             repositorio), sipoc (proveedores, entradas, tareas, salidas y clientes de un
+             proceso) e impact (lo que alcanza un cambio a un objeto o un proceso, paso a
+             paso). Los nombres y ids de personas se omiten salvo con --persons; son datos
              personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
@@ -302,7 +306,7 @@ Opciones de export:
   --run id|latest   La corrida guardada: latest (por defecto) es la del modelo y escenario actuales;
                     el documento solo admite una corrida actual y, si no hay, va sin resultados.
   --scenario nombre Con latest, la corrida de ese escenario (necesario si varios tienen una).
-  --overlay c       diagram: lo colorea con una corrida guardada del .lila, como la app:
+  --overlay c       diagram: lo colorea con una corrida guardada del proyecto, como la app:
                     bottlenecks (el corte de cuellos del lienzo) o heatmap (el mapa de calor).
   --force           Reemplaza archivos existentes; sin él no se sobrescribe nada.
   El documento Word va sin diagrama y sin las gráficas de la corrida: el motor no rasteriza. El
@@ -477,6 +481,8 @@ export const es: Catalog = {
       `${object}: la evaluación ${pair === 'inherent' ? 'inherente' : pair} tiene ${field} sin ${partner}; se conserva tal cual y no se ubica.`,
     'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.`,
     'W-UNIDAD-EXTERNA': (object) => `${object}: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.`,
+    'W-SISTEMA-DEPENDENCIA': (object) => `${object}: dependsOnRefs no es una lista de ids de sistemas; se conserva tal cual.`,
+    'W-SISTEMA-DEPENDENCIA/propio': (object) => `${object}: dependsOnRefs lista el propio sistema; se conserva tal cual y no se dibuja.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: el vínculo con el pool de recursos "${pool}" nombra el proceso ${process}, que no está en el repositorio; se conserva tal cual.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>
@@ -683,6 +689,11 @@ export const es: Catalog = {
     docNotInCatalog: (id) => `${id} (no está en el catálogo)`,
     docContents: () => 'Contenido',
     docPersonOmitted: () => 'una persona (nombre omitido)',
+    mapUsedBy: (count, partial) => {
+      const processes = `${count === 1 ? 'Lo usa' : 'Lo usan'}${partial ? ' al menos' : ''} ${n(count, 'proceso', 'procesos')}`;
+      return count === 0 && !partial ? 'No lo usa ningún proceso' : processes;
+    },
+    mapRelationsLeftOut: (count) => `${n(count, 'relación queda', 'relaciones quedan')} fuera (límite 4000).`,
     docUnknownValue: () => 'un valor que Lila no conoce',
 
     riskReportTitle: () => 'Informe de riesgos y controles',
@@ -917,8 +928,8 @@ export const es: Catalog = {
       `aviso: "${file}" declara la codificación ${declared}, que no coincide con sus bytes; se leyó como ${readAs}. Revisa los nombres con acentos.`,
     encodingReplaced: (file: string, readAs: string) =>
       `aviso: "${file}" tiene bytes que no son ${readAs} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
-    lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
-    lilaInflated: () => 'el archivo está intacto, pero descomprimido ocuparía 2 GiB o más, el límite de un .lila. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
+    lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo. Para rescatar lo demás: descomprime una copia, quita de la carpeta ese archivo y cualquier otro que unzip marque como dañado, y abre la carpeta como proyecto (si no se abre, prueba cada carpeta dentro de "processes").`,
+    lilaInflated: () => 'el archivo dice que descomprimido ocuparía 2 GiB o más, el límite de un .lila. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
     lilaUnreadable: (file, detail) => `${file} no se puede abrir como proyecto .lila: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `no existe el archivo "${name}" ni un escenario con ese nombre en el proceso "${slug}" de ${file}; ` +
@@ -932,10 +943,16 @@ export const es: Catalog = {
       `"${name}" no es un nombre de escenario dentro de un .lila: usa un <nombre>.scenario.json plano, sin carpetas.`,
     lilaBusy: (file) =>
       `otro programa está guardando ${file} ahora mismo; no se escribió nada. Vuelve a intentarlo en un momento.`,
+    lilaModelNotUtf8: (file, entry) =>
+      `"${entry}" de ${file} no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Convierte ese modelo a UTF-8 e impórtalo de nuevo con «lila process import --replace», o abre el proyecto en la aplicación, corrige los nombres y guarda.`,
+    lilaReadOnly: (file) =>
+      `${file} es de solo lectura; no se escribió nada. Permite escribir en él, o guarda en otro archivo.`,
+    lilaBrokenLink: (file) =>
+      `${file} es un enlace simbólico que no lleva a ningún archivo; no se escribió nada. Apúntalo a un archivo que exista, o quita el enlace.`,
     lilaChangedOnDisk: (file) =>
       `${file} cambió en disco mientras esta llamada trabajaba con él; no se escribió nada. Vuelve a intentarlo.`,
 
-    exportNeedsLila: (file) => `${file} no es un proyecto .lila ni una carpeta de proyecto (con lila-project.json): el documento y los resultados se exportan de uno de ellos.`,
+    exportNeedsLila: (file) => `${file} no es un proyecto .lila ni una carpeta de proyecto (con lila-project.json): una exportación se lee de uno de ellos.`,
     reportNeedsLila: (file) => `${file} no es un proyecto .lila: el manual y el informe de riesgos se exportan de uno.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `el proceso "${slug}" de ${file} no tiene la corrida "${id}"; ` +
@@ -969,6 +986,9 @@ export const es: Catalog = {
     exportPercentilesFailed: (reason) =>
       `Los percentiles de espera por elemento quedan fuera: volver a simular las entradas guardadas de la corrida falló: ${reason}`,
     exportSameTarget: (target) => `dos de las salidas nombran el mismo archivo, ${target}; no se escribió nada.`,
+    exportWriteFailed: (target, code) =>
+      `no se puede escribir ${target}: ${code === 'ENAMETOOLONG' ? 'el nombre es demasiado largo' : `el sistema lo rechazó (${code})`}.`,
+    exportAlreadyWritten: (files) => `Ya se escribió: ${files}.`,
     exportTargetExists: (target) => `${target} ya existe; no se escribió nada. Pasa --force (\`overwrite\` en MCP) para reemplazarlo.`,
     exportNotDirectory: (path) => `no se puede escribir dentro de ${path}: es un archivo, no un directorio.`,
     exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc, results, manual o risk-report.`,
@@ -990,8 +1010,9 @@ export const es: Catalog = {
     exportFileNeeded: (path) => `"${path}" termina en barra; nombra el archivo que se escribe.`,
     exportRunAndScenario: () =>
       'el id de una corrida ya dice qué escenario: pasa --run <id> o --scenario (`run` o `scenario` en MCP), no los dos.',
+    exportProcessNeedsProject: () => 'el slug de proceso solo aplica al diagrama de un proyecto .lila o de una carpeta de proyecto.',
     exportOverlayNeedsLila: (file) =>
-      `${file} no es un proyecto .lila: una capa colorea el diagrama con una corrida guardada, y solo se dibuja desde un .lila.`,
+      `${file} no es un proyecto .lila ni una carpeta de proyecto: una capa colorea el diagrama con una corrida guardada, y solo se dibuja desde uno de ellos.`,
     exportOverlayNoRun: (overlay, detail) => `la capa "${overlay}" necesita una corrida guardada: ${detail}`,
     exportRunNeedsOverlay: () =>
       'una corrida (--run o --scenario, `run` o `scenario` en MCP) solo aplica al diagrama con una capa: pasa --overlay bottlenecks|heatmap.',
@@ -1111,6 +1132,8 @@ export const es: Catalog = {
       `el atributo ${attribute} de "${element}" no es BPMN y se escribiría sin su prefijo; quítalo, escríbelo sin prefijo o dale un espacio de nombres propio`,
     lossDanglingRef: (property, ref, element) =>
       `"${element}" hace referencia a "${ref}" (${property}), un id que ningún elemento tiene, y lo que este cambio hace de "${element}" no tiene sitio para esa referencia; quita antes la referencia del modelo, o deja "${element}" fuera del cambio`,
+    lossListAttribute: (tag, id, line) =>
+      `línea ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} escribe su lista "options" como atributo XML, que no se puede conservar; pon dentro un elemento <lila:option value="…"/> por cada opción`,
     lossOther: (detail) => `${detail} (el lector BPMN descartaría este contenido; quítalo o corrígelo en el archivo)`,
     prefixInUse: (prefix, iri) => `este archivo usa el prefijo "${prefix}" para ${iri}, así que no se puede escribir.`,
     unreadableContentMissing: () => 'el contenido de esta versión no está en esta copia.',

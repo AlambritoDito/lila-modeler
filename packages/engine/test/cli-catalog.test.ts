@@ -11,7 +11,7 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
@@ -30,6 +30,7 @@ import { readWorkbook } from '../src/xlsx-read.js';
 import { hotelDocument } from './project/fixtures/catalog-hotel.js';
 import { hotelTables, KEY_ENCODER } from './project/fixtures/hotel-tables.js';
 import { KEPT, keptSix } from './project/fixtures/kept-six.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from './project/fixtures/map-kinds-hotel.js';
 import { GUEST_SATISFACTION, KPI_MISSING, kpiHotelLila } from './project/fixtures/kpi-hotel.js';
 import { encodeLila as encodeLilaV1 } from './project/fixtures/lila-v1.js';
 
@@ -421,6 +422,33 @@ test('lila catalog on a KPI (#958): create, set and clear every field, adopt, de
   expect(entry('catalog/risk/constructor.json')).toBe(risk);
 });
 
+test('lila catalog --depends-on-ref (#1156): repeatable, replaces, clears, never itself; lila validate says why a list is odd', async () => {
+  const [pms, pay] = ['system-h0pms00000a1', 'system-h0pay00000b2'];
+  const tables = hotelTables();
+  const system = (id: string, name: string) => ({ type: 'system', id, name, revision: 1 });
+  const file = join(scratch, 'depends.lila');
+  writeFileSync(file, encodeLila({ ...tables, catalog: [...tables.catalog!, system(pms, 'Property system'), system(pay, 'Payment gateway')] }));
+  const stored = (): string => strFromU8(unzipSync(readFileSync(file))[`catalog/system/${pms}.json`]!);
+  const update = (revision: number, ...args: string[]) => lila('catalog', 'update', file, pms, '--base-revision', String(revision), ...args);
+
+  expect((await update(1, '--depends-on-ref', pay)).code).toBe(0);
+  expect(stored()).toContain(`"dependsOnRefs": [\n    "${pay}"\n  ]`);
+  const before = identity(file);
+  const self = await update(2, '--depends-on-ref', pms);
+  expect(self.code).toBe(1);
+  expect(self.err).toContain(`system/${pms} cannot depend on itself.`);
+  expect((await update(2, '--depends-on-ref', pms, '--locale', 'es')).err).toContain(`system/${pms} no puede depender de sí mismo.`);
+  expect(identity(file)).toEqual(before);
+  expect((await lila('catalog', 'usages', file, pay, '--json')).out).toContain('"field": "dependsOnRefs"');
+  expect((await lila('catalog', 'delete', file, pay)).err).toContain(`system/${pms} dependsOnRefs`);
+  expect((await update(2, '--clear-depends-on-refs')).code).toBe(0);
+  expect(stored()).not.toContain('dependsOnRefs');
+
+  const folder = join(scratch, 'depends-validate.lila');
+  writeFileSync(folder, encodeLila({ ...tables, catalog: [...tables.catalog!, { ...system(pms, 'Property system'), dependsOnRefs: 'x' }] }));
+  expect((await lila('validate', folder, '--process', 'check-in')).out).toContain(`W-SISTEMA-DEPENDENCIA  system/${pms}: dependsOnRefs is not a list of system ids`);
+});
+
 test('a text such as _x0041_ goes through catalog export and import unchanged (#1071)', async () => {
   const [id, name, description] = ['role-h0x0041', 'Clerk _x0041_', '_x005F_ _x0041_x0042_ _x00e9_'];
   const source = join(scratch, 'source.lila');
@@ -434,4 +462,63 @@ test('a text such as _x0041_ goes through catalog export and import unchanged (#
   const before = identity(target);
   expect((await lila('catalog', 'import', target, sheet)).out).toContain('Nothing changes. Nothing was written.');
   expect(identity(target)).toEqual(before);
+});
+
+describe('lila catalog with the objects that maps show (#1157)', () => {
+  const entries = (file: string): Record<string, string> => Object.fromEntries(Object.entries(unzipSync(readFileSync(file))).map(([name, bytes]) => [name, sha(bytes)]));
+  const changed = (a: Record<string, string>, b: Record<string, string>): string[] => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((n) => a[n] !== b[n]).sort();
+  const kinds = (): string => {
+    const file = join(scratch, 'kinds.lila');
+    writeFileSync(file, mapKindsHotelArchive());
+    return file;
+  };
+
+  test('delete: refused with both uses; --dry-run and the delete say what each map got', async () => {
+    const file = kinds();
+    const settled = identity(file);
+    const refused = await lila('catalog', 'delete', file, PAYMENT_GATEWAY);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain(`E-OBJETO-EN-USO: system/${PAYMENT_GATEWAY} is in use (2 uses: system/${PROPERTY_SYSTEM} dependsOnRefs; map ${APPLICATIONS_MAP_ID}/node-pay000000001)`);
+    expect(identity(file)).toEqual(settled);
+
+    const dry = await lila('catalog', 'delete', file, PAYMENT_GATEWAY, '--remove-references', '--dry-run', '--locale', 'es');
+    expect(dry.out).toContain(`mapa ${APPLICATIONS_MAP_ID}: 1 nodos pasaron a ser marcadores`);
+    expect(identity(file)).toEqual(settled);
+    expect(JSON.parse((await lila('catalog', 'delete', file, PAYMENT_GATEWAY, '--remove-references', '--dry-run', '--json')).out).maps).toEqual([APPLICATIONS_MAP_ID]);
+
+    const before = entries(file);
+    const done = await lila('catalog', 'delete', file, PAYMENT_GATEWAY, '--remove-references');
+    expect(done.out).toContain(`map ${APPLICATIONS_MAP_ID}: 1 nodes became placeholders`);
+    expect(changed(before, entries(file))).toEqual([`catalog/system/${PAYMENT_GATEWAY}.json`, `catalog/system/${PROPERTY_SYSTEM}.json`, `maps/${APPLICATIONS_MAP_ID}.json`]);
+  });
+
+  test('--replace-with says what the nodes show now; usages lists the nodes apart, only when there are any', async () => {
+    const file = kinds();
+    const listed = await lila('catalog', 'usages', file, PAYMENT_GATEWAY);
+    expect(listed.out.split('\n')).toEqual([
+      `system/${PAYMENT_GATEWAY}: 1 use:`,
+      `  system/${PROPERTY_SYSTEM} dependsOnRefs`,
+      'shown on maps (1):',
+      `  map ${APPLICATIONS_MAP_ID}/node-pay000000001`,
+    ]);
+    const all = JSON.parse((await lila('catalog', 'usages', file, '--json')).out);
+    expect(Object.keys(all.mapUses).sort()).toEqual(['document/document-h0d0c00000c3', `system/${PAYMENT_GATEWAY}`, `system/${PROPERTY_SYSTEM}`]);
+    expect((await lila('catalog', 'usages', file)).out).toContain(`system/${PROPERTY_SYSTEM}: shown on maps (1):`);
+
+    const done = await lila('catalog', 'delete', file, PAYMENT_GATEWAY, '--replace-with', PROPERTY_SYSTEM);
+    expect(done.out).toContain(`map ${APPLICATIONS_MAP_ID}: 1 nodes now show system/${PROPERTY_SYSTEM}`);
+    const gone = JSON.parse((await lila('catalog', 'usages', file, PAYMENT_GATEWAY, '--json')).out);
+    expect(gone).not.toHaveProperty('mapUses');
+  });
+
+  test('a map this build excluded keeps nothing in use and keeps its bytes', async () => {
+    const newer = 'maps/map-n3w3rf0rm4t1.json';
+    const text = JSON.stringify({ formatVersion: 2, id: 'map-n3w3rf0rm4t1', name: 'Newer', revision: 1, nodes: [{ id: 'node-n', kind: 'object', target: { type: 'document', object: 'document-h0d0c00000c3' } }], links: [] });
+    const file = join(scratch, 'newer.lila');
+    writeFileSync(file, zipSync({ ...unzipSync(mapKindsHotelArchive()), [newer]: strToU8(text) }));
+    const done = await lila('catalog', 'delete', file, 'document-h0d0c00000c3', '--remove-references', '--json');
+    expect(done.code).toBe(0);
+    expect(JSON.parse(done.out).maps).toEqual(['map-d0cs00000001']);
+    expect(strFromU8(unzipSync(readFileSync(file))[newer]!)).toBe(text);
+  });
 });

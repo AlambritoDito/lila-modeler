@@ -38,6 +38,17 @@ construido; el [roadmap organizacional](ROADMAP.md) dice en qué orden está pla
 Las entradas se escriben en un orden canónico —manifiesto, modelo, escenarios por nombre, corridas
 por id— y con una fecha fija, así que guardar dos veces el mismo proyecto produce los mismos bytes.
 
+Un `model.bpmn` es UTF-8. Uno que no lo es (un archivo hecho a mano o por otra herramienta) se abre
+con U+FFFD en lugar de lo que no se puede leer, y cada comando de `lila` que abre su proceso lo dice
+por stderr. Mientras su texto no cambie, una escritura del `.lila` desde la CLI o MCP vuelve a
+escribir los bytes que tenía. Las herramientas de la CLI y de MCP que editarían ese modelo se niegan
+(`E-MODELO-NO-UTF8`): conviértelo a UTF-8 e impórtalo de nuevo (`lila process import --replace`).
+
+La aplicación no los conserva para el diagrama que tiene abierto: vuelve a escribirlo, así que al
+guardar, aunque no hayas editado nada, los bytes se sustituyen por UTF-8 con los caracteres de
+sustitución. Solo los conservan los procesos que no se abrieron. «Guardar como» en una carpeta de
+proyecto también escribe los caracteres de sustitución; el `.lila` de origen no se toca.
+
 ### Cuándo se guardó una corrida
 
 Una corrida puede llevar `savedAt`, el momento en que se guardó, tal como lo escribe
@@ -230,6 +241,15 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   versión no pudo leer, sea cual sea el guardado (`E-DOCUMENTO` en una carpeta, `LILA-DOCUMENT` en un
   `.lila`, y los dos nombran el archivo). Como en el archivo, un catálogo o una carpeta no vacía de un nombre reservado (`maps/`…)
   que aparece en una carpeta versión 1 o 2 se lee como versión 3, y el siguiente guardado la escribe.
+- Las fichas de las versiones guardadas, `records/process-version/<id>.json`
+  ([versiones](VERSIONS.md) § 2), son parte del documento: un repositorio con una es versión 3. Una
+  ficha con algo inválido se explica en `problems`, se conserva byte a byte y nunca se sobrescribe
+  (`E-DOCUMENTO` en una carpeta, `LILA-DOCUMENT` en un `.lila`, y los dos nombran el archivo). Una
+  ficha sin cambios conserva los bytes con los que se leyó; una cambiada se escribe con sus campos en
+  el orden de § 2.2, los desconocidos después, sangría de dos espacios y un salto de línea final. En
+  una carpeta un guardado trata el archivo de una ficha como el de mediciones. Los archivos
+  congelados, `records/process-version/<id>/`, son entradas conservadas (abajo); una carpeta de ellos
+  cuyo archivo de ficha no existe da una línea en `problems`.
 
 Las entradas se escriben manifiesto, procesos (como en la versión 2), objetos de catálogo ordenados
 por tipo y luego por id, los archivos de mapas y de mediciones, y al final las entradas que se conservan tal como estaban (abajo) ordenadas
@@ -304,6 +324,10 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   proceso. Borrar el proceso que la contiene se rechaza hasta que la arregles o la quites a mano, y
   también cualquier guardado que la pondría donde el proyecto ya escribe una entrada.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
+- Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
+  de su texto, ni en un `.lila` ni en una carpeta (#1070). Guardar una carpeta deja como está un
+  archivo con marca que ya dice lo que se iba a escribir, con su marca y su formato; el que cambia se
+  escribe sin la marca.
 - Las entradas con segmentos `..`, rutas absolutas, letras de unidad o barras invertidas se
   **rechazan sin más**: un zip que trae una no es un proyecto al que le falta un archivo.
 
@@ -318,9 +342,11 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   `attachments/` y `processes/<slug>/process.json`— se conservan sin avisar, y pasan el repositorio
   a la versión 3. Bajo `attachments/`, un archivo al que ningún documento se refiere, uno cuyo tamaño
   no es el que declara su documento y un nombre que no es el de un adjunto se conservan y se avisan. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
-  [adjuntos](ATTACHMENTS.md) y `records/kpi-observation/` [las mediciones de
-  KPI](KPI_MEASUREMENTS.md). Los archivos de mapas y de mediciones que esta versión sabe leer son
-  parte del documento; cualquier otro de esas carpetas, también uno que no se pudo leer, se conserva.
+  [adjuntos](ATTACHMENTS.md), `records/kpi-observation/` [las mediciones de
+  KPI](KPI_MEASUREMENTS.md), las fichas de `records/process-version/` [versiones](VERSIONS.md) y los
+  registros de calidad [su contrato](QUALITY_RECORDS.md). Los archivos de mapas y de mediciones y las
+  fichas de versión que esta versión sabe leer son parte del documento; cualquier otro de esas
+  carpetas, también uno que no se pudo leer, se conserva.
 - La basura del sistema operativo (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) y los restos de los propios
   escritores (`*.tmp-*`, `*.prev-*`, `*.lock`) se descartan sin avisar.
 - Un escenario o una corrida ilegible pertenece a su proceso y se mueve con él cuando el proyecto
@@ -353,6 +379,12 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   carpeta reemplaza el destino entero, y rechaza los nombres que serían el mismo archivo en muchos
   sistemas (`LILA-NAME-CLASH`, mostrado como `E-NOMBRE-DUPLICADO`) antes de escribir nada. Quien
   llama al motor y escribe un destino nuevo sin pasarlas lo escribe sin ellas.
+- **En Windows, se rechazan los nombres que no puede tener.** Una escritura a una carpeta (una
+  copia, un guardado en el sitio, un escenario que crea `patch_scenario`) que crearía un nombre de
+  dispositivo reservado (`con`, `nul`, `com1`…, también con extensión), un nombre acabado en punto o
+  espacio, o uno con `< > : " | ? *` o un carácter de control, no escribe nada y lista los nombres
+  (`LILA-ENTRY-PATH`, [adjuntos](ATTACHMENTS.md) § 9.1). Guardar como `.lila` funciona. Un nombre que
+  la carpeta ya tiene no se rechaza; macOS y Linux no cambian.
 - **Las entradas conservadas de una carpeta** son los archivos de la disposición que el lector no
   cargó (`listKeptEntries`, `readKeptEntry`): todo archivo bajo `attachments/`,
   `analysis/`, `dashboards/` y `records/`, en `maps/` solo un mapa excluido y cualquier archivo ajeno
@@ -403,8 +435,16 @@ copia cada entrada conservada de archivo a archivo, sea cual sea su tamaño
 Lo que un `.lila` ocupa una vez descomprimido también debe quedar por debajo de 2 GiB (#933): sobre
 todos los registros del directorio, el mayor de su tamaño comprimido y su tamaño sin comprimir. Todo
 lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reason: 'inflated'` en el
-motor) y un mensaje que dice que el archivo está intacto y que se puede descomprimir y abrir la
-carpeta como proyecto; el escritor se niega a escribir uno.
+motor) y un mensaje que dice que el archivo no se modificó, que según él ocuparía tanto y que se
+puede descomprimir y abrir la carpeta como proyecto; el escritor se niega a escribir uno.
+
+Un archivo JSON de un proyecto (manifiesto, objeto del catálogo, escenario, corrida, archivo de
+mediciones, ficha de versión) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100
+niveles, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres (#1080): un archivo comprimido pequeño puede inflarse
+hasta un texto así, que costaría gigabytes. Un manifiesto se rechaza con `LILA-MANIFEST`
+(`E-MANIFEST`, también en una carpeta); cualquier otro archivo queda fuera, se explica en `problems`
+y se conserva byte a byte. Un mapa está acotado por sus 2 MiB ([mapas](MAPS_FORMAT.md) § 8.1). Las
+cotas son por archivo, no sobre el proyecto entero.
 
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla
@@ -455,6 +495,14 @@ nombra la entrada. La basura y las carpetas no se comprueban. Una entrada cuyo n
 sus dos cabeceras marca como UTF-8 se lee como dice el directorio, y un registro de carpeta (un
 nombre que termina en `/`) que contiene bytes se ignora; `problems` nombra ambas.
 
+Para rescatar los archivos de un archivo rechazado, descomprime una copia con una herramienta que
+informe de los archivos dañados, como `unzip` de Info-ZIP (algunas se detienen en el primero, otras
+no dicen nada), quita de la carpeta la entrada que nombra el mensaje y cualquier otra que la
+herramienta marque, y abre la carpeta como proyecto en la app de escritorio. Una carpeta no guarda
+sumas de verificación, así que un archivo dañado que se quede en ella se lee como bueno. Una carpeta
+sin el `model.bpmn` de un proyecto no se abre; en un repositorio, cada carpeta dentro de `processes/`
+todavía se puede abrir por separado.
+
 Los códigos del motor son `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (el contenedor) y `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`, `LILA-RUN-INPUTS`
 (el documento). Cada interfaz los redacta a su manera: el escritorio los traduce a sus propios
@@ -467,6 +515,12 @@ procesos distintos (el escritorio, la CLI, servidores MCP) se turnen; quien no c
 3 segundos rechaza con `E-ARCHIVO-OCUPADO` (no se escribe nada). Quien lo tiene lo toca cada 2
 segundos, así que un bloqueo sin tocar durante 10 segundos se borra como restos de un cierre
 inesperado; nadie borra un bloqueo cuyo token (un id aleatorio escrito dentro) no haya comprobado.
+
+Guardar un `.lila` que es un enlace simbólico escribe el archivo al que apunta, así que el enlace
+sigue siéndolo; el temporal y el bloqueo quedan junto a ese archivo, los mismos para los dos nombres.
+Un enlace que no lleva a ningún archivo se rechaza con `E-ENLACE-ROTO`. Un archivo sin permiso de
+escritura (el atributo de solo lectura en Windows) se rechaza con `E-SOLO-LECTURA`, también si se
+pidió sobrescribir. Ninguno escribe nada.
 
 ### Varios programas escribiendo en una carpeta
 

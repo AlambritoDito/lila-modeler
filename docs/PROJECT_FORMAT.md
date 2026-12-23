@@ -36,6 +36,17 @@ neither is built; the [organizational roadmap](ROADMAP.md) says in what order it
 Entries are written in a canonical order — manifest, model, scenarios sorted by name, runs sorted
 by id — with a fixed timestamp, so saving the same project twice produces identical bytes.
 
+A `model.bpmn` is UTF-8. One that is not (an archive made by hand or by another tool) opens with
+U+FFFD in place of what cannot be read, and every `lila` command that opens its process says so on
+stderr. While its text is unchanged, a CLI or MCP write of the `.lila` writes back the bytes it had. The
+CLI and MCP tools that would edit that model refuse (`E-MODELO-NO-UTF8`): convert it to UTF-8 and
+import it again (`lila process import --replace`).
+
+The app does not keep them for the diagram it has open: it writes that diagram again, so a save, even
+with no edit, replaces the bytes with UTF-8 holding the replacement characters. Only the processes
+that were not opened keep them. «Save as» to a project folder writes the replacement characters too;
+the `.lila` it came from is not touched.
+
 ### When a run was saved
 
 A run may carry `savedAt`, the moment it was saved, as JavaScript's `toISOString()` writes it: UTC,
@@ -223,6 +234,14 @@ catalog/<type>/<id>.json       one file per catalog object
   in a folder, `LILA-DOCUMENT` in a `.lila`, both naming the file). As in the archive, a
   catalog or a non-empty folder of a reserved name (`maps/`…) found in a version 1 or 2 folder is
   read as version 3, and the next save writes it.
+- The cards of saved versions, `records/process-version/<id>.json` ([versions](VERSIONS.md) § 2), are
+  part of the document: a repository with one is version 3. A card with anything invalid is explained
+  in `problems`, kept byte for byte and never written over (`E-DOCUMENTO` in a folder, `LILA-DOCUMENT`
+  in a `.lila`, both naming the file). An unchanged card keeps the bytes it was read with; a changed
+  one is written with its fields in the order of § 2.2, the unknown ones after them, two-space
+  indentation and a final newline. In a folder a save treats a card file as it does a measurement
+  file. The frozen files, `records/process-version/<id>/`, are kept entries (below); a folder of
+  them whose card file does not exist gives one line in `problems`.
 
 Entries are written manifest, processes (as in version 2), catalog objects sorted by type and then
 id, map and measurement files, and last the entries kept as they were (below) sorted by name, with the same fixed timestamp:
@@ -292,6 +311,10 @@ Opening is tolerant where the format is loose and strict where it is not:
   that holds it is refused until you fix or remove it by hand, and so is any save that would put it
   where the project already writes an entry.
 - A missing `lila-project.json` or a missing `model.bpmn` is **fatal**: there is no project.
+- A **byte order mark** at the start of a file (one, and only there) is not part of its text, in a
+  `.lila` and in a folder alike (#1070). A save of a folder leaves a marked file that already says
+  what would be written as it is, mark and formatting included; one that changes is written without
+  the mark.
 - Entries with `..` segments, absolute paths, drive letters or backslashes are **refused
   outright** — a zip that carries one is not a project that lost a file.
 
@@ -305,9 +328,11 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
   repository version 3. Under `attachments/`, a file no document refers to, one whose size is not
   the one its document declares, and a name that is not an attachment's are kept and reported. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
-  by [attachments](ATTACHMENTS.md) and `records/kpi-observation/` by [KPI
-  measurements](KPI_MEASUREMENTS.md). The files of maps and measurements this build can read are part
-  of the document; every other file of those folders, one it could not read included, is kept.
+  by [attachments](ATTACHMENTS.md), `records/kpi-observation/` by [KPI
+  measurements](KPI_MEASUREMENTS.md), the cards of `records/process-version/` by
+  [versions](VERSIONS.md) and the quality records by [their contract](QUALITY_RECORDS.md). The files of
+  maps and measurements and the version cards this build can read are part of the document; every other
+  file of those folders, one it could not read included, is kept.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
 - An unreadable scenario or run belongs to its process and moves with it when the project goes
@@ -338,6 +363,12 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   folder replaces the destination whole, and refuses names that would be the same file on many
   systems (`LILA-NAME-CLASH`, shown as `E-NOMBRE-DUPLICADO`) before writing anything. An engine
   caller that writes a new destination without them writes it without them.
+- **On Windows, names it cannot hold are refused.** A write to a folder (a copy, a save in place,
+  a scenario `patch_scenario` creates) that would create a reserved device name (`con`, `nul`,
+  `com1`…, also with an extension), a name ending in a dot or a space, or one with `< > : " | ? *`
+  or a control character, writes nothing and lists the names (`LILA-ENTRY-PATH`, [attachments](ATTACHMENTS.md)
+  § 9.1). Saving as `.lila` works. A name the folder already holds is not refused; macOS and Linux
+  are not affected.
 - **A folder's kept entries** are the files under the layout that the reader did not load
   (`listKeptEntries`, `readKeptEntry`): every file under `attachments/`, `analysis/`,
   `dashboards/` and `records/`, in `maps/` only an excluded map and any foreign file (a valid map is
@@ -384,8 +415,16 @@ folder → folder copy copies each kept entry file to file, whatever its size
 What a `.lila` takes once unpacked must also be under 2 GiB (#933): over every record of the
 directory, the larger of its compressed and its uncompressed size. Every reader refuses the rest
 before inflating anything, with the same code (`reason: 'inflated'` in the engine) and a message
-that says that the file is intact, and that it can be unzipped and the folder opened as a project;
+that says that the file was not changed, that it says it would take that much, and that it can be
+unzipped and the folder opened as a project;
 the writer refuses to write one.
+
+A JSON file of a project (manifest, catalog object, scenario, run, measurement file, version card) longer than
+1,000,000 characters is not parsed when it nests arrays and objects more than 100 levels deep, or
+holds both more than 2,000,000 values and more than one per 8 characters (#1080): a small archive can inflate to such a text, which would
+cost gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any
+other file is left out, reported in `problems` and kept byte for byte. A map is bounded by its own
+2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
 
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision
@@ -435,6 +474,13 @@ not read) refuses the archive, naming the entry. Litter and folder records are n
 whose name only one of its two headers marks as UTF-8 is read as the directory says, and a folder
 record (a name that ends in `/`) that holds bytes is ignored; `problems` names both.
 
+To rescue the files of a refused archive, unzip a copy with a tool that reports damaged files, such
+as Info-ZIP `unzip` (some stop at the first one, others say nothing), remove from the folder the
+entry the message names and any other the tool reports, and open the folder as a project in the
+desktop app. A folder keeps no checksum, so a damaged file left in it is read as good. A folder
+without a project's `model.bpmn` does not open; in a repository, each folder inside `processes/` can
+still be opened on its own.
+
 The engine's codes are `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (the container) and `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`,
 `LILA-RUN-INPUTS` (the document). Each front end words them itself: the desktop maps them to its
@@ -447,6 +493,12 @@ writes, so writers in different processes (the desktop, the CLI, MCP servers) ta
 that cannot get the lock within 3 seconds refuses with `E-ARCHIVO-OCUPADO` (nothing is written). The
 holder touches the lock every 2 seconds, so a lock untouched for 10 seconds is removed as left by a
 crash; a writer only removes a lock whose token (a random id written into it) it has checked.
+
+A save of a `.lila` that is a symbolic link writes the file the link points to, so the link stays
+one; the temporary file and the lock are beside that file, the same for both names. A link that leads
+to no file is refused with `E-ENLACE-ROTO`. A file with no write permission (the read-only attribute
+on Windows) is refused with `E-SOLO-LECTURA`, also when the caller asked to overwrite. Neither
+writes anything.
 
 ### More than one writer of a folder
 

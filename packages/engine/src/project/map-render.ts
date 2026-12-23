@@ -2,11 +2,19 @@
  * `renderMapSvg` (RM-02 § 11): a map drawn as a standalone SVG string, with no DOM, as `renderSvg`
  * draws a BPMN diagram. It applies §§ 2.2–2.6 literally through `map-geometry.ts`: square
  * rectangles in paint order, links after every node along the path of § 2.4, names resolved from
- * targets and unresolved targets drawn broken, text wrapped with `renderSvg`'s estimate.
+ * targets and unresolved targets drawn broken, text wrapped with `renderSvg`'s estimate. A node
+ * that stands for a catalog object is the box of a process node with its type at the top (RM-07 § 3).
+ * Given the relations of the map, it draws them above the nodes and below the links, says on an
+ * object box how many processes use it and, below everything, how many relations are left out
+ * (RM-07 §§ 4.2–4.5).
  */
-import { wrapText } from '../bpmn/render-svg.js';
+import { textWidth, wrapText } from '../bpmn/render-svg.js';
+import { messages, type Locale } from '../messages/index.js';
 import { escapeXml } from '../xlsx.js';
-import { mapGeometry, mapOf, shownName, type MapPoint } from './map-geometry.js';
+import { printedName } from './insights-persons.js';
+import { linkPath, mapGeometry, mapOf, type MapPoint } from './map-geometry.js';
+import { MAP_OBJECT_TYPES, MAP_RELATIONS, type MapRelationRow } from './map-registry.js';
+import { mapUsedBy, type MapRelation, type MapRelations } from './map-relations.js';
 import { MAP_PALETTE, type MapColorToken, type MapNode, type MapPaletteEntry } from './maps.js';
 import type { ProjectDocument } from './types.js';
 
@@ -17,14 +25,27 @@ export interface RenderMapSvgOptions {
   readonly canvas?: 'light' | 'dark';
   /** The theme's resolved `diagram.fill`, `diagram.stroke` and `diagram.label`, for `look: 'theme'`. */
   readonly colors?: { readonly fill: string; readonly stroke: string; readonly label: string };
+  /** The language of the words the engine writes (RM-07 §§ 3, 4.4, 4.5). Default `en`. */
+  readonly locale?: Locale;
+  /** `mapRelations(document, mapId, usage)`; without it no relation and no number of uses is drawn. */
+  readonly relations?: MapRelations;
+  /** The rows `relations` was derived from, `MAP_RELATIONS` by default: they say how a line looks. */
+  readonly rows?: Readonly<Record<string, MapRelationRow>>;
 }
 
 const FONT = 'Archivo, Helvetica, Arial, sans-serif';
 const FONT_SIZE = 12;
 const LINE_HEIGHT = FONT_SIZE * 1.2;
+/** The type line of an object box, and the height from which a box has it (RM-07 § 3). */
+const SMALL_SIZE = 10;
+const SMALL_FROM = 56;
 /** Space around the drawn nodes and waypoints. */
 const MARGIN = 20;
-/** Where a group's name starts, from its left and top edges. */
+/** How far a loop goes out of its box, and how far each further row's line moves (RM-07 § 4.3). */
+const LOOP = 16;
+const NEXT_ROW = 8;
+const LINES = { dashed: { dash: '8 4', open: false }, dotted: { dash: '2 4', open: true } } as const;
+/** Where a group's name and a type line start, from the left and top edges of the box. */
 const INSET = 8;
 const PAPER = { fill: '#FFFFFF', stroke: '#000000', label: '#000000' };
 
@@ -39,10 +60,10 @@ function paletteOf(node: MapNode): MapPaletteEntry | undefined {
 }
 
 /** `<text>` lines from `top`, each anchored at `x`. */
-function textLines(lines: readonly string[], x: number, top: number, colour: string, middle: boolean): string {
+function textLines(lines: readonly string[], x: number, top: number, colour: string, middle: boolean, size = FONT_SIZE): string {
   if (lines.length === 0) return '';
-  const tspans = lines.map((line, i) => `<tspan x="${n(x)}" y="${n(top + i * LINE_HEIGHT + FONT_SIZE * 0.9)}">${escapeXml(line)}</tspan>`).join('');
-  return `<text font-family="${FONT}" font-size="${FONT_SIZE}" fill="${escapeXml(colour)}"${middle ? ' text-anchor="middle"' : ''}>${tspans}</text>`;
+  const tspans = lines.map((line, i) => `<tspan x="${n(x)}" y="${n(top + i * size * 1.2 + size * 0.9)}">${escapeXml(line)}</tspan>`).join('');
+  return `<text font-family="${FONT}" font-size="${size}" fill="${escapeXml(colour)}"${middle ? ' text-anchor="middle"' : ''}>${tspans}</text>`;
 }
 
 const wrap = (text: string, width: number): string[] => (text.trim() === '' ? [] : wrapText(text, Math.max(width, FONT_SIZE), FONT_SIZE));
@@ -62,8 +83,8 @@ function middleOf(points: readonly MapPoint[]): MapPoint {
   return points[points.length - 1]!;
 }
 
-/** An arrowhead with its tip on `tip`, along the segment from `from`. */
-function arrowhead(from: MapPoint, tip: MapPoint, colour: string): string {
+/** An arrowhead with its tip on `tip`, along the segment from `from`; filled, or `open`. */
+function arrowhead(from: MapPoint, tip: MapPoint, colour: string, open = false): string {
   const dx = tip.x - from.x;
   const dy = tip.y - from.y;
   const length = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -71,7 +92,91 @@ function arrowhead(from: MapPoint, tip: MapPoint, colour: string): string {
   const uy = dy / length;
   const back = { x: tip.x - ux * 10, y: tip.y - uy * 10 };
   const side = (k: number): string => `${n(back.x - uy * 4 * k)},${n(back.y + ux * 4 * k)}`;
+  if (open) return `<polyline points="${side(1)} ${n(tip.x)},${n(tip.y)} ${side(-1)}" fill="none" stroke="${colour}" stroke-width="1.5" stroke-linejoin="round"/>`;
   return `<polygon points="${n(tip.x)},${n(tip.y)} ${side(1)} ${side(-1)}" fill="${colour}" stroke="${colour}" stroke-width="1" stroke-linejoin="round"/>`;
+}
+
+/**
+ * One `<g data-map-relation>` per line (RM-07 § 4.3), in the order of the list. A relation and its
+ * opposite of the same row are one line with two heads; the line of each further row between the
+ * same two nodes is moved sideways; a thing related to itself is a loop at the right edge.
+ */
+function relationLines(
+  relations: readonly MapRelation[],
+  nodes: ReadonlyMap<string, MapNode>,
+  rows: Readonly<Record<string, MapRelationRow>>,
+  ink: string,
+  colour: string,
+  extend: (x: number, y: number, width?: number, height?: number) => void,
+): string[] {
+  const order = new Map([...nodes.keys()].map((id, i) => [id, i]));
+  const keyOf = (relation: string, from: string, to: string): string => JSON.stringify([relation, from, to]);
+  const listed = new Map(relations.map((r) => [keyOf(r.relation, r.from, r.to), r]));
+  const done = new Set<MapRelation>();
+  /** The lines already drawn between two nodes: one per row. */
+  const drawn = new Map<string, number>();
+  const out: string[] = [];
+
+  /** The labels of `relation`, their widest line centred on `x` or, without `middle`, starting there. */
+  const labels = (relation: MapRelation, at: MapPoint, middle: boolean): string => {
+    if (relation.labels === undefined) return '';
+    const more = relation.moreLabels === undefined ? '' : ` +${relation.moreLabels}`;
+    const lines = wrap(`${relation.labels.join(', ')}${more}`, 160);
+    if (lines.length === 0) return '';
+    const width = Math.max(...lines.map((line) => textWidth(line, FONT_SIZE)));
+    const height = lines.length * LINE_HEIGHT;
+    // As the name of a link, just above its point; beside a loop, level with it.
+    const top = middle ? at.y - 4 - height : at.y - height / 2;
+    extend(middle ? at.x - width / 2 : at.x, top, width, height);
+    return textLines(lines, at.x, top, colour, middle);
+  };
+  const third = (a: MapPoint, b: MapPoint): MapPoint => ({ x: a.x + (b.x - a.x) / 3, y: a.y + (b.y - a.y) / 3 });
+
+  for (const relation of relations) {
+    const row = Object.hasOwn(rows, relation.relation) ? rows[relation.relation] : undefined;
+    const from = nodes.get(relation.from);
+    const to = nodes.get(relation.to);
+    if (done.has(relation) || row === undefined || from === undefined || to === undefined) continue;
+    const loop = from === to;
+    const path = loop ? undefined : linkPath(from, to, []);
+    if (path !== undefined && !('points' in path)) continue;
+    const back = loop ? undefined : listed.get(keyOf(relation.relation, relation.to, relation.from));
+    if (back !== undefined) done.add(back);
+    const pair = JSON.stringify([relation.from, relation.to].sort());
+    const moved = (drawn.get(pair) ?? 0) * NEXT_ROW;
+    drawn.set(pair, (drawn.get(pair) ?? 0) + 1);
+
+    let points: readonly MapPoint[];
+    if (path === undefined) {
+      const right = from.x + from.width;
+      const far = right + LOOP + moved;
+      const upper = from.y + from.height / 3;
+      const lower = from.y + (2 * from.height) / 3;
+      points = [{ x: right, y: upper }, { x: far, y: upper }, { x: far, y: lower }, { x: right, y: lower }];
+    } else {
+      const [s, e] = [path.points[0]!, path.points[1]!];
+      // To the right as seen from the node that comes first in `nodes` (the y axis points down).
+      const sign = order.get(from.id)! < order.get(to.id)! ? 1 : -1;
+      const length = Math.sqrt((e.x - s.x) ** 2 + (e.y - s.y) ** 2) || 1;
+      const dx = (-(e.y - s.y) / length) * sign * moved;
+      const dy = ((e.x - s.x) / length) * sign * moved;
+      points = [{ x: s.x + dx, y: s.y + dy }, { x: e.x + dx, y: e.y + dy }];
+    }
+    for (const p of points) extend(p.x, p.y);
+
+    const { dash, open } = LINES[row.line];
+    const first = points[0]!;
+    const last = points[points.length - 1]!;
+    let marks = arrowhead(points[points.length - 2]!, last, ink, open);
+    if (back !== undefined) marks += arrowhead(last, first, ink, open);
+    let text: string;
+    if (loop) text = labels(relation, { x: points[1]!.x + 4, y: from.y + from.height / 2 }, false);
+    else text = labels(relation, third(first, last), true) + (back === undefined ? '' : labels(back, third(last, first), true));
+    const line = `<polyline points="${points.map((p) => `${n(p.x)},${n(p.y)}`).join(' ')}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-dasharray="${dash}" stroke-linejoin="round"/>`;
+    const ends = `data-from="${escapeXml(from.id)}" data-to="${escapeXml(to.id)}"${back === undefined ? '' : ' data-both="true"'}`;
+    out.push(`<g data-map-relation="${escapeXml(relation.relation)}" ${ends}>${line}${marks}${text}</g>`);
+  }
+  return out;
 }
 
 /**
@@ -84,6 +189,8 @@ export function renderMapSvg(document: ProjectDocument, mapId: string, options: 
   const theme = options.look === 'theme';
   const base = theme && options.colors !== undefined ? options.colors : PAPER;
   const dark = options.canvas === 'dark';
+  const locale = options.locale ?? 'en';
+  const shownName = printedName(document, locale);
 
   let minX = Infinity;
   let minY = Infinity;
@@ -110,20 +217,38 @@ export function renderMapSvg(document: ProjectDocument, mapId: string, options: 
     const fill = palette?.fill ?? base.fill;
     const stroke = palette === undefined ? base.stroke : dark ? palette.strokeDark : palette.stroke;
     const label = palette?.text ?? base.label;
-    const shown = shownName(document, node);
+    const shown = shownName(node);
     let text: string;
     if (node.kind === 'group') {
       text = textLines(wrap(shown.name, node.width - 2 * INSET), node.x + INSET, node.y + INSET, label, false);
     } else {
       // The broken marker (§ 8.2): a dashed border and a "!" before the name.
       const lines = wrap(shown.broken ? `! ${shown.name}` : shown.name, node.width - 2 * INSET);
-      text = textLines(lines, node.x + node.width / 2, node.y + (node.height - lines.length * LINE_HEIGHT) / 2, label, true);
+      let type = '';
+      // Only a type of the registry has a word; a placeholder says no type.
+      const row = node.kind === 'object' && shown.target?.kind === 'object' ? MAP_OBJECT_TYPES[shown.target.type] : undefined;
+      if (row !== undefined && node.height >= SMALL_FROM) {
+        type = textLines([row.names[locale]], node.x + INSET, node.y + INSET, label, false, SMALL_SIZE);
+      }
+      text = type + textLines(lines, node.x + node.width / 2, node.y + (node.height - lines.length * LINE_HEIGHT) / 2, label, true);
+      // How many processes use the object, at the bottom of a box that has a type line (§ 4.4).
+      const uses = type !== '' && options.relations !== undefined && shown.target?.kind === 'object'
+        ? mapUsedBy(options.relations, shown.target.type, shown.target.id)
+        : undefined;
+      if (uses !== undefined) {
+        const words = messages(locale).cli.mapUsedBy(uses, options.relations!.partial);
+        const under = wrapText(words, Math.max(node.width - 2 * INSET, SMALL_SIZE), SMALL_SIZE);
+        text += textLines(under, node.x + INSET, node.y + node.height - INSET - under.length * SMALL_SIZE * 1.2, label, false, SMALL_SIZE);
+      }
     }
     const dash = shown.broken ? ' stroke-dasharray="6 4"' : '';
     body.push(`<g data-map-node="${id}"><rect ${box} fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="2"${dash}/>${text}</g>`);
   }
 
   const ink = escapeXml(base.stroke);
+  if (options.relations !== undefined) {
+    body.push(...relationLines(options.relations.relations, geometry.nodes, options.rows ?? MAP_RELATIONS, ink, base.label, extend));
+  }
   for (const { link, path } of geometry.links) {
     if (!('points' in path)) continue;
     const points = path.points;
@@ -141,6 +266,13 @@ export function renderMapSvg(document: ProjectDocument, mapId: string, options: 
   }
 
   if (minX === Infinity) minX = minY = maxX = maxY = 0;
+  // Never silent (§ 4.5): below everything else, and inside the viewBox.
+  if ((options.relations?.notListed ?? 0) > 0) {
+    const words = messages(locale).cli.mapRelationsLeftOut(options.relations!.notListed);
+    const top = maxY + INSET;
+    body.push(textLines([words], minX, top, base.label, false));
+    extend(minX, top, textWidth(words, FONT_SIZE), LINE_HEIGHT);
+  }
   const x = minX - MARGIN;
   const y = minY - MARGIN;
   const width = maxX - minX + 2 * MARGIN;

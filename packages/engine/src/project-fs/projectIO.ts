@@ -32,9 +32,10 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
-import { access, constants, copyFile, link, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, constants, copyFile, link, lstat, mkdir, open, rmdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { FileHandle } from 'node:fs/promises';
 import { LOCK_STALE_MS, withLilaLock, type LockHeld } from './lock.js';
 import {
@@ -49,6 +50,7 @@ import {
   checkLimits,
   compareCatalogObjects,
   compareMeasurementFiles,
+  compareVersionCards,
   folderEntryPath,
   folderNameClash,
   formatVersionOf,
@@ -67,6 +69,7 @@ import {
   mapFileBytes,
   readMapBytes,
   readMeasurementBytes,
+  readVersionCardBytes,
   readRepositoryManifest,
   repeatedCatalogIds,
   repositoryManifestOf,
@@ -74,15 +77,23 @@ import {
   sameCatalogObjectBytes,
   sameMapBytes,
   sameMeasurementBytes,
+  sameVersionCardBytes,
+  isVersionCard,
+  versionCardBytes,
+  versionPath,
+  VERSIONS_DIR,
   survivorOf,
   version3ManifestOf,
   withProcesses,
 } from '../project/index.js';
-import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest } from '../project/index.js';
+import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest, VersionCard } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
-import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry } from '../project/lila.js';
+import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry, excludedVersionEntry } from '../project/lila.js';
+import { orphanVersionFolders } from '../project/versions.js';
 import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
+import { JsonBoundsError, localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
+import { readFile, textOf } from './read-file.js';
 
 const MODEL_FILE = 'model.bpmn';
 const MANIFEST_FILE = 'lila-project.json';
@@ -291,7 +302,7 @@ async function readManifest(dir: string, problems: ProjectProblem[]): Promise<Ma
     throw error;
   }
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed = parseProjectJson(raw);
     if (!isPlainObject(parsed)) {
       throw new Error('el JSON raíz no es un objeto.');
     }
@@ -351,7 +362,7 @@ async function readScenarios(
       }
       const raw = await readFile(filePath, 'utf8');
       await rememberSnapshot(filePath);
-      const parsed: unknown = JSON.parse(raw);
+      const parsed = parseProjectJson(raw);
       if (!isPlainObject(parsed)) {
         throw new Error('el contenido no es un objeto JSON.');
       }
@@ -396,7 +407,7 @@ async function readRuns(dir: string, problems: ProjectProblem[]): Promise<Stored
         throw new Error('es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).');
       }
       const raw = await readFile(join(runsDir, name), 'utf8');
-      const parsed: unknown = JSON.parse(raw);
+      const parsed = parseProjectJson(raw);
       if (
         !isPlainObject(parsed) ||
         typeof parsed.id !== 'string' ||
@@ -432,6 +443,9 @@ async function assertNotMiscasedInProject(dir: string, modelFile: string): Promi
     `"${modelFile}" solo se diferencia de "model.bpmn" en las mayúsculas; renómbralo antes de abrirlo (en macOS y Windows serían el mismo archivo y se guardaría a medias).`,
   );
 }
+
+/** #1070: the model of a folder reads as the one of a `.lila`, which is read without the mark. */
+const withoutMark = (xml: string): string => xml.replace(/^\uFEFF/, '');
 
 /** #726: a `model.bpmn` or loose diagram that was not plain UTF-8 is read, and says how. */
 function encodingProblems(file: string, { encoding }: DecodedBpmn): ProjectProblem[] {
@@ -515,7 +529,7 @@ async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFo
     throw error;
   }
 
-  const { xml } = decoded;
+  const xml = withoutMark(decoded.xml);
   const problems: ProjectProblem[] = encodingProblems(modelFile, decoded);
   const manifest = await readManifest(dir, problems);
   // Kept apart first, then added in the same order: the files of these problems are the scenarios
@@ -546,6 +560,7 @@ async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFo
   const catalog = loose ? null : await readCatalog(dir, problems);
   const maps = loose ? null : await readMaps(dir, problems, catalog!.bytes);
   const measurements = loose ? null : await readMeasurements(dir, problems, catalog!.bytes);
+  const versions = loose ? null : await readVersions(dir, problems, catalog!.bytes);
 
   const read: ProjectDocument = {
     version: 1,
@@ -569,12 +584,13 @@ async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFo
     scenarioRevisions: manifest.scenarioRevisions,
     runs,
   };
-  const document = catalog?.found === true ? asVersion3({ ...read, catalog: catalog.objects, ...maps, ...measurements }) : read;
+  const document = catalog?.found === true ? asVersion3({ ...read, catalog: catalog.objects, ...maps, ...measurements, ...versions!.read }) : read;
   // A loose diagram is saved alone (`diagramOnly`): it has no kept entries.
   const kept =
     catalog === null
       ? { entries: [], uncarried: [], objects: new Map<string, Uint8Array>(), slugs: [], models: {} }
       : await keptOf(dir, problems, [...unread.map((p) => p.file), ...catalog.excluded], [], {}, catalog.bytes);
+  if (versions !== null) checkVersionFolders(kept, versions.files, problems);
   await checkAttachments(dir, document, kept, problems);
   return { document, problems, loose, kept };
 }
@@ -787,7 +803,7 @@ async function readCatalog(
         continue;
       }
       await rememberSnapshot(path);
-      const read = readCatalogObject(type.name, name.slice(0, -JSON_SUFFIX.length), raw.toString('utf8'));
+      const read = readCatalogObject(type.name, name.slice(0, -JSON_SUFFIX.length), textOf(raw));
       if ('object' in read) {
         const [field] = catalogFieldProblems(read.object);
         if (field !== undefined) problems.push({ file, message: `${field} Loaded read-only; kept as is.` });
@@ -887,6 +903,56 @@ async function readMeasurements(dir: string, problems: ProjectProblem[], bytes: 
   return measurements.length > 0 ? { measurements: measurements.sort(compareMeasurementFiles) } : {};
 }
 
+/**
+ * The version cards of the folder (RM-09 § 2.4): `records/process-version/<name>.json`, one level
+ * deep, read as the measurement files are. The frozen files are not read: they are kept entries.
+ * `files` names every card file there, loaded or not.
+ */
+async function readVersions(
+  dir: string,
+  problems: ProjectProblem[],
+  bytes: Map<string, Uint8Array>,
+): Promise<{ read: { versions?: VersionCard[] }; files: ReadonlySet<string> }> {
+  const folder = join(dir, ...VERSIONS_DIR.split('/'));
+  const files = new Set<string>();
+  if ((await isSymlink(dirname(folder))) || (await isSymlink(folder))) return { read: {}, files };
+  const versions: VersionCard[] = [];
+  const names = (await listDir(folder))
+    .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(JSON_SUFFIX))
+    .map((entry) => entry.name)
+    .sort();
+  for (const name of names) {
+    const file = `${VERSIONS_DIR}/${name}`;
+    if (isLitter(file)) continue;
+    files.add(file);
+    const path = join(folder, name);
+    if (await isSymlink(path)) continue; // `keptOf` reports it.
+    let raw: Buffer;
+    try {
+      raw = await readFile(path);
+    } catch (error) {
+      noteCatalogObjectFile(path, false);
+      if (!isNotFound(error)) problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
+      continue;
+    }
+    await rememberSnapshot(path);
+    const held = asBytes(raw);
+    const read = readVersionCardBytes(name.slice(0, -JSON_SUFFIX.length), held);
+    noteCatalogObjectFile(path, 'card' in read);
+    if ('card' in read) {
+      versions.push(read.card);
+      bytes.set(file, held);
+    } else problems.push({ file, message: read.problem });
+  }
+  return { read: versions.length > 0 ? { versions: versions.sort(compareVersionCards) } : {}, files };
+}
+
+/** Reports each folder of frozen files whose card file does not exist (RM-09 § 2.4). */
+function checkVersionFolders(kept: FolderKept, cardFiles: ReadonlySet<string>, problems: ProjectProblem[]): void {
+  const names = kept.entries.map((entry) => entry.file);
+  for (const problem of orphanVersionFolders(names, (id) => cardFiles.has(versionPath(id)))) problems.push(problem);
+}
+
 /** The entries of `path`, or none when it does not exist or is not a folder. */
 async function listDir(path: string): Promise<Dirent[]> {
   try {
@@ -909,8 +975,10 @@ async function readRepositoryManifestOf(dir: string): Promise<Record<string, unk
   if (await isSymlink(target)) return null;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(target, 'utf8'));
-  } catch {
+    parsed = parseProjectJson(await readFile(target, 'utf8'));
+  } catch (error) {
+    // Not rebuilt like a broken one: a save would write over what it holds (#1080).
+    if (error instanceof JsonBoundsError) throw new ProjectIOError('E-MANIFEST', `"${MANIFEST_FILE}": ${localizedReason(error.message, 'es')}`);
     return null;
   }
   if (!isPlainObject(parsed) || typeof parsed.version !== 'number' || parsed.version === 1) return null;
@@ -1055,7 +1123,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
       }
       throw error;
     }
-    const { xml } = decoded;
+    const xml = withoutMark(decoded.xml);
     problems.push(...encodingProblems(`${prefix}${MODEL_FILE}`, decoded));
     const own: ProjectProblem[] = [];
     const scenarios = await readScenarios(processDir, own);
@@ -1077,6 +1145,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
   const catalog = await readCatalog(dir, problems);
   const maps = await readMaps(dir, problems, catalog.bytes);
   const measurements = await readMeasurements(dir, problems, catalog.bytes);
+  const versions = await readVersions(dir, problems, catalog.bytes);
   for (const manifest of manifests) {
     if (await pathExists(join(processesDir, manifest.slug, 'process.json'))) catalog.found = true;
   }
@@ -1089,14 +1158,15 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
     scenarios: first.scenarios,
     scenarioRevisions: first.scenarioRevisions,
     runs: first.runs,
-    ...(version3 ? { formatVersion: 3 as const, catalog: catalog.objects, ...maps, ...measurements } : {}),
+    ...(version3 ? { formatVersion: 3 as const, catalog: catalog.objects, ...maps, ...measurements, ...versions.read } : {}),
     ...(version3 && parsed.limits !== undefined ? { limits: parsed.limits } : {}),
   };
   const read = withProcesses(base, processes, { repository: true });
-  const document = !version3 && catalog.found ? asVersion3({ ...read, catalog: catalog.objects, ...maps, ...measurements }) : read;
+  const document = !version3 && catalog.found ? asVersion3({ ...read, catalog: catalog.objects, ...maps, ...measurements, ...versions.read }) : read;
   const slugs = manifests.map((m) => m.slug);
   const models = Object.fromEntries(manifests.map((m) => [m.slug, m.model.id]));
   const kept = await keptOf(dir, problems, [...unread, ...catalog.excluded], slugs, models, catalog.bytes);
+  checkVersionFolders(kept, versions.files, problems);
   await checkAttachments(dir, document, kept, problems);
   return { document, problems, loose: false, kept };
 }
@@ -1153,7 +1223,7 @@ interface PendingWrite {
    * archivos del primer proceso se MUEVEN de la raíz a `processes/<slug>/`. Va por el mismo commit
    * con rollback que las escrituras, así que un fallo a mitad de camino los devuelve a su sitio.
    */
-  readonly content: string | Uint8Array | null | { readonly copyFrom: CheckedEntry };
+  content: string | Uint8Array | null | { readonly copyFrom: CheckedEntry };
 }
 
 /**
@@ -1540,6 +1610,64 @@ function unholdable(name: string): string | null {
   return null;
 }
 
+/** Characters Windows does not allow in a name; `\` is refused by the entry-name rules already. */
+const WINDOWS_CHARACTERS = /[\u0000-\u001f<>:"|?*]/;
+/** A Windows device name, also with an extension, and with spaces before it. */
+const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$) *(\.|$)/i;
+
+/**
+ * For `platform` `win32`, the paths inside `name` (up to and including each segment) that Windows
+ * cannot hold (#977, RM-04 § 9.1): a device name, a final dot or space, or a character it does not
+ * allow. None on any other platform.
+ */
+export function windowsUnholdable(name: string, platform: NodeJS.Platform): string[] {
+  if (platform !== 'win32') return [];
+  const segments = folderEntryPath(name).split('/');
+  return segments.flatMap((segment, i) =>
+    WINDOWS_CHARACTERS.test(segment) || /[. ]$/.test(segment) || WINDOWS_DEVICE.test(segment) ? [segments.slice(0, i + 1).join('/')] : [],
+  );
+}
+
+/** How many names the refusal lists. */
+const WINDOWS_LISTED = 10;
+
+/** `LILA-ENTRY-PATH` for names Windows cannot hold: `listed` are the first of them, `more` the rest. */
+export class WindowsNamesError extends ProjectFormatError {
+  readonly listed: string;
+  readonly more: number;
+
+  constructor(names: readonly string[]) {
+    const listed = names.slice(0, WINDOWS_LISTED).map((name) => JSON.stringify(name)).join(', ');
+    const more = Math.max(0, names.length - WINDOWS_LISTED);
+    super(
+      'LILA-ENTRY-PATH',
+      `nothing was written to the folder: Windows cannot hold these names: ${listed}${more > 0 ? ` and ${more} more` : ''} ` +
+        '(a reserved device name such as CON or NUL, a final dot or space, or one of < > : " | ? * or a control character). ' +
+        'Rename them, or save the project as a .lila file, which keeps them.',
+    );
+    this.listed = listed;
+    this.more = more;
+  }
+}
+
+/**
+ * `WindowsNamesError` when a write into `dir` on Windows would create a name it cannot hold. A name
+ * the folder already lists is held, so a save over an existing project does not start to fail.
+ */
+async function assertWindowsHolds(dir: string, names: readonly string[], platform: NodeJS.Platform): Promise<void> {
+  const refused: string[] = [];
+  for (const name of names) {
+    for (const path of windowsUnholdable(name, platform)) {
+      // Listed, never looked up by name: on Windows a lookup of `NUL` may answer for the device.
+      const entries = await readdir(join(dir, dirname(path))).catch(() => []);
+      if (entries.some((entry) => entry.toUpperCase() === basename(path).toUpperCase())) continue;
+      refused.push(name);
+      break;
+    }
+  }
+  if (refused.length > 0) throw new WindowsNamesError(refused);
+}
+
 /**
  * A failed copy into `dir`: the system's `ENAMETOOLONG` as `LILA-ENTRY-PATH` (RM-04 § 9.1), naming
  * the path inside `dir` when the system gives it; anything else as it is. How long a path may be
@@ -1581,6 +1709,8 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
   const version = formatVersionOf(document);
   const excluded = excludedMeasurementEntry(document, (name) => kept.names.includes(name));
   if (excluded !== undefined) throw new ProjectIOError('E-DOCUMENTO', excludedMeasurements(excluded));
+  const card = excludedVersionEntry(document, (name) => kept.names.includes(name));
+  if (card !== undefined) throw new ProjectIOError('E-DOCUMENTO', excludedVersion(card));
   const names = documentNames(document, kept.objects);
   const slugs = version === 1 ? [] : processesOf(document).map((p) => p.slug);
   const written = new Set(names);
@@ -1673,6 +1803,7 @@ function documentNames(document: ProjectDocument, originals: ReadonlyMap<string,
       const name = measurementPath(file.id);
       if (file.measurements.length > 0 || measurementFileBytes(file, originals.get(name)) !== null) names.push(name);
     }
+    for (const card of [...(document.versions ?? [])].sort(compareVersionCards)) names.push(versionPath(card.id));
   }
   return names;
 }
@@ -1778,9 +1909,13 @@ async function assertFolderNotOccupied(dir: string, documentId: string): Promise
   let manifestId: string | null = null;
   try {
     const raw = await readFile(join(dir, MANIFEST_FILE), 'utf8');
-    const parsed: unknown = JSON.parse(raw);
+    const parsed = parseProjectJson(raw);
     if (isPlainObject(parsed) && typeof parsed.id === 'string') manifestId = parsed.id;
   } catch (error) {
+    // Another project's, for all that can be told: never written over (#1080).
+    if (error instanceof JsonBoundsError) {
+      throw new ProjectIOError('E-CARPETA-OCUPADA', `La carpeta ya contiene "${MANIFEST_FILE}": ${localizedReason(error.message, 'es')}`);
+    }
     if (!isNotFound(error)) {
       // Manifiesto ilegible (no JSON, permisos, etc.): no se puede determinar el dueño: se sigue
       // como si no existiera en vez de bloquear con un falso positivo.
@@ -1997,6 +2132,8 @@ export interface WriteProjectFsImpl {
   readonly rename?: (oldPath: string, newPath: string) => Promise<void>;
   /** The hard link a commit keeps the previous file with; one that throws stands for a disk without them. */
   readonly link?: (existingPath: string, newPath: string) => Promise<void>;
+  /** The platform whose names the folder has to hold (#977); `process.platform` without it. */
+  readonly platform?: NodeJS.Platform;
 }
 
 /** Estado de un destino durante la fase de commit — lo que hace falta para deshacerlo si algo después falla. */
@@ -2250,6 +2387,13 @@ async function writeFolder(
   const modelFile = options.modelFile ?? MODEL_FILE;
   // A copy (RM-04 § 9.1): placed, checked for clashing names and read before the disk is touched.
   const copy = options.kept === undefined ? null : await planCopy(dir, document, options.kept);
+  // Before anything is written, on a copy and on a save in place (a new process or scenario). The
+  // platform is asked first: elsewhere this save does not even list the names.
+  const platform = fsImpl.platform ?? process.platform;
+  if (platform === 'win32') {
+    const alone = options.diagramOnly === true || modelFile !== MODEL_FILE;
+    await assertWindowsHolds(dir, copy?.names ?? (alone ? [modelFile] : documentNames(document, new Map())), platform);
+  }
   await assertNotMiscasedInProject(dir, modelFile);
   // A repository (version 2) or a version 3 document, even with one process (RM-01 § 1.3).
   if (formatVersionOf(document) !== 1) {
@@ -2313,13 +2457,13 @@ async function writeFolder(
     }
     if (existing === null) {
       runWrites.push({ dest, content });
-    } else if (existing !== content) {
+    } else if (existing !== content && (await markedOriginal(dest, content)) === null) {
       throw new ProjectIOError(
         'E-RUN-DUPLICADO',
         `La corrida "${run.id}" ya existe en "${dest}" con contenido distinto; no se sobrescribe.`,
       );
     }
-    // `existing === content`: no-op, ni siquiera se reprograma la escritura.
+    // `existing === content` (or a marked file that says the same): no-op, ni siquiera se reprograma la escritura.
   }
 
   const manifest: Manifest = {
@@ -2346,6 +2490,7 @@ async function writeFolder(
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, []);
   const removals = [...early, ...late];
   await assertNoExternalChanges([...trackedWrites, ...removals], options.overwrite === true);
+  await keepMarked(trackedWrites);
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
 
   // A copy (RM-04 § 14, "Folder commit order"): the kept entries first, then the process files, then
@@ -2402,6 +2547,34 @@ async function writeFolder(
   await rememberWritten([...(copy?.writes ?? []), ...trackedWrites, ...removals].map(({ dest }) => dest), held);
 }
 
+/**
+ * The bytes of `dest` when they start with a byte order mark and hold what `content` would write (the
+ * same text, or the same JSON value however it is formatted), else `null`. A save writes those back,
+ * so an untouched file keeps its mark and its bytes (#1070).
+ */
+async function markedOriginal(dest: string, content: string): Promise<Buffer | null> {
+  try {
+    if (!(await isRegularFile(dest))) return null;
+    const bytes = await readFile(dest);
+    if (bytes[0] !== 0xef || bytes[1] !== 0xbb || bytes[2] !== 0xbf) return null;
+    // Fatal: a file that is not UTF-8 is written again, as before.
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return text === content || isDeepStrictEqual(JSON.parse(text), JSON.parse(content)) ? bytes : null;
+  } catch {
+    return null; // unreadable, or not JSON: the write goes on as it would
+  }
+}
+
+/**
+ * Gives each composed write of `writes` the bytes of a marked file that already says it
+ * (`markedOriginal`). After `assertNoExternalChanges`: a file replaced from outside is not parsed.
+ */
+async function keepMarked(writes: readonly PendingWrite[]): Promise<void> {
+  for (const write of writes) {
+    if (typeof write.content === 'string') write.content = (await markedOriginal(write.dest, write.content)) ?? write.content;
+  }
+}
+
 /** Records what a commit wrote, still under its lock; if the lock was lost meanwhile, `forgetSnapshots`. */
 async function rememberWritten(paths: readonly string[], held: LockHeld | undefined): Promise<void> {
   for (const path of paths) await rememberSnapshot(path);
@@ -2419,7 +2592,7 @@ async function assertKnownManifestVersion(dir: string): Promise<void> {
   if (await isSymlink(target)) return;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(target, 'utf8'));
+    parsed = parseProjectJson(await readFile(target, 'utf8'));
   } catch {
     return;
   }
@@ -2530,7 +2703,7 @@ async function writeRepositoryFolder(
         if (!isNotFound(error)) throw error;
       }
       if (existing === null) runWrites.push({ dest, content });
-      else if (existing !== content) {
+      else if (existing !== content && (await markedOriginal(dest, content)) === null) {
         throw new ProjectIOError(
           'E-RUN-DUPLICADO',
           `La corrida "${run.id}" ya existe en "${dest}" con contenido distinto; no se sobrescribe.`,
@@ -2559,11 +2732,14 @@ async function writeRepositoryFolder(
   const measurements = version3
     ? await measurementChanges(dir, document.measurements ?? [], creatable, options.overwrite === true, copy?.objects)
     : { writes: [], removals: [], kept: new Set<string>() };
-  // Maps are written and removed with the catalog objects (RM-02 § 2.5 "Folder"), and so are the measurement files.
+  const versions = version3
+    ? await versionChanges(dir, document.versions ?? [], creatable, options.overwrite === true, copy?.objects)
+    : { writes: [], removals: [], kept: new Set<string>() };
+  // Maps are written and removed with the catalog objects (RM-02 § 2.5 "Folder"), and so are the measurement files and the version cards.
   const catalog = {
-    writes: [...objects.writes, ...maps.writes, ...measurements.writes],
-    removals: [...objects.removals, ...maps.removals, ...measurements.removals],
-    kept: new Set([...objects.kept, ...maps.kept, ...measurements.kept]),
+    writes: [...objects.writes, ...maps.writes, ...measurements.writes, ...versions.writes],
+    removals: [...objects.removals, ...maps.removals, ...measurements.removals, ...versions.removals],
+    kept: new Set([...objects.kept, ...maps.kept, ...measurements.kept, ...versions.kept]),
   };
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [...removals, ...catalog.removals]);
   const replaced = [...early, ...late];
@@ -2596,16 +2772,11 @@ async function writeRepositoryFolder(
   }
   // The version 1 → repository move also removes the root scenarios: one that appeared at the root
   // holds something else than what moves to the process folder (#1028).
-  const moved = enDisco === null ? Object.entries(processes[0]!.scenarios) : [];
-  await assertNothingAppeared(
-    dir,
-    [
-      ...trackedWrites,
-      ...catalog.writes,
-      ...moved.map(([name, scenario]) => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` })),
-    ],
-    options.overwrite === true,
+  const moved = (enDisco === null ? Object.entries(processes[0]!.scenarios) : []).map(
+    ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` }),
   );
+  await keepMarked([manifestWrite, ...trackedWrites, ...moved]);
+  await assertNothingAppeared(dir, [...trackedWrites, ...catalog.writes, ...moved], options.overwrite === true);
   // The manifest goes after every process file and before the retirements (QA of #511, nit 4): a
   // crash half-way through the first version 2 save leaves the version 1 manifest pointing at the
   // root files, still there, instead of a version 2 one pointing at folders not written yet.
@@ -2689,7 +2860,7 @@ async function catalogChanges(
     // Not opened when it is not a regular file: the preflight refuses that destination.
     if (await isRegularFile(dest)) {
       const current = await readFile(dest);
-      if (original !== undefined ? current.equals(original) : sameCatalogObject(current.toString('utf8'), object)) continue;
+      if (original !== undefined ? current.equals(original) : sameCatalogObject(textOf(current), object)) continue;
     }
     writes.push({ dest, content: original ?? catalogObjectText(object) });
   }
@@ -2819,6 +2990,64 @@ async function measurementChanges(
   return { writes, removals, kept };
 }
 
+/**
+ * What saving `cards` changes under `records/process-version/` (RM-09 § 2.2): as
+ * `measurementChanges` does, with one card per file. Only a card this process read or wrote is
+ * removed, and nothing inside the folder of a version is touched.
+ */
+async function versionChanges(
+  dir: string,
+  cards: readonly VersionCard[],
+  creatable: Set<string>,
+  overwrite: boolean,
+  originals?: ReadonlyMap<string, Uint8Array>,
+): Promise<{ writes: PendingWrite[]; removals: PendingWrite[]; kept: ReadonlySet<string> }> {
+  const folder = join(dir, ...VERSIONS_DIR.split('/'));
+  const writes: PendingWrite[] = [];
+  const removals: PendingWrite[] = [];
+  const kept = new Set<string>();
+  const seen = new Set<string>();
+  if (cards.length > 0) for (const path of [dirname(folder), folder]) await assertDirUsable(path);
+  else if ((await isSymlink(dirname(folder))) || (await isSymlink(folder))) return { writes, removals, kept };
+  const names = (await listDir(folder)).filter((entry) => entry.isFile() && entry.name.endsWith(JSON_SUFFIX)).map((entry) => entry.name);
+  for (const card of cards) {
+    const entry = versionPath(String((card as { id?: unknown }).id));
+    if (!isVersionCard(card)) throw new ProjectIOError('E-DOCUMENTO', `${entry}: not a valid version card (RM-09 § 2.2).`);
+    if (seen.has(entry)) throw new ProjectIOError('E-DOCUMENTO', `${entry} is twice in the versions.`);
+    seen.add(entry);
+    const dest = join(folder, basename(entry));
+    if (originals === undefined && (await isRegularFile(dest))) {
+      // `names` tells apart a file whose name only differs in letter case, which a reader excludes.
+      const current = names.includes(basename(dest)) ? await readFile(dest).then(asBytes, () => null) : null;
+      if (current !== null && sameVersionCardBytes(current, card)) {
+        kept.add(dest);
+        continue;
+      }
+      if (!catalogObjectFiles.has(dest)) {
+        if (current === null || !('card' in readVersionCardBytes(card.id, current))) {
+          throw new ProjectIOError('E-DOCUMENTO', excludedVersion(entry));
+        }
+        if (!overwrite) {
+          throw new ProjectIOError('E-CAMBIO-EXTERNO', `Cambiaron en disco desde la última lectura/escritura, sin guardar: ${basename(dest)}.`);
+        }
+      }
+    }
+    kept.add(dest);
+    for (const path of [dirname(folder), folder]) creatable.add(path);
+    writes.push({ dest, content: versionCardBytes(card, originals?.get(entry)) });
+  }
+  for (const name of names) {
+    const path = join(folder, name);
+    if (!seen.has(`${VERSIONS_DIR}/${name}`) && catalogObjectFiles.has(path)) removals.push({ dest: path, content: null });
+  }
+  return { writes, removals, kept };
+}
+
+/** The text of `E-DOCUMENTO` for a card that would replace the excluded file `entry` (RM-09 § 2.4). */
+export function excludedVersion(entry: string): string {
+  return `El archivo de versión "${entry}" no se pudo leer; corrígelo antes a mano. No se escribió nada.`;
+}
+
 /** The text of `E-DOCUMENTO` for measurements that would replace the excluded file `entry` (RM-05 § 9.1). */
 export function excludedMeasurements(entry: string): string {
   return `"${entry}" no se pudo leer y se conserva tal cual, así que las mediciones de ese KPI no se pueden escribir encima. No se escribió nada: corrige o quita ese archivo a mano y vuelve a guardar.`;
@@ -2867,6 +3096,7 @@ export async function commitProjectFiles(
   fsImpl: WriteProjectFsImpl = {},
   held?: LockHeld,
 ): Promise<void> {
+  await assertWindowsHolds(dir, writes.map(({ dest }) => relative(dir, dest).split(sep).join('/')), fsImpl.platform ?? process.platform);
   for (const { dest } of writes) await assertValidDestination(dest, new Set<string>());
   await assertNoExternalChanges(writes, false);
   await dropLeftoverTemps(writes, held);

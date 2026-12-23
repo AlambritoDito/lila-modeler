@@ -28,7 +28,7 @@ import {
 } from './annotate.js';
 import { documentationHolder, poolOfProcess } from './annotation-holders.js';
 import { categoryOf, uniqueDefinitions, validateAttributeValue, type AttributeDefinition, type AttributeValue } from './attributes.js';
-import { foreignPrefixUse, readLossless } from './preserve.js';
+import { foreignPrefixUse, namedListCrash, readLossless } from './preserve.js';
 
 const RACI_TYPES: readonly string[] = ['R', 'A', 'C', 'I'];
 
@@ -223,7 +223,7 @@ export async function annotateElements(
   let result: AnnotateElementsResult | undefined;
   let failure: unknown;
   try {
-    result = await applyEdits(xml, edits, options);
+    result = await applyEdits(xml, edits, options).catch((error: unknown) => namedListCrash(xml, error));
     if (result.refusals.length === 0) return result;
   } catch (error) {
     failure = error;

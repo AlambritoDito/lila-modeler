@@ -19,7 +19,7 @@ import { runMetaFrom } from './compareWarnings';
 import { catalogToken, mapsToken, measurementsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import type { ProcessTokenPart } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, localizedReason, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -483,7 +483,7 @@ function marcaDeMapas(doc: Pick<ProjectDocument, 'maps' | 'measurements'>): stri
 }
 
 /** #92: what a document holds beyond its processes, which the app carries as it is (`extrasDelRepositorio`). */
-type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps' | 'measurements'>;
+type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps' | 'measurements' | 'versions'>;
 
 /** The version 3 mark, the catalog and the `limits` of `doc`, the ones it has. */
 function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
@@ -493,6 +493,7 @@ function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
     ...(doc.limits !== undefined ? { limits: doc.limits } : {}),
     ...(doc.maps !== undefined ? { maps: doc.maps } : {}),
     ...(doc.measurements !== undefined ? { measurements: doc.measurements } : {}),
+    ...(doc.versions !== undefined ? { versions: doc.versions } : {}),
   };
 }
 
@@ -606,6 +607,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** Whether an align entry would move anything: only in Model, the one mode that edits the layout. */
   const puedeAlinear = (id: AtajoAlinear): boolean => modo === 'modelar' && alineable[id.startsWith('distribuir') ? 'distribuir' : 'alinear'];
   useEffect(() => { if (modelador !== null) finishStartup(); }, [modelador]);
+  // #1030. `selection.changed` too: `abrir` fires it on the new diagram, which has nothing to undo.
+  const [datosPerdidos, setDatosPerdidos] = useState(false);
+  useEffect(() => modelador?.suscribir(['commandStack.changed', 'selection.changed'], () => setDatosPerdidos(modelador.datosPerdidos?.() ?? false)), [modelador]);
   // Lote M, C2: a click on a lane's name in the Resources step picks it (carrilClic.ts), and the
   // panel lists the lanes in their visual order with their names.
   useEffect(() => (modelador === null ? undefined : aplicarCarriles(modelador)), [modelador]);
@@ -1974,7 +1978,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // #92: a `.lila` read with entries this version does not interpret says, once, that the
     // browser's automatic recovery will not carry them (owner decision 4 of #127). Not on the
     // desktop (`window.lila`), whose recovery copy is a `.lila` of its own.
-    const avisos = [...saltados, ...(doc.problems ?? []).map((p) => p.encoding ? S.app.avisoCodificacion(p.file, p.encoding.kind, p.encoding.readAs, p.encoding.declared) : S.app.problemaDeArchivo(p.file, p.message)), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc.id) : null].filter((a) => a !== null)];
+    const avisos = [...saltados, ...(doc.problems ?? []).map((p) => p.encoding ? S.app.avisoCodificacion(p.file, p.encoding.kind, p.encoding.readAs, p.encoding.declared) : S.app.problemaDeArchivo(p.file, localizedReason(p.message, getLocale()))), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc.id) : null].filter((a) => a !== null)];
     if (avisos.length) setIoError(avisos.join(' · '));
     setProjectId(doc.id); setProjectName(doc.name); setProcesoId(propio.model.id); setArchivo(propio.model.name);
     // Una carpeta sin `*.scenario.json` —un `.bpmn` suelto abierto por doble clic (LILA-072), o
@@ -3556,6 +3560,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const botonHuerfanas = errorSimOculto !== null && quitarHuerfanas;
   // And on the Results error card, where a failed Run lands when it is pressed from Results.
   const botonHuerfanasTarjeta = quitarHuerfanas;
+  // Over a map, Undo is the map's: the notice waits for the diagram.
+  const avisoDatosPerdidos = datosPerdidos && mapaEnLienzo === undefined;
   /**
    * An error the status bar is showing right now. A hidden status bar comes back for it: an
    * error nobody can see is worse than a bar the user asked to hide. Errors only — the loose
@@ -3563,7 +3569,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * the whole session (QA of #429).
    */
   const hayAlerta = ioError !== null || perdidasAlExportar.length > 0 || estado.error !== null || avisoTema !== null
-    || errorSimOculto !== null || cambioExterno;
+    || errorSimOculto !== null || cambioExterno || avisoDatosPerdidos;
   const visible: Record<Region, boolean> = {
     izquierda: hayIzquierda && visibles.izquierda,
     derecha: derechaVisible,
@@ -4868,6 +4874,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           <span className="aviso">{S.app.diagramaSuelto}</span>
         )}
         {avisoLlamada !== null && <span role="status" className="aviso">{avisoLlamada}</span>}
+        {avisoDatosPerdidos && (
+          <span role="alert" className="aviso">
+            {S.app.datosDelPoolPerdidos}{' '}
+            <button type="button" className="enlace" onClick={() => { modelador?.descartarDatosPerdidos?.(); setDatosPerdidos(false); modelador?.enfocar?.(); }}>{S.app.cerrarAvisoPool}</button>
+          </span>
+        )}
         {cambioExterno && (
           <span role="alert" className="aviso cambio-externo">
             {S.app.cambioExterno}{' '}

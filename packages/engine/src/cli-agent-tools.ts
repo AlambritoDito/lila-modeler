@@ -199,7 +199,8 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
   const { suppliers, customers, ...after } = result.after;
   printAnnotations(after, locale);
   for (const [label, list, of] of [[T.sipocSuppliers(), 'suppliers', suppliers], [T.sipocCustomers(), 'customers', customers]] as const) {
-    if (parties[list] !== undefined && of !== undefined) console.log(`  ${label}: ${of.map((p) => `${p.type}=${p.ref}`).join(', ')}`);
+    // A list this call cleared is absent from `after`: it still gets its line.
+    if (parties[list] !== undefined) console.log(`  ${label}: ${of?.map((p) => `${p.type}=${p.ref}`).join(', ') || T.riskNone()}`);
   }
   if (result.removedFromPools) console.log(T.partiesRemovedFromPools(result.removedFromPools, result.dryRun));
   return 0;
@@ -252,7 +253,6 @@ async function exportBpmnCommand(argv: readonly string[], locale: Locale): Promi
   if (project === null) return usageError('process export-bpmn', C.expectedPositionals('<project.lila>'), locale);
   if (project === undefined) return usageError('process export-bpmn', C.processMissingOption('-p/--project <file.lila>'), locale);
   const read = await readLilaProcessBpmn(project, { process: values.process, locale });
-  if (read.encodingWarning !== undefined) console.error(read.encodingWarning);
   if (values.out === undefined) process.stdout.write(read.xml);
   else console.log(T.bpmnWritten(writeExportFile(values.out, read.xml, { overwrite: values.force === true, source: read.file, locale })));
   return 0;

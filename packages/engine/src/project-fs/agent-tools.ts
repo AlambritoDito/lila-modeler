@@ -12,12 +12,13 @@
  * was read) and `writeLilaFile` for a new one. Nothing is written before everything is validated,
  * and a dry run never writes.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, rmdirSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 
 import {
   AnnotationContentLossError,
   describeContentLoss,
+  listAttributeIssues,
   annotatableElements,
   annotateElements,
   elementEditShapeRefusals,
@@ -99,8 +100,11 @@ import {
   type RefusedRow,
   type RepositoryElementTable,
   type ScenarioDocument,
+  CatalogError,
+  impactReport,
+  type ImpactReport,
 } from '../project/index.js';
-import { scrubbedMessages, scrubber, withPersonRule } from '../project/insights-persons.js';
+import { impactWithoutPersons, scrubbedMessages, scrubber, withPersonRule } from '../project/insights-persons.js';
 import {
   parseScenario,
   resolveExtends,
@@ -132,6 +136,7 @@ import {
   lilaWritten,
   openLilaProcess,
   openLilaProject,
+  lilaWriteError,
   writeLilaProject,
   writeLilaScenario,
   type LilaProcess,
@@ -139,6 +144,7 @@ import {
 import { writeLilaFile } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError } from './projectIO.js';
+import { readFileSync } from './read-file.js';
 
 /** `/`-separated absolute path, the rule of the rest of `project-fs`. */
 function absolute(file: string): string {
@@ -666,6 +672,45 @@ export async function lilaProcessSipocExports(request: LilaProcessCardRequest, f
 }
 
 /* ------------------------------------------------------------------ *
+ * get_impact_report (#1012)
+ * ------------------------------------------------------------------ */
+
+export interface LilaImpactRequest extends InsightsRequest {
+  /** A catalog object, or a process by its id or slug (the id wins). */
+  readonly id: string;
+  /** Needed only when objects of several types, processes included, have the id. */
+  readonly type?: string | undefined;
+}
+
+/** The impact report as `--json` and `get_impact_report` answer it: never with person ids. */
+export async function lilaImpactReport(request: LilaImpactRequest): Promise<{ readonly report: ImpactReport; readonly file: string; readonly problems: Problems }> {
+  const locale = request.locale ?? 'en';
+  const { project, problems } = await openInsights(request.file, locale, false);
+  const { document } = project;
+  const { id } = request;
+  const all = project.processes.map((p) => p.process);
+  const process = all.find((p) => p.id === id) ?? all.find((p) => p.slug === id);
+  const scrub = scrubber(document, false, locale);
+  let type = request.type;
+  try {
+    if (type === undefined) {
+      const types = [...new Set([...(document.catalog ?? []).filter((o) => o.id === id).map((o) => o.type as string), ...(process === undefined ? [] : ['process'])])].sort();
+      if (types.length > 1) throw new CatalogError({ reason: 'ambiguous-id', id: scrub(id), types: types.map(scrub) });
+      type = types[0] ?? '';
+    }
+    const subject = type === 'process' && process !== undefined ? (process.id ?? process.slug) : id;
+    const report = await impactReport(document, { type, id: subject }, { locale });
+    return { report: impactWithoutPersons(report, document, locale), file: project.file, problems };
+  } catch (error) {
+    // The refusal quotes what was asked, which may be a person's id.
+    const refused = error instanceof CatalogError && error.problem.reason === 'no-reference'
+      ? new CatalogError({ ...error.problem, id: scrub(id), type: scrub(type ?? '') })
+      : error;
+    throw localized(refused, project.file, locale);
+  }
+}
+
+/* ------------------------------------------------------------------ *
  * import_scenario_sheet / export_scenario_template (#514)
  * ------------------------------------------------------------------ */
 
@@ -1147,6 +1192,12 @@ function problemText(problem: { code: string; message: string }): string {
   return `${problem.code}: ${problem.message}`;
 }
 
+/** #1042: a `bpmn` argument with a list written as an attribute is refused before anything is written. */
+export function assertListsKept(xml: string, locale: Locale): void {
+  const issues = listAttributeIssues(xml);
+  if (issues.length > 0) throw new Error(agentToolMessages(locale).createModelLossy(describeContentLoss(issues, messages(locale).cli)));
+}
+
 /**
  * #630, #645: `xml` with the process it simulates (`processId`) drawn when it had no diagram for
  * it (`laidOut`), else as given; `note` says why a process without a (full) drawing was left so.
@@ -1269,6 +1320,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
 
   const source = readBpmnArgument(request.bpmn, locale);
   let { xml } = source;
+  assertListsKept(xml, locale);
   let report: ValidateBpmnReport;
   try {
     // #546: validated as the process its scenarios target, the one that will run.
@@ -1321,7 +1373,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   const overwrite = request.overwrite === true;
   const refuseExisting = (): void => {
     if (!existsSync(target)) return;
-    if (lstatSync(target).isDirectory()) throw new Error(T.createDirectory(target));
+    if (statSync(target).isDirectory()) throw new Error(T.createDirectory(target));
     if (!overwrite) throw new Error(T.createExists(target));
   };
   refuseExisting();
@@ -1335,7 +1387,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   } catch (error) {
     if (created !== undefined) removeEmptyFolders(dirname(target), created);
     if (error instanceof ProjectIOError && error.code === 'E-ARCHIVO-OCUPADO') throw new Error(messages(locale).cli.lilaBusy(target));
-    if (error instanceof ProjectIOError) throw new Error(`${target}: ${error.code}: ${error.message}`);
+    if (error instanceof ProjectIOError) throw lilaWriteError(error, target, locale);
     throw error;
   }
 

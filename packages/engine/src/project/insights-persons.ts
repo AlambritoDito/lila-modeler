@@ -3,10 +3,14 @@
  * risk owned by a person) is not printed without `includePersons`, as their name is not. The row
  * stays, so the problem is still reported and counted. Pure.
  */
+import type { ImpactReport } from './impact.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { readableField } from './catalog.js';
+import { localizedReason } from './json-bounds.js';
 import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
-import type { RepositorySummary, SummaryReference, SummarySection } from './insights-summary.js';
+import type { RepositorySummary, SummaryMapTarget, SummaryReference, SummarySection } from './insights-summary.js';
+import { shownName } from './map-geometry.js';
+import type { MapNode } from './maps.js';
 import { processesOf } from './repository.js';
 import type { ProcessSipoc, SipocDocument, SipocParty, SipocTask } from './sipoc.js';
 import type { ProjectDocument } from './types.js';
@@ -52,6 +56,50 @@ export function personRule(document: ProjectDocument): Hidden {
   }
   for (const { id } of processesOf(document)) if (id !== undefined) keys.add(catalogKey({ type: 'process', id }));
   return ruleFor(persons, keys, ids);
+}
+
+/**
+ * @internal RM-07 § 19, the one rule for the id of a map target, wherever it is printed (a box, a
+ * list, a warning): an unresolved one (a type without a row never resolves) that is a person's, starts
+ * with `person-` or is the target of type `person` reads as left out. The rule of the document is
+ * built only when one is met.
+ */
+export function mapTargetIdPrinter(document: ProjectDocument, locale: Locale = 'en'): TargetPrinter {
+  let hidden: Hidden | undefined;
+  return targetPrinter(() => (hidden ??= personRule(document)), locale);
+}
+
+type TargetPrinter = (target: { readonly type?: string; readonly id: string; readonly resolved: boolean }) => string;
+
+function targetPrinter(rule: () => Hidden, locale: Locale): TargetPrinter {
+  // A `person` target is a person's id whatever can be read. Else no object has the type '': the id decides.
+  return ({ type, id, resolved }) =>
+    !resolved && (type === 'person' || rule()('', id)) ? agentToolMessages(locale).insightPersonHidden() : id;
+}
+
+/** The rows of map targets whose `nodeName` the user typed in the box. */
+const TYPED_NAMES = new WeakSet<SummaryMapTarget>();
+
+/** @internal Says that the `nodeName` of `row` is what the user typed, not the id of its target. */
+export function typedNodeName(row: SummaryMapTarget): void {
+  TYPED_NAMES.add(row);
+}
+
+/**
+ * @internal `shownName` for a picture and its text alternative: an object node says no person's id
+ * (§ 19). The name the user typed in the box stays; a process node is shown as always.
+ */
+export function printedName(document: ProjectDocument, locale: Locale = 'en'): (node: MapNode) => ReturnType<typeof shownName> {
+  const print = mapTargetIdPrinter(document, locale);
+  return (node) => {
+    const shown = shownName(document, node);
+    const { target } = shown;
+    if (node.kind !== 'object' || target === undefined) return shown;
+    const id = print(target);
+    if (id === target.id) return shown;
+    // Without a name of its own the box shows the id.
+    return { ...shown, name: (node.name ?? '').trim() === '' ? id : shown.name, target: { ...target, id } };
+  };
 }
 
 /**
@@ -118,11 +166,11 @@ export function withPersonRule<T extends object>(derived: T, document: ProjectDo
  * as one, is replaced (#965, #1061).
  */
 export function scrubber(document: ProjectDocument, persons: boolean | undefined, locale: Locale = 'en'): (text: string) => string {
-  if (persons === true) return (text) => text;
+  if (persons === true) return (text) => localizedReason(text, locale);
   const label = agentToolMessages(locale).insightPersonHidden();
   const ids = new Set((document.catalog ?? []).filter((o) => o.type === 'person').map((o) => o.id));
   // `JSON.parse` quotes a window of the file, which may hold only the tail of an id: the quote goes whole.
-  return (text) => withoutJsonQuote(text).replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
+  return (text) => withoutJsonQuote(localizedReason(text, locale)).replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
 }
 
 /**
@@ -224,11 +272,16 @@ export function objectCardWithoutPersons(card: ObjectCard, locale: Locale = 'en'
   const part = (type: string, value: unknown): unknown => (typeof value === 'string' && hidden(type, value) ? label : value);
   const poolLink = <T extends { process?: unknown; pool?: unknown }>(link: T): T =>
     linked.has(JSON.stringify([link.process, link.pool])) ? link : { ...link, process: part('process', link.process), pool: part('pool', link.pool) };
+  /** A reference field holding something else (RM-07 § 5): every text in it, however deep, names what it references. */
+  const referenced = (type: string, value: unknown): unknown =>
+    Array.isArray(value) ? value.map((item) => referenced(type, item))
+      : typeof value !== 'object' || value === null ? part(type, value)
+        : Object.fromEntries(Object.entries(value).map(([key, item]) => [part(type, key), referenced(type, item)]));
   const field = (name: string, value: unknown): unknown => {
     if (name === 'type' || name === 'id' || name === 'name') return value;
     if (Object.hasOwn(fields, name)) {
       const { type } = fields[name]!;
-      return Array.isArray(value) ? value.map((item) => part(type, item)) : part(type, value);
+      return referenced(type, value);
     }
     if (name === 'poolLinks' && Array.isArray(value)) {
       return value.map((item: unknown) =>
@@ -255,6 +308,21 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
   const hidden = RULES.get(summary) ?? BY_PREFIX;
   const label = agentToolMessages(locale).insightPersonHidden();
   const part = (type: string, value: string): string => (hidden(type, value) ? label : value);
+  const print = targetPrinter(() => hidden, locale);
+  /** A box without a name of its own says the id of its target, which goes as the id does. */
+  const mapTarget = (row: SummaryMapTarget): SummaryMapTarget => {
+    const id = row.missingObject?.id ?? row.process ?? row.missingMap!;
+    const shown = print({ ...(row.missingObject === undefined ? {} : { type: row.missingObject.type }), id, resolved: false });
+    if (shown === id) return row;
+    return {
+      ...row,
+      ...(row.process === undefined ? {} : { process: shown }),
+      ...(row.missingMap === undefined ? {} : { missingMap: shown }),
+      ...(row.missingObject === undefined ? {} : { missingObject: { type: row.missingObject.type, id: shown } }),
+      // A copy of a row does not say who wrote its name: the id goes.
+      nodeName: row.nodeName === id && !TYPED_NAMES.has(row) ? shown : row.nodeName,
+    };
+  };
   const rows = <Row>(section: SummarySection<Row>, row: (row: Row) => Row): SummarySection<Row> =>
     section.checked ? { ...section, rows: section.rows.map(row) } : section;
   return {
@@ -277,15 +345,45 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
       ...(row.process === undefined ? {} : { process: part('process', row.process) }),
       ...(row.pool === undefined ? {} : { pool: part('pool', row.pool) }),
     })),
-    unresolvedMapTargets: rows(summary.unresolvedMapTargets, (row) => ({
-      ...row,
-      ...(row.process === undefined ? {} : { process: part('process', row.process) }),
-      ...(row.missingMap === undefined ? {} : { missingMap: part('map', row.missingMap) }),
-    })),
+    unresolvedMapTargets: rows(summary.unresolvedMapTargets, mapTarget),
     elementsWithUncontrolledRisk: rows(summary.elementsWithUncontrolledRisk, (row) => ({
       ...row,
       risks: row.risks.map((r) =>
         r.person === true || (!r.resolved && r.id !== undefined && hidden('risk', r.id)) ? { id: label, resolved: false, person: true as const } : r),
     })),
+  };
+}
+
+/**
+ * The impact report without persons (RM-06 § 8). Every id it prints resolved, but for what a file
+ * can still carry: the type of a `responsibility:<type>` relation, hidden whole when a person's id
+ * or name, or `person-`, is anywhere in it, and the reason of an unreadable process. There is no
+ * option to keep them.
+ */
+export function impactWithoutPersons(report: ImpactReport, document: ProjectDocument, locale: Locale = 'en'): ImpactReport {
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const persons = [
+    'person-',
+    ...(document.catalog ?? []).flatMap((o) => (o.type === 'person' ? [o.id, o.name] : [])).filter((text) => text.trim() !== '').map((text) => text.toLowerCase()),
+  ];
+  /** By type, so that each one is compared with the persons once, however many rows have it. */
+  const types = new Map<string, string>();
+  const relation = (text: string): string => {
+    if (!text.startsWith('responsibility:')) return text;
+    const type = text.slice('responsibility:'.length);
+    let shown = types.get(type);
+    if (shown === undefined) {
+      const lower = type.toLowerCase();
+      types.set(type, (shown = !/^[RACI]$/.test(type) && persons.some((person) => lower.includes(person)) ? label : type));
+    }
+    return `responsibility:${shown}`;
+  };
+  const clean = personScrubber(document, locale);
+  return {
+    ...report,
+    // Two hidden types read the same: each relation once (§ 6.4).
+    elements: report.elements.map((e) => ({ ...e, through: e.through.map((from) => ({ ...from, relations: [...new Set(from.relations.map(relation))] })) })),
+    // A reason is free text: ids go as everywhere, and here names written as whole words too.
+    unreadable: scrubbedMessages(report.unreadable, document, false, locale).map((p) => ({ ...p, message: clean(p.message) })),
   };
 }

@@ -114,7 +114,9 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   edicionMapa: { isActive: (): boolean => false, complete: (): void => {} },
   deshacerMapa: vi.fn(), rehacerMapa: vi.fn(), teclado: vi.fn(),
   // #796: `MapCanvasHandle.seleccionar` of the stand-in.
-  seleccionarMapa: vi.fn() }));
+  seleccionarMapa: vi.fn(),
+  // #1030: what the canvas says a delete of the only pool took, and the shell's listener for it.
+  perdidos: false, datos: () => {}, descartarDatos: vi.fn() }));
 /**
  * The canvas elements the command palette lists (#410), with no box, so the shape palette's
  * drop-target search (which wants a width and a height) still ignores them. Three named shapes,
@@ -217,12 +219,15 @@ vi.mock('./Modeler', () => ({ Lienzo: ({ onListo, onEstado, onSeleccion }: { onL
     porcentajes: mocks.porcentajes, etiquetasPaso: mocks.etiquetasPaso, referencias: mocks.referencias,
     suscribir: (events: string[], callback: () => void) => {
       // The lane layer of C2 (`carrilClic.ts`) listens to several events at once: not the shell's.
+      // #1030: the one two-event listener that is the shell's.
+      if (events.join() === 'commandStack.changed,selection.changed') mocks.datos = callback;
       if (events.length > 1) return () => {};
       if (events.includes('selection.changed')) mocks.seleccionCambio = callback;
       else if (events.includes('element.dblclick')) mocks.dobleClic = callback as (evento: unknown) => unknown;
       else mocks.changed = callback;
       return () => {};
     },
+    datosPerdidos: () => mocks.perdidos, descartarDatosPerdidos: mocks.descartarDatos,
     alineable: () => mocks.alineable(), alinear: mocks.alinear, deshacer: mocks.deshacer, redimensionar: mocks.redimensionar, teclado: mocks.teclado,
     // El viewbox es fijo: su centro (500, 250) es donde la paleta tiene que soltar la figura.
     servicios: {
@@ -3661,6 +3666,20 @@ it('a version 3 project keeps its catalog, its version and its process id throug
   expect(guardado).toMatchObject({ formatVersion: 3, catalog: [RECEPCIONISTA], process: { id: v3.process!.id, slug: v3.process!.slug } });
   expect(guardado.processes).toBeUndefined();
   expect(lilaEntryNames(encodeLila(guardado))).toContain(`processes/${v3.process!.slug}/model.bpmn`);
+});
+
+it('version cards go through the app: a save writes every file under records/ as it was opened (#1222)', async () => {
+  const card = '{"formatVersion":1,"type":"process-version","id":"constructor","process":"process-h1chk1n0a2b3","processName":"Check-in",'
+    + `"name":"1.0","createdAt":"2026-12-02T09:30:00.000Z","state":"draft","files":[{"name":"model.bpmn","size":4,"sha256":"${'a'.repeat(64)}"}]}`;
+  const records: Record<string, string> = { 'records/process-version/constructor.json': card, 'records/process-version/constructor/model.bpmn': '<a/>' };
+  const hotel = readLila(await hotelWith(records));
+  vi.mocked(session.openProject).mockResolvedValueOnce(hotel);
+  await click(T.app.abrir);
+  await click(T.app.guardar);
+  const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  expect(guardado.versions).toEqual(hotel.versions);
+  const escritos = Object.entries(unzipSync(encodeProject(guardado))).filter(([n]) => n.startsWith('records/process-version/'));
+  expect(Object.fromEntries(escritos.map(([n, b]) => [n, strFromU8(b)]))).toEqual(records);
 });
 
 it('KPI measurements go through the app: a save, a new process, a catalog change and its undo keep every file under records/ (#959)', async () => {
@@ -9346,4 +9365,41 @@ it('after a desktop recovery, a KPI whose measurement file cannot be read is not
   await borrarEnCatalogo(KPI_967.name);
   expect(rechazoCatalogo()!.textContent).toContain(T.kpi.ilegible(KPI_967.name, file));
   expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
+});
+
+describe('the notice of a deleted only pool (#1030)', () => {
+  const aviso = (texto: string = T.app.datosDelPoolPerdidos) => [...container.querySelectorAll('[role="alert"]')].find((e) => e.textContent!.startsWith(texto));
+  /** The canvas after a command: whether something is lost now, and its events. */
+  const lienzo = async (perdidos: boolean): Promise<void> => { await act(async () => { mocks.perdidos = perdidos; mocks.datos(); }); };
+
+  it('shows it in the language on screen until Undo, and Close hides it and gives the canvas the focus back', async () => {
+    expect(aviso()).toBeUndefined();
+    await lienzo(true);
+    expect(aviso()).toBeDefined();
+    await act(async () => setLocale('es'));
+    expect(aviso(ES.app.datosDelPoolPerdidos)).toBeDefined();
+    await act(async () => setLocale('en'));
+    await lienzo(false);
+    expect(aviso()).toBeUndefined();
+    await lienzo(true);
+    await act(async () => aviso()!.querySelector('button')!.click());
+    expect(aviso()).toBeUndefined();
+    expect(mocks.descartarDatos).toHaveBeenCalled();
+    expect(mocks.enfocar).toHaveBeenCalled();
+  });
+
+  it('is not shown over a map, and is back with the diagram', async () => {
+    vi.mocked(session.openProject).mockResolvedValueOnce(hotelWithMapsDocument());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await lienzo(true);
+    expect(aviso()).toBeDefined();
+    const diagramas = (selector: string, texto: string) => [...container.querySelectorAll<HTMLButtonElement>(`.diagramas ${selector}`)].find((b) => b.textContent === texto)!;
+    await act(async () => diagramas('button', T.mapas.boton).click());
+    await act(async () => diagramas('[role="menuitem"]', 'Hotel').click());
+    await vi.waitFor(() => expect(container.querySelector('[data-mock="lienzo-mapa"]')).not.toBeNull());
+    expect(aviso()).toBeUndefined();
+    await act(async () => diagramas('.pestana-proceso', 'Check-in').click());
+    expect(aviso()).toBeDefined();
+  });
 });

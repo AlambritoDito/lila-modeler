@@ -1,13 +1,16 @@
 /**
- * `lila insights process|object|summary` (#927) and `sipoc` (#1011): the CLI side of the MCP tools
- * `get_process_card`, `get_object_card`, `get_repository_summary` and `get_process_sipoc`, over the same `@lila-modeler/engine/project-fs`
- * functions; `--json` prints what those tools return. Read only: the only files it writes are `--xlsx`
- * and, for `sipoc`, `--csv`, never the `.lila`. Names and ids of persons are left out unless `--persons`.
+ * `lila insights process|object|summary` (#927), `sipoc` (#1011) and `impact` (#1012): the CLI side of the MCP
+ * tools `get_process_card`, `get_object_card`, `get_repository_summary`, `get_process_sipoc` and `get_impact_report`,
+ * over the same `@lila-modeler/engine/project-fs` functions; `--json` prints what those tools return. Read only: the only files it writes are `--xlsx`
+ * and, for `sipoc` and `impact`, `--csv`, never the `.lila`.
+ * Names and ids of persons are left out unless `--persons`; `impact` has no such option.
  */
 import { parse } from './cli-catalog.js';
+import { alreadyWarned } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import {
   lilaObjectCard,
+  lilaImpactReport,
   lilaObjectCardWorkbook,
   lilaProcessCard,
   lilaProcessCardWorkbook,
@@ -19,9 +22,10 @@ import {
   writeExportFiles,
   type LilaObjectCard,
 } from './project-fs/index.js';
+import { impactReportCsv, impactReportWorkbook, type ImpactReport, type TableExportReport } from './project/index.js';
 import type { CardEntry, CardReference, ProcessCard, ProcessSipoc, RepositorySummary, SipocDocument, SipocParty, SipocTable, SummaryActivity, SummarySection } from './project/index.js';
 
-const SUBCOMMANDS = ['process', 'object', 'summary', 'sipoc'] as const;
+const SUBCOMMANDS = ['process', 'object', 'summary', 'sipoc', 'impact'] as const;
 /** The same limit as the risk views: a name repeats once per use in the text. */
 const MAX_TEXT_CHARS = 50_000_000;
 
@@ -126,6 +130,10 @@ function objectText(line: Line, card: LilaObjectCard, locale: Locale): void {
   block(line, T.insightProcessUsesSheet(), card.processUses.flatMap((p) => p.uses.map((u) =>
     `${p.name} (${p.slug}) · ${u.processLevel ? `${T.riskProcessLevel()} (${u.element})` : elementText(u.element, u.elementName)}: ${u.relation}`)), locale);
   block(line, T.insightObjectUsesSheet(), card.objectUses.map((u) => `${u.type} ${u.name} (${u.id}): ${u.field}`), locale);
+  if (card.mapUses !== undefined) {
+    block(line, T.insightMapsSheet(), card.mapUses.map((u) =>
+      `${u.mapName} (${u.map}) · ${elementText(u.node, u.nodeName)}${u.group === undefined ? '' : ` · ${T.insightGroup()}: ${u.group}`}`), locale);
+  }
   if (card.unreadable.length > 0) block(line, T.insightUnreadableSheet(), card.unreadable.map((p) => `${p.name} (${p.slug}): ${p.message}`), locale);
   if (card.holders !== undefined) {
     const { positions } = card.holders;
@@ -167,9 +175,13 @@ function summaryText(line: Line, summary: RepositorySummary, locale: Locale): vo
   section(T.insightUnresolvedCallsSheet(), summary.unresolvedCalls, (row) => `${at(row)}: [${row.calledElement}] (${row.reason})`);
   section(T.insightUnresolvedPoolSheet(), summary.unresolvedPoolLinks, (row) =>
     `${row.name} (${row.id}): ${[row.process, row.pool].filter((part) => part !== undefined).join(' ')} (${row.reason})`);
-  section(T.insightUnresolvedMapSheet(), summary.unresolvedMapTargets, (row) =>
-    `${row.mapName} (${row.map}) · ${elementText(row.node, row.nodeName)}: ${row.process === undefined ? `map [${row.missingMap}]` : `process [${row.process}]`}`);
-  section(T.insightUnusedSheet(), summary.unusedObjects, (row) => `${row.type} ${row.name} (${row.id})`);
+  section(T.insightUnresolvedMapSheet(), summary.unresolvedMapTargets, (row) => {
+    const missing = row.missingObject !== undefined ? `${row.missingObject.type} [${row.missingObject.id}]`
+      : row.process === undefined ? `map [${row.missingMap}]` : `process [${row.process}]`;
+    return `${row.mapName} (${row.map}) · ${elementText(row.node, row.nodeName)}: ${missing}`;
+  });
+  section(T.insightUnusedSheet(), summary.unusedObjects, (row) =>
+    `${row.type} ${row.name} (${row.id})${row.onMaps === undefined ? '' : ` · ${T.insightOnMaps()}: ${row.onMaps}`}`);
   section(T.insightNoControlSheet(), summary.risksWithoutControl, (row) => `${row.name} (${row.id})`);
   section(T.insightUncontrolledSheet(), summary.elementsWithUncontrolledRisk, (row) =>
     `${at(row)}: ${row.risks.map((r) => r.name ?? `[${r.id ?? omitted}]`).join('; ')}`);
@@ -224,6 +236,114 @@ function sipocText(line: Line, sipoc: ProcessSipoc, units: ReadonlyMap<string, s
   sipocNotes(line, sipoc, locale);
 }
 
+/** The `--xlsx` and `--csv` of one answer, both or neither, and what they could not hold on stderr. */
+function writeExports(
+  books: {
+    readonly workbook?: { readonly bytes: Uint8Array; readonly report: TableExportReport } | undefined;
+    readonly csv?: { readonly text: string; readonly report: TableExportReport } | undefined;
+  },
+  paths: { readonly xlsx: string | undefined; readonly csv: string | undefined },
+  source: string,
+  overwrite: boolean,
+  locale: Locale,
+): string[] {
+  const files: [string, string | Uint8Array][] = [];
+  if (books.workbook !== undefined) files.push([paths.xlsx!, books.workbook.bytes]);
+  if (books.csv !== undefined) files.push([paths.csv!, books.csv.text]);
+  const written = writeExportFiles(files, { overwrite, source, locale });
+  const C = messages(locale).cli;
+  const T = agentToolMessages(locale);
+  for (const report of [books.workbook?.report, books.csv?.report]) {
+    for (const { id, column } of report?.lossy ?? []) console.error(`${C.warningLabel()} ${T.tableReportLossy(id, column)}`);
+    for (const { id, column, length } of report?.tooLong ?? []) console.error(`${C.warningLabel()} ${T.tableReportTooLong(id, column, length)}`);
+  }
+  return written;
+}
+
+/** Before the lists: a report with an unreadable process is partial (RM-06 § 6.6). */
+function impactPartial(line: Line, report: ImpactReport, locale: Locale): void {
+  if (report.unreadable.length === 0) return;
+  line(agentToolMessages(locale).impactPartial(report.unreadable.length, report.unreadable.map((p) => `${p.name} (${p.slug})`).join(', ')));
+}
+
+/** What a report says about itself and its CSV does not hold. */
+function impactNotes(line: Line, report: ImpactReport, locale: Locale): void {
+  const T = agentToolMessages(locale);
+  if (report.cycles.length > 0) {
+    block(line, `${T.impactCycles()} (${report.cycles.length})`, report.cycles.map((c) =>
+      `${T.impactCycle(c.kind)}: ${c.from}${c.kind === 'call' ? ` · ${c.element}` : ''} → ${c.to}`), locale);
+  }
+  line(T.impactCounts(report.processesRead, report.unresolvedCalls, report.ambiguousCalls));
+}
+
+const nothingFound = (report: ImpactReport): boolean =>
+  report.objects.length + report.elements.length + report.processes.length + report.maps.length === 0;
+
+function impactText(line: Line, report: ImpactReport, locale: Locale): void {
+  const T = agentToolMessages(locale);
+  const { subject } = report;
+  line(`${T.impactHeading()}: ${subject.type} ${subject.name} (${subject.id})`);
+  impactPartial(line, report, locale);
+  const from = <Source extends { readonly type: string; readonly id: string }>(through: readonly Source[], by: (source: Source) => readonly string[]): string =>
+    through.map((source) => `${source.type}/${source.id} ${by(source).join(', ')}`).join('; ');
+  /** Direct and indirect apart, each indirect row with its distance. */
+  function list<Row extends { readonly distance: number }>(title: string, rows: readonly Row[], text: (row: Row) => string): void {
+    if (rows.length === 0) return block(line, `${title} (0)`, [], locale);
+    line(`${title} (${rows.length}):`);
+    for (const direct of [true, false]) {
+      const part = rows.filter((row) => (row.distance === 1) === direct);
+      if (part.length === 0) continue;
+      line(`  ${direct ? T.impactDirect() : T.impactIndirect()} (${part.length}):`);
+      for (const row of part) line(`    ${text(row)}${direct ? '' : ` [${T.impactDistance(row.distance)}]`}`);
+    }
+  }
+  if (nothingFound(report)) line(T.impactNothing(report.processesRead));
+  else {
+    list(T.impactObjects(), report.objects, (o) => `${o.type} ${o.name} (${o.id}) ← ${from(o.through, (s) => s.fields)}`);
+    list(T.impactElements(), report.elements, (e) =>
+      `${e.slug} · ${e.processLevel ? `${T.riskProcessLevel()} (${e.element})` : elementText(e.element, e.elementName)} ← ${from(e.through, (s) => s.relations)}`);
+    list(T.impactProcesses(), report.processes, (p) =>
+      `${p.name} (${p.slug}${p.id === undefined ? '' : `, ${p.id}`})${p.calls.length === 0 ? '' : ` ← ${p.calls.map((c) =>
+        `${elementText(c.element, c.elementName)} → ${c.target}${c.ambiguous === true ? ` (${T.impactAmbiguous()})` : ''}`).join('; ')}`}`);
+    list(T.impactMaps(), report.maps, (m) => `${m.mapName} (${m.map}) · ${elementText(m.node, m.nodeName)} → ${m.process ?? `${m.object!.type}/${m.object!.id}`}`);
+  }
+  if (report.unreadable.length > 0) block(line, T.insightUnreadableSheet(), report.unreadable.map((p) => `${p.name} (${p.slug}): ${p.message}`), locale);
+  impactNotes(line, report, locale);
+}
+
+async function impactCommand(
+  request: { readonly file: string; readonly locale: Locale; readonly id: string; readonly type: string | undefined },
+  values: { readonly json?: boolean; readonly xlsx?: string; readonly csv?: string; readonly force?: boolean },
+): Promise<number> {
+  const { locale } = request;
+  const { xlsx, csv } = values;
+  const { report, file, problems } = await lilaImpactReport(request);
+  const exporting = xlsx !== undefined || csv !== undefined;
+  const written = exporting
+    ? writeExports(
+      {
+        workbook: xlsx === undefined ? undefined : impactReportWorkbook(report, { locale }),
+        csv: csv === undefined ? undefined : impactReportCsv(report, { locale }),
+      },
+      { xlsx, csv }, file, values.force === true, locale,
+    )
+    : [];
+  for (const { file, message } of problems) if (!alreadyWarned(`${file}: ${message}`)) console.error(`${messages(locale).cli.warningLabel()} ${file}: ${message}`);
+  // With `--json`, stdout holds the JSON and nothing else.
+  if (values.json === true) console.log(JSON.stringify(report, null, 2));
+  else if (!exporting) print(locale, (line) => impactText(line, report, locale));
+  else {
+    print(locale, (line) => {
+      for (const path of written) line(path);
+      if (csv === undefined) return;
+      impactPartial(line, report, locale);
+      if (nothingFound(report)) line(agentToolMessages(locale).impactNothing(report.processesRead));
+      impactNotes(line, report, locale);
+    });
+  }
+  return 0;
+}
+
 async function sipocCommand(
   request: { readonly file: string; readonly locale: Locale; readonly persons: boolean; readonly process: string | undefined },
   values: { readonly json?: boolean; readonly xlsx?: string; readonly csv?: string; readonly force?: boolean },
@@ -236,18 +356,8 @@ async function sipocCommand(
   const answer = exporting
     ? await lilaProcessSipocExports(request, { xlsx: xlsx !== undefined, csv: csv !== undefined })
     : { ...(await lilaProcessSipoc(request)), workbook: undefined, csv: undefined };
-  let written: string[] = [];
-  if (exporting) {
-    const files: [string, string | Uint8Array][] = [];
-    if (answer.workbook !== undefined) files.push([xlsx!, answer.workbook.bytes]);
-    if (answer.csv !== undefined) files.push([csv!, answer.csv.text]);
-    written = writeExportFiles(files, { overwrite: values.force === true, source: answer.file, locale });
-    for (const report of [answer.workbook?.report, answer.csv?.report]) {
-      for (const { id, column } of report?.lossy ?? []) console.error(`${C.warningLabel()} ${T.tableReportLossy(id, column)}`);
-      for (const { id, column, length } of report?.tooLong ?? []) console.error(`${C.warningLabel()} ${T.tableReportTooLong(id, column, length)}`);
-    }
-  }
-  for (const { file, message } of answer.problems) console.error(`${C.warningLabel()} ${file}: ${message}`);
+  const written = exporting ? writeExports(answer, { xlsx, csv }, answer.file, values.force === true, locale) : [];
+  for (const { file, message } of answer.problems) if (!alreadyWarned(`${file}: ${message}`)) console.error(`${C.warningLabel()} ${file}: ${message}`);
   // With `--json`, stdout holds the JSON and nothing else.
   if (values.json === true) console.log(JSON.stringify(answer.sipoc, null, 2));
   else if (!exporting) print(locale, (line) => sipocText(line, answer.sipoc, answer.units, locale));
@@ -267,15 +377,21 @@ function usageError(command: string, body: string, locale: Locale): number {
 
 async function command(sub: (typeof SUBCOMMANDS)[number], argv: readonly string[], locale: Locale): Promise<number> {
   const options = {
-    json: { type: 'boolean' }, xlsx: { type: 'string' }, force: { type: 'boolean' }, persons: { type: 'boolean' }, locale: { type: 'string' },
+    json: { type: 'boolean' }, xlsx: { type: 'string' }, force: { type: 'boolean' }, locale: { type: 'string' },
+    // The impact report has no `--persons` (RM-06 § 8).
+    ...(sub === 'impact' ? {} : { persons: { type: 'boolean' as const } }),
     ...(sub === 'process' || sub === 'sipoc' ? { process: { type: 'string' as const } } : {}),
-    ...(sub === 'sipoc' ? { csv: { type: 'string' as const } } : {}),
-    ...(sub === 'object' ? { id: { type: 'string' as const }, type: { type: 'string' as const } } : {}),
+    ...(sub === 'sipoc' || sub === 'impact' ? { csv: { type: 'string' as const } } : {}),
+    ...(sub === 'object' || sub === 'impact' ? { id: { type: 'string' as const }, type: { type: 'string' as const } } : {}),
   } as const;
   const { values, positionals, locale: lang } = parse(argv, options, locale);
   const C = messages(lang).cli;
   if (positionals.length !== 1) return usageError(sub, C.expectedPositionals('<project.lila>'), lang);
-  if (sub === 'object' && values.id === undefined) return usageError(sub, C.expectedPositionals('--id <id>'), lang);
+  if ((sub === 'object' || sub === 'impact') && values.id === undefined) return usageError(sub, C.expectedPositionals('--id <id>'), lang);
+  if (sub === 'impact') {
+    const asked = { file: positionals[0]!, locale: lang, id: values.id as string, type: values.type as string | undefined };
+    return impactCommand(asked, values as Parameters<typeof impactCommand>[1]);
+  }
   const request = { file: positionals[0]!, locale: lang, persons: values.persons === true };
   if (sub === 'sipoc') {
     return sipocCommand({ ...request, process: values.process as string | undefined }, values as Parameters<typeof sipocCommand>[1]);
@@ -283,7 +399,7 @@ async function command(sub: (typeof SUBCOMMANDS)[number], argv: readonly string[
   const ofProcess = { ...request, process: values.process as string | undefined };
   const ofObject = { ...request, id: values.id as string, type: values.type as string | undefined };
   const warn = (problems: readonly { readonly file: string; readonly message: string }[]): void => {
-    for (const { file, message } of problems) console.error(`${C.warningLabel()} ${file}: ${message}`);
+    for (const { file, message } of problems) if (!alreadyWarned(`${file}: ${message}`)) console.error(`${C.warningLabel()} ${file}: ${message}`);
   };
 
   const out = values.xlsx as string | undefined;
