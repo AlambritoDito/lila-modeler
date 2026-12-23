@@ -250,6 +250,15 @@ describe('what a session has seen of a .lila', () => {
     expect(await project.text(k.entry)).toBeUndefined();
   });
 
+  it('counts what was read through the link when the save goes to the target', async () => {
+    const project = await lila();
+    const link = join(dir, 'link.lila');
+    await symlink(project.path, link);
+    const { document } = await readLilaFile(link);
+    await writeLilaFile(project.path, k.remove(document), { overwrite: true });
+    expect(await project.text(k.entry)).toBeUndefined();
+  });
+
   it('counts what was adopted when the source could not be read at the restore', async () => {
     const project = await lila();
     const document = await project.read();

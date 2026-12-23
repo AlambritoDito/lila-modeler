@@ -209,12 +209,55 @@ interface FileSnapshot {
 const lastSeen = new Map<string, FileSnapshot>();
 
 /**
- * The catalog object, map, record and scenario files (absolute paths) this process last read or
- * wrote as such (#671, RM-02 § 2.5, #1359): the only ones a save may remove when what they hold
+ * The catalog object, map and record files (absolute paths) this process last read or
+ * wrote as such (#671, RM-02 § 2.5): the only ones a save may remove when what they hold
  * leaves the document. A broken file, or one someone else added, is never in it, so a save never
  * deletes it.
  */
 const catalogObjectFiles = new Set<string>();
+
+/**
+ * The scenario files a save in place may delete (#1359), with what each held when it became one. A
+ * later read does not say that the document being saved holds what it saw (it may never have been
+ * activated), so only the first read of a folder and this process's writes add here.
+ */
+const ownedScenarios = new Map<string, FileSnapshot>();
+
+/** The project and scenario folders already read or written by this process (resolved paths). */
+const knownFolders = new Set<string>();
+
+/** Owned, and not read since as something else. */
+function ownsScenario(path: string): boolean {
+  const owned = ownedScenarios.get(path);
+  return owned !== undefined && sameSnapshot(owned, lastSeen.get(path) ?? null);
+}
+
+function ownScenario(path: string): void {
+  const seen = lastSeen.get(path);
+  if (seen !== undefined) ownedScenarios.set(path, seen);
+}
+
+/** The owned scenario files directly in `folder`. */
+function ownedIn(folder: string): string[] {
+  const parent = dirname(join(folder, MODEL_FILE));
+  return [...ownedScenarios.keys()].filter((path) => dirname(path) === parent);
+}
+
+/**
+ * After a successful read of `root`, which loaded the scenarios `loaded` (file names by folder).
+ * A read owns what it saw only when neither `root` nor the folder was known; any read gives up what
+ * it did not load.
+ */
+function noteScenarioRead(root: string, loaded: ReadonlyMap<string, readonly string[]>): void {
+  if (quiet.getStore() === true) return;
+  const rootKnown = knownFolders.has(resolve(root));
+  for (const [folder, names] of loaded) {
+    const paths = new Set(names.map((name) => join(folder, name)));
+    for (const path of ownedIn(folder)) if (!paths.has(path)) ownedScenarios.delete(path);
+    if (!rootKnown && !knownFolders.has(resolve(folder))) for (const path of paths) ownScenario(path);
+  }
+  for (const folder of [root, ...loaded.keys()]) knownFolders.add(resolve(folder));
+}
 
 /**
  * The records (entry names, `lilaRecordPaths`) this process last read or wrote in each `.lila`, by
@@ -314,7 +357,7 @@ const under = (root: string, path: string): boolean => path === root || path.sta
 export function diskState(root: string): DiskState {
   const files = [...lastSeen]
     .filter(([path]) => under(root, path))
-    .map(([path, { mtimeMs, size }]) => [relative(root, path), mtimeMs, size, catalogObjectFiles.has(path)] as const);
+    .map(([path, { mtimeMs, size }]) => [relative(root, path), mtimeMs, size, catalogObjectFiles.has(path) || ownsScenario(path)] as const);
   return [...files, ...[...seenLilaCards(root)].map((entry) => [`\0${entry}`, 0, 0, false] as const)];
 }
 
@@ -326,6 +369,8 @@ export function diskState(root: string): DiskState {
 export function adoptDiskState(root: string, state: DiskState): void {
   for (const path of lastSeen.keys()) if (under(root, path)) lastSeen.delete(path);
   for (const path of catalogObjectFiles) if (under(root, path)) catalogObjectFiles.delete(path);
+  for (const path of ownedScenarios.keys()) if (under(root, path)) ownedScenarios.delete(path);
+  knownFolders.add(resolve(root));
   const records: string[] = [];
   for (const [name, mtimeMs, size, owned] of state) {
     if (name.startsWith('\0')) {
@@ -335,7 +380,9 @@ export function adoptDiskState(root: string, state: DiskState): void {
     }
     const path = join(root, name);
     lastSeen.set(path, { mtimeMs, size });
-    if (owned) catalogObjectFiles.add(path);
+    knownFolders.add(resolve(dirname(path)));
+    if (owned && path.endsWith(SCENARIO_SUFFIX)) ownScenario(path);
+    else if (owned) catalogObjectFiles.add(path);
   }
   lilaRecords.delete(root);
   adoptedRecords.set(root, records);
@@ -434,7 +481,6 @@ async function readScenarios(
   const scenarios: Record<string, ScenarioDocument> = {};
   for (const name of entries) {
     const filePath = join(dir, name);
-    noteCatalogObjectFile(filePath, false); // only what loads now is a scenario a save may remove
     try {
       if (await isSymlink(filePath)) {
         throw new Error('es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).');
@@ -446,7 +492,6 @@ async function readScenarios(
         throw new Error('el contenido no es un objeto JSON.');
       }
       scenarios[name] = parsed;
-      noteCatalogObjectFile(filePath, true);
     } catch (error) {
       problems.push({ file: name, message: (error as Error).message });
     }
@@ -586,7 +631,13 @@ async function assertModelNotFrozen(dir: string, modelFile: string): Promise<voi
  */
 export async function readProjectFolder(dir: string, modelFile: string = MODEL_FILE): Promise<ProjectFolderRead> {
   await assertModelNotFrozen(dir, modelFile);
-  if (modelFile !== MODEL_FILE) return readFolderOnce(dir, modelFile); // one `.bpmn`, replaced whole
+  /** The scenarios of the reading that is returned; a rejected one owns nothing (#1359). */
+  let loaded = new Map<string, readonly string[]>();
+  const done = (value: ProjectFolderRead): ProjectFolderRead => {
+    noteScenarioRead(dir, loaded);
+    return value;
+  };
+  if (modelFile !== MODEL_FILE) return done(await readFolderOnce(dir, modelFile, loaded)); // one `.bpmn`, replaced whole
   // A process folder of a repository is written under the repository's lock and manifest (#1172).
   const roots = basename(dirname(dir)) === PROCESSES_DIR ? [dir, dirname(dirname(dir))] : [dir];
   const saving = async (): Promise<boolean> => (await Promise.all(roots.map(beingSaved))).includes(true);
@@ -601,7 +652,8 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
   for (;;) {
     while ((await saving()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
     const before = await manifest();
-    const read = await readFolderOnce(dir, modelFile).then(
+    loaded = new Map();
+    const read = await readFolderOnce(dir, modelFile, loaded).then(
       (value) => ({ value }),
       (error: unknown) => ({ error }),
     );
@@ -615,17 +667,17 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
     const whole = !(await saving()) && (await manifest()) === before;
     if (!whole && Date.now() < deadline) continue;
     if ('error' in read) throw read.error;
-    if (whole && left.length === 0) return read.value;
-    return { ...read.value, problems: [...read.value.problems, whole ? cutSave(left) : STILL_SAVING] };
+    if (whole && left.length === 0) return done(read.value);
+    return done({ ...read.value, problems: [...read.value.problems, whole ? cutSave(left) : STILL_SAVING] });
   }
 }
 
 /** One reading of the folder, whatever else is happening to it (`readProjectFolder`). */
-async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFolderRead> {
+async function readFolderOnce(dir: string, modelFile: string, loaded: Map<string, readonly string[]>): Promise<ProjectFolderRead> {
   await assertNotMiscasedInProject(dir, modelFile);
   if (modelFile === MODEL_FILE) {
     const repository = await readRepositoryManifestOf(dir);
-    if (repository !== null) return readRepositoryFolder(dir, repository);
+    if (repository !== null) return readRepositoryFolder(dir, repository, loaded);
   }
   const modelPath = join(dir, modelFile);
   // `lstat` antes de leer (OP-14, revisión de A, issue #71: "lectura de model.bpmn sigue
@@ -658,6 +710,7 @@ async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFo
   // and runs that could not be read, kept entries of the folder (RM-04 § 9.1).
   const unread: ProjectProblem[] = [];
   const scenarios = await readScenarios(dir, unread);
+  loaded.set(dir, Object.keys(scenarios));
   // The folder's runs were taken on its `model.bpmn`: another `.bpmn` opened next to it has none of
   // its own (#613). With them, a run of `model.bpmn` at the same revision counted as the current
   // run of `ventas.bpmn`, and «Save As» copied it into the new project.
@@ -1288,7 +1341,11 @@ async function assertNotSymlink(path: string): Promise<void> {
  * Version 3 (RM-01 § 1) adds the process ids, `limits` and the catalog (`readCatalog`); a catalog in
  * a version 2 folder makes the document version 3, as in the archive.
  */
-async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>): Promise<ProjectFolderRead> {
+async function readRepositoryFolder(
+  dir: string,
+  parsed: Record<string, unknown>,
+  loaded: Map<string, readonly string[]>,
+): Promise<ProjectFolderRead> {
   let manifests: ProcessManifest[];
   try {
     manifests = readRepositoryManifest(parsed);
@@ -1324,6 +1381,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
     problems.push(...encodingProblems(`${prefix}${MODEL_FILE}`, decoded));
     const own: ProjectProblem[] = [];
     const scenarios = await readScenarios(processDir, own);
+    loaded.set(processDir, Object.keys(scenarios));
     const runs = await readRuns(processDir, own);
     problems.push(...own.map((p) => ({ file: `${prefix}${p.file}`, message: p.message })));
     unread.push(...own.map((p) => `${prefix}${p.file}`));
@@ -2631,29 +2689,27 @@ async function copyRemovals(
 }
 
 /**
- * The scenario files of `folder` that leave with a save in place of a process holding `scenarios`
- * (#1359). `gone` is every one this process read or wrote there and `scenarios` does not have; none
- * of them is this process's after the save. `removals` are those the save deletes: none unless
- * `sameProcess`, and only a regular file the folder still lists under that exact name, that is not
- * the same file on disk as one of `scenarios` (a name that differs in letter case only, where the
- * disk takes both for one). Without any, the disk is not looked at.
+ * The scenario files of `folder` that leave with a save of a process holding `scenarios` (#1359).
+ * `gone` is every owned one that `scenarios` does not have; none of them is owned after the save.
+ * `removals` are those the save deletes: none unless `inPlaceOfTheSame`, and only a file not read
+ * since as something else, that the folder still lists as a regular file under that exact name, and
+ * that is not the same file on disk as one of `scenarios` (a name that differs in letter case only,
+ * where the disk takes both for one). Without any owned, the disk is not looked at.
  */
 async function scenarioRemovals(
   folder: string,
   scenarios: Readonly<Record<string, unknown>>,
-  sameProcess: () => Promise<boolean> | boolean,
+  inPlaceOfTheSame: () => Promise<boolean> | boolean,
 ): Promise<{ readonly gone: readonly string[]; readonly removals: PendingWrite[] }> {
-  const gone = [...catalogObjectFiles].filter(
-    (path) => dirname(path) === dirname(join(folder, MODEL_FILE)) && isScenarioFileName(basename(path)) && !Object.hasOwn(scenarios, basename(path)),
-  );
-  if (gone.length === 0 || !(await sameProcess())) return { gone, removals: [] };
+  const gone = ownedIn(folder).filter((path) => !Object.hasOwn(scenarios, basename(path)));
+  if (gone.length === 0 || !(await inPlaceOfTheSame())) return { gone, removals: [] };
   const listed = new Set((await listDir(folder)).filter((entry) => entry.isFile()).map((entry) => join(folder, entry.name)));
   const identity = (path: string): Promise<string | null> =>
     lstat(path, { bigint: true }).then((info) => `${info.dev}:${info.ino}`, () => null);
   const written = new Set(await Promise.all(Object.keys(scenarios).map((name) => identity(join(folder, name)))));
   const removals: PendingWrite[] = [];
   for (const dest of gone) {
-    if (listed.has(dest) && !written.has(await identity(dest))) removals.push({ dest, content: null });
+    if (ownsScenario(dest) && listed.has(dest) && !written.has(await identity(dest))) removals.push({ dest, content: null });
   }
   return { gone, removals };
 }
@@ -3290,11 +3346,10 @@ async function writeFolder(
   ];
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, []);
   const removals = [...early, ...late];
-  // #1359. A copy replaces its destination whole, above; a loose diagram writes no scenario.
-  const dropped =
-    copy === null && !diagramOnly
-      ? await scenarioRemovals(dir, document.scenarios, () => isRootProcess(dir, document.model.id))
-      : { gone: [], removals: [] };
+  // #1359. «Save as» and «New» delete no scenario; a loose diagram writes none.
+  const dropped = diagramOnly
+    ? { gone: [], removals: [] }
+    : await scenarioRemovals(dir, document.scenarios, async () => options.saveAs !== true && (await isRootProcess(dir, document.model.id)));
   await assertNoExternalChanges([...trackedWrites, ...removals, ...dropped.removals], options.overwrite === true);
   await keepMarked(trackedWrites);
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
@@ -3338,8 +3393,8 @@ async function writeFolder(
   // Snapshot posterior a la escritura: para el próximo `writeProjectFolder` de este proceso, "lo
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
-  if (!diagramOnly) noteScenarioFiles(dir, document.scenarios, [...dropped.gone, ...removals.map(({ dest }) => dest)]);
   await rememberWritten([...(copy?.writes ?? []), ...trackedWrites, ...removals, ...dropped.removals].map(({ dest }) => dest), held);
+  if (!diagramOnly) noteScenarioFiles(dir, document.scenarios, dropped.gone);
   return copy?.report() ?? attachments?.report() ?? NO_REPORT;
 }
 
@@ -3371,10 +3426,11 @@ async function keepMarked(writes: readonly PendingWrite[]): Promise<void> {
   }
 }
 
-/** After a commit: the scenario files of `folder` this process holds are `scenarios`, and no longer `gone`. */
+/** After a commit and its snapshots: this process owns `scenarios` in `folder`, and no longer `gone`. */
 function noteScenarioFiles(folder: string, scenarios: Readonly<Record<string, unknown>>, gone: readonly string[]): void {
-  for (const path of gone) catalogObjectFiles.delete(path);
-  for (const name of Object.keys(scenarios)) catalogObjectFiles.add(join(folder, name));
+  for (const path of gone) ownedScenarios.delete(path);
+  for (const name of Object.keys(scenarios)) ownScenario(join(folder, name));
+  knownFolders.add(resolve(folder));
 }
 
 /** Records what a commit wrote, still under its lock; if the lock was lost meanwhile, `forgetSnapshots`. */
@@ -3536,22 +3592,21 @@ async function writeRepositoryFolder(
   // #1359: the scenarios a process no longer has; on the version 1 → repository move, also those at
   // the root. Retired with the other removals, after the manifest.
   const dropped: string[] = [];
-  if (copy === null) {
-    const scan = [
-      ...processes.map((p) => ({
-        folder: join(processesDir, p.slug),
-        scenarios: p.scenarios,
-        same: () => modelos.get(p.slug) === p.model.id,
-      })),
-      ...(enDisco === null
-        ? [{ folder: dir, scenarios: processes[0]!.scenarios, same: () => isRootProcess(dir, processes[0]!.model.id) }]
-        : []),
-    ];
-    for (const { folder, scenarios, same } of scan) {
-      const found = await scenarioRemovals(folder, scenarios, same);
-      dropped.push(...found.gone);
-      for (const removal of found.removals) removals.push(removal);
-    }
+  const scan = [
+    ...processes.map((p) => ({
+      folder: join(processesDir, p.slug),
+      scenarios: p.scenarios,
+      same: () => modelos.get(p.slug) === p.model.id,
+    })),
+    ...(enDisco === null
+      ? [{ folder: dir, scenarios: processes[0]!.scenarios, same: () => isRootProcess(dir, processes[0]!.model.id) }]
+      : []),
+  ];
+  for (const { folder, scenarios, same } of scan) {
+    // «Save as» and «New» delete no scenario.
+    const found = await scenarioRemovals(folder, scenarios, async () => options.saveAs !== true && (await same()));
+    dropped.push(...found.gone);
+    for (const removal of found.removals) removals.push(removal);
   }
 
   const objects = version3
@@ -3654,7 +3709,7 @@ async function writeRepositoryFolder(
   await rememberWritten([...written.map(({ dest }) => dest), ...catalog.kept], held);
   for (const { dest } of [...catalog.removals, ...replaced]) catalogObjectFiles.delete(dest);
   for (const p of processes) noteScenarioFiles(join(processesDir, p.slug), p.scenarios, []);
-  noteScenarioFiles(dir, {}, [...dropped, ...removals.map(({ dest }) => dest)]);
+  noteScenarioFiles(dir, {}, dropped);
   return copy?.report() ?? attachments?.report() ?? NO_REPORT;
 }
 

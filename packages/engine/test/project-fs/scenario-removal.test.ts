@@ -21,6 +21,7 @@ const A = 'as-is.scenario.json';
 const B = 'to-be.scenario.json';
 
 let dir: string;
+let folders = 0;
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'lila-scenarios-')); });
 afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 
@@ -55,12 +56,12 @@ const files = async (path: string): Promise<string[]> => (await readdir(path)).f
 
 /** A folder written by another program: this process has seen nothing of it until it reads it. */
 async function theirs(document: ProjectDocument): Promise<{ path: string; scenarios: string }> {
-  const made = join(dir, 'made');
+  const made = join(dir, `made-${++folders}`);
   await writeProjectFolder(made, document).catch(async () => {
     await mkdir(made);
     await writeProjectFolder(made, document);
   });
-  const path = join(dir, 'theirs');
+  const path = join(dir, `theirs-${folders}`);
   await rename(made, path);
   return { path, scenarios: document.process === undefined ? path : join(path, 'processes', 'one') };
 }
@@ -114,12 +115,11 @@ it.each(LAYOUTS)('%s: a .lila and a folder end with the same scenarios', async (
 describe('a scenario file a save in place keeps', () => {
   it.each(LAYOUTS)('%s: one this process never read', async (_layout, document) => {
     const { path, scenarios: folder } = await theirs(document());
-    adoptDiskState(path, []); // a new process
     await writeProjectFolder(path, edit(document(), without(B)), { overwrite: true });
     expect(await files(folder)).toEqual([A, B]);
-    // Read now, it is this process's to delete.
-    await writeProjectFolder(path, edit(await read(path), without(B)), { overwrite: true });
-    expect(await files(folder)).toEqual([A]);
+    // What it wrote is its own to delete; reading now does not make the rest so.
+    await writeProjectFolder(path, edit(await read(path), () => ({})), { overwrite: true });
+    expect(await files(folder)).toEqual([B]);
   });
 
   it.each(LAYOUTS)('%s: one that does not read, one added after the read, a symbolic link and another spelling', async (_layout, document) => {
@@ -141,17 +141,6 @@ describe('a scenario file a save in place keeps', () => {
     await writeFile(join(path, B), '{ half');
     const again = await read(path);
     await writeProjectFolder(path, edit(again, without(A)));
-    expect(await files(path)).toEqual([B]);
-  });
-
-  it('one deleted outside and made again by another program after a save', async () => {
-    const { path } = await theirs(single());
-    const opened = await read(path);
-    await rm(join(path, B));
-    await writeProjectFolder(path, edit(opened, without(B)));
-    await writeFile(join(path, B), '{}');
-    await writeProjectFolder(path, edit(opened, without(B)));
-    await writeProjectFolder(path, edit(opened, () => ({})), { overwrite: true });
     expect(await files(path)).toEqual([B]);
   });
 
@@ -254,4 +243,231 @@ it.each(LAYOUTS)('%s: removed before a crash, it goes at the first save of the r
   adoptDiskState(path, state);
   await writeProjectFolder(path, edit(opened, without(B)));
   expect(await files(folder)).toEqual(['added.scenario.json', A]);
+});
+
+it.each(LAYOUTS)('%s: one deleted outside and made again by another program after a save', async (_layout, document) => {
+  const { path, scenarios: folder } = await theirs(document());
+  const opened = await read(path);
+  await rm(join(folder, B));
+  await writeProjectFolder(path, edit(opened, without(B)));
+  await writeFile(join(folder, B), '{}');
+  await writeProjectFolder(path, edit(opened, () => ({})), { overwrite: true });
+  expect(await files(folder)).toEqual([B]);
+});
+
+it('one a later read did not find, made again since', async () => {
+  const { path } = await theirs(single());
+  const opened = await read(path);
+  await rm(join(path, B));
+  await read(path);
+  await writeFile(join(path, B), '{}');
+  await writeProjectFolder(path, edit(opened, without(B)), { overwrite: true });
+  expect(await files(path)).toEqual([A, B]);
+});
+
+it('one that became a symbolic link since the read', async () => {
+  const { path } = await theirs(single());
+  const opened = await read(path);
+  await rm(join(path, B));
+  await symlink(join(path, A), join(path, B));
+  await writeProjectFolder(path, edit(opened, without(B)), { overwrite: true });
+  expect(await files(path)).toEqual([A, B]);
+});
+
+// A read does not say that the document being saved holds what it saw: it may never be activated.
+describe('a scenario a later read saw for the first time stays', () => {
+  const added = 'added.scenario.json';
+  const add = (folder: string): Promise<void> => writeFile(join(folder, added), '{}');
+
+  it.each(LAYOUTS)('%s: a read that did not become the open project', async (_layout, document) => {
+    const { path, scenarios: folder } = await theirs(document());
+    const opened = await read(path);
+    await add(folder);
+    await read(path); // the canvas refuses it: `opened` stays on screen
+    await writeProjectFolder(path, edit(opened, without(B)));
+    expect(await files(folder)).toEqual([added, A]);
+  });
+
+  it('a rejected read', async () => {
+    const { path, scenarios: folder } = await theirs(repository(false));
+    const opened = await read(path);
+    await add(folder);
+    const manifest = JSON.parse(await readFile(join(path, 'lila-project.json'), 'utf8')) as { processes: { slug: string }[] };
+    manifest.processes.push({ ...manifest.processes[0]!, slug: 'three' });
+    await writeFile(join(path, 'lila-project.json'), JSON.stringify(manifest));
+    await expect(read(path)).rejects.toMatchObject({ code: 'E-SIN-MODELO' });
+    await writeProjectFolder(path, opened);
+    expect(await files(folder)).toEqual([added, A, B]);
+  });
+
+  it('another diagram of the folder, or one process of the repository, opened and refused', async () => {
+    const { path } = await theirs(single());
+    await writeFile(join(path, 'ventas.bpmn'), xml('ventas'));
+    const opened = await read(path);
+    await add(path);
+    await readProjectFolder(path, 'ventas.bpmn');
+    await writeProjectFolder(path, opened);
+    expect(await files(path)).toEqual([added, A, B]);
+
+    const { path: repo, scenarios: folder } = await theirs(repository(false));
+    const whole = await read(repo);
+    await add(folder);
+    await read(folder);
+    await writeProjectFolder(repo, whole);
+    expect(await files(folder)).toEqual([added, A, B]);
+  });
+
+  it('even once reloaded, until a save holds it', async () => {
+    const { path } = await theirs(single());
+    await read(path);
+    await add(path);
+    const reloaded = await read(path); // activated this time: the engine cannot tell
+    await writeProjectFolder(path, edit(reloaded, without(added)));
+    expect(await files(path)).toEqual([added, A, B]);
+    await writeProjectFolder(path, reloaded);
+    await writeProjectFolder(path, edit(reloaded, without(added)));
+    expect(await files(path)).toEqual([A, B]);
+  });
+
+  it('one changed since it was owned, read again by a read that may not be the open one', async () => {
+    const { path } = await theirs(single());
+    const opened = await read(path);
+    await writeFile(join(path, B), '{"name":"changed outside"}');
+    await read(path);
+    await writeProjectFolder(path, edit(opened, without(B)));
+    expect(await files(path)).toEqual([A, B]);
+  });
+
+  it('in a process folder that appears after the first read', async () => {
+    const { path } = await theirs(repository(false));
+    await read(path);
+    const three = join(path, 'processes', 'three');
+    await mkdir(three);
+    await writeFile(join(three, 'model.bpmn'), xml('P_three'));
+    await writeFile(join(three, added), '{}');
+    const manifest = JSON.parse(await readFile(join(path, 'lila-project.json'), 'utf8')) as { processes: Record<string, unknown>[] };
+    manifest.processes.push({ ...manifest.processes[1]!, slug: 'three' });
+    await writeFile(join(path, 'lila-project.json'), JSON.stringify(manifest));
+    const reloaded = await read(path);
+    await writeProjectFolder(path, edit(reloaded, () => ({}), 'three'));
+    expect(await files(three)).toEqual([added]);
+  });
+
+  it('in a process folder read alone before the repository', async () => {
+    const { path, scenarios: folder } = await theirs(repository(false));
+    await read(folder);
+    await add(folder);
+    const opened = await read(path);
+    await writeProjectFolder(path, edit(opened, without(added)));
+    expect(await files(folder)).toEqual([added, A, B]);
+  });
+
+  it('after a listing only', async () => {
+    const { path } = await theirs(single());
+    await readQuietly(() => readProjectFolder(path));
+    await writeProjectFolder(path, edit(single(), without(B)), { overwrite: true });
+    expect(await files(path)).toEqual([A, B]);
+
+    // Nor does a listing take the first read's place.
+    const listed = await theirs(single());
+    await readQuietly(() => readProjectFolder(listed.path));
+    await writeProjectFolder(listed.path, edit(await read(listed.path), without(B)));
+    expect(await files(listed.path)).toEqual([A]);
+  });
+
+  it('after a recovery record that owns nothing', async () => {
+    for (const readBefore of [false, true]) {
+      const { path, scenarios: folder } = await theirs(repository(false));
+      if (readBefore) await read(path);
+      adoptDiskState(path, []);
+      const opened = await read(path);
+      await writeProjectFolder(path, edit(opened, without(B)), { overwrite: true });
+      expect(await files(folder), `read before: ${readBefore}`).toEqual([A, B]);
+    }
+  });
+
+  it('after a restore, in a process folder read alone', async () => {
+    const { path, scenarios: folder } = await theirs(repository(false));
+    const opened = await read(path);
+    const state = diskState(path);
+    const restored = join(dir, 'restored');
+    await rename(path, restored);
+    const process = join(restored, 'processes', 'one');
+    adoptDiskState(restored, state.map(([name, mtime, size]) => [name, mtime, size, false] as const));
+    await read(process);
+    await writeProjectFolder(restored, edit(opened, without(B)), { overwrite: true });
+    expect(await files(process), folder).toEqual([A, B]);
+  });
+
+  it('also in the recovery record', async () => {
+    const { path } = await theirs(single());
+    const opened = await read(path);
+    await add(path);
+    await read(path);
+    const state = diskState(path);
+    adoptDiskState(path, state);
+    await writeProjectFolder(path, edit(opened, without(B)));
+    expect(await files(path)).toEqual([added, A]);
+  });
+});
+
+describe('«Save as» and «New» into a folder this session read', () => {
+  const mine = 'mine.scenario.json';
+  const fresh = (document: ProjectDocument): ProjectDocument => edit(document, () => ({ [mine]: {} }));
+
+  it.each(LAYOUTS)('%s: no manifest, a loose diagram read before', async (_layout, document) => {
+    const path = join(dir, 'loose');
+    await mkdir(path);
+    await writeFile(join(path, 'ventas.bpmn'), xml('ventas'));
+    await writeFile(join(path, A), '{}');
+    await writeFile(join(path, B), '{}');
+    await readProjectFolder(path, 'ventas.bpmn');
+    const created = fresh(document());
+    await writeProjectFolder(path, created, { saveAs: true });
+    expect(await files(path)).toEqual(expect.arrayContaining([A, B]));
+    // What is owned there now is what was saved.
+    await writeProjectFolder(path, edit(created, () => ({})));
+    expect(await files(path)).toEqual([A, B]);
+    if (created.process !== undefined) expect(await files(join(path, 'processes', 'one'))).toEqual([]);
+  });
+
+  it.each(LAYOUTS)('%s: over its own folder', async (_layout, document) => {
+    const { path, scenarios: folder } = await theirs(document());
+    const opened = await read(path);
+    await writeProjectFolder(path, edit(opened, without(B)), { saveAs: true });
+    expect(await files(folder)).toEqual([A, B]);
+    await writeProjectFolder(path, edit(opened, () => ({})));
+    expect(await files(folder)).toEqual([B]);
+  });
+});
+
+it.each(LAYOUTS)('%s: one this session only wrote is deleted too', async (_layout, document) => {
+  const path = join(dir, 'written');
+  await mkdir(path);
+  await writeProjectFolder(path, document());
+  await writeProjectFolder(path, edit(document(), without(B)));
+  expect(await files(document().process === undefined ? path : join(path, 'processes', 'one'))).toEqual([A]);
+});
+
+it('a loose diagram save does not make its document\u2019s scenarios owned', async () => {
+  const { path } = await theirs(single());
+  await read(path);
+  await writeFile(join(path, 'added.scenario.json'), '{}');
+  const again = await read(path);
+  await writeProjectFolder(path, again, { diagramOnly: true });
+  await writeProjectFolder(path, edit(again, without('added.scenario.json')));
+  expect(await files(path)).toEqual(['added.scenario.json', A, B]);
+});
+
+it('a slug, or the root on the move, that now holds another process keeps its files', async () => {
+  const other = (slug: string): ProcessDocument => ({ ...processDocument(slug), model: { ...processDocument(slug).model, id: 'm-other' }, scenarios: {} });
+  const { path } = await theirs(repository(false));
+  const opened = await read(path);
+  await writeProjectFolder(path, withProcesses(opened, [other('one'), processDocument('two')], { repository: true }));
+  expect(await files(join(path, 'processes', 'one'))).toEqual([A, B]);
+
+  const { path: folder } = await theirs(single());
+  const root = await read(folder);
+  await writeProjectFolder(folder, withProcesses(root, [other('one'), processDocument('two')], { repository: true }));
+  expect(await files(folder)).toEqual([A, B]);
 });

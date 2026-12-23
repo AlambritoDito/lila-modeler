@@ -40,13 +40,16 @@ by id — with a fixed timestamp, so saving the same project twice produces iden
 
 **A removed scenario.** A `.lila` holds the scenarios of the project that was saved. In a folder, a
 save in place also deletes (#1359) the `*.scenario.json` of a process that the project no longer
-has, when the session read or wrote it as a scenario of that process. A doubt keeps the file: one
-that could not be read, one another program added after the read, a symbolic link, one whose name is
-now spelled otherwise (letter case, Unicode form), and every file of a session that never read it,
-stay. One changed on disk since the read is `E-CAMBIO-EXTERNO` and nothing is written, unless the
-save overwrites. A save of a single `.bpmn` deletes none, and neither does deleting a process (its
-folder stays, [below](#version-2-the-repository)). The stored runs of a removed scenario stay in
-`runs/`.
+has, when it is certain that the project held it: the session wrote it, or found it there the first
+time it read the folder. A later read does not tell that the project on screen holds what it saw, so
+a scenario that another program adds stays until a save writes it, even if it was loaded by opening
+the folder again; removed before that save, it stays in the folder. A doubt keeps the file: one that
+could not be read, a symbolic link, one whose name is now spelled otherwise (letter case, Unicode
+form), one that a later read found changed or missing, and every file of a session that never read
+it. One changed on disk since the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the
+save overwrites. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete
+none (a deleted process's folder stays, [below](#version-2-the-repository)). The stored runs of a
+removed scenario stay in `runs/`.
 
 A `model.bpmn` is UTF-8. One that is not (an archive made by hand or by another tool) opens with
 U+FFFD in place of what cannot be read, and every `lila` command that opens its process says so on
