@@ -64,6 +64,8 @@ interface Props {
   objeto?: string | null | undefined;
   /** #929: «Open card», for the types that have one. The panel stays mounted under the card. */
   onFicha?: ((objeto: CatalogObject) => void) | undefined;
+  /** #969: the values of a KPI. The panel stays mounted under them, with what was typed. */
+  onValoresKpi?: ((id: string) => void) | undefined;
   /** «Undo last catalog change» (#93): whether there is one, and the command. */
   puedeDeshacer: boolean;
   onDeshacer: () => void;
@@ -80,7 +82,7 @@ interface Props {
 /** As the engine checks a `url` (RM-01 § 2.2): absolute `http`/`https`. The engine has the last word. */
 const ES_URL = /^https?:\/\/\S+$/i;
 
-export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
+export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onValoresKpi, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
   // A risk scale is invalid without its levels (RM-03 § 4.4): a new one is the default 5 × 5.
@@ -412,6 +414,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         </label>
         {onFicha !== undefined && OBJECT_CARD_TYPES.has(objeto.type) && (
           <div className="acciones"><button type="button" className="boton" onClick={() => onFicha(objeto)}>{S.fichaObjeto.abrir}</button></div>
+        )}
+        {onValoresKpi !== undefined && objeto.type === 'kpi' && (
+          <div className="acciones"><button type="button" className="boton" onClick={() => onValoresKpi(objeto.id)}>{S.detalleKpi.abrir}</button></div>
         )}
         {objeto.type === 'person' && <p className="catalogo-nota">{P.datosPersonales}</p>}
         <div className="campo"><span>{P.id}</span><output className="mono">{objeto.id}</output></div>

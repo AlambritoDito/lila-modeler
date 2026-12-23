@@ -51,7 +51,7 @@ async function montar(documento: ProjectDocument, props: Partial<KpiBoardProps> 
   const raiz = createRoot(contenedor);
   const estado = { documento };
   const ir = vi.fn<KpiBoardProps['onIr']>();
-  const abrir = vi.fn<(id: string) => void>();
+  const abrir = vi.fn<KpiBoardProps['onAbrirKpi']>();
   const borrar = vi.fn((visto: OrphanStatement) => attemptDeleteOrphan(estado.documento, visto));
   let cambiar = (_documento: ProjectDocument): void => undefined;
   function Arnes(): React.JSX.Element | null {
@@ -147,7 +147,7 @@ describe('the rows', () => {
     expect(fila('Guest satisfaction')[2]).toBe('No measurement');
   });
 
-  it('opens the KPI and the element of a row, after closing', async () => {
+  it('opens the element of a row after closing, and the KPI over the board (#969)', async () => {
     const vista = await montar(await measured());
     const tr = [...dialogo().querySelectorAll('tbody tr')].find((r) => r.children[1]!.textContent!.includes('›'))!;
     await act(async () => { tr.children[1]!.querySelector('button')!.click(); });
@@ -155,7 +155,10 @@ describe('the rows', () => {
     expect(document.querySelector('dialog.tablero-kpi')).toBeNull();
     const otra = await montar(await measured());
     await act(async () => { boton('Guest satisfaction').click(); });
-    expect(otra.abrir).toHaveBeenCalledWith('constructor');
+    expect(otra.abrir).toHaveBeenCalledWith('constructor', null);
+    expect(dialogo().open).toBe(true);
+    await act(async () => { [...dialogo().querySelectorAll('tbody tr')].find((r) => r.children[1]!.textContent!.includes('›'))!.querySelector<HTMLButtonElement>('th button')!.click(); });
+    expect(otra.abrir).toHaveBeenLastCalledWith(CHECK_IN_TIME, { process: CHECK_IN, element: 'Task_Verify' });
   });
 
   it('filters by process with the readings of that process', async () => {

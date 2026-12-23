@@ -19,7 +19,7 @@ import { runMetaFrom } from './compareWarnings';
 import { catalogToken, mapsToken, measurementsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import type { ProcessTokenPart } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, localizedReason, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, localizedReason, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, type KpiPlace, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, attemptDeleteOrphan, motivoDelModelo, rewrittenProcesses, type DeleteChoice, type DeleteStatement, type OrphanAttempt, type OrphanStatement, type ReferenceChanges } from './catalogDelete';
@@ -29,9 +29,10 @@ import { evaluarRiesgo } from './EvaluacionRiesgo';
 import { RaciView } from './RaciView';
 import { ObjectCard, type ObjetoFicha } from './ObjectCard';
 import { RepositorySummary } from './RepositorySummary';
-import { ProcessCard, type DestinoFicha } from './ProcessCard';
+import { devolverFoco, ProcessCard, type DestinoFicha } from './ProcessCard';
 import { RiskRegister } from './RiskRegister';
 import { KpiBoard } from './KpiBoard';
+import { KpiDetail } from './KpiDetail';
 import { RiskHeatmap } from './RiskHeatmap';
 import { RiskControlMatrix } from './RiskControlMatrix';
 import { TablesView } from './TablesView';
@@ -688,6 +689,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [registroAbierto, setRegistroAbierto] = useState(false);
   /** #968: the KPI board. */
   const [kpisAbierto, setKpisAbierto] = useState(false);
+  /** #969: the KPI shown, over the board or the catalog panel. */
+  const [kpiVisto, setKpiVisto] = useState<{ readonly kpi: string; readonly lugar: KpiPlace | null } | null>(null);
+  /** What had the focus when the board was opened. */
+  const previoKpis = useRef<HTMLElement | null>(null);
   const [fichaAbierta, setFichaAbierta] = useState(false);
   /** #929: the object card, and whether the catalog panel it asked for is over it. */
   const [fichaObjeto, setFichaObjeto] = useState<ObjetoFicha | null>(null);
@@ -1332,6 +1337,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** #968: the KPI board, under the same conditions as the catalog panel. */
   function abrirKpis(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    previoKpis.current = document.activeElement as HTMLElement | null;
     setKpisAbierto(true);
   }
   /** #968: the one write of the board, as any catalog change: unsaved, autosaved and one undo step. */
@@ -4073,6 +4079,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onDeshacer={() => void deshacerCambioCatalogo()}
         onIr={(uso, proceso) => { soltarVistas(); void irAUso(uso, proceso); }}
         onFicha={fichaDesdeCatalogo}
+        onValoresKpi={(kpi) => setKpiVisto({ kpi, lugar: null })}
         error={errorCatalogo}
         onCerrar={() => { setCatalogoAbierto(false); setFichaTapada(false); setResumenTapado(false); }}
       />}
@@ -4137,10 +4144,24 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         revision={revisionDeKpis}
         mostrarIds={avanzado}
         onIr={(destino, delProceso) => void irAUsoDeRiesgo(destino, delProceso)}
-        // The board has closed by then: the panel opens on the KPI, as from the risk register.
-        onAbrirKpi={(id) => { if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'kpi', id })); }}
+        onAbrirKpi={(kpi, lugar) => setKpiVisto({ kpi, lugar })}
         onBorrar={borrarMedicionesSinKpi}
         onCerrar={() => setKpisAbierto(false)}
+      />}
+      {kpiVisto !== null && <KpiDetail
+        leer={leerParaRaci}
+        revision={revisionDeKpis}
+        kpi={kpiVisto.kpi}
+        lugar={kpiVisto.lugar}
+        mostrarIds={avanzado}
+        // Only from the board: under it the panel is already open. The board goes too.
+        onCatalogo={kpisAbierto ? (id) => {
+          setKpiVisto(null);
+          setKpisAbierto(false);
+          devolverFoco(previoKpis.current);
+          if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'kpi', id }));
+        } : undefined}
+        onCerrar={() => setKpiVisto(null)}
       />}
       {mapaAbierto && <RiskHeatmap
         catalogo={extras.catalog ?? []}
