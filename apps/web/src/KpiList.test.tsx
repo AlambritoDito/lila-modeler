@@ -138,6 +138,16 @@ describe('the KPIs of the process card (#972)', () => {
     expect(Buffer.from(exportar.mock.calls[0]![0]).equals(Buffer.from(processCardWorkbook(await processCard(medido, CHECK_IN), 'en').bytes))).toBe(true);
   });
 
+  it('a pick not filled in yet is not a KPI: the section still says «None»', async () => {
+    const processes = processesOf(medido);
+    const otro = processes.find((p) => p.slug !== SLUG)!;
+    const xml = otro.model.xml.replace('<bpmn:extensionElements>', '$&<lila:kpiRef ref="" />');
+    expect(xml).not.toBe(otro.model.xml);
+    await montar(withProcesses(medido, processes.map((p) => (p === otro ? { ...p, model: { ...p.model, xml } } : p)), { repository: true }), otro.slug);
+    await esperar(() => { expect(seccion().querySelector('p')?.textContent).toBe(T.fichaProceso.ninguno); });
+    expect(filas()).toEqual([]);
+  });
+
   it('a linked id without KPI object is «not in catalog», without status; hostile ids do not blank the card', async () => {
     const d = await conXml(medido, async (xml) => {
       const x = await annotateElement(xml, 'Task_Greet', { refs: { kpiRef: ['constructor', KPI_MISSING, '__proto__'] } });

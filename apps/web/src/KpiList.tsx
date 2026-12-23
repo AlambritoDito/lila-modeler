@@ -85,7 +85,8 @@ export async function lecturasDeProceso(documento: ProjectDocument, slug: string
   const raices = new Set(processIds(proceso.model.xml));
   const sinObjeto = new Map<string, CardElementUse[]>();
   for (const use of index.unresolved) {
-    if (!('element' in use) || use.relation !== 'kpiRef') continue;
+    // A row added in the panel and not filled in yet holds an empty id: nothing to show, as in the engine's card.
+    if (!('element' in use) || use.relation !== 'kpiRef' || use.id === '') continue;
     const usos = sinObjeto.get(use.id) ?? [];
     if (usos.some((u) => u.element === use.element)) continue;
     const processLevel = raices.has(use.element);
