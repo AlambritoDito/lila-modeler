@@ -2095,6 +2095,9 @@ export const en = {
       opciones: (nombre: string): string => `The list ${nombre} needs at least one option.`,
       porDefecto: (nombre: string): string => `The default of ${nombre} does not fit its type.`,
     },
+    /** #1045: the diagram changed, or went, behind the dialog. */
+    cambioLista: 'The project changed while this was open. This is the list now, with your edits: check it and save again.',
+    cerradoSolo: '«Define extended attributes» closed because the project changed behind it. Nothing was changed.',
     confirmarTitulo: 'Existing values',
     confirmarTexto: 'These changes touch attributes that elements already have values for. Choose what to do with them.',
     renombrado: (antes: string, ahora: string): string => `${antes} is renamed to ${ahora}.`,

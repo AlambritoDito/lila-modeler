@@ -2032,6 +2032,9 @@ export const es: Strings = {
       opciones: (nombre: string): string => `La lista ${nombre} necesita al menos una opción.`,
       porDefecto: (nombre: string): string => `El valor por defecto de ${nombre} no encaja con su tipo.`,
     },
+    /** #1045: the diagram changed, or went, behind the dialog. */
+    cambioLista: 'El proyecto cambió mientras esto estaba abierto. Esta es la lista de ahora, con tus cambios: revísala y guarda otra vez.',
+    cerradoSolo: '«Definir atributos extendidos» se cerró porque el proyecto cambió por detrás. No se cambió nada.',
     confirmarTitulo: 'Valores existentes',
     confirmarTexto: 'Estos cambios afectan a atributos que ya tienen valores en algunos elementos. Elige qué hacer con ellos.',
     renombrado: (antes: string, ahora: string): string => `${antes} pasa a llamarse ${ahora}.`,

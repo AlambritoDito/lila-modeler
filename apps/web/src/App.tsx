@@ -108,6 +108,7 @@ import 'bpmn-js/dist/assets/bpmn-font/css/bpmn.css';
 import './theme/tokens.css';
 import './app.css';
 import './theme/montana.css';
+import { DialogoPerdido } from './confirmacion';
 import { confirmarEdicionEnCurso, useBorradorPendiente } from './edicionEnCurso';
 import { abrirReporte } from './reportarProblema';
 import { storageKey } from './channel';
@@ -4790,7 +4791,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           </div>
         )}
         {pestana !== 'simulacion' && (
-          <PanelPropiedades
+          <DialogoPerdido value={setIoError}><PanelPropiedades
             key={`${projectId}:${procesos[activo]?.slug ?? ''}`}
             modelador={modelador}
             pestana={pestana}
@@ -4813,7 +4814,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
                 ventanaEscenario?.focus();
               },
             }}
-          />
+          /></DialogoPerdido>
         )}
         </>}
       </aside>
