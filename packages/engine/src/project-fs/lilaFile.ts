@@ -9,7 +9,7 @@
  * whether a path may be touched. Moved from `apps/desktop/src/` with `projectIO.ts` (#466).
  */
 import { lstat, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
 import {
   ARCHIVE_BYTES,
@@ -477,11 +477,17 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
     asProjectIOError(error);
   }
   const tmp = `${target}.tmp-${crypto.randomUUID()}`;
+  const busy = (): ProjectIOError =>
+    new ProjectIOError('E-ARCHIVO-OCUPADO', `Otro programa está guardando este archivo; no se guardó nada: ${basename(file)}.`);
   try {
     await writeFile(tmp, bytes);
     // Suspended for longer than the lock lasts: another writer may have saved meanwhile (#1031).
-    if (!(await held())) throw new ProjectIOError('E-ARCHIVO-OCUPADO', `Otro programa está guardando este archivo; no se guardó nada: ${basename(file)}.`);
-    await rename(tmp, target);
+    if (!(await held())) throw busy();
+    await rename(tmp, target).catch(async (error: unknown) => {
+      // The writer that took the lock over removed the temporary (#1340); a folder that is gone did not.
+      const taken = errorCode(error) === 'ENOENT' || !(await held());
+      throw taken && (await stat(dirname(target)).catch(() => null)) !== null ? busy() : error;
+    });
   } catch (error) {
     await unlink(tmp).catch(() => {});
     throw error;

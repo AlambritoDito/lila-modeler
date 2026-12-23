@@ -32,8 +32,9 @@ import {
 } from '../project/index.js';
 import type { AttachmentIndex, Evidence, LilaPreserved, ProjectDocument } from '../project/index.js';
 import { guarded, writeOperation, type LilaCatalogTarget, type LilaCatalogWrite } from './catalog.js';
-import { assertExportTarget, writeExportFile } from './exports.js';
+import { assertExportTarget, stageExportFile, writeExportFile } from './exports.js';
 import { openLilaProject, writeLilaProject } from './input.js';
+import { errorCode } from './lock.js';
 import { asProjectIOError, assertWritable, attachmentIndexOf, NewerLilaError, planLilaWrite, readLilaBytes, withLilaLock } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError, writeReport } from './projectIO.js';
@@ -285,9 +286,19 @@ export async function copyLilaProject(request: {
         const newer = there === null ? null : unsupportedLilaVersion(there);
         if (newer !== null) throw new NewerLilaError(basename(target), newer);
       }
+      const staged = stageExportFile(target, copy.bytes, options);
       // Suspended for longer than the lock lasts: another writer may have saved meanwhile (#1031).
-      if (!(await held())) throw new ProjectIOError('E-ARCHIVO-OCUPADO', '');
-      writeExportFile(target, copy.bytes, options);
+      if (!(await held())) {
+        staged.discard();
+        throw new ProjectIOError('E-ARCHIVO-OCUPADO', '');
+      }
+      try {
+        staged.publish();
+      } catch (error) {
+        // The writer that took the lock over removed the temporary (#1340).
+        if (errorCode(error) === 'ENOENT' && existsSync(dirname(target))) throw new ProjectIOError('E-ARCHIVO-OCUPADO', '');
+        throw error;
+      }
     });
   } catch (error) {
     if (error instanceof NewerLilaError) throw new Error(`${error.code}: ${C.lilaNewerVersion(target, error.version)}`);

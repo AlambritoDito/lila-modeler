@@ -509,7 +509,8 @@ let sequence = 0;
 /** A temporary file next to `target`, created exclusively, holding `contents`. */
 function stage(target: string, contents: string | Uint8Array): string {
   for (;;) {
-    const temporary = `${target}.tmp-${process.pid}-${sequence++}`;
+    // A `.lila` is named as `writeLilaFile` names its own, so a lock takeover removes it (#1340).
+    const temporary = `${target}.tmp-${isLilaPath(target) ? crypto.randomUUID() : `${process.pid}-${sequence++}`}`;
     let fd: number;
     try {
       fd = openSync(temporary, 'wx');
@@ -630,6 +631,15 @@ function assertWritable(target: string, options: WriteExportOptions, locale: Loc
 
 /** Writes one export file atomically; refused if it exists, unless `overwrite`. Returns its absolute path. */
 export function writeExportFile(file: string, contents: string | Uint8Array, options: WriteExportOptions = {}): string {
+  return stageExportFile(file, contents, options).publish();
+}
+
+/** `writeExportFile` in two steps, for a caller that must look at its lock between them (#1340). */
+export function stageExportFile(
+  file: string,
+  contents: string | Uint8Array,
+  options: WriteExportOptions = {},
+): { readonly publish: () => string; readonly discard: () => void } {
   const locale = options.locale ?? 'en';
   const overwrite = options.overwrite === true;
   // `out/` names a directory; resolving it would silently drop the slash and write a file there.
@@ -638,17 +648,25 @@ export function writeExportFile(file: string, contents: string | Uint8Array, opt
   assertWritable(target, options, locale);
   mkdirSync(dirname(target), { recursive: true });
   const temporary = stage(target, contents);
-  try {
-    publish(temporary, target, overwrite, locale);
-  } catch (error) {
+  const discard = (): void => {
     try {
       unlinkSync(temporary);
     } catch {
       // published, or already gone
     }
-    throw error;
-  }
-  return target;
+  };
+  return {
+    publish: () => {
+      try {
+        publish(temporary, target, overwrite, locale);
+      } catch (error) {
+        discard();
+        throw error;
+      }
+      return target;
+    },
+    discard,
+  };
 }
 
 /** Whether two paths name one file: the same real path, or the same device and inode (a hard link, a case variant). */

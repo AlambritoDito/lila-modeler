@@ -2,8 +2,8 @@
  * The write lock of a project (`.lila` or folder), shared by every writer. Node only.
  */
 import { createHash } from 'node:crypto';
-import { open, readFile, stat, unlink, utimes } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { open, readdir, readFile, stat, unlink, utimes, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 
 import { ProjectIOError } from './projectIO.js';
 
@@ -37,6 +37,34 @@ async function isStale(path: string): Promise<boolean> {
   return Date.now() - (await stat(path)).mtimeMs > LOCK_STALE_MS;
 }
 
+/** What follows `.tmp-` in the temporary file of a `.lila` (`writeLilaFile`, `writeExportFile`). */
+const TEMP_SUFFIX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Removes the temporaries that holders of `lock`, a stale one, left for its file (#1340): a writer
+ * suspended between its last look at the lock and its `rename` then fails instead of replacing what
+ * is saved next. Done before the lock is removed, so no writer can take it in between; a failure
+ * leaves the stale lock for the next writer to try again. `false` when the lock changed meanwhile.
+ */
+async function dropTemporaries(lock: string): Promise<boolean> {
+  // From here its old holder no longer finds its token, so it starts nothing new. A lock of another
+  // user may refuse the write: its temporaries are removed all the same.
+  await writeFile(lock, crypto.randomUUID()).catch(() => {});
+  const mine = await lockToken(lock);
+  const file = lock.slice(0, -'.lock'.length);
+  const prefix = `${basename(file)}.tmp-`;
+  const left = (await readdir(dirname(file), { withFileTypes: true }))
+    .filter((entry) => entry.isFile() && entry.name.startsWith(prefix) && TEMP_SUFFIX.test(entry.name.slice(prefix.length)));
+  // Suspended here, another writer may have taken over and made a temporary that was just listed.
+  if ((await lockToken(lock)) !== mine) return false;
+  for (const { name } of left) {
+    await unlink(join(dirname(file), name)).catch((error: unknown) => {
+      if (errorCode(error) !== 'ENOENT') throw error;
+    });
+  }
+  return true;
+}
+
 /**
  * Removes `lock` if it still holds `token` (and, to take it over, is still stale). Every removal of
  * a lock, by its owner or by a writer that takes it over, is made holding the claim file of that
@@ -63,7 +91,7 @@ async function removeLock(lock: string, token: string, onlyStale: boolean): Prom
     }
   }
   try {
-    if ((await lockToken(lock)) === token && (!onlyStale || (await isStale(lock)))) await unlink(lock);
+    if ((await lockToken(lock)) === token && (!onlyStale || ((await isStale(lock)) && (await dropTemporaries(lock))))) await unlink(lock);
   } finally {
     for (; n >= 0; n--) await unlink(`${claim}-${n}`).catch(() => {});
   }
@@ -77,8 +105,9 @@ async function removeLock(lock: string, token: string, onlyStale: boolean): Prom
  *
  * - Another writer's lock: wait up to `LOCK_WAIT_MS`, then refuse with `E-ARCHIVO-OCUPADO`
  *   (somebody else is saving the file right now; nothing was written).
- * - A lock untouched for `LOCK_STALE_MS` is a crash's leftover and is removed. The holder touches
- *   its lock every `LOCK_REFRESH_MS`, so a slow write is never mistaken for one.
+ * - A lock untouched for `LOCK_STALE_MS` is a crash's leftover and is removed, after the temporary
+ *   files of its file (`dropTemporaries`). The holder touches its lock every `LOCK_REFRESH_MS`, so a
+ *   slow write is never mistaken for one.
  * - A writer only ever removes a lock whose token it has just read (its own, or the stale one it
  *   checked), never one somebody else took in between (`removeLock`).
  * - `work` gets `held`: whether the lock is still its own. A process suspended for longer than
