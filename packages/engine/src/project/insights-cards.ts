@@ -561,10 +561,13 @@ export function objectCardWorkbook(
   const T = agentToolMessages(options.locale ?? 'en');
   const card = options.includePersons === true ? objectCard : objectCardWithoutPersons(objectCard, options.locale);
   const { object } = card;
-  /** The column `Labels`, only in a sheet where some row has them (RM-08 § 10). */
-  const labelled = (name: string, headers: string[], rows: readonly { readonly labels?: readonly string[] }[], cells: CellValue[][]): Sheet =>
+  /**
+   * The column `Labels`, only in a sheet where some row has them (RM-08 § 10); there the export
+   * report names a row by its column `id`, the object's.
+   */
+  const labelled = (name: string, headers: string[], rows: readonly { readonly labels?: readonly string[] }[], cells: CellValue[][], id: number): Sheet =>
     rows.some((row) => row.labels !== undefined)
-      ? sheetOf(name, [...headers, T.insightLabels()], cells.map((row, i) => [...row, rows[i]!.labels?.join('; ')]))
+      ? sheetOf(name, [...headers, T.insightLabels()], cells.map((row, i) => [...row, rows[i]!.labels?.join('; ')]), id)
       : sheetOf(name, headers, cells);
   const sheets: Sheet[] = [
     sheetOf(
@@ -577,6 +580,7 @@ export function objectCardWorkbook(
       [T.insightField(), T.insightType(), T.insightId(), T.insightName(), T.insightInCatalog()],
       card.references,
       card.references.map((r) => [r.field, r.type, r.id, r.name, yesNo(T, r.resolved)]),
+      2,
     ),
     sheetOf(
       T.insightProcessUsesSheet(),
@@ -588,6 +592,7 @@ export function objectCardWorkbook(
       [T.insightType(), T.insightId(), T.insightName(), T.insightField()],
       card.objectUses,
       card.objectUses.map((u) => [u.type, u.id, u.name, u.field]),
+      1,
     ),
     ...(card.mapUses === undefined ? [] : [sheetOf(
       T.insightMapsSheet(),

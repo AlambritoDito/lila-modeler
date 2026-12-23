@@ -856,7 +856,10 @@ absent from the JSON. Scenarios or runs that could not be read are warnings on s
 **Persons.** By default the output (text, JSON and workbook) carries no person's name: the holders
 of a role are its positions and how many persons hold them, and a summary row about a person has
 neither name nor id. A person's id written where something else is expected (a risk owned by a
-person, say) reads `a person (name left out)`. `--persons` adds them. They are personal data: an agent that reads this output
+person, say) reads `a person (name left out)`. In the references of products and data (`uses`,
+`makes`, and the fields of a product or data entity), one that resolves to nothing, and an unknown
+type, read so with a person's id or name, or `person-`, anywhere in it and in any letter case.
+`--persons` adds them. They are personal data: an agent that reads this output
 sends them to its model provider ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md) § 4.3).
 
 A refusal (not a `.lila`, unknown process or id, an id of several types, a type without a card or

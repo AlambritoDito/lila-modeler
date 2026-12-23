@@ -271,9 +271,10 @@ Comandos:
              Ver docs/es/CLI.md.
   insights   Solo lectura: process (la ficha de un proceso), object (la ficha de un rol, unidad,
              sistema, documento, riesgo, control, producto o entidad de datos: dónde se usa),
-             summary (lo que falta en el repositorio), sipoc (proveedores, entradas, tareas, salidas y clientes de un
-             proceso) e impact (lo que alcanza un cambio a un objeto o un proceso, paso a
-             paso). Los nombres y ids de personas se omiten salvo con --persons; son datos
+             summary (lo que falta en el repositorio), sipoc (proveedores, entradas, tareas,
+             salidas y clientes de un proceso) e impact (lo que alcanza un cambio a un objeto o
+             un proceso, paso a paso). Los nombres y ids de personas se omiten salvo con
+             --persons; son datos
              personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.
   map        Solo lectura: list muestra los mapas de un .lila o de una carpeta de proyecto y
              show uno: sus nodos, conexiones, relaciones y avisos. export map lo dibuja como
