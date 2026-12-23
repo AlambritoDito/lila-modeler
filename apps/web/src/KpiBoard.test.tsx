@@ -265,18 +265,23 @@ it('offers nothing to delete for an empty measurement file', async () => {
 });
 
 // jsdom lays nothing out: what keeps words and dates whole is checked here, and was looked at in Chromium.
-it('boxes only unbroken long texts, keeps their underline, and a date in one piece', async () => {
+it('lets only an unbroken run longer than any word be cut, and keeps a date in one piece', async () => {
   vi.setSystemTime(new Date(2027, 1, 1, 12));
-  const long = 'Guest_satisfaction_index_of_the_month';
+  const run = 'x'.repeat(31);
   const doc = await measured();
-  await montar({ ...doc, catalog: doc.catalog!.map((o) => (o.id === CHECK_IN_TIME_SIMULATED ? { ...o, name: long } : o)) });
-  expect([...dialogo().querySelectorAll('button.catalogo-uso .kpi-texto')].map((s) => s.textContent)).toEqual([long]);
-  expect(dialogo().querySelectorAll('.kpi-texto')).toHaveLength(1);
+  await montar({ ...doc, catalog: doc.catalog!.map((o) => (o.id === CHECK_IN_TIME_SIMULATED ? { ...o, name: `Internacionalización de ${run}` }
+    : o.id === CHECK_IN_TIME ? { ...o, name: 'Índice de electroencefalografistas' } : o)) });
+  expect([...dialogo().querySelectorAll('.kpi-corrido')].map((s) => s.textContent)).toEqual([run]);
+  expect(dialogo().querySelector('.kpi-corrido')!.closest('button')!.textContent).toBe(`Internacionalización de ${run}`);
   expect(dialogo().querySelector('.kpi-marca .kpi-fecha')!.textContent).toBe('2026-11-30');
   const css = readFileSync('apps/web/src/app.css', 'utf8');
-  expect(css).toContain('.registro-tabla.kpi-tabla th, .registro-tabla.kpi-tabla td { overflow-wrap: normal; }');
-  // An underline does not reach into an inline-block.
-  expect(css).toContain('.kpi-tabla .catalogo-uso .kpi-texto { text-decoration: underline; }');
+  // `break-word`, unlike the register's `anywhere`, leaves each word its width as the column's minimum.
+  expect(css).toContain('.registro-tabla.kpi-tabla th, .registro-tabla.kpi-tabla td, .kpi-tabla .catalogo-uso { overflow-wrap: break-word; }');
+  // The run stays plain inline: the underline of a link does not reach into an inline-block.
+  expect(css.match(/^.*\.kpi-corrido\b.*$/gm)).toEqual([
+    '.kpi-tabla .kpi-corrido { overflow-wrap: anywhere; }',
+    '.kpi-tabla td:has(.kpi-corrido) { min-width: 6rem; }',
+  ]);
 });
 
 it('lists the warnings of measurements and metrics in the UI language', async () => {

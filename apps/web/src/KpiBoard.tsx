@@ -27,9 +27,8 @@ export function fechaLocal(instant: Date | string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** A text of the user's. Only one with a long unbroken run gets the box that may cut it; the rest wraps
- *  by its words, as any cell. */
-const texto = (t: string): React.ReactNode => (/\S{19}/.test(t) ? <span className="kpi-texto">{t}</span> : t);
+/** A text of the user's: only an unbroken run longer than any word (an id, a URL) may be cut. */
+const texto = (t: string): React.ReactNode => t.split(/(\S{31,})/).map((s, i) => (i % 2 === 1 ? <span key={i} className="kpi-corrido">{s}</span> : s));
 
 /** A value as stored, to the 12 digits its status is judged on; the decimal separator is `.` as elsewhere. */
 const numero = (value: number): string => String(Number(value.toPrecision(12)));
@@ -190,7 +189,7 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
     onCerrar();
   }
 
-  const conId = (nombre: string, id: string): React.JSX.Element => <>{texto(nombre)}{mostrarIds && nombre !== id && <span className="registro-id">{id}</span>}</>;
+  const conId = (nombre: string, id: string): React.JSX.Element => <>{texto(nombre)}{mostrarIds && nombre !== id && <span className="registro-id">{texto(id)}</span>}</>;
 
   function lugar(r: KpiReading): React.JSX.Element | string {
     // With a process chosen, `at` is the place asked about and `place` where the value was measured.

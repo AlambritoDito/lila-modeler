@@ -5762,16 +5762,12 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .kpi-missed svg { color: var(--status-error); }
 .kpi-nota { color: var(--fg-muted); display: block; font-size: 11px; }
 .kpi-valor { font-variant-numeric: tabular-nums; }
-/* The register cuts anywhere; here a word stays whole, and a long id or unbroken name is cut only
-   past the cap, which is all it may ask of its column: a share of the window, so several fit. */
-.registro-tabla.kpi-tabla th, .registro-tabla.kpi-tabla td { overflow-wrap: normal; }
-.kpi-tabla .kpi-texto, .kpi-tabla .registro-id { overflow-wrap: break-word; }
-.kpi-tabla .kpi-texto { max-width: min(30ch, 9vw); }
-.kpi-tabla .registro-id { max-width: 18ch; }
-.kpi-tabla .kpi-texto { display: inline-block; vertical-align: top; }
+/* The register cuts anywhere; here a word keeps its column as wide as itself, and only an unbroken run
+   longer than any word (an id, a URL) is cut. What still does not fit scrolls sideways. */
+.registro-tabla.kpi-tabla th, .registro-tabla.kpi-tabla td, .kpi-tabla .catalogo-uso { overflow-wrap: break-word; }
+.kpi-tabla .kpi-corrido { overflow-wrap: anywhere; }
+.kpi-tabla td:has(.kpi-corrido) { min-width: 6rem; }
 .kpi-tabla .catalogo-uso { width: auto; }
-/* An underline does not reach into an inline-block, and it is the only mark of a link here. */
-.kpi-tabla .catalogo-uso .kpi-texto { text-decoration: underline; }
 .kpi-fecha { white-space: nowrap; }
 .tablero-kpi h3 { font-size: 1em; margin: 16px 0 6px; }
 .kpi-huerfanas, .kpi-avisos { margin: 0; overflow-wrap: anywhere; padding-left: 18px; }
@@ -5785,6 +5781,6 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
   .kpi-tabla tbody tr { border: 1px solid var(--border); margin-bottom: 8px; }
   .registro-tabla.kpi-tabla tbody th, .registro-tabla.kpi-tabla td { border: none; min-width: 0; }
   .kpi-tabla td::before { color: var(--fg-muted); content: attr(data-columna); }
-  .kpi-tabla .kpi-texto, .kpi-tabla .registro-id { max-width: 100%; overflow-wrap: anywhere; }
+  .kpi-tabla .catalogo-uso { max-width: 100%; }
   .kpi-tabla .registro-fecha { white-space: normal; }
 }
