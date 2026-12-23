@@ -6,7 +6,7 @@
  *
  * Objects of a type this build does not know (RM-01 § 2.4) are loaded with the envelope
  * checked and every field kept, and are read-only; so is an object of an RM-03 type (position,
- * person, risk scale, risk, control, KPI) or of RM-08 (product) with a type field it cannot read (§ 2.6, `catalogFieldProblems`). When the bytes they were read
+ * person, risk scale, risk, control, KPI) or of RM-08 (product, data entity) with a type field it cannot read (§ 2.6, `catalogFieldProblems`). When the bytes they were read
  * with travel too (`LilaPreserved.objects`), an unchanged object is written back with them;
  * otherwise (a browser reload) it is written canonically, with the same fields.
  */
@@ -17,7 +17,7 @@ import { RESERVED } from './repository.js';
 export { CONTROL_TOKENS, isDate, KPI_METRICS, KPI_TOKENS };
 
 /** The catalog types of lot A1 (owner, 2026-10-16), of RM-03 and of RM-08. Anything else is a type this build does not know. */
-export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control', 'kpi', 'product'] as const;
+export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control', 'kpi', 'product', 'data-entity'] as const;
 export type KnownCatalogType = (typeof CATALOG_TYPES)[number];
 
 /** A type token: the `<type>` folder of `catalog/<type>/<id>.json` (RM-01 § 2.4). */
@@ -61,6 +61,7 @@ export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> 
   control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
   kpi: ['ownerRef', 'unit', 'target', 'tolerance', 'direction', 'frequency', 'source', 'metric', 'scenario'],
   product: ['ownerRef', 'componentRefs'],
+  'data-entity': ['ownerRef', 'dataFields'],
 };
 
 /**
@@ -125,6 +126,21 @@ function areBands(value: unknown, scale: CatalogObject): boolean {
   });
 }
 
+/** Text of one line (RM-08 § 3.2: no control character but the tab), not empty, of at most `max` UTF-16 units. */
+const isLine = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value !== '' && value.length <= max && !/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/.test(value);
+
+const DATA_FIELDS: FieldRule = {
+  holds: (value) =>
+    Array.isArray(value) &&
+    value.length <= 100 &&
+    value.every(
+      (entry) =>
+        isPlainObject(entry) && isLine(entry.name, 80) && entry.name.trim() !== '' && (entry.description === undefined || isLine(entry.description, 240)),
+    ),
+  detail: 'must be a list of 1 to 100 { "name", "description" } entries: one line of text each, at most 80 and 240 characters.',
+};
+
 /**
  * The type-field rules of the types whose bad field makes an object read-only rather than excluded
  * (RM-03 § 2.6), by type and then field, in `TYPE_FIELDS` order. A later type adds its entry here.
@@ -177,6 +193,7 @@ const FIELD_RULES: Readonly<Record<string, Readonly<Record<string, FieldRule>>>>
     },
   },
   product: { ownerRef: ref, componentRefs: ID_LIST },
+  'data-entity': { ownerRef: ref, dataFields: DATA_FIELDS },
 };
 
 /**

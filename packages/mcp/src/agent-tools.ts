@@ -750,7 +750,7 @@ export function registerAgentTools(
       title: 'Get impact report',
       description:
         'Read-only. "If this changes, what does it reach?" for one catalog object (not a person, a ' +
-        'position or a product) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
+        'position, a product or a data entity) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
         '`find_usages` (one step, ids only) and `get_object_card` (what the object is and where it ' +
         'is used, one step), it follows every step: units to their units and roles, documents to ' +
         'controls, controls to risks, systems to the systems that depend on them, objects to elements ' +
@@ -1251,6 +1251,8 @@ export function registerAgentTools(
   const valueSchemaOf = ({ kind, tokens }: CatalogFieldSpec) => {
     if (kind === 'token') return z.enum(tokens!);
     if (kind === 'ids' || kind === 'labels') return z.array(z.string());
+    // Loose: an entry given with other members of its own is written as given (RM-08 § 3.4).
+    if (kind === 'entries') return z.array(z.looseObject({ name: z.string(), description: z.string().optional() }));
     if (kind === 'bands') return z.array(z.strictObject({ from: z.number().int(), name: z.string() }));
     if (kind === 'boolean') return z.boolean();
     if (kind === 'number') return z.number();
@@ -1273,7 +1275,7 @@ export function registerAgentTools(
     {
       title: 'List catalog',
       description:
-        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, KPIs, products, and objects ' +
+        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, KPIs, products, data entities, and objects ' +
         'of types this build only reads), by type then id, each whole: `type`, `id`, `name`, `revision`, and ' +
         'its fields. `formatVersion` says whether the file is already a version 3 repository. Read-only. ' +
         personalData,

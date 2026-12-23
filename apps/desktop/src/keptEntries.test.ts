@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodeLila, readLilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
 import { adoptDiskState, diskState, FolderGoneError, readLilaFile, writeProjectFolder, type NewerLilaError } from '@lila-modeler/engine/project-fs';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
+import { ARCHIVED, cardEntry, contentOf, filesWithout, frozenEntry, RELEASED, versionsHotel, versionsHotelLila } from '../../../packages/engine/test/project/fixtures/versions-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import {
   diskErrorMessage,
@@ -834,5 +835,69 @@ describe('a restored recovery copy and the files added after the crash (#1002)',
     const document = (await readLilaFile(recovery)).document;
     await expect(writeProjectKeeping(sources, folder, document, { saveAs: true })).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
     expect(await folderHashes(folder)).toEqual(hashes);
+  });
+});
+
+describe('the frozen files of saved versions (#1223, RM-09 §§ 2.5, 3.3)', () => {
+  const lacking = (hotel: Awaited<ReturnType<typeof versionsHotel>>, id: string): Promise<Uint8Array<ArrayBuffer>> =>
+    versionsHotelLila(Object.fromEntries(Object.keys(hotel.files).filter((n) => n === cardEntry(id) || n.startsWith(frozenEntry(id, ''))).map((n) => [n, null])));
+  async function put(path: string, kind: string, bytes: Uint8Array): Promise<void> {
+    if (kind === '.lila') await writeFile(path, bytes);
+    else await writeFolder(path, unzipSync(bytes));
+  }
+  async function records(path: string, kind: string): Promise<Record<string, string>> {
+    const entries =
+      kind === '.lila'
+        ? Object.entries(unzipSync(new Uint8Array(await readFile(path))))
+        : await Promise.all(Object.keys(await folderHashes(path)).map(async (n) => [n, new Uint8Array(await readFile(join(path, n)))] as const));
+    return Object.fromEntries(entries.filter(([n]) => n.startsWith('records/')).map(([n, b]) => [n, Buffer.from(b).toString('utf8')]));
+  }
+  const without = (document: ProjectDocument, id: string): ProjectDocument => ({ ...document, versions: document.versions!.filter((v) => v.id !== id) });
+
+  it.each(['.lila', 'folder'])('%s: a version another program added stays through a save in place with overwrite, and through copies', async (kind) => {
+    const hotel = await versionsHotel();
+    const src = join(dir, kind === '.lila' ? 'hotel.lila' : 'hotel');
+    await put(src, kind, await lacking(hotel, ARCHIVED));
+    const { document } = await readProjectKeeping(sources, src);
+    if (kind === '.lila') await writeFile(src, await versionsHotelLila());
+    else for (const [name, text] of Object.entries(hotel.files)) if (name.includes(ARCHIVED)) await writeFolder(src, { [name]: strToU8(text) });
+    await writeProjectKeeping(sources, src, document, { saveAs: false, overwrite: true });
+    expect(await records(src, kind)).toEqual(hotel.files);
+    for (const [copy, to] of [['.lila', join(dir, 'copy.lila')], ['folder', join(dir, 'copy')]] as const) {
+      if (copy === 'folder') await mkdir(to);
+      await writeProjectKeeping(sources, to, document, { saveAs: true });
+      expect(await records(to, copy), copy).toEqual(hotel.files);
+    }
+  });
+
+  it.each(['.lila', 'folder'])('%s: a new version is written, and a deleted one leaves with its files', async (kind) => {
+    const hotel = await versionsHotel();
+    const src = join(dir, kind === '.lila' ? 'hotel.lila' : 'hotel');
+    await put(src, kind, await lacking(hotel, RELEASED));
+    const { document } = await readProjectKeeping(sources, src);
+    const card = hotel.cards.find((c) => c.id === RELEASED)!;
+    const created = { ...document, versions: [...document.versions!, card], versionContents: { [RELEASED]: contentOf(hotel, RELEASED) } };
+    await writeProjectKeeping(sources, src, created, {});
+    expect(await records(src, kind)).toEqual(hotel.files);
+    await writeProjectKeeping(sources, src, without(document, ARCHIVED), {});
+    expect(await records(src, kind)).toEqual(Object.fromEntries(Object.entries(filesWithout(hotel, ARCHIVED)).filter(([n]) => !n.includes(RELEASED))));
+  });
+
+  it.each(['.lila', 'folder'])('%s: after «Restore» a card the copy lacks stays, and one deleted then leaves', async (kind) => {
+    const hotel = await versionsHotel();
+    const src = join(dir, kind === '.lila' ? 'hotel.lila' : 'hotel');
+    await put(src, kind, await versionsHotelLila());
+    const before: SourceRegistry = new Map();
+    const read = await readProjectKeeping(before, src);
+    // Deleted, not saved, and the session ends.
+    const bytes = encodeLila(without(read.document, ARCHIVED));
+    const recovery = join(dir, 'userData', 'recovery.lila');
+    await writeRecoveryCopy(recovery, bytes, { version: 1, project: projectHash(read.document.id), source: src, files: diskState(src) });
+    await restoreSource(sources, bytes, await readRecoverySource(recovery));
+    const document = (await readLilaFile(recovery)).document;
+    await writeProjectKeeping(sources, src, document, {});
+    expect(await records(src, kind)).toEqual(hotel.files);
+    await writeProjectKeeping(sources, src, without(document, RELEASED), {});
+    expect(await records(src, kind)).toEqual(filesWithout(hotel, RELEASED));
   });
 });

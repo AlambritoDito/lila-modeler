@@ -4,13 +4,15 @@
  * what a card may hold, how one is read, its canonical text and when the bytes it was read from are
  * written back — shared by the archive (`lila.ts`) and the folder (`projectIO.ts`). A card is loaded
  * whole or not at all (§ 2.4), and a loaded one keeps every field this build does not know. The frozen
- * files of a version, `records/process-version/<id>/`, are not part of the document.
+ * files of a version, `records/process-version/<id>/`, stay beside the document; this module also
+ * answers which of them a save writes and which leave with a deleted card (§§ 2.5, 3.3).
  */
 import { isCatalogId, newCatalogId } from './catalog.js';
 import { isDate } from './catalog-values.js';
 import { parseProjectJson } from './json-bounds.js';
 import { folderNameKey } from './lila.js';
 import { instantOf } from './runs.js';
+import type { ProjectDocument } from './types.js';
 
 export type VersionState = 'draft' | 'in-review' | 'released' | 'archived';
 
@@ -46,6 +48,24 @@ export const VERSIONS_DIR = 'records/process-version';
 /** The entry of the card of version `id`. */
 export function versionPath(id: string): string {
   return `${VERSIONS_DIR}/${id}.json`;
+}
+
+const CARD_PATH = /^records\/process-version\/([^/]+)\.json$/;
+
+/** `true` for the entry of a card, loaded or not. */
+export function isVersionCardPath(entry: string): boolean {
+  return CARD_PATH.test(entry);
+}
+
+/** The entries of the cards `document` holds. */
+export function versionCardPaths(document: ProjectDocument): Set<string> {
+  return new Set((document.versions ?? []).map(({ id }) => versionPath(id)));
+}
+
+/** The texts of the frozen files of a version that no save has written yet (§ 2.5). */
+export interface VersionContent {
+  readonly model: string;
+  readonly scenarios: Readonly<Record<string, string>>;
 }
 
 /** A new version id, `version-<12 of [0-9a-z]>`, that is not in `taken`: the ids of the cards, loaded or not, and of the folders of frozen files. */
@@ -239,4 +259,58 @@ export function orphanVersionFolders(names: Iterable<string>, hasCard: (id: stri
     .filter((id) => !hasCard(id))
     .sort()
     .map((id) => ({ file: `${VERSIONS_DIR}/${id}/`, message: `no version file ${id}.json; its files are kept as they are.` }));
+}
+
+/**
+ * The files a save writes for `document.versionContents`, by entry name, or `null` when it holds
+ * something else than texts for the files a card of the document names: nothing outside the folder of
+ * a version is ever written because of it.
+ */
+export function versionContentFiles(document: ProjectDocument): Map<string, string> | null {
+  const contents: unknown = document.versionContents;
+  const files = new Map<string, string>();
+  if (contents === undefined) return files;
+  if (!isPlainObject(contents)) return null;
+  const cards = new Map((document.versions ?? []).filter(isVersionCard).map((card) => [card.id, card]));
+  for (const [id, content] of Object.entries(contents)) {
+    const card = cards.get(id);
+    if (card === undefined || !isPlainObject(content) || typeof content.model !== 'string' || !isPlainObject(content.scenarios)) return null;
+    const listed = new Set(card.files.map((file) => file.name));
+    files.set(`${VERSIONS_DIR}/${id}/${MODEL_FILE}`, content.model);
+    for (const [name, text] of Object.entries(content.scenarios)) {
+      if (name === MODEL_FILE || !listed.has(name) || typeof text !== 'string') return null;
+      files.set(`${VERSIONS_DIR}/${id}/${name}`, text);
+    }
+  }
+  return files;
+}
+
+/**
+ * The frozen files that leave with a deleted version (§ 3.3): those named by each card of `cards`
+ * (entry name and the bytes it was read from) that `document` no longer holds. Only for cards this
+ * session read or wrote (`keepUnseenVersions`); one that does not read as a card names nothing.
+ */
+export function deletedVersionFiles(document: ProjectDocument, cards: Iterable<readonly [string, Uint8Array]>): Set<string> {
+  const held = versionCardPaths(document);
+  const deleted = new Set<string>();
+  for (const [path, bytes] of cards) {
+    const id = CARD_PATH.exec(path)?.[1];
+    if (id === undefined || held.has(path)) continue;
+    const read = readVersionCardBytes(id, bytes);
+    if ('card' in read) for (const { name } of read.card.files) deleted.add(`${VERSIONS_DIR}/${id}/${name}`);
+  }
+  return deleted;
+}
+
+/**
+ * What the caller keeps of `document` after `saved` was written: without the `versionContents` that
+ * save wrote (§ 2.5). A version created while the save was running keeps its texts.
+ */
+export function withoutSavedVersionContents(document: ProjectDocument, saved: ProjectDocument): ProjectDocument {
+  const { versionContents, ...rest } = document;
+  const all = Object.entries(versionContents ?? {});
+  const left = all.filter(([id]) => !Object.hasOwn(saved.versionContents ?? {}, id));
+  if (left.length === all.length) return document;
+  // `fromEntries` defines own properties: a version may be called `constructor`.
+  return left.length === 0 ? rest : { ...rest, versionContents: Object.fromEntries(left) };
 }

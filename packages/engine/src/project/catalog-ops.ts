@@ -1,7 +1,8 @@
 /**
  * Operations on the catalog of a repository (#672, RM-01 § 2.3, § 3.4, § 5.4): list, read, create,
  * update, delete and adopt catalog objects. One mechanism for the known catalog types (role, unit,
- * system, document, position, person, risk scale, risk, control, KPI, product).
+ * system, document, position, person, risk scale, risk, control, KPI, product, data
+ * entity).
  *
  * Every operation is pure: it takes a document and returns a new one plus a change summary, and
  * never mutates its input, so a caller can keep the previous document as an undo snapshot (#93)
@@ -29,6 +30,7 @@ import {
   type CatalogAttribute,
   type CatalogObject,
 } from './catalog.js';
+import { tooDeep } from './entry-lines.js';
 import { components, mapIndex, type MapUse } from './map-index.js';
 import { rewriteObjectNodes } from './map-ops.js';
 import { MAP_OBJECT_TYPES } from './map-registry.js';
@@ -198,7 +200,7 @@ export interface CatalogOperationResult {
  * The editable fields of an object, by name. On create a field left out is not set; on update a
  * field left out stays, and `null` removes an optional one. The type fields are those of
  * RM-01 § 2.2, RM-03 § 4 and RM-07 § 5 (`unitRef`, `parentRef`, `ownerRef`, `url`, `dependsOnRefs`, `roleRefs`, `head`,
- * `positionRefs`, `external`) and RM-08 § 2 (`componentRefs`); a list is replaced whole.
+ * `positionRefs`, `external`) and RM-08 § 2 and § 3 (`componentRefs`, `dataFields`); a list is replaced whole.
  */
 export interface CatalogFields {
   readonly name?: string | undefined;
@@ -221,6 +223,7 @@ export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
   kpi: TYPE_FIELDS.kpi,
   product: TYPE_FIELDS.product,
+  'data-entity': TYPE_FIELDS['data-entity'],
 };
 /** Every field a request may name: a type that does not take one refuses it (`unknown-field`). */
 const TYPE_FIELD_NAMES = [...new Set([...Object.values(SETTABLE).flat(), ...TYPE_FIELDS.risk])];
@@ -291,7 +294,7 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
       if (value === false && base[field] === false) continue; // a stored `false` is not rewritten
     }
     // An absent boolean is `false` and an absent list is empty: neither is stored (RM-03 § 4.1).
-    const list = reference?.many === true || field === 'bands' || field === 'poolLinks';
+    const list = reference?.many === true || field === 'bands' || field === 'poolLinks' || field === 'dataFields';
     const empty = field === 'head' || field === 'key' || field === 'external' ? value === false : list && Array.isArray(value) && value.length === 0;
     // A list is copied, and so is each band: the caller's objects never become the document's.
     const copy = (entry: unknown): unknown => (typeof entry === 'object' && entry !== null ? { ...entry } : entry);
@@ -301,6 +304,7 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
   if (listProblem !== null) fail(listProblem);
   writePoolLinks(base, out);
   writeBands(base, out);
+  writeDataFields(base, out);
   const object = canonicalCatalogObject(out as CatalogObject);
   const problem = catalogObjectProblem(object) ?? catalogFieldProblems(object)[0] ?? null;
   if (problem !== null) fail({ reason: 'invalid', detail: problem });
@@ -373,6 +377,70 @@ function writeBands(base: CatalogObject, out: Record<string, unknown>): void {
     const stored = matched.get(band);
     if (stored) return { ...stored, name: band['name'], from: band['from'] };
     return Object.fromEntries(Object.entries(band).filter(([member]) => member === 'name' || member === 'from'));
+  });
+}
+
+/**
+ * Leaves the data fields being written as RM-08 § 3.4 says: an entry with only `name` and
+ * `description` is written as the stored one with the same two, its other members included, each
+ * stored entry answering for one; any other is written as given, the known members first. A value
+ * that is not a list of objects is left for the field rules.
+ */
+function writeDataFields(base: CatalogObject, out: Record<string, unknown>): void {
+  type Entry = Record<string, unknown>;
+  const isEntry = (entry: unknown): entry is Entry => typeof entry === 'object' && entry !== null && !Array.isArray(entry);
+  const value = out['dataFields'];
+  // A longer list is refused by the field rules: no work over it first.
+  if (base.type !== 'data-entity' || !Array.isArray(value) || value.length > 100 || !value.every(isEntry)) return;
+  const before: unknown[] = Array.isArray(base['dataFields']) ? base['dataFields'] : [];
+  const ordered = (entry: Entry): Entry =>
+    Object.fromEntries([
+      ...['name', 'description'].flatMap((member) => (entry[member] === undefined ? [] : [[member, entry[member]] as const])),
+      ...Object.entries(entry).filter(([member]) => member !== 'name' && member !== 'description'),
+    ]);
+  const written = value.map(ordered);
+  // Other members can come from an MCP call, which has no depth check of its own, and writing recurses over them.
+  const refuse = (): never => fail({ reason: 'invalid', detail: '"dataFields" is nested too deeply.' });
+  let texts: string[];
+  try {
+    texts = written.map((entry) => JSON.stringify(entry));
+  } catch {
+    return refuse();
+  }
+  // As stored: nothing to check or to match.
+  if (JSON.stringify(value) === JSON.stringify(base['dataFields'])) return;
+  // Within the list, as the JSON of a sheet cell has it: what is written here must import back.
+  if (texts.some((text) => tooDeep(`[${text}]`))) refuse();
+  const stored = before.filter(isEntry);
+  const free = new Set(stored);
+  const queues = (key: (entry: Entry) => string): Map<string, Entry[]> => {
+    const found = new Map<string, Entry[]>();
+    for (const entry of stored) {
+      const list = found.get(key(entry));
+      if (list === undefined) found.set(key(entry), [entry]);
+      else list.push(entry);
+    }
+    // Reversed, so that `pop` takes them in their order.
+    for (const list of found.values()) list.reverse();
+    return found;
+  };
+  const known = (entry: Entry): string => JSON.stringify([entry['name'], entry['description']]);
+  const own = (entry: Entry): boolean => Object.keys(entry).some((member) => member !== 'name' && member !== 'description');
+  // An entry given with members of its own that is one stored entry answers for it first.
+  const whole = queues((entry) => JSON.stringify(ordered(entry)));
+  written.forEach((entry, at) => {
+    const same = own(entry) ? whole.get(texts[at]!)?.pop() : undefined;
+    if (same !== undefined) free.delete(same);
+  });
+  const matching = queues(known);
+  out['dataFields'] = written.map((entry) => {
+    if (own(entry)) return entry;
+    const list = matching.get(known(entry));
+    let old = list?.pop();
+    while (old !== undefined && !free.has(old)) old = list!.pop();
+    if (old === undefined) return entry;
+    free.delete(old);
+    return old;
   });
 }
 
