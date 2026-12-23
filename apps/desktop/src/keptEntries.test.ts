@@ -13,6 +13,7 @@ import { encodeLila, readLilaPreserved, type ProjectDocument } from '@lila-model
 import { adoptDiskState, diskState, readLilaFile } from '@lila-modeler/engine/project-fs';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
+import { QUALITY_FILES } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 import {
   CopySourceError,
   copySourceMessage,
@@ -509,9 +510,9 @@ describe('a restored recovery copy finds its source again (#817, RM-04 § 11)', 
   });
 });
 
-describe('KPI measurement files (#959, RM-05 § 2)', () => {
+describe('KPI measurement files (#959, RM-05 § 2) and quality records (#1291)', () => {
   /** Loaded, hand-formatted, excluded and foreign. */
-  const RECORDS = { [TIME_ENTRY]: TIME, [SATISFACTION_ENTRY]: SATISFACTION, 'records/kpi-observation/Bad.json': '{', 'records/review/r.json': '{}' };
+  const RECORDS = { [TIME_ENTRY]: TIME, [SATISFACTION_ENTRY]: SATISFACTION, 'records/kpi-observation/Bad.json': '{', 'records/review/r.json': '{}', ...QUALITY_FILES };
   const HASHES = Object.fromEntries(Object.entries(RECORDS).map(([name, text]) => [name, sha256(strToU8(text))]));
   const recordsOf = async (path: string): Promise<Record<string, string>> =>
     Object.fromEntries(Object.entries(path.endsWith('.lila') ? await archiveHashes(path) : await folderHashes(path)).filter(([name]) => name.startsWith('records/')));
