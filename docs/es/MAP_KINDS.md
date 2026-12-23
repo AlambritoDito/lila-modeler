@@ -517,7 +517,13 @@ cambia en un repositorio que no usa nada de este contrato.
 
 ## 14. CLI y MCP
 
-Solo lectura. Crear y editar mapas desde un agente espera, como dice RM-02 § 12.
+Solo lectura: nada de esto cambia el proyecto. Crear y editar mapas desde un agente espera, como dice
+RM-02 § 12.
+
+El hint `readOnlyHint` de MCP promete más: la llamada no escribe ningún archivo, así que un cliente
+puede ejecutarla sin preguntar. `list_maps` y `get_map` lo declaran. `export_map` no (#1324): con
+`saveTo` escribe un archivo, y con `overwrite` puede reemplazar uno de fuera del proyecto. Ninguna
+tool con `saveTo` lleva el hint, tampoco en una llamada sin `saveTo`, porque el hint es de la tool.
 
 | CLI | MCP | Responde |
 | --- | --- | --- |

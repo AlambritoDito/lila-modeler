@@ -123,7 +123,6 @@ test('#645: the tools that only read declare readOnlyHint, and the rest do not',
   expect(readOnly).toEqual([
     'compare_process_versions',
     'describe_process',
-    'export_map',
     'find_usages',
     'get_catalog_object',
     'get_impact_report',
@@ -150,6 +149,10 @@ test('#645: the tools that only read declare readOnlyHint, and the rest do not',
     'list_quality_records',
     'validate_bpmn',
   ]);
+  // #1324: a tool that can save a file never declares the hint.
+  const saving = tools.filter((tool) => 'saveTo' in (tool.inputSchema.properties ?? {})).map((tool) => tool.name);
+  expect(saving).toContain('export_map');
+  expect(saving.filter((name) => readOnly.includes(name))).toEqual([]);
   // #645: compare_scenarios describes its own summary, not run_simulation's.
   const detail = (name: string): string =>
     ((tools.find((tool) => tool.name === name)!.inputSchema.properties as Record<string, { description?: string }>)['detail']?.description) ?? '';
