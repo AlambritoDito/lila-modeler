@@ -3,7 +3,7 @@
 > Leer en: [English](../MCP.md)
 
 `packages/mcp` (`@lila-modeler/mcp`) es un servidor [MCP](https://modelcontextprotocol.io) por stdio sobre
-`@lila-modeler/engine`, sin lógica propia: sesenta tools, sobre el mismo pipeline de validación y
+`@lila-modeler/engine`, sin lógica propia: sus tools van sobre el mismo pipeline de validación y
 simulación que la CLI — ver [`docs/es/CLI.md`](CLI.md) para ese mismo pipeline manejado desde una
 terminal en vez de un cliente MCP.
 
@@ -229,11 +229,13 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   sheet, format, dryRun, written, applied, created, updated, note? }`, también como
   `structuredContent`.
 
-Las tres de exportación se explican en [Exportar sin la app](#exportar-sin-la-app); las seis
-siguientes en [Herramientas de modelado para agentes](#herramientas-de-modelado-para-agentes);
+Las de exportación se explican en [Exportar sin la app](#exportar-sin-la-app); de
+`annotate_element` a `create_project` en
+[Herramientas de modelado para agentes](#herramientas-de-modelado-para-agentes);
 `get_project` y `get_scenario` en [Leer un proyecto](#leer-un-proyecto); `get_process_bpmn` y
-`put_process_bpmn` en [El BPMN de un proceso](#el-bpmn-de-un-proceso); las cuatro siguientes en
-[Renombrar y borrar](#renombrar-y-borrar); las diez últimas en [El catálogo](#el-catálogo).
+`put_process_bpmn` en [El BPMN de un proceso](#el-bpmn-de-un-proceso); las que renombran y borran
+procesos y escenarios en [Renombrar y borrar](#renombrar-y-borrar); las del catálogo en
+[El catálogo](#el-catálogo).
 
 Toda tool que recibe un modelo acepta también un proyecto `.lila`: ver
 [Un `.lila` como entrada](#un-lila-como-entrada).
@@ -504,7 +506,7 @@ El catálogo de un repositorio (`docs/es/REPOSITORY_CONTRACT.md`, #672) guarda l
 sistemas y documentos a los que se refieren sus modelos, y también puestos, personas, escalas de
 riesgo, riesgos, controles, KPI, productos y entidades de datos. Los modelos nunca guardan un nombre, solo
 el id del objeto: `annotate_element` lo escribe en `responsibilities[].roleRef` o en `refs`, y lo
-sigue escribiendo tal como se le da, sin comprobarlo contra el catálogo. Estas ocho tools manejan
+sigue escribiendo tal como se le da, sin comprobarlo contra el catálogo. Estas tools manejan
 los objetos:
 
 - **`list_catalog`** y **`get_catalog_object`** leen los objetos enteros: `type`, `id`, `name`,
@@ -971,8 +973,8 @@ Tres tools de solo lectura (`readOnlyHint: true`) sobre las vistas de
 
 ## Fichas y resumen
 
-Cuatro tools de solo lectura (`readOnlyHint: true`) que responden lo que imprime
-`lila insights process|object|summary|sipoc --json` ([`docs/es/CLI.md`](CLI.md)): qué involucra un
+Tools de solo lectura (`readOnlyHint: true`) que responden lo que imprime
+`lila insights process|object|summary|sipoc|impact --json` ([`docs/es/CLI.md`](CLI.md)): qué involucra un
 proceso, dónde se usa un objeto y qué falta. `project` es un archivo `.lila`; una carpeta de proyecto
 se rechaza y no se escribe nada.
 
