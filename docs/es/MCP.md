@@ -14,6 +14,10 @@ Además de las tools, el servidor ofrece esa guía, los formatos del esquema y d
 Schema del escenario como recursos, y el flujo de la guía como el prompt `interview-to-process`; ver
 [Recursos y prompt](#recursos-y-prompt).
 
+Un `.lila` es UTF-8: un modelo suyo que no lo es se anota en los problemas del proyecto, conserva sus
+bytes mientras no se edite, y ninguna herramienta lo edita (`E-MODELO-NO-UTF8`,
+[PROJECT_FORMAT.md](PROJECT_FORMAT.md#disposición)).
+
 - **`validate_bpmn({ path | xml, process?, locale? })`** — parsea y valida un `.bpmn` y devuelve exactamente el mismo
   JSON que `lila validate --json` (el IR, `ignoredProcessIds`, `errors` y `warnings`). Se pasa
   `path` **o** `xml`, nunca los dos: pasar ambos es un error de la tool, no una precedencia
