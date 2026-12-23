@@ -19,10 +19,12 @@ below, unchanged; with two or more, it is a version 2 *repository* where each pr
 same layout under `processes/<slug>/` (see [Version 2](#version-2-the-repository)). A repository
 with catalog objects — roles, units, systems and documents, and those of [the catalog
 types](CATALOG_TYPES.md) contract — is version 3 (see [Version 3](#version-3-the-catalog)), as [the
-repository contract](REPOSITORY_CONTRACT.md) defines it. The rest of ADR-029 — maps, attachments, a
-per-object store — is not part of the format yet: maps are specified in [the map
-format](MAPS_FORMAT.md) (RM-02) and attachments in [attachments](ATTACHMENTS.md) (RM-04), and
-neither is built; the [organizational roadmap](ROADMAP.md) says in what order it is planned.
+repository contract](REPOSITORY_CONTRACT.md) defines it. Maps are specified in [the map
+format](MAPS_FORMAT.md) (RM-02) and attached files in [attachments](ATTACHMENTS.md) (RM-04): a
+`document` object may carry one file, stored under `attachments/`, which `lila catalog
+attach|detach|extract` handle ([CLI](CLI.md#attached-files-936)); the app has no screen for it yet.
+The rest of ADR-029, a per-object store, is not part of the format; the [organizational
+roadmap](ROADMAP.md) says in what order it is planned.
 
 ## Layout
 
@@ -256,9 +258,15 @@ catalog/<type>/<id>.json       one file per catalog object
   out (in a folder, deletes) the files a card names when that card was read or written in the session
   and the document no longer has it, and a copy does not carry them. Every other file stays: one the
   card does not name, and every file of a card the session never read, which is kept too.
+- The quality records, `records/quality-audit/`, `records/quality-finding/` and
+  `records/quality-action/` with one `<id>.json` per record, and their switch, `records/quality.json`,
+  are part of the document ([their contract](QUALITY_RECORDS.md) § 2): a repository with one is
+  version 3. A file with anything invalid is explained in `problems`, kept byte for byte and never
+  written over (`E-DOCUMENTO` in a folder, `LILA-DOCUMENT` in a `.lila`, both naming the file). An unchanged file
+  keeps the bytes it was read with. In a folder a save treats each as it does a measurement file.
 
 Entries are written manifest, processes (as in version 2), catalog objects sorted by type and then
-id, map and measurement files, and last the entries kept as they were (below) sorted by name, with the same fixed timestamp:
+id, and last the files of maps, measurements, version cards and quality records with the entries kept as they were (below), all sorted by name, with the same fixed timestamp:
 two saves of the same repository are still the same bytes.
 
 ## Versioning
@@ -345,8 +353,8 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   by [attachments](ATTACHMENTS.md), `records/kpi-observation/` by [KPI
   measurements](KPI_MEASUREMENTS.md), the cards of `records/process-version/` by
   [versions](VERSIONS.md) and the quality records by [their contract](QUALITY_RECORDS.md). The files of
-  maps and measurements and the version cards this build can read are part of the document; every other
-  file of those folders, one it could not read included, is kept.
+  maps and measurements, the version cards, and the quality records and their switch that this build can
+  read are part of the document; every other file of those folders, one it could not read included, is kept.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
 - An unreadable scenario or run belongs to its process and moves with it when the project goes

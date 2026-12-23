@@ -42,7 +42,7 @@ import { unitsUnder } from './raci-view.js';
 import { processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument } from './types.js';
 import { upgradesToVersion3, withCatalog } from './upgrade.js';
-import { catalogKey, entryKey, expectedTypeOf, REFERENCE_FIELDS, referencesOf, refOfEntry, usageIndex, type CatalogUse, type ReferenceTable } from './usage.js';
+import { catalogKey, entryKey, expectedTypeOf, ofProcess, REFERENCE_FIELDS, referencesOf, refOfEntry, usageIndex, type CatalogUse, type ReferenceTable } from './usage.js';
 
 /** Stable codes of a refused catalog operation (see the header). */
 export type CatalogErrorCode = 'LILA-NO-OBJECT' | 'LILA-REVISION' | 'LILA-OBJECT-IN-USE' | 'LILA-CATALOG';
@@ -762,7 +762,9 @@ async function rewriteProcesses(
   const touched = new Map<string, number>();
   const processes: ProcessDocument[] = [];
   for (const process of processesOf(document)) {
-    const { xml, changed } = await rewriteCatalogReferences(process.model.xml, rewrite);
+    const { xml, changed } = await rewriteCatalogReferences(process.model.xml, rewrite).catch((error: unknown) => {
+      throw ofProcess(error, process.slug);
+    });
     if (changed === 0) {
       processes.push(process);
       continue;

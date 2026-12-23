@@ -101,6 +101,8 @@ export interface OuterCodeMessages {
   'W-REF-SIN-CATALOGO': (process: string, element: string, relation: string, ref: string, type: string) => string;
   /** A supplier or customer whose type is neither role nor unit (RM-06 § 7). */
   'W-REF-SIN-CATALOGO/tipo': (process: string, element: string, relation: string, ref: string) => string;
+  /** Something used or made whose type is neither product nor data-entity (RM-08 § 7). */
+  'W-REF-SIN-CATALOGO/tipo-objeto': (process: string, element: string, relation: string, ref: string) => string;
   'W-ACTIVIDAD-SIN-RESPONSABLE': (process: string, element: string) => string;
   /** A reference field of a catalog object; `object` is `<type>/<id>`, `found` another type that has the id (RM-03 § 8.2). */
   'W-REF-SIN-CATALOGO/objeto': (object: string, field: string, ref: string, expected: string, found: string | undefined) => string;
@@ -123,6 +125,13 @@ export interface OuterCodeMessages {
   'W-MEDICION-DUPLICADA': (file: string, count: number, date: string) => string;
   'W-MEDICION-CONFLICTO': (file: string, count: number, date: string) => string;
   'W-MEDICION-AMBITO': (file: string, count: number, process: string, element: string | undefined) => string;
+
+  /** A quality record (RM-10 § 9.1): `file` is its path, `state` a state token. */
+  'W-REGISTRO-AUSENTE': (file: string, field: string, target: string) => string;
+  'W-REGISTRO-ESTADO': (file: string, field: string, state: string) => string;
+  'W-REGISTRO-ESTADO/accion': (file: string, state: string, action: string) => string;
+  'W-REGISTRO-FECHAS': (file: string, field: string, other: string) => string;
+  'W-REGISTRO-LIMITE': (count: number) => string;
 
   /* --- project/catalog-lint.ts (#962, RM-05 § 9.2) ------------------- */
   'W-KPI-METRICA/unidad': (kpi: string, unit: string, metric: string) => string;
@@ -333,6 +342,10 @@ export interface CliMessages {
   docPersonOmitted: () => string;
   /** RM-07 § 4.4: the processes that use an object; `partial`, some could not be read, so `count` is a minimum. */
   mapUsedBy: (count: number, partial: boolean) => string;
+  /** RM-08 § 8: the processes that make a product or a data entity; `partial` as in `mapUsedBy`. */
+  mapMadeBy: (count: number, partial: boolean) => string;
+  /** RM-08 § 8: the two numbers at the bottom of such a box, `+` after each when `partial`. */
+  mapMadeAndUsedBy: (made: number, used: number, partial: boolean) => string;
   /** RM-07 § 4.5: the relations of a map over the limit. */
   mapRelationsLeftOut: (count: number) => string;
   docUnknownValue: () => string;
@@ -536,6 +549,11 @@ export interface CliMessages {
   reportNeedsLila: (file: string) => string;
   /** `runs` arrives already joined (`id (scenario), …`), empty when the process has none. */
   exportRunUnknown: (id: string, slug: string, file: string, runs: string) => string;
+  /* --- `--version` of the exports (#1230, RM-09 § 11); `versions` is empty when the process has none --- */
+  exportVersionUnknown: (id: string, slug: string, file: string, versions: string) => string;
+  exportVersionWithRun: () => string;
+  exportVersionNeedsProject: () => string;
+  exportVersionNeedsKind: () => string;
   /** `scenario` is empty when no scenario was named. */
   exportNoRun: (file: string, slug: string, scenario: string) => string;
   exportNoCurrentRun: (file: string, slug: string, runs: string) => string;
@@ -859,6 +877,13 @@ export interface McpMessages {
 export interface VersionMessages {
   /** § 4.1. */
   states: Record<VersionState, string>;
+  /* --- § 8, the origin lines of documents and reports --- */
+  savedVersion: (name: string, state: VersionState, date: string) => string;
+  releasedOn: (date: string) => string;
+  validUntil: (date: string) => string;
+  workingDraft: () => string;
+  releasedVersion: (name: string) => string;
+  fromDrafts: () => string;
   /* --- § 4.4; a command that writes as it goes leaves out `createdSave` and `deleteSave` --- */
   stateNote: () => string;
   textNote: () => string;

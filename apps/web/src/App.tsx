@@ -22,7 +22,7 @@ import { conIds } from './procesoIds';
 import { adoptReference, applyCatalogBatch, localizedReason, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
-import { attemptDelete, rewrittenProcesses, type DeleteChoice, type DeleteStatement, type ReferenceChanges } from './catalogDelete';
+import { attemptDelete, motivoDelModelo, rewrittenProcesses, type DeleteChoice, type DeleteStatement, type ReferenceChanges } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
 import { evaluarRiesgo } from './EvaluacionRiesgo';
@@ -484,7 +484,7 @@ function marcaDeMapas(doc: Pick<ProjectDocument, 'maps' | 'measurements'>): stri
 }
 
 /** #92: what a document holds beyond its processes, which the app carries as it is (`extrasDelRepositorio`). */
-type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps' | 'measurements' | 'versions'>;
+type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps' | 'measurements' | 'versions' | 'quality' | 'qualityRecords'>;
 
 /** The version 3 mark, the catalog and the `limits` of `doc`, the ones it has. */
 function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
@@ -492,6 +492,8 @@ function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
     ...(doc.formatVersion !== undefined ? { formatVersion: doc.formatVersion } : {}),
     ...(doc.catalog !== undefined ? { catalog: doc.catalog } : {}),
     ...(doc.limits !== undefined ? { limits: doc.limits } : {}),
+    ...(doc.quality !== undefined ? { quality: doc.quality } : {}),
+    ...(doc.qualityRecords !== undefined ? { qualityRecords: doc.qualityRecords } : {}),
     ...(doc.maps !== undefined ? { maps: doc.maps } : {}),
     ...(doc.measurements !== undefined ? { measurements: doc.measurements } : {}),
     ...(doc.versions !== undefined ? { versions: doc.versions } : {}),
@@ -1196,9 +1198,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const soltar = tomarIoLock();
     if (soltar === null) { setErrorCatalogo(S.catalogo.error(S.app.guardadoOcupado)); return null; }
     setErrorCatalogo(null);
+    /** #1050: what was read, to name the process a refusal is about. */
+    let documentoLeido: ProjectDocument | undefined;
     try {
       const leidos = extrasDelRepositorio.current;
       const { doc: antes, revision: leida, enLienzo } = await snapshotConRevision();
+      documentoLeido = antes;
       const operado = await operar(antes);
       if (operado.result === undefined) return operado;
       const resultado = await confirmUpgrade(operado.result, __LILA_VERSION__, preguntarMejora);
@@ -1215,7 +1220,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       setDeshacerCatalogo((previa) => nextCatalogUndo(previa, antes, resultado, reescritos));
       return operado;
     } catch (e) {
-      setErrorCatalogo(S.catalogo.error(e instanceof Error ? e.message : String(e)));
+      // #1050: one process that cannot be rewritten refuses the whole change: it is named, with why in words.
+      const slug = (e as { processSlug?: string }).processSlug;
+      const proceso = documentoLeido === undefined ? undefined : processesOf(documentoLeido).find((p) => p.slug === slug);
+      setErrorCatalogo(S.catalogo.error(proceso !== undefined
+        ? S.catalogo.procesoRechazado(proceso.name, motivoDelModelo(e, proceso.model.xml, locale, S.catalogo))
+        : e instanceof Error ? e.message : String(e)));
       return null;
     } finally { soltar(); }
   }

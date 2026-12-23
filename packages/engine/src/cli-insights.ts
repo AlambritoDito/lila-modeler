@@ -23,7 +23,7 @@ import {
   type LilaObjectCard,
 } from './project-fs/index.js';
 import { impactReportCsv, impactReportWorkbook, type ImpactReport, type TableExportReport } from './project/index.js';
-import type { CardEntry, CardReference, ProcessCard, ProcessSipoc, RepositorySummary, SipocDocument, SipocParty, SipocTable, SummaryActivity, SummarySection } from './project/index.js';
+import type { CardElementUse, CardEntry, CardObjectEntry, CardReference, ProcessCard, ProcessSipoc, RepositorySummary, SipocDocument, SipocParty, SipocTable, SummaryActivity, SummarySection } from './project/index.js';
 
 const SUBCOMMANDS = ['process', 'object', 'summary', 'sipoc', 'impact'] as const;
 /** The same limit as the risk views: a name repeats once per use in the text. */
@@ -69,16 +69,14 @@ function processText(line: Line, card: ProcessCard, locale: Locale): void {
   line(`${T.insightProcessSheet()}: ${card.name} (${card.slug}${card.id === undefined ? '' : `, ${card.id}`})`);
   if (!card.checked) line(T.insightNoCatalog());
   const unread = card.unreadable === undefined ? undefined : `${T.insightNotChecked()}: ${card.unreadable}`;
+  const useText = (use: CardElementUse): string => {
+    const where = use.processLevel ? T.riskProcessLevel() : elementText(use.element, use.elementName);
+    return use.raci === undefined ? where : `${where} [${use.raci.join(', ')}]`;
+  };
   const list = (heading: string, entries: readonly CardEntry[] | undefined): void => {
     if (entries === undefined) return line(`${heading}: ${unread ?? T.insightNotChecked()}`);
-    block(line, heading, entries.map((entry) => {
-      const uses = entry.uses.map((use) => {
-        const where = use.processLevel ? T.riskProcessLevel() : elementText(use.element, use.elementName);
-        return use.raci === undefined ? where : `${where} [${use.raci.join(', ')}]`;
-      });
-      // Without a catalog nothing was looked up: the id as typed, not "not found".
-      return `${card.checked ? named(entry, locale) : entry.id}: ${uses.join('; ')}`;
-    }), locale);
+    // Without a catalog nothing was looked up: the id as typed, not "not found".
+    block(line, heading, entries.map((entry) => `${card.checked ? named(entry, locale) : entry.id}: ${entry.uses.map(useText).join('; ')}`), locale);
   };
   list(T.insightRolesSheet(), card.roles);
   list(T.insightSystemsSheet(), card.systems);
@@ -87,6 +85,14 @@ function processText(line: Line, card: ProcessCard, locale: Locale): void {
   list(T.insightOutputsSheet(), card.outputs);
   list(T.insightRisksSheet(), card.risks);
   list(T.insightControlsSheet(), card.controls);
+  // Only when they are there; each line has the type in front, unless it is empty (RM-08 § 10).
+  const objectList = (heading: string, entries: readonly CardObjectEntry[] | undefined): void => {
+    if (entries === undefined) return;
+    block(line, heading, entries.map((entry) =>
+      `${entry.type === '' ? '' : `${entry.type} `}${card.checked ? named(entry, locale) : entry.id}: ${entry.uses.map(useText).join('; ')}`), locale);
+  };
+  objectList(T.insightUsesSheet(), card.uses);
+  objectList(T.insightMakesSheet(), card.makes);
   // A model that cannot be read has calls nobody saw: an empty list is not "no calls".
   if (unread !== undefined && card.calls.length === 0) line(`${T.insightCallsSheet()}: ${unread}`);
   else block(line, T.insightCallsSheet(), card.calls.map((call) =>
@@ -125,11 +131,12 @@ function objectText(line: Line, card: LilaObjectCard, locale: Locale): void {
   for (const [field, value] of Object.entries(object)) {
     if (field !== 'type' && field !== 'id' && field !== 'name') line(`  ${field}: ${typeof value === 'string' ? value : JSON.stringify(value)}`);
   }
-  const reference = (r: CardReference): string => `${r.field}: ${r.type} ${named(r, locale)}`;
+  const labels = (row: { readonly labels?: readonly string[] }): string => (row.labels === undefined ? '' : ` · ${row.labels.join('; ')}`);
+  const reference = (r: CardReference): string => `${r.field}: ${r.type} ${named(r, locale)}${labels(r)}`;
   block(line, T.insightReferencesSheet(), card.references.map(reference), locale);
   block(line, T.insightProcessUsesSheet(), card.processUses.flatMap((p) => p.uses.map((u) =>
     `${p.name} (${p.slug}) · ${u.processLevel ? `${T.riskProcessLevel()} (${u.element})` : elementText(u.element, u.elementName)}: ${u.relation}`)), locale);
-  block(line, T.insightObjectUsesSheet(), card.objectUses.map((u) => `${u.type} ${u.name} (${u.id}): ${u.field}`), locale);
+  block(line, T.insightObjectUsesSheet(), card.objectUses.map((u) => `${u.type} ${u.name} (${u.id}): ${u.field}${labels(u)}`), locale);
   if (card.mapUses !== undefined) {
     block(line, T.insightMapsSheet(), card.mapUses.map((u) =>
       `${u.mapName} (${u.map}) · ${elementText(u.node, u.nodeName)}${u.group === undefined ? '' : ` · ${T.insightGroup()}: ${u.group}`}`), locale);
@@ -209,8 +216,9 @@ function sipocTable(line: Line, table: SipocTable, checked: boolean, units: Read
     const external = from === undefined ? '' : `, ${p.type === 'unit' && from === p.id ? T.sipocExternal() : T.sipocExternalFrom(units.get(from) ?? from)}`;
     return `${p.type === '' || p.person === true ? '' : `${p.type} `}${entryText(p)}${external}`;
   };
+  // A product or a data entity says its type; a hidden id with a hidden type says it once.
   const document = (d: SipocDocument): string =>
-    `${entryText(d)}: ${d.uses.map((u) => (u.processLevel ? T.riskProcessLevel() : elementText(u.element, u.elementName))).join('; ')}`;
+    `${!d.type || (d.person === true && d.type === d.id) ? '' : `${d.type} `}${entryText(d)}: ${d.uses.map((u) => (u.processLevel ? T.riskProcessLevel() : elementText(u.element, u.elementName))).join('; ')}`;
   const names = new Map(table.tasks.map((t) => [t.element, t.name]));
   const tasks = table.tasks.map((t) => {
     const inside = t.parent === undefined ? '' : `, ${T.sipocInside(elementText(t.parent, names.get(t.parent) ?? ''))}`;

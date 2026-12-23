@@ -25,7 +25,7 @@ import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js'
 import { DATA_LEAK, NO_SHOW, RECONCILIATION, riskHotelLila, SCALE_5X5, TOKENISATION } from '../../engine/test/project/fixtures/risk-hotel.js';
 import { INSIGHTS_CATALOG, insightsHotelLila } from '../../engine/test/project/fixtures/insights-hotel.js';
 import { kpiHotelLila } from '../../engine/test/project/fixtures/kpi-hotel.js';
-import { BOOKING, GUEST, HOTEL_STAY, productsHotelLila, ROOM_NIGHT } from '../../engine/test/project/fixtures/products-hotel.js';
+import { BOOKING, GUEST, HOTEL_STAY, productsHotel, productsHotelLila, RELATED_BOOKING, ROOM_NIGHT, withMakesAndUses } from '../../engine/test/project/fixtures/products-hotel.js';
 import { APPLICATIONS_MAP_ID, mapKindsHotel, mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../engine/test/project/fixtures/map-kinds-hotel.js';
 import { leakyHotelLila } from '../../engine/test/project/fixtures/insights-leaky.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
@@ -143,6 +143,35 @@ test('annotate_element and get_raci_matrix on a repository; the other process st
   const noProcess = await call('get_raci_matrix', { project: 'repo.lila' });
   expect(noProcess.isError).toBe(true);
   expect(readFileSync(join(temp, 'repo.lila'))).toEqual(bytes);
+}, 120_000);
+
+test('annotate_element with uses and makes writes the bytes of the CLI (#1248); dryRun and refusals write nothing', async () => {
+  writeFileSync(join(temp, 'mcp-uses.lila'), productsHotelLila());
+  writeFileSync(join(temp, 'cli-uses.lila'), productsHotelLila());
+  const booking = [{ type: 'data-entity', ref: BOOKING }];
+  const request = { project: 'mcp-uses.lila', process: 'check-in', elementId: 'Task_Verify' };
+  const bytes = (file: string): Buffer => readFileSync(join(temp, file));
+  const model = (file: string): string => processesOf(decodeLila(bytes(file))).find((p) => p.slug === 'check-in')!.model.xml;
+  const original = bytes('mcp-uses.lila');
+
+  const dry = JSON.parse((await call('annotate_element', { ...request, uses: booking, makes: booking, dryRun: true })).text);
+  expect(dry).toMatchObject({ dryRun: true, changed: true, written: false, after: { uses: booking, makes: booking } });
+  expect(dry.before).not.toHaveProperty('uses');
+  const bad = await call('annotate_element', { ...request, uses: [{ type: 'document', ref: 'x' }], locale: 'es' });
+  expect(bad).toEqual({ isError: true, text: 'annotate_element: un elemento produce o usa un product o una data-entity, no "document".' });
+  const empty = await call('annotate_element', { ...request, makes: [{ type: 'product', ref: '' }] });
+  expect(empty).toEqual({ isError: true, text: 'annotate_element: a makes reference cannot be empty.' });
+  expect(bytes('mcp-uses.lila')).toEqual(original);
+
+  expect((await call('annotate_element', { ...request, uses: booking, makes: booking })).isError).toBe(false);
+  const cli = spawnSync(process.execPath, [lilaBin, 'process', 'annotate', 'cli-uses.lila', 'Task_Verify', '--process', 'check-in', '--uses', `data-entity=${BOOKING}`, '--makes', `data-entity=${BOOKING}`], { cwd: temp, encoding: 'utf8' });
+  expect(cli.status, cli.stderr).toBe(0);
+  expect(model('mcp-uses.lila')).toBe(model('cli-uses.lila'));
+  expect(model('mcp-uses.lila')).toContain(`<lilaobjects:uses type="data-entity" ref="${BOOKING}" />`);
+
+  const cleared = JSON.parse((await call('annotate_element', { ...request, makes: [] })).text);
+  expect(cleared.after).not.toHaveProperty('makes');
+  expect(cleared.after.uses).toEqual(booking);
 }, 120_000);
 
 test('export_scenario_template, then import_scenario_sheet: dry run, write, and a refused plan', async () => {
@@ -630,7 +659,8 @@ test('products (#1244): a create writes the bytes of the CLI; a loop of componen
   expect(text(mine, made.text)).toBe(text(cli, spawned.stdout));
   const cleared = await call('update_catalog_object', { project: 'products.lila', id: HOTEL_STAY, baseRevision: 1, componentRefs: null });
   expect((JSON.parse(cleared.text) as { object: object }).object).not.toHaveProperty('componentRefs');
-  expect((await call('get_impact_report', { project: 'products.lila', id: ROOM_NIGHT })).isError).toBe(true);
+  const impact = await call('get_impact_report', { project: 'products.lila', id: ROOM_NIGHT });
+  expect(JSON.parse(impact.text)).toMatchObject({ subject: { type: 'product', id: ROOM_NIGHT }, partial: false });
 }, 120_000);
 
 test('data entities (#1245): a create writes the bytes of the CLI; other members of an entry are kept', async () => {
@@ -658,7 +688,8 @@ test('data entities (#1245): a create writes the bytes of the CLI; other members
   const refused = await call('update_catalog_object', { project: 'entities.lila', id: BOOKING, baseRevision: 3, dataFields: [{ name: 'a\nb' }] });
   expect([refused.isError, refused.text]).toEqual([true, expect.stringContaining('"dataFields" must be a list of 1 to 100')]);
   expect(await object({ baseRevision: 3, dataFields: [] })).not.toHaveProperty('dataFields');
-  expect((await call('get_impact_report', { project: 'entities.lila', id: BOOKING })).isError).toBe(true);
+  const impact = await call('get_impact_report', { project: 'entities.lila', id: BOOKING });
+  expect(JSON.parse(impact.text)).toMatchObject({ subject: { type: 'data-entity', id: BOOKING }, partial: false });
 }, 120_000);
 
 test('relations between data entities (#1246): the bytes of the CLI, listed by find_usages; a repeat is refused', async () => {
@@ -789,4 +820,22 @@ test('the object card and the summary include maps (#1158)', async () => {
     { nodeName: 'person-ana', missingObject: { type: 'system', id: 'person-ana' } },
     { nodeName: 'person-ana', process: 'person-ana' },
   ]);
+}, 120_000);
+
+test('the cards and the summary include products and data (#1250)', async () => {
+  writeFileSync(join(temp, 'made.lila'), encodeLila(withMakesAndUses(productsHotel(RELATED_BOOKING), '<lilaobjects:uses type="product" ref="old-person-zz" />')));
+  const json = async (name: string, args: Record<string, unknown>): Promise<Record<string, any>> => {
+    const result = await call(name, { project: 'made.lila', ...args });
+    expect(result.isError, `${name}: ${result.text}`).toBe(false);
+    return JSON.parse(result.text) as Record<string, any>;
+  };
+  const card = await json('get_process_card', { process: 'check-in' });
+  expect(card.uses.map((e: any) => [e.type, e.id])).toEqual([['data-entity', BOOKING], ['product', 'a person (name left out)']]);
+  expect(card.makes.map((e: any) => [e.type, e.name])).toEqual([['data-entity', 'Booking'], ['product', 'Hotel stay']]);
+  expect((await json('get_process_card', { process: 'check-in', persons: true })).uses[1].id).toBe('old-person-zz');
+  expect((await json('get_object_card', { id: GUEST })).objectUses).toEqual([{ type: 'data-entity', id: BOOKING, name: 'Booking', field: 'relatesTo', labels: ['made by'] }]);
+  expect((await json('get_object_card', { id: HOTEL_STAY })).references).toHaveLength(3);
+  const summary = await json('get_repository_summary', { section: 'unresolvedReferences' });
+  expect(JSON.stringify(summary)).not.toContain('old-person-zz');
+  expect(summary.unresolvedReferences.rows).toContainEqual(expect.objectContaining({ type: 'product', relation: 'uses:product' }));
 }, 120_000);

@@ -149,6 +149,15 @@ or that lacks a model. A scenario or run that cannot be read is left out, as in 
 the folder's project layout is ever a destination, `--force` or not; a new file in the folder is
 written as anywhere else.
 
+**A saved version** (RM-09, [`docs/VERSIONS.md`](VERSIONS.md) § 11): `diagram`, `doc` and `process
+export-bpmn` take `--version <id>` and export what that version froze instead of the working draft.
+The names of roles, systems and documents are those of today's catalog, the document has no results,
+and the process may no longer be in the project. `--process` is not needed; one that is not the
+version's own exits `1`, as do `--run`, `--scenario` and `--overlay`, and a version whose content is
+missing (`E-VERSION`). A content that changed after the version was created is said: in the document,
+and on stderr for the diagram and the `.bpmn`. Once a repository has versions, its documents also say
+which version and state they come from (`docs/VERSIONS.md` § 8).
+
 `--format` defaults to the extension of `--out` (`.docx`, `.html`, `.xlsx`). `--process` picks
 the process of a repository, as elsewhere. **Runs** are the ones the app saved in the `.lila`:
 `--run latest` (the default) is the run of the current model and scenario, `--scenario <name>`
@@ -236,6 +245,15 @@ RACI matrix:
   has that same entry. Entries written by hand on the pool of the process are removed from it, and
   the answer says how many (`removedFromPools` in `--json`, where `before` and `after` list the
   suppliers and customers of the process).
+- `--uses product=<id>|data-entity=<id>` and `--makes …` (repeatable) replace the products and data
+  entities the element uses or makes ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5);
+  `--clear-uses` and `--clear-makes` empty them. Together with the option of the same list they are
+  a usage error. Any element that takes `--ref` takes them, the process and a pool included, and
+  they are written on the element named; on a process inside a pool they are refused, as `--ref`
+  is. The text is split at the first `=`; an empty id is refused, and one the catalog does not have
+  is written (`lila validate` reports it). Another type is refused unless the element already has
+  that entry in that list. The answer lists `Uses` and `Makes` only for the lists the call writes;
+  `before` and `after` of `--json` hold the element's `uses` and `makes`.
 - `lila process raci <project.lila>` prints the RACI matrix: a row per element with
   responsibilities, in the order of the process document (`lila export doc`), a column per role.
   `--json` prints `{ file, process, roles, rows }`; `--csv` prints `id,name,lane,<roles>` as CSV.
@@ -319,7 +337,8 @@ npx lila scenario import project.lila as-is as-is.xlsx
 What a `.lila` holds, read without writing anything — no write, no revision change:
 
 - `lila project show <project.lila>` prints the project's name and format version (2 for a
-  repository of several processes, 1 otherwise) and, per process, its slug, name, `bpmn:process`
+  repository of several processes, 1 otherwise), its [attached files](#attached-files-936) when it
+  has any, and, per process, its slug, name, `bpmn:process`
   id, model revision and number of flow nodes, its scenarios (entry, name, revision, `extends`)
   and its saved runs (id, scenario, replications, simulated start, and whether the run is
   **current** or **stale**: stale when the model or the scenario changed after it). A `.lila`
@@ -408,7 +427,7 @@ The raw BPMN of one process of a `.lila`, out and in — the MCP tools `get_proc
 
 - `lila process export-bpmn -p <project.lila>` prints the model of the process as stored, or
   writes it to `--out file.bpmn` (an existing file is refused unless `--force`). It writes nothing
-  into the `.lila`.
+  into the `.lila`. With `--version <id>`, the model of that [saved version](#export-538).
 - `lila process import -p <project.lila> --bpmn <file.bpmn>` adds the BPMN (a Bizagi export, say)
   as a new process of the `.lila`, which must exist; a version 1 project becomes a repository.
   The slug is `--process`, or comes from `--name`, else from the pool's, the process's or the
@@ -669,6 +688,41 @@ lila catalog delete: E-OBJETO-EN-USO: role/role-4k9w2m7q1z8c is in use (1 use: c
 From the CLI: --replace-with <id> (an object of the same type) or --remove-references.
 ```
 
+### Attached files (#936)
+
+A `document` object may carry one file ([attachments](ATTACHMENTS.md)). The MCP server cannot
+attach, extract or read one: these are CLI commands only.
+
+- `lila catalog attach <project.lila> <id> --file <path> --base-revision n` stores the file under
+  `attachments/` and sets the document's `attachment`, replacing one it had. Accepted: `pdf`,
+  `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `txt`, `md`, `csv`, `png`, `jpg`, `jpeg`, `gif`,
+  `webp` and `svg`, up to 20 MB each and 200 MB together unless the project's `limits` say
+  otherwise. A symbolic link is followed; the name stored is the link's own.
+- `lila catalog detach <project.lila> <id> --base-revision n` removes the field. An entry that
+  nothing else refers to leaves the file in the same write.
+- `lila catalog extract <project.lila> <id> --out <path>` checks the file against its hash and
+  writes it. A folder as `--out` gets a safe version of the stored name inside it. An existing file
+  needs `--force`; the `.lila` itself is never written over. `--json` prints `{ file, bytes }`.
+- `lila catalog attachments <project.lila>` lists the documents with an `attachment` field and their
+  state (`present`, `missing`, `damaged`, `invalid`), the entries nothing refers to and the names
+  under `attachments/` that are not entries. `--verify` also hashes each file, `--prune` removes the
+  unreferenced entries and nothing else. `--json` prints `{ file, entries, bytes, documents,
+  missing, damaged, unreferenced, foreign, removed? }` (`missing` and `damaged` are document ids).
+
+`attach` and `detach` take `--dry-run` and `--json` (`create`'s result plus `attachmentsWritten` and
+`attachmentsRemoved`). A refusal exits `1` with `E-ADJUNTO: <reason>` and writes nothing.
+
+`show` adds `attachmentState` for a document with a file, `delete` of such a document removes the
+entry when nothing else refers to it and reports `attachmentsRemoved` (with `--dry-run`, what it
+would remove), and `project show` adds a line (`attachments: { count, bytes, missing, unreferenced }`
+in `--json`) when the repository has attachments.
+
+```bash
+npx lila catalog attach hotel.lila document-x9d2k7m4q1wa --file "Check-in form.pdf" --base-revision 1
+npx lila catalog extract hotel.lila document-x9d2k7m4q1wa --out .
+npx lila catalog attachments hotel.lila --verify
+```
+
 ## `catalog export|import` and `process elements` (#823)
 
 The catalog as a spreadsheet and back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHEETS.md), RM-03 § 10),
@@ -698,7 +752,9 @@ and the element table of the processes — the MCP tools `export_catalog_sheet` 
   wouldUpgrade, written, applied, created, updated, note? }`.
 - `lila process elements <project.lila>` prints the element table (one row per element, the
   columns of RM-03 § 10) of every process, or of `--process slug`, as CSV on stdout; `--out
-  file.csv|file.xlsx` writes it instead (`--force` to replace a file). A process whose model
+  file.csv|file.xlsx` writes it instead (`--force` to replace a file). When some row uses or makes
+  a product or a data entity, the columns `uses`, `uses.name`, `makes` and `makes.name` follow
+  `output.name` ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 11). A process whose model
   cannot be read is named on stderr with the reason and the command exits `1`; the rows of the
   other processes are still printed. `--json` prints `{ file, columns, rows, unreadable }`.
 
@@ -795,11 +851,17 @@ and a project folder is refused.
 - `lila insights process <project.lila> [--process slug]`: the roles (with RACI letters), systems,
   documents, inputs, outputs, risks and controls of a process with the elements that use each, what
   it calls, who calls it and its last saved run. `--process` is implicit when the project holds one.
+  What it uses and makes (products and data entities, [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md)
+  § 10) follows the controls as `Uses` and `Makes`, each only when it has an entry, with the type in
+  front; `--xlsx` then has a sheet for each, before `Calls`.
 - `lila insights object <project.lila> --id id [--type type]`: the card of a role, unit, system,
-  document, risk or control: its fields and references, the processes and objects that use it and,
+  document, risk, control, product or data entity: its fields and references, the processes and objects that use it and,
   for a role, its holders and pool links; for a risk, both assessments. `--type` is needed when
   objects of several types have the id. An object that maps show also lists those nodes (map, node,
-  name and the group it is in), and its workbook has a `Maps` sheet.
+  name and the group it is in), and its workbook has a `Maps` sheet. A row
+  of a relation between data entities (`relatesTo`) ends with its words, after ` · ` and joined by
+  `; ` (`labels` in `--json`; in the workbook a last column `Labels`, only in a sheet where some row
+  has them).
 - `lila insights summary <project.lila>`: activities without a responsible, unresolved references,
   calls, pool links and map targets, unused objects, risks without a control or an assessment and
   elements with an uncontrolled risk. Each section says how much it examined, whether it was not
@@ -811,7 +873,8 @@ and a project folder is refused.
 - `lila insights sipoc <project.lila> [--process slug] [--csv out.csv]`: the SIPOC table of one
   process ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): a block per `bpmn:process` of its model
   with suppliers, inputs, tasks (in reading order), outputs and customers. The columns are not
-  related by row. `--process` also takes the process id, and when the slug of one process is the id
+  related by row. Inputs also lists the products and data entities the process uses, and Outputs
+  those it makes, each with its type in front ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5.4). `--process` also takes the process id, and when the slug of one process is the id
   of another, the id wins. It says how many data objects are drawn and not listed, how many
   references are on no process and, for a project without a catalog (version 1 or 2), that ids were
   not looked up. An unreadable model prints the reason instead of a table and exits `0`, as
@@ -821,15 +884,18 @@ and a project folder is refused.
   them.
 - `lila insights impact <project.lila> --id id [--type type] [--csv out.csv]`: "if this changes, what
   does it reach?" ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 6), for a catalog object other than
-  a person, a position, a product or a data entity, or a process (`--type process`, by its id or slug; when the slug of one
+  a person or a position, or a process (`--type process`, by its id or slug; when the slug of one
   process is the id of another, the id wins). `--type` is needed only when the id belongs to objects
   of two types, processes included, and the error names them. It lists the objects, elements,
   processes and map nodes reached, direct and indirect apart. A system reaches the systems that
-  depend on it (`dependsOnRefs`), never the ones it depends on. A map node shows a reached process or
-  an object ([MAP_KINDS.md](MAP_KINDS.md) § 11.3): the subject, or a system or document the report
-  follows, not one that is only listed because a role owns it. In `--json` such a row has `object`
+  depend on it (`dependsOnRefs`), never the ones it depends on. A product reaches the products that
+  contain it (`componentRefs`), never its components; the entities that relate to a data entity
+  (`relatesTo`), and the products and entities a role owns, are listed and not followed
+  ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 10). A map node shows a reached process or
+  an object ([MAP_KINDS.md](MAP_KINDS.md) § 11.3): the subject, or a system, document or product the
+  report follows, not one that is only listed because a role owns it. In `--json` such a row has `object`
   (`{ type, id }`) instead of `process`; in the CSV and the workbook its `process` is empty and
-  `through` holds `<type>/<id>`. Then come the loops, of calls, units or systems, and how many processes
+  `through` holds `<type>/<id>`. Then come the loops, of calls, units, systems or products, and how many processes
   were read, how many calls resolve to no process and how many ambiguous ones could also reach the
   report. With an unreadable process it says first that the report is partial and names it; with
   nothing reached, `Nothing found in N processes.` `--json` prints the report, which is also what
@@ -850,7 +916,10 @@ absent from the JSON. Scenarios or runs that could not be read are warnings on s
 **Persons.** By default the output (text, JSON and workbook) carries no person's name: the holders
 of a role are its positions and how many persons hold them, and a summary row about a person has
 neither name nor id. A person's id written where something else is expected (a risk owned by a
-person, say) reads `a person (name left out)`. `--persons` adds them. They are personal data: an agent that reads this output
+person, say) reads `a person (name left out)`. In the cards and the summary, in the references of products and data (`uses`,
+`makes`, and the fields of a product or data entity), one that resolves to nothing, and an unknown
+type, read so with a person's id or name, or `person-`, anywhere in it and in any letter case.
+`--persons` adds them. They are personal data: an agent that reads this output
 sends them to its model provider ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md) § 4.3).
 
 A refusal (not a `.lila`, unknown process or id, an id of several types, a type without a card or
@@ -875,11 +944,12 @@ project.
 - `lila map show <project.lila> <map id> [--json]`: one map. `--json` prints `{ file, map,
   unreadable, notListed, nodes, links, relations, warnings }`: `nodes` in file order, without
   geometry, with `name` as the box shows it, `parent`, `target` (`type`, `id`, `slug` for a
-  process, `resolved`) and, for an object, `usedBy`, the number of processes that use it;
-  `relations` (`depends-on`, `uses`) are read from the catalog and the processes, never from the
+  process, `resolved`) and, for an object, `usedBy`, the number of processes that use it, after
+  `madeBy`, the number that make it, on a product or a data entity only ([RM-08](PRODUCTS_AND_DATA.md) § 8);
+  `relations` (`depends-on`, `uses`, `has-component`, `makes`, `relates-to`) are read from the catalog and the processes, never from the
   map, and name node ids. At most 4000 are listed; `notListed` counts the rest, and the text says
   `N relations are left out (limit 4,000).` A process that cannot be read is in `unreadable`, and
-  then `usedBy` and `relations` are a minimum.
+  then `madeBy`, `usedBy` and `relations` are a minimum.
 - `lila export map <project.lila> <map id> [--out file.svg] [--force]`: the map as SVG, paper look,
   with its relations and uses. Without `--out` it prints the SVG on stdout, with nothing added.
   With it, an existing file is not replaced without `--force`, and no file of the project ever is.
@@ -1221,6 +1291,14 @@ processes have more than one released version (`W-VERSION-LIBERADAS`), for the w
 whatever `--process` says; these stay when the process's model cannot be read. The folder of a saved
 version, `records/process-version/<id>/`, is not a project: opening or saving it as one is refused
 (`E-VERSION`). `validate`, `run` and `export diagram` still take its `model.bpmn`.
+
+**Quality records (#1293).** While the [quality records](QUALITY_RECORDS.md) of the repository are on,
+`validate` also lists their warnings, after every other one and whatever `--process` says: a reference
+that does not resolve (`W-REGISTRO-AUSENTE`), a date that does not fit the state or a finding that is
+not open with an open action (`W-REGISTRO-ESTADO`), dates out of order (`W-REGISTRO-FECHAS`) and, past
+1,000, how many are left out (`W-REGISTRO-LIMITE`). Each entry is `{ code, file, field, message }`, the
+last one `{ code, count, message }`. An element of a saved version is looked for in its frozen
+model, a changed one included; while a file of the version is missing, it gives no warning.
 
 The MCP tools accept a `.lila` the same way, and `patch_scenario` can write a scenario back into
 one (`docs/MCP.md`).

@@ -149,7 +149,7 @@ const CARD_NAMES: readonly string[] = ['formatVersion', ...CARD_FIELDS.map(([fie
 const FILE_NAMES: readonly string[] = ['name', 'size', 'sha256'];
 
 /** The `<detail>` of § 2.4 that excludes `value` as the card of the file `<id>.json` (any id when left out), or `null`. */
-function cardProblem(value: unknown, id?: string): string | null {
+export function cardProblem(value: unknown, id?: string): string | null {
   if (!isPlainObject(value)) return 'the content is not a JSON object.';
   if (id !== undefined && !isCatalogId(id)) return 'the file name is not an object id (^[a-z0-9][a-z0-9-]{0,63}$).';
   if (value.formatVersion === undefined) return '"formatVersion" is not valid.';
@@ -213,7 +213,7 @@ export function versionCardText(card: VersionCard): string {
 }
 
 /** `true` when both hold the same JSON value, whatever the order of the keys. Iterative: a card may nest deeply. */
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   const pairs: [unknown, unknown][] = [[a, b]];
   while (pairs.length > 0) {
     const [x, y] = pairs.pop()!;
@@ -377,17 +377,21 @@ function normalized(bytes: Uint8Array): Uint8Array {
   return out.subarray(0, length);
 }
 
+/** The loaded card of version `id`; refuses with `unreadable-card` or `no-version`. */
+export function versionCardOf(document: ProjectDocument, id: string): VersionCard {
+  const card = document.versions?.find((held) => held.id === id);
+  if (card !== undefined) return card;
+  const file = versionPath(id);
+  if (document.problems?.some((problem) => problem.file === file)) throw new VersionError('unreadable-card', file);
+  throw new VersionError('no-version', id);
+}
+
 /**
  * Reads the frozen files of version `id` and checks each against the digest of its card. A file still
  * in `versionContents` counts as there (§ 2.5); a file the card does not name is not read.
  */
 export async function readVersion(document: ProjectDocument, read: ReadVersionFile, id: string): Promise<VersionRead> {
-  const card = document.versions?.find((held) => held.id === id);
-  if (card === undefined) {
-    const file = versionPath(id);
-    if (document.problems?.some((problem) => problem.file === file)) throw new VersionError('unreadable-card', file);
-    throw new VersionError('no-version', id);
-  }
+  const card = versionCardOf(document, id);
   const contents = document.versionContents;
   const pending = contents !== undefined && Object.hasOwn(contents, id) ? contents[id] : undefined;
   const files: { name: string; integrity: VersionIntegrity }[] = [];

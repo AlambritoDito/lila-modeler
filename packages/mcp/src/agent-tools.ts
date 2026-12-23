@@ -240,6 +240,14 @@ export function registerAgentTools(
       }),
     )
     .optional();
+  const objectsSchema = z
+    .array(
+      z.object({
+        type: z.string().describe('product or data-entity.'),
+        ref: z.string().describe('Id of the catalog object.'),
+      }),
+    )
+    .optional();
 
   server.registerTool(
     'annotate_element',
@@ -282,15 +290,17 @@ export function registerAgentTools(
           .describe('Extended attribute values by attribute id or name; "" removes one.'),
         suppliers: partiesSchema.describe('The whole list of who provides what the process needs; [] clears it.'),
         customers: partiesSchema.describe('The whole list of who receives what the process produces; [] clears it.'),
+        uses: objectsSchema.describe('The whole list of products and data entities the element uses; [] clears it.'),
+        makes: objectsSchema.describe('The whole list of products and data entities the element makes; [] clears it.'),
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
     },
-    async ({ project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, dryRun, locale }): Promise<CallToolResult> => {
+    async ({ project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, uses, makes, dryRun, locale }): Promise<CallToolResult> => {
       try {
         return textResult(
           await annotateLilaElement({
-            file: project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, dryRun, locale: localeOf(locale),
+            file: project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, uses, makes, dryRun, locale: localeOf(locale),
           }),
         );
       } catch (error) {
@@ -637,7 +647,9 @@ export function registerAgentTools(
         '`documents`, `inputs`, `outputs`, `risks` and `controls` (each with the elements that use ' +
         'it; `resolved: false` points at no catalog object), `calls`, `calledBy` and `lastRun` (the ' +
         'last saved run, or null; a figure with no data is absent, not 0). With `unreadable` the ' +
-        'model could not be read and the lists are absent. Like `lila insights process --json`.',
+        'model could not be read and the lists are absent. `uses` and `makes` (products and data ' +
+        'entities, each with its `type`) are there only when they have an entry. Like ' +
+        '`lila insights process --json`.',
       inputSchema: z.object({ project: projectSchema, process: processSchema, persons: personsSchema, locale: localeSchema }),
       annotations: { readOnlyHint: true },
     },
@@ -656,17 +668,18 @@ export function registerAgentTools(
     {
       title: 'Get object card',
       description:
-        'Read-only. One role, unit, system, document, risk or control of a .lila: the `object`, its ' +
-        '`references`, where it is used (`processUses`, `objectUses` and, when a map shows it, ' +
+        'Read-only. One role, unit, system, document, risk, control, product or data entity of a ' +
+        '.lila: the `object`, its `references`, where it is used (`processUses`, `objectUses` and, when a map shows it, ' +
         '`mapUses` with the node and its `group`), `unreadable` processes (it ' +
         'may be used there) and, for a role, `holders` (`positions` and `personCount`; `persons` ' +
         'only with `persons: true`) and `poolLinks`; for a risk, `inherent`, `residual` and ' +
-        '`controls`. `type` is needed when objects of several types have the id. Like ' +
+        '`controls`. A `relatesTo` row of `references` or `objectUses` has the words of the ' +
+        'relation in `labels`. `type` is needed when objects of several types have the id. Like ' +
         '`lila insights object --json`.',
       inputSchema: z.object({
         project: projectSchema,
         id: z.string().describe('Id of the catalog object.'),
-        type: z.string().optional().describe('role, unit, system, document, risk or control.'),
+        type: z.string().optional().describe('role, unit, system, document, risk, control, product or data-entity.'),
         persons: personsSchema,
         locale: localeSchema,
       }),
@@ -722,7 +735,9 @@ export function registerAgentTools(
       description:
         'Read-only. The SIPOC table of one process of a .lila: one of `tables` per bpmn:process, with ' +
         '`suppliers`, `inputs`, `tasks` (in reading order), `outputs`, `customers` and `dataObjects` ' +
-        '(how many are drawn and not listed). The columns are not related by row. `outside` counts ' +
+        '(how many are drawn and not listed). The columns are not related by row. `inputs` also has ' +
+        'the products and data entities the process uses, `outputs` those it makes, with a `type` ' +
+        '(a document has none). `outside` counts ' +
         'references on no process, `checked: false` means ids were not looked up, and `unreadable` ' +
         '(instead of `tables`) says why the model cannot be read. `external` on a supplier or customer ' +
         'is the id of the unit marked external. Like `lila insights sipoc --json`.',
@@ -749,11 +764,12 @@ export function registerAgentTools(
     {
       title: 'Get impact report',
       description:
-        'Read-only. "If this changes, what does it reach?" for one catalog object (not a person, a ' +
-        'position, a product or a data entity) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
+        'Read-only. "If this changes, what does it reach?" for one catalog object (not a person or a ' +
+        'position) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
         '`find_usages` (one step, ids only) and `get_object_card` (what the object is and where it ' +
         'is used, one step), it follows every step: units to their units and roles, documents to ' +
-        'controls, controls to risks, systems to the systems that depend on them, objects to elements ' +
+        'controls, controls to risks, systems to the systems that depend on them, products to the products that contain ' +
+        'them, objects to elements ' +
         'and processes to their callers. `maps` lists the nodes that show a reached process (`process`) ' +
         'or the subject or a followed object (`object`). ' +
         'Answers `subject`, `partial`, `processesRead`, `unresolvedCalls`, `ambiguousCalls` and the lists ' +
@@ -820,9 +836,10 @@ export function registerAgentTools(
       description:
         'Read-only. One map of a .lila or project folder: `map`, `nodes` (in file order, with `name` ' +
         'as the box shows it, `parent`, `target` and, for an object, `usedBy`, the number of ' +
-        'processes that use it), `links` (drawn by hand), `relations` (`depends-on` and `uses`, ' +
-        'derived from the catalog and the processes; `from` and `to` are node ids), `warnings`, ' +
-        '`unreadable` (processes that could not be read: `usedBy` and `relations` are then a ' +
+        'processes that use it, after `madeBy`, the number that make it, for a product or a data ' +
+        'entity), `links` (drawn by hand), `relations` (`depends-on`, `uses`, `has-component`, ' +
+        '`makes` and `relates-to`, derived from the catalog and the processes; `from` and `to` are node ids), `warnings`, ' +
+        '`unreadable` (processes that could not be read: `madeBy`, `usedBy` and `relations` are then a ' +
         'minimum) and `notListed` (relations over the limit of 4000). The four lists are ' +
         `\`{ total, rows }\` with at most ${MAP_PAGE} rows; \`total\` does not count \`notListed\`. Page ` +
         'with `section` + `offset`; fewer rows come when the page would be too large. No geometry: ' +
@@ -995,7 +1012,8 @@ export function registerAgentTools(
         '`attributes` (the definitions `annotate_element` can fill in, with `appliesTo` and ' +
         '`options`; null when the model cannot be read back whole), plus `problems`: the entries ' +
         'it could not use (an unreadable scenario or run, a file outside the layout), each ' +
-        '`{ file, message }`, which every write keeps as they are. Call it first on an existing ' +
+        '`{ file, message }`, which every write keeps as they are. A repository with attached files ' +
+        'also gets `attachments`: `{ count, bytes, missing, unreferenced }`. Call it first on an existing ' +
         'file. Like `lila project show --json`.',
       inputSchema: z.object({ project: projectSchema, locale: localeSchema }),
       annotations: { readOnlyHint: true },
@@ -1047,13 +1065,21 @@ export function registerAgentTools(
       description:
         'The BPMN 2.0 XML of one process of a .lila, as stored, read without writing anything: ' +
         '`{ file, process, processId, revision, xml }`. Hand it to another tool, or edit it and ' +
-        'write it back with `put_process_bpmn` `mode: "replace"`. Like `lila process export-bpmn`.',
-      inputSchema: z.object({ project: projectSchema, process: processSchema, locale: localeSchema }),
+        'write it back with `put_process_bpmn` `mode: "replace"`. With `version`, the XML of that saved ' +
+        'version as it was frozen: `{ file, process, version, xml }`, `process` null when the project no ' +
+        'longer has it. The text of an old version reaches your model provider, names written in it ' +
+        'included. Like `lila process export-bpmn`.',
+      inputSchema: z.object({
+        project: projectSchema,
+        process: processSchema,
+        version: z.string().optional().describe('Id of a saved version: its BPMN instead of the working draft\'s.'),
+        locale: localeSchema,
+      }),
       annotations: { readOnlyHint: true },
     },
-    async ({ project, process, locale }): Promise<CallToolResult> => {
+    async ({ project, process, version, locale }): Promise<CallToolResult> => {
       try {
-        return textResult(await readLilaProcessBpmn(project, { process, locale: localeOf(locale) }));
+        return textResult(await readLilaProcessBpmn(project, { process, version, locale: localeOf(locale) }));
       } catch (error) {
         return failure('get_process_bpmn', error);
       }
@@ -1272,6 +1298,8 @@ export function registerAgentTools(
         return [field, removable ? value.nullable().optional() : value.optional()];
       }),
     );
+  // Declared only so that the engine's refusal, and its text, is reached whatever the value (RM-04 § 4.2).
+  const attachmentSchema = z.unknown().optional().describe('Always refused: attach and detach are CLI commands.');
   const personalData = '`person` objects are personal data that travels with every copy of the file.';
 
   server.registerTool(
@@ -1305,7 +1333,9 @@ export function registerAgentTools(
       title: 'Get catalog object',
       description:
         'One catalog object of a .lila by id, whole, with its `revision`: pass that revision as ' +
-        '`baseRevision` to `update_catalog_object`. An unknown id is an error. Read-only. ' + personalData,
+        '`baseRevision` to `update_catalog_object`. A document with an attached file also gets ' +
+        '`attachmentState`: present, missing, damaged or invalid. No tool returns the bytes. An unknown id is an error. Read-only. ' +
+        personalData,
       inputSchema: z.strictObject({ project: catalogProjectSchema, id: idSchema, type: optionalTypeSchema, locale: localeSchema }),
       annotations: { readOnlyHint: true },
     },
@@ -1335,6 +1365,7 @@ export function registerAgentTools(
         description: descriptionSchema.optional(),
         attributes: attributesSchema.optional(),
         ...fieldMembers(false),
+        attachment: attachmentSchema,
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
@@ -1368,6 +1399,7 @@ export function registerAgentTools(
         description: descriptionSchema.nullable().optional(),
         attributes: attributesSchema.nullable().optional(),
         ...fieldMembers(true),
+        attachment: attachmentSchema,
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
@@ -1437,7 +1469,9 @@ export function registerAgentTools(
         'placeholder with the object\'s name; `maps` lists the maps rewritten, only when there are ' +
         'any. There is no forced delete that leaves broken references (references held by objects ' +
         'of types this build does not know are not seen). Returns what ' +
-        '`create_catalog_object` returns; `object` is the deleted one.',
+        '`create_catalog_object` returns; `object` is the deleted one. Deleting a document with an ' +
+        'attached file also removes the file when nothing else refers to it, and `attachmentsRemoved` ' +
+        'lists what goes (on a dry run, what would).',
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
         id: idSchema,

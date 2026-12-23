@@ -1559,6 +1559,9 @@ version 1 or 2 project: a warning never makes validation fail.
   `customer:role` or `customer:unit`, and its `type` attribute says the type expected. With any other
   `type`, or none, the relation is `supplier:` or `customer:` plus the text found, the entry's `type`
   is that text, and it matches no object, whatever has that type and id; its message says so.
+  The `ref` of a `lilaobjects:uses` or `makes` is one in the same way (#1247,
+  [RM-08](PRODUCTS_AND_DATA.md) § 7): `uses:product`, `uses:data-entity`, `makes:product` or
+  `makes:data-entity`.
   A reference field of a catalog object (`unitRef`, `parentRef`, `ownerRef`) whose id matches
   no object of the type it expects gets the same code, with `found` when another type has the id.
 - `W-REF-DUPLICADA`: a list field of a catalog object names an id more than once (it counts once).
@@ -1600,6 +1603,12 @@ version 1 or 2 project: a warning never makes validation fail.
   `files`), then a process with more than one released version (`{ code, process, versions, message }`,
   by process id). They come after the measurement warnings and look at the whole repository, whichever
   process is validated.
+- `W-REGISTRO-AUSENTE`, `W-REGISTRO-ESTADO`, `W-REGISTRO-FECHAS` and `W-REGISTRO-LIMITE` (#1293): the
+  quality records ([quality records](QUALITY_RECORDS.md) § 9.1), only while they are on: a reference
+  that does not resolve (one per distinct one), a date or `effective` that does not fit the state or a
+  finding that is not open with an open action, and `closedOn` before `foundOn` or `verifiedOn` before
+  `doneOn`. The entry is `{ code, file, field, message }`, after every other catalog warning, by file.
+  Past 1,000 there is one last `{ code, count, message }`. Every record is kept as it is.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task (of any kind), sub-process (event sub-processes,
   transactions and ad hoc ones included) or call activity with no `lila:responsibility type="R"`
   (an uppercase `R`, as written by the app and `annotate_element`), whether or not its role
@@ -1608,6 +1617,7 @@ version 1 or 2 project: a warning never makes validation fail.
 ```
 W-REF-SIN-CATALOGO: <element> (process <process>): the <relation> reference "<id>" matches no <type> object in the catalog; it is kept as it is.
 W-REF-SIN-CATALOGO: <element> (process <process>): the type of the <relation> reference "<ref>" is neither role nor unit, so it points at no object; it is kept as it is.
+W-REF-SIN-CATALOGO: <element> (process <process>): the type of the <relation> reference "<ref>" is neither product nor data-entity, so it points at no object; it is kept as it is.
 W-ACTIVIDAD-SIN-RESPONSABLE: <element> (process <process>): the activity has no Responsible role (lila:responsibility type="R").
 W-REF-SIN-CATALOGO: <type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog; it is kept as it is.
 W-REF-SIN-CATALOGO: <type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog (a <found> has that id); it is kept as it is.
@@ -1631,11 +1641,17 @@ W-MEDICION-AMBITO: <file>: <n> measurements are of <place>, which is not in the 
 W-VERSION-CAMBIADA: <file>: <name> changed after the version was created.
 W-VERSION-INCOMPLETA: <file>: <name> is missing; the version cannot be opened.
 W-VERSION-LIBERADAS: <n> versions of <process> are released: <ids>. None counts as the released one until the others are archived.
+W-REGISTRO-AUSENTE: <file>: <field> names <target>, which is not in the repository; it is kept as it is.
+W-REGISTRO-ESTADO: <file>: "<field>" does not fit the state <state>; it is kept as it is.
+W-REGISTRO-ESTADO: <file>: the finding is <state> and the action <id> is still open.
+W-REGISTRO-FECHAS: <file>: "<field>" is before "<other>"; it is kept as it is.
+W-REGISTRO-LIMITE: <n> more warnings about quality records are left out (limit 1,000).
 ```
 
 ```
 W-REF-SIN-CATALOGO: <element> (proceso <process>): la referencia <relation> "<id>" no coincide con ningún objeto <type> del catálogo; se conserva tal cual.
 W-REF-SIN-CATALOGO: <element> (proceso <process>): el tipo de la referencia <relation> "<ref>" no es ni role ni unit, así que no apunta a ningún objeto; se conserva tal cual.
+W-REF-SIN-CATALOGO: <element> (proceso <process>): el tipo de la referencia <relation> "<ref>" no es ni product ni data-entity, así que no apunta a ningún objeto; se conserva tal cual.
 W-ACTIVIDAD-SIN-RESPONSABLE: <element> (proceso <process>): la actividad no tiene ningún rol Responsable (lila:responsibility type="R").
 ```
 
