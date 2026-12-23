@@ -1142,8 +1142,8 @@ describe('rows of every table of a Word file fit on a page (#1214)', () => {
   test.each([
     ['tabs', 'x\t'.repeat(600), /x/g, 150],
     ['lone carriage returns', 'x\r'.repeat(600), /x/g, 30],
-    ['decomposed Hangul', '\uD55C\uAE00'.normalize('NFD').repeat(1000), /[\u1100-\u115F]/g, 600],
-    ['Thai SARA AM', '\u0E01\u0E33'.repeat(2000), /\u0E01/g, 700],
+    ['decomposed Hangul', 'a' + '\uD55C\uAE00'.normalize('NFD').repeat(1000), /[\u1100-\u115F]/g, 600],
+    ['Thai SARA AM', 'a' + '\u0E01\u0E33'.repeat(2000), /\u0E01/g, 700],
   ])('%s count in the estimate of a row, and no syllable is cut', async (_, description, letter, most) => {
     const repository = withCatalog(await manualHotelRepository(), { Receptionist: { description } });
     const { doc } = await buildRepositoryManual(repository, options());
