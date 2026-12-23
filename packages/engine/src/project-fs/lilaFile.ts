@@ -24,6 +24,7 @@ import {
   referredEntries,
   settleAttachments,
   sha256Hex,
+  VERSIONS_DIR,
   withAttachments,
 } from '../project/index.js';
 import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
@@ -31,6 +32,7 @@ import {
   assertNotAnotherProject,
   assertPathsUnchanged,
   excludedMeasurements,
+  excludedVersion,
   ProjectIOError,
   forgetSnapshots,
   matchesName,
@@ -162,7 +164,7 @@ export function asProjectIOError(error: unknown): never {
         'El archivo .lila dice que descomprimido ocuparía 2 GiB o más: esta versión no puede abrirlo. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
       );
     }
-    if (error.file !== undefined) throw new ProjectIOError(code, excludedMeasurements(error.file));
+    if (error.file !== undefined) throw new ProjectIOError(code, (error.file.startsWith(`${VERSIONS_DIR}/`) ? excludedVersion : excludedMeasurements)(error.file));
     // An entry-path refusal names the entry and the reason (#725), a name clash the two names
     // (RM-04 § 9.1): the fixed text alone would not.
     const named = error.code === 'LILA-ENTRY-PATH' || error.code === 'LILA-NAME-CLASH' || error.code === 'LILA-MAP-LIMIT';

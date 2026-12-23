@@ -234,6 +234,14 @@ catalog/<type>/<id>.json       one file per catalog object
   in a folder, `LILA-DOCUMENT` in a `.lila`, both naming the file). As in the archive, a
   catalog or a non-empty folder of a reserved name (`maps/`…) found in a version 1 or 2 folder is
   read as version 3, and the next save writes it.
+- The cards of saved versions, `records/process-version/<id>.json` ([versions](VERSIONS.md) § 2), are
+  part of the document: a repository with one is version 3. A card with anything invalid is explained
+  in `problems`, kept byte for byte and never written over (`E-DOCUMENTO` in a folder, `LILA-DOCUMENT`
+  in a `.lila`, both naming the file). An unchanged card keeps the bytes it was read with; a changed
+  one is written with its fields in the order of § 2.2, the unknown ones after them, two-space
+  indentation and a final newline. In a folder a save treats a card file as it does a measurement
+  file. The frozen files, `records/process-version/<id>/`, are kept entries (below); a folder of
+  them whose card file does not exist gives one line in `problems`.
 
 Entries are written manifest, processes (as in version 2), catalog objects sorted by type and then
 id, map and measurement files, and last the entries kept as they were (below) sorted by name, with the same fixed timestamp:
@@ -321,8 +329,10 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   repository version 3. Under `attachments/`, a file no document refers to, one whose size is not
   the one its document declares, and a name that is not an attachment's are kept and reported. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
   by [attachments](ATTACHMENTS.md), `records/kpi-observation/` by [KPI
-  measurements](KPI_MEASUREMENTS.md) and the quality records by [their contract](QUALITY_RECORDS.md). The files of maps and measurements this build can read are part
-  of the document; every other file of those folders, one it could not read included, is kept.
+  measurements](KPI_MEASUREMENTS.md), the cards of `records/process-version/` by
+  [versions](VERSIONS.md) and the quality records by [their contract](QUALITY_RECORDS.md). The files of
+  maps and measurements and the version cards this build can read are part of the document; every other
+  file of those folders, one it could not read included, is kept.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
 - An unreadable scenario or run belongs to its process and moves with it when the project goes
@@ -409,7 +419,7 @@ that says that the file was not changed, that it says it would take that much, a
 unzipped and the folder opened as a project;
 the writer refuses to write one.
 
-A JSON file of a project (manifest, catalog object, scenario, run, measurement file) longer than
+A JSON file of a project (manifest, catalog object, scenario, run, measurement file, version card) longer than
 1,000,000 characters is not parsed when it nests arrays and objects more than 100 levels deep, or
 holds both more than 2,000,000 values and more than one per 8 characters (#1080): a small archive can inflate to such a text, which would
 cost gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any
