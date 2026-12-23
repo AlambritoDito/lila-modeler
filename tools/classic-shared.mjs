@@ -74,6 +74,8 @@ export function pageSetup(epoch) {
   });
   delete window.showOpenFilePicker;
   delete window.showSaveFilePicker;
+  // The queue through which the system hands a file to the installed app: `__launch({ files })` does.
+  Object.defineProperty(window, 'launchQueue', { value: { setConsumer: (consumer) => { window.__launch = consumer; } } });
   // Printing goes through an `about:blank` frame written in place, where this script does not run.
   window.__prints = [];
   window.print = () => { window.__prints.push('the window'); };
@@ -160,9 +162,16 @@ export function readState() {
     [...g.classList].filter((c) => !plain.includes(c) && !c.startsWith('lila-replay-')).join(' ')])
     .filter(([, classes]) => classes !== '').map(([id, classes]) => `${id} ${classes}`);
   const root = document.documentElement;
+  const app = document.querySelector('.app');
   return {
     overlays,
     markers,
+    layout: `${app?.className} ${app?.dataset.densidad} ${app?.dataset.esquema}`,
+    crumb: text(document.querySelector('.volver-origen')),
+    status: text(document.querySelector('footer.estado')),
+    run: text(document.querySelector('.boton.ejecutar')),
+    panel: text(document.querySelector('aside.panel')).slice(0, 600),
+    table: text(document.querySelector('#region-dock')).slice(0, 600),
     page: {
       lang: root.lang,
       background: getComputedStyle(document.body).backgroundColor,
@@ -226,19 +235,19 @@ export async function settle(page, { busy = false, quiet = 400 } = {}) {
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-/** Every entry of a zip, in name order: its text, or its hash and size when it is not UTF-8 text. */
+/** The text of `bytes`, or their hash and size when they are not UTF-8 text. */
+export function textOrHash(bytes) {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (!text.includes('\0')) return text;
+  } catch { /* not text */ }
+  return { sha256: sha(bytes), bytes: bytes.length };
+}
+
+/** Every entry of a zip, in name order, each as `textOrHash` gives it. */
 export function unzipEntries(bytes) {
   const files = unzipSync(bytes);
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  return Object.fromEntries(Object.keys(files).sort().map((entry) => {
-    try {
-      const text = decoder.decode(files[entry]);
-      if (text.includes('\0')) throw new Error('binary');
-      return [entry, text];
-    } catch {
-      return [entry, { sha256: sha(files[entry]), bytes: files[entry].length }];
-    }
-  }));
+  return Object.fromEntries(Object.keys(files).sort().map((entry) => [entry, textOrHash(files[entry])]));
 }
 
 /** A stable 32-bit number for a step's name. */

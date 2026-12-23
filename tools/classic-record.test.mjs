@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { compareFiles, firstDifference, Record, unzipEntries } from './classic-shared.mjs';
+import { compareFiles, firstDifference, Record, textOrHash, unzipEntries } from './classic-shared.mjs';
 
 const line = (step, data) => JSON.stringify({ part: 'p', step, ...data });
 const state = { file: 'Check-in · Saved', selection: [], canvas: ['Task_A 0,0 First', 'Task_B 1,0 Second'] };
@@ -40,6 +40,14 @@ describe('firstDifference', () => {
     expect(firstDifference(a, b).differences).toEqual([{ path: 'files.maps/b.json', a: '"{}"', b: undefined }]);
     expect(firstDifference(record(line('one', {})), record(line('one', { errors: ['boom'] }))).differences[0].path).toBe('errors');
     expect(firstDifference(a, `${a}${line('more', {})}\n`)).toMatchObject({ line: 2, step: 'more' });
+  });
+});
+
+describe('textOrHash', () => {
+  it('gives text as it is and anything else as its hash and size', () => {
+    expect(textOrHash(strToU8('<svg>ñ</svg>'))).toBe('<svg>ñ</svg>');
+    expect(textOrHash(new Uint8Array([0x89, 0x50, 0xff]))).toMatchObject({ bytes: 3, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(textOrHash(new Uint8Array([65, 0])).bytes).toBe(2);
   });
 });
 

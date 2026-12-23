@@ -1,7 +1,8 @@
 /**
  * The inputs of the record (#1087): the synthetic Risk Hotel of the web tests as a `.lila`, with its
  * two maps, two scenarios per process, a KPI with measurements, an attachment and one role (Auditor)
- * in all four processes; a copy that would lose something on saving; and a file that cannot be read.
+ * in all four processes; a copy that would lose something on saving; one with an entry that is not
+ * understood; a loose diagram to import; and a file that cannot be read.
  */
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ const zip = (files) => zipSync(Object.fromEntries(Object.entries(files).map(([na
 
 export const KPI = 'kpi-h1w41tt1m300';
 
-/** Writes `hotel.lila`, `lossy.lila` and `unreadable.lila` into `folder`. */
+/** Writes `hotel.lila`, `lossy.lila`, `problems.lila`, `import.bpmn` and `unreadable.lila` into `folder`. */
 export async function writeFixtures(folder) {
   const { riskHotelRepository } = await load('apps/web/src/RiskHotel.fixture.ts');
   const { AUDITOR } = await load('apps/web/src/RaciView.fixture.ts');
@@ -55,9 +56,19 @@ export async function writeFixtures(folder) {
   writeFileSync(join(folder, 'hotel.lila'), zip(files));
 
   // The same, with a sequence flow to an element that does not exist: saving it would drop the flow.
+  // A task of its first process and one of Billing have no scenario data: opening does not add it.
   const model = 'processes/check-in/model.bpmn';
   const lossy = strFromU8(files[model]).replace('</bpmn:process>', '<bpmn:sequenceFlow id="Flow_Lost" sourceRef="Task_Greet" targetRef="Task_Gone" /></bpmn:process>');
-  writeFileSync(join(folder, 'lossy.lila'), zip({ ...files, [model]: strToU8(lossy) }));
+  const without = (slug, task) => {
+    const name = `processes/${slug}/as-is.scenario.json`;
+    const scenario = JSON.parse(strFromU8(files[name]));
+    delete scenario.elements[task];
+    return { [name]: strToU8(`${JSON.stringify(scenario, null, 2)}\n`) };
+  };
+  writeFileSync(join(folder, 'lossy.lila'), zip({ ...files, [model]: strToU8(lossy), ...without('check-in', 'Task_Greet'), ...without('billing', 'Task_Invoice') }));
+
+  writeFileSync(join(folder, 'problems.lila'), zip({ ...files, 'maps/map-br0k3n000001.json': strToU8('{') }));
+  writeFileSync(join(folder, 'import.bpmn'), strFromU8(files['processes/check-out/model.bpmn']));
 
   writeFileSync(join(folder, 'unreadable.lila'), 'This is not a project.\n');
 }
