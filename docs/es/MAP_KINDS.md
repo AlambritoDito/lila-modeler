@@ -517,7 +517,8 @@ cambia en un repositorio que no usa nada de este contrato.
 
 ## 14. CLI y MCP
 
-Solo lectura. Crear y editar mapas desde un agente espera, como dice RM-02 § 12.
+Ninguno escribe el proyecto. `list_maps` y `get_map` declaran `readOnlyHint`; `export_map` no, porque con
+`saveTo` escribe un archivo (#1324). Crear y editar mapas desde un agente espera, como dice RM-02 § 12.
 
 | CLI | MCP | Responde |
 | --- | --- | --- |
