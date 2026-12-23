@@ -1503,14 +1503,15 @@ function stagedWrite(
   };
 }
 
-/** A `guard` for `name` under `dir`: `E-SYMLINK` when it, or a folder on its way, is a symlink. */
+/**
+ * A `guard` for `name` under `dir`: `E-SYMLINK` when `attachments/` or `name` itself is a symlink
+ * (with `folders`, only `attachments/` is asked). A name outside the entry grammar can have folders
+ * between the two: the preflight asks each once, as asking again at every write is quadratic in depth.
+ */
 function noSymlinks(dir: string, name: string): NonNullable<PendingWrite['guard']> {
   return async (folders = false) => {
-    let path = dir;
-    for (const segment of name.split('/').slice(0, folders ? -1 : undefined)) {
-      path = join(path, segment);
-      await assertNotSymlink(path);
-    }
+    await assertNotSymlink(join(dir, name.split('/', 1)[0]!));
+    if (!folders) await assertNotSymlink(join(dir, name));
   };
 }
 
@@ -2046,7 +2047,10 @@ async function freshCatalog(dir: string): Promise<UnloadedCatalogFile[]> {
   for (let rel = folders.pop(); rel !== undefined; rel = folders.pop()) {
     let list: Dirent[];
     try {
-      list = await readdir(join(dir, ...rel.split('/')), { withFileTypes: true });
+      const path = join(dir, ...rel.split('/'));
+      list = await readdir(path, { withFileTypes: true });
+      // A folder swapped for a link since it was seen would list what is behind the link.
+      if (!(await lstat(path)).isDirectory()) throw new Error();
     } catch {
       files.push({ file: rel, text: null });
       continue;
@@ -2056,7 +2060,11 @@ async function freshCatalog(dir: string): Promise<UnloadedCatalogFile[]> {
       if (entry.isDirectory()) folders.push(file);
       else if (entry.isSymbolicLink()) files.push({ file, text: null });
       else if (file.toLowerCase().endsWith(JSON_SUFFIX)) {
-        const text = entry.isFile() ? await readFile(join(dir, ...file.split('/'))).then(catalogTextOf, () => null) : null;
+        // Not followed if a link took its place since the listing: that is doubt, like any link.
+        const flag = constants.O_RDONLY | O_NOFOLLOW | O_NONBLOCK;
+        const text = entry.isFile()
+          ? await open(join(dir, ...file.split('/')), flag).then((h) => h.readFile().then(catalogTextOf).finally(() => h.close())).catch(() => null)
+          : null;
         files.push({ file, text });
       }
     }

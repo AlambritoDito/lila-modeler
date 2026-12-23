@@ -426,6 +426,28 @@ describe('a folder, inside the commit', () => {
     expect(await readdir(outside)).toEqual([]);
   });
 
+  test('a symlinked folder inside `attachments/` of a copy destination is refused', async () => {
+    const [dir, outside] = [await temp(), await temp()];
+    await mkdir(join(dir, 'attachments/a'), { recursive: true });
+    await symlink(outside, join(dir, 'attachments/a/b'));
+    const { document, preserved } = await readLilaFile(await lilaOf({ 'attachments/a/b/c': new Uint8Array([1]) }));
+
+    await expect(writeProjectFolder(dir, document, { saveAs: true, kept: keptFromPreserved(preserved) })).rejects.toMatchObject({ code: 'E-SYMLINK' });
+    expect(await readdir(outside)).toEqual([]);
+  });
+
+  // Each folder is asked once. Asked for every segment at every write, this takes well over the limit.
+  test('a copy with deep names outside the entry grammar takes time in proportion to them', { timeout: 5_000 }, async () => {
+    const entries: Record<string, Uint8Array> = {};
+    for (let i = 0; i < 200; i++) entries[`attachments/${'d/'.repeat(400)}f${i}`] = new Uint8Array([1]);
+    const { document, preserved } = await readLilaFile(await lilaOf(entries));
+    const dir = await temp();
+
+    await writeProjectFolder(dir, document, { saveAs: true, kept: keptFromPreserved(preserved) });
+
+    expect(await readFile(join(dir, `attachments/${'d/'.repeat(400)}f199`))).toEqual(Buffer.from([1]));
+  });
+
   test('a target entry that is a symlink is not followed', async () => {
     const { dir, document } = await open();
     const outside = join(await temp(), 'precious');
