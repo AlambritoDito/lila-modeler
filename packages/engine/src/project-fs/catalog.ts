@@ -28,6 +28,7 @@ import {
   catalogKey,
   createCatalogObject,
   deleteCatalogObject,
+  evidenceText,
   getCatalogObject,
   listCatalog,
   updateCatalogObject,
@@ -150,6 +151,9 @@ export function localized(error: unknown, file: string, locale: Locale): unknown
       break;
     case 'has-measurements':
       message = T.catalogHasMeasurements(`kpi/${p.id}`, p.count);
+      break;
+    case 'is-evidence':
+      message = evidenceText(p, locale);
       break;
     case 'unreadable':
       message = T.catalogUnreadableMeasurements(`kpi/${p.id}`, p.file);
@@ -362,6 +366,8 @@ export async function deleteLilaCatalogObject(
     readonly removeReferences?: boolean | undefined;
     /** A `kpi` with measurements: delete them with it (RM-05 § 10.4). */
     readonly deleteMeasurements?: boolean | undefined;
+    /** A `document` that is evidence of a quality record: delete it anyway (RM-10 § 5.3). */
+    readonly dropEvidence?: boolean | undefined;
     readonly dryRun?: boolean | undefined;
     /** Told, when maps are rewritten, how many nodes of each; the answer only lists the maps. */
     readonly onMapNodes?: ((nodes: ReadonlyMap<string, number>) => void) | undefined;

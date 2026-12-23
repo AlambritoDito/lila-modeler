@@ -82,7 +82,8 @@ test('every tool that writes keeps the switch, the three folders and an excluded
     ['assess_risk', { id: OVERBOOKING, baseRevision: 1, inherent: { likelihood: 3, impact: 3 } }],
     ['import_catalog_sheet', { sheet: at('catalog.csv'), type: 'unit' }],
     ['delete_catalog_object', { id: KEY_CARD_AUDIT }],
-    ['delete_catalog_object', { id: PHOTO }],
+    // PHOTO is evidence, and `bad.json` could name anything (RM-10 § 5.3).
+    ['delete_catalog_object', { id: PHOTO, dropEvidence: true }],
     ['delete_catalog_object', { id: 'role-spare' }],
     ['record_kpi_measurements', { kpi: 'kpi-a', measurements: [{ ...measurement, value: 4, source: 'manual' }] }],
     ['export_kpi_sheet', { format: 'csv', saveTo: at('kpi.csv') }],
@@ -134,7 +135,8 @@ test('every tool that reads or exports answers the same with the records, the sw
       ['get_catalog_object', { project, id: RECEPTIONIST }],
       ['find_usages', { project }],
       ['delete_process', { project, process, dryRun: true }],
-      ['delete_catalog_object', { project, id: PHOTO, dryRun: true }],
+      // With the records, PHOTO is evidence and is refused without `dropEvidence` (RM-10 § 5.3).
+      ['delete_catalog_object', { project, id: PHOTO, dropEvidence: true, dryRun: true }],
       ['export_document', { project, process, format: 'html', saveTo: join(dir, 'doc.html') }],
       ['export_manual', { project, format: 'html', saveTo: join(dir, 'manual.html') }],
       ['export_risk_report', { project, format: 'docx', saveTo: join(dir, 'risks.docx') }],

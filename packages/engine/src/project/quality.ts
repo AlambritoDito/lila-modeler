@@ -71,6 +71,21 @@ export function isQualityEntry(entry: string): boolean {
   return entry === QUALITY_SETTINGS_FILE || RECORD_ENTRY.test(entry);
 }
 
+/** The problems of a record folder that could not be read or followed, and so hides its files. */
+const RECORD_FOLDER = /^records(\/quality-(audit|finding|action))?$/;
+
+/**
+ * The record files `document` excludes (§ 2.4), as `problems` names them, sorted: nothing in them can
+ * be shown not to name an object (§ 5.3). A folder of records that could not be read counts as one.
+ */
+export function excludedRecordFiles(document: Pick<ProjectDocument, 'problems' | 'qualityRecords'>): string[] {
+  const loaded = new Set((document.qualityRecords ?? []).map(qualityRecordPath));
+  const files = (document.problems ?? []).flatMap(({ file }) =>
+    file !== undefined && !loaded.has(file) && (qualityRecordEntry(file) !== null || RECORD_FOLDER.test(file)) ? [file] : [],
+  );
+  return [...new Set(files)].sort();
+}
+
 /** A new id, `<type>-<12 of [0-9a-z]>`, not in `taken`: the names of the files of the three folders, loaded or not (§ 2.2). */
 export function newQualityId(type: RecordType, taken: Iterable<string> = []): string {
   const used = new Set(taken);
