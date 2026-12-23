@@ -19,7 +19,7 @@
  * cannot be an id gets a generated id and those references are rewritten in every process. Each of
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
-import { catalogKey, isEditableCatalogObject, isKnownCatalogType, isUnknownParty, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
+import { catalogKey, isEditableCatalogObject, isKnownCatalogType, isUnknownTyped, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
 import { KpiFields } from './KpiFields';
@@ -64,6 +64,8 @@ interface Props {
   objeto?: string | null | undefined;
   /** #929: «Open card», for the types that have one. The panel stays mounted under the card. */
   onFicha?: ((objeto: CatalogObject) => void) | undefined;
+  /** #969: the values of a KPI. The panel stays mounted under them, with what was typed. */
+  onValoresKpi?: ((id: string) => void) | undefined;
   /** «Undo last catalog change» (#93): whether there is one, and the command. */
   puedeDeshacer: boolean;
   onDeshacer: () => void;
@@ -80,7 +82,7 @@ interface Props {
 /** As the engine checks a `url` (RM-01 § 2.2): absolute `http`/`https`. The engine has the last word. */
 const ES_URL = /^https?:\/\/\S+$/i;
 
-export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
+export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onValoresKpi, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
   // A risk scale is invalid without its levels (RM-03 § 4.4): a new one is the default 5 × 5.
@@ -413,6 +415,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         {onFicha !== undefined && OBJECT_CARD_TYPES.has(objeto.type) && (
           <div className="acciones"><button type="button" className="boton" onClick={() => onFicha(objeto)}>{S.fichaObjeto.abrir}</button></div>
         )}
+        {onValoresKpi !== undefined && objeto.type === 'kpi' && (
+          <div className="acciones"><button type="button" className="boton" onClick={() => onValoresKpi(objeto.id)}>{S.detalleKpi.abrir}</button></div>
+        )}
         {objeto.type === 'person' && <p className="catalogo-nota">{P.datosPersonales}</p>}
         <div className="campo"><span>{P.id}</span><output className="mono">{objeto.id}</output></div>
         <div className="campo"><span>{P.tipoCampo}</span><output>{nombreTipo(objeto.type)}</output></div>
@@ -704,8 +709,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
                   const texto = P.sinResolverFila(r.id, nombreTipo(r.type), textoUso(r));
                   const tipo = r.type;
                   // #675: one «Adopt» per value, on its first reference; the review lists them all. None
-                  // for a supplier or customer of an unknown type (RM-06 § 5.4).
-                  const adoptable = (otra: typeof r): boolean => !('element' in otra && isUnknownParty(otra.relation));
+                  // for one that says an unknown type (RM-06 § 5.4, RM-08 § 6).
+                  const adoptable = (otra: typeof r): boolean => !('element' in otra && isUnknownTyped(otra.relation));
                   const primera = adoptable(r) && sinResolver.findIndex((otra) => adoptable(otra) && otra.type === tipo && otra.id === r.id) === i;
                   return <li key={i}>
                     <button type="button" className="catalogo-uso" title={P.irAUso(textoUso(r))} onClick={() => irA(r)}>{texto}</button>

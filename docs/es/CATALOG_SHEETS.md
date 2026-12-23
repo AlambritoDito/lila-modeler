@@ -50,7 +50,7 @@ Las columnas de cada tipo, en el orden de la exportación ([CATALOG_TYPES.md](..
 | `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
 | `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
 | `product` | `ownerRef`, `ownerRef.name`, `componentRefs`, `componentRefs.name` |
-| `data-entity` | `ownerRef`, `ownerRef.name`, `dataFields` |
+| `data-entity` | `ownerRef`, `ownerRef.name`, `dataFields`, `relatesTo`, `relatesTo.name` |
 
 Las hojas `risk`, `control` y `risk-scale` del libro del registro de riesgos tienen las mismas
 columnas y se importan igual; su hoja de resumen se ignora.
@@ -76,6 +76,9 @@ viaja con cada copia del archivo ([CATALOG_TYPES.md](../CATALOG_TYPES.md) § 4.3
   entrada. Un número es su texto; una celda con formato de fecha se rechaza (`cell-type`); una celda vacía quita la lista.
   Un campo guardado con el mismo nombre y descripción conserva sus otros miembros
   ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) §§ 3.4, 4).
+- **`relatesTo`**: una línea por relación, `id: etiqueta`, o solo el id, con las reglas de `dataFields`
+  (`{ "ref", "label" }` en JSON). `relatesTo.name` tiene un nombre por cada una de sus líneas, en orden, sin las etiquetas.
+  El mismo id con otra etiqueta es otra relación; el mismo id y etiqueta dos veces se rechaza (`duplicate-reference`).
 - **`head`, `key`, `external`**: `TRUE`, `true` o `1`; vacía, `FALSE`, `false` o `0` significan que no.
   Un `external` que otra herramienta guardó como algo que no es verdadero ni falso se exporta como
   su texto JSON (`"yes"`, comillas incluidas): ese mismo texto de vuelta no cambia nada, un valor de
@@ -142,7 +145,7 @@ cualquier otro miembro de su JSON se omite sin aviso. Uno ya guardado conserva s
 La tabla del catálogo usa las mismas reglas de celda: las celdas se emparejan por `id`, una celda
 sin cambios no escribe nada, una celda vacía quita el campo y las referencias añadidas se comprueban
 al final. Una referencia se elige por nombre, una lista de ids de una lista de nombres, un `kind`,
-`method` o `frequency` por sus etiquetas traducidas, y `head`, `key` o `external` con una casilla. En `id`,
+`method` o `frequency` por sus etiquetas traducidas, y `head`, `key` o `external` con una casilla; `dataFields` y `relatesTo` se escriben en varias líneas. En `id`,
 `revision`, las columnas compañeras de una exportación, las de adjunto y `attributes` no se escribe.
 Dos grupos que una hoja sí admite son de solo lectura en la tabla y se fijan en el panel del
 catálogo: la evaluación de un riesgo (`scaleRef`, los cuatro niveles y `assessedOn`: una sola celda

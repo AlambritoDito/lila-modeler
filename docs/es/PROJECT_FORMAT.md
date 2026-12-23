@@ -21,10 +21,12 @@ conserva esa misma disposición dentro de `processes/<slug>/` (ver [Versión 2](
 Un repositorio con objetos de catálogo —roles, unidades, sistemas y documentos, y los del contrato
 de [los tipos de catálogo](CATALOG_TYPES.md)— es la versión 3 (ver [Versión
 3](#versión-3-el-catálogo)), tal como la define [el contrato del
-repositorio](REPOSITORY_CONTRACT.md). El resto de la ADR-029 —mapas, adjuntos, un almacén por
-objeto— todavía no forma parte del formato: los mapas están especificados en [el formato de
-mapas](MAPS_FORMAT.md) (RM-02) y los adjuntos en [adjuntos](ATTACHMENTS.md) (RM-04), y ninguno está
-construido; el [roadmap organizacional](ROADMAP.md) dice en qué orden está planeado.
+repositorio](REPOSITORY_CONTRACT.md). Los mapas están especificados en [el formato de
+mapas](MAPS_FORMAT.md) (RM-02) y los archivos adjuntos en [adjuntos](ATTACHMENTS.md) (RM-04): un
+objeto `document` puede llevar un archivo, guardado bajo `attachments/`, que manejan `lila catalog
+attach|detach|extract` ([CLI](CLI.md#archivos-adjuntos-936)); la app todavía no tiene una pantalla
+para ello. El resto de la ADR-029, un almacén por objeto, no forma parte del formato; el [roadmap
+organizacional](ROADMAP.md) dice en qué orden está planeado.
 
 ## Disposición
 
@@ -37,6 +39,20 @@ construido; el [roadmap organizacional](ROADMAP.md) dice en qué orden está pla
 
 Las entradas se escriben en un orden canónico —manifiesto, modelo, escenarios por nombre, corridas
 por id— y con una fecha fija, así que guardar dos veces el mismo proyecto produce los mismos bytes.
+
+**Un escenario quitado.** Un `.lila` tiene los escenarios del proyecto que se guardó. En una carpeta,
+un guardado en el mismo sitio además borra (#1359) el `*.scenario.json` de un proceso que el proyecto
+ya no tiene, cuando es seguro que el proyecto lo tuvo: la sesión lo escribió, o lo encontró ahí la
+primera vez que leyó la carpeta. Una lectura posterior no dice que el proyecto en pantalla tenga lo
+que ella vio, así que un escenario que añade otro programa se queda hasta que un guardado lo escriba,
+aunque se haya cargado al abrir la carpeta otra vez; si se quita antes de ese guardado, se queda en la
+carpeta. Ante la duda, el archivo se queda: uno que no se pudo leer, un enlace simbólico, uno cuyo
+nombre ahora se escribe de otra forma (mayúsculas, forma Unicode), uno que una lectura posterior
+encontró cambiado o ausente y todos los de una sesión que nunca los leyó. Uno que cambió en disco
+desde la última lectura da `E-CAMBIO-EXTERNO` y no se escribe nada, salvo que el guardado
+sobrescriba. «Guardar como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran
+ninguno (la carpeta de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)). Las corridas
+guardadas de un escenario quitado se quedan en `runs/`.
 
 Un `model.bpmn` es UTF-8. Uno que no lo es (un archivo hecho a mano o por otra herramienta) se abre
 con U+FFFD en lugar de lo que no se puede leer, y cada comando de `lila` que abre su proceso lo dice
@@ -136,7 +152,9 @@ processes/<slug>/runs/<id>.result.json
   La carpeta de un proceso borrado también se queda, huérfana, y no vuelve: un proceso nuevo nunca
   toma un slug que esté listado en disco, que tenga carpeta en `processes/` o que se haya borrado
   en la sesión —«Cobro» pasa a `cobro-2`—, y el escritor rechaza (`E-CARPETA-OCUPADA`, sin borrar
-  nada) un proceso nuevo cuya carpeta ya tenga escenarios o corridas de otro. Un manifiesto editado a
+  nada) un proceso nuevo cuya carpeta ya tenga escenarios o corridas de otro (no cuentan los archivos
+  que tienen byte por byte lo que el guardado escribiría ahí: son los que deja un guardado cortado, y
+  volver a guardar el mismo documento los toma). Un manifiesto editado a
   mano después de que la app lo leyera (uno que quita un proceso abierto, por ejemplo) se rechaza antes
   como `E-CAMBIO-EXTERNO`. El manifiesto se escribe después de los
   archivos de los procesos, así que un cierre brusco a mitad de ese primer guardado deja intacto el
@@ -264,9 +282,16 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   se leyó o se escribió en la sesión y el documento ya no la tiene, y una copia no los lleva. Todo lo
   demás se queda: un archivo que la ficha no nombra, y todos los de una ficha que la sesión nunca
   leyó, que también se conserva.
+- Los registros de calidad, `records/quality-audit/`, `records/quality-finding/` y
+  `records/quality-action/` con un `<id>.json` por registro, y su interruptor, `records/quality.json`,
+  son parte del documento ([su contrato](QUALITY_RECORDS.md) § 2): un repositorio con uno es versión 3.
+  Un archivo con algo no válido se explica en `problems`, se conserva byte a byte y nunca se escribe
+  encima (`E-DOCUMENTO` en una carpeta, `LILA-DOCUMENT` en un `.lila`, y los dos nombran el archivo).
+  Un archivo sin cambios conserva los bytes con que se leyó. En una carpeta, un guardado trata cada uno
+  como un archivo de mediciones.
 
 Las entradas se escriben manifiesto, procesos (como en la versión 2), objetos de catálogo ordenados
-por tipo y luego por id, los archivos de mapas y de mediciones, y al final las entradas que se conservan tal como estaban (abajo) ordenadas
+por tipo y luego por id, y al final los archivos de mapas, de mediciones, de fichas de versión y de registros de calidad con las entradas que se conservan tal como estaban (abajo), todo ordenado
 por nombre, con la misma fecha fija: dos guardados del mismo repositorio siguen dando los mismos bytes.
 
 ## Versiones
@@ -358,8 +383,9 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   no es el que declara su documento y un nombre que no es el de un adjunto se conservan y se avisan. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
   [adjuntos](ATTACHMENTS.md), `records/kpi-observation/` [las mediciones de
   KPI](KPI_MEASUREMENTS.md), las fichas de `records/process-version/` [versiones](VERSIONS.md) y los
-  registros de calidad [su contrato](QUALITY_RECORDS.md). Los archivos de mapas y de mediciones y las
-  fichas de versión que esta versión sabe leer son parte del documento; cualquier otro de esas
+  registros de calidad [su contrato](QUALITY_RECORDS.md). Los archivos de mapas y de mediciones, las
+  fichas de versión y los registros de calidad con su interruptor que esta versión sabe leer son parte
+  del documento; cualquier otro de esas
   carpetas, también uno que no se pudo leer, se conserva.
 - La basura del sistema operativo (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) y los restos de los propios
   escritores (`*.tmp-*`, `*.prev-*`, `*.lock`) se descartan sin avisar.
@@ -385,6 +411,15 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   se rechaza con el código de ese fallo y no escribe nada; un «Guardar como» sobre un archivo así lo
   reemplaza (#814), salvo uno de una versión más nueva (#1056). En una carpeta el escritor solo toca los archivos que son suyos, así que se
   quedan en el disco sin tocar y no se avisan (salvo un symlink, o lo que una copia no podría llevar: ver abajo).
+- **También los registros que añadió otro programa.** Un guardado que sobrescribe un `.lila`
+  conserva cada objeto del catálogo, mapa, archivo de mediciones, registro de calidad (y el
+  interruptor) y ficha de versión que la sesión nunca leyó ni escribió, como una carpeta conserva su
+  archivo. El que la sesión leyó o escribió y el documento ya no tiene se borra, también si otro
+  programa lo cambió mientras tanto; el que cambiaron los dos se escribe como lo tiene el documento.
+  Sin «sobrescribir», el archivo cambiado se sigue rechazando con `E-CAMBIO-EXTERNO`. Un registro que
+  otro programa dejó ilegible para esta versión no se borra: es una entrada conservada. Los
+  escenarios, las corridas y los procesos enteros que añadió otro programa no entran: al
+  sobrescribir, el `.lila` los pierde.
 - **Toda copia las lleva, byte a byte, en las dos direcciones**: `.lila` → `.lila`, `.lila` →
   carpeta, carpeta → carpeta y carpeta → `.lila`. Una copia escribe además cada objeto del catálogo
   que no cambió en la sesión con los bytes de los que se leyó. Al motor se le pasan: `preserved`
@@ -550,13 +585,25 @@ de un proceso de un repositorio se escribe con el bloqueo del repositorio.
 - **Un bloqueo perdido.** A quien queda detenido más de 10 segundos (un equipo en reposo) otro puede
   quitarle el bloqueo. Vuelve a leer su token antes de cada archivo: si ya no está, se detiene, borra
   sus propios temporales y no deshace nada, porque deshacer podría borrar lo que guardó el otro. Si no
-  había reemplazado nada responde `E-ARCHIVO-OCUPADO`; si no, `E-GUARDADO-CORTADO`.
+  había escrito nada responde `E-ARCHIVO-OCUPADO`; si no, `E-GUARDADO-CORTADO`. Si lo que falta es la
+  carpeta (se movió o se borró durante el guardado), responde `E-DESTINO-INVALIDO` (`patch_scenario`
+  lo dice con palabras): nadie tomó el relevo. La carpeta no se vuelve a crear en su ruta anterior; si
+  se movió, lo que ya se había escrito se fue con ella. Mientras una
+  carpeta grande aún se está borrando archivo por archivo todavía no falta, y el guardado puede
+  responder con lo primero que haya fallado.
+- **Quitar un bloqueo.** Un bloqueo solo lo quita, su dueño u otro, quien tiene el archivo de reclamo
+  de ese mismo bloqueo (`*.lock.stale-*`, creación exclusiva), así que de varios que encuentran el
+  bloqueo de un cierre inesperado ninguno quita el que otro acaba de tomar. Un cierre en ese instante
+  puede dejar un archivo de reclamo vacío, que no hace nada y se puede borrar.
 - **Una carpeta escrita a medias**, por un bloqueo perdido o por un cierre inesperado, conserva sus
   `*.prev-*`. La próxima vez que se abre, los problemas del proyecto dicen que un guardado se cortó y
   los nombran. Nunca se borran por el usuario.
 - **Abrir durante un guardado.** Lo que se abre es un solo guardado, nunca los archivos de dos. Al
   abrir se espera a que termine el guardado, o a que su bloqueo cuente como restos de un cierre, y la
   carpeta se vuelve a leer si hubo un guardado mientras se leía. Si a los 11 segundos sigue en marcha,
-  los problemas del proyecto lo dicen.
+  los problemas del proyecto lo dicen. La carpeta de un proceso de un repositorio, abierta sola,
+  espera igual los guardados del repositorio e informa de sus guardados cortados. Un programa que
+  guarda una y otra vez sin pausa puede hacer esperar a quien abre hasta que este avise de que aún se
+  estaba guardando.
 - `patch_scenario` se niega, como cambio en disco, cuando otro guardó uno de los archivos con los que
   calculó su resultado antes de que él tuviera el bloqueo.

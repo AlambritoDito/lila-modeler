@@ -8,6 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { buildRoleReport, toDocx, toHtml, type DocBlock } from '../src/process-document.js';
 import { raciView, roleAssignments, type CatalogObject } from '../src/project/index.js';
 import { AUDITOR, HOTEL_CATALOG, LEGACY_ROLE, RECEPTIONIST, RECEPTION_DESK, hotelRepository } from './project/fixtures/hotel.js';
+import { versionsHotel } from './project/fixtures/versions-hotel.js';
 
 const DATE = '2026-12-07';
 const role = (id: string): CatalogObject => HOTEL_CATALOG.find((o) => o.id === id)!;
@@ -115,4 +116,13 @@ describe('buildRoleReport (#733)', () => {
     expect(labelled(report.blocks, 'Totals')).toBe('R: 0, A: 1, C: 2, I: 0');
     expect(tables(report.blocks)).toEqual([['P', [['One', 'Desk', 'A, C'], ['Two', '', 'C']]]]);
   });
+});
+
+test('with a saved version in the repository, the report says it is made from the working drafts (#1230)', async () => {
+  const assignments = roleAssignments(await raciView(hotelRepository()), RECEPTIONIST);
+  const report = (more: object) => buildRoleReport({ role: role(RECEPTIONIST), assignments, date: DATE, ...more });
+  const versions = (await versionsHotel()).cards;
+  expect(report({ versions }).blocks[3]).toEqual({ kind: 'paragraph', text: 'Made from the working drafts, not from saved versions.' });
+  expect(report({ versions, locale: 'es' }).blocks[3]).toEqual({ kind: 'paragraph', text: 'Hecho con los borradores de trabajo, no con versiones guardadas.' });
+  expect(report({ versions: [] })).toEqual(report({}));
 });

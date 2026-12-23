@@ -19,7 +19,7 @@
  *   `lila-project.json.lock` (#1031), and did not release it in 3 s; nothing was written, #466).
  * - `.lila`, on writing (#1042): `E-SOLO-LECTURA` (the file has no write permission) and
  *   `E-ENLACE-ROTO` (a symbolic link that leads to no file). Nothing was written.
- * - Folder only: `E-GUARDADO-CORTADO` (this save lost its lock halfway: some files are new and some
+ * - Folder only: `E-GUARDADO-CORTADO` (this save lost its lock halfway: some files may be new and some
  *   old, with the previous ones beside them, #1031).
  * - Solo carpeta: `E-RUN-DUPLICADO`, `E-SYMLINK`, `E-DESTINO-INVALIDO`, `E-RECUPERACION-PENDIENTE`.
  * - Solo `.lila` (ADR-027, contenido del archivo): `E-ZIP` (no se pudo descomprimir),
@@ -331,6 +331,8 @@ export type MenuAction =
   | 'mapaRiesgos'
   // #787: the risk–control matrix, enabled as «RACI matrix…».
   | 'matrizRiesgosControles'
+  // #968: the KPI board, enabled as «RACI matrix…».
+  | 'kpis'
   // #824: the tables view, enabled as «RACI matrix…».
   | 'tablas'
   // #826: the textual view, enabled as «Tables…».

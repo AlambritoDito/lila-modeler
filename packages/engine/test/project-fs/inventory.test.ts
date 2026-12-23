@@ -200,7 +200,7 @@ describe('CLI', () => {
     expect(JSON.parse(out.join('\n'))).toEqual(await lilaProjectInventory({ file }));
     out = [];
     expect(await main(['project', 'list', file])).toBe(1);
-    expect(out[0]).toBe('lila project: unknown subcommand "list"; use show, create.');
+    expect(out[0]).toBe('lila project: unknown subcommand "list"; use show, create, copy, limits.');
     expect(readFileSync(file).equals(bytes)).toBe(true);
   });
 

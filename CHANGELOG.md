@@ -16,6 +16,61 @@ All notable changes to Lila Modeler are documented here. The format follows
 - The repository contract, the project format, the roadmap, the BPMN extension and the READMEs now
   point at the three contracts. No version bump: documentation only.
 
+## [2.0.0-alpha.10] - 2026-12-23
+
+Session 11 of the ADONIS parity plan: KPIs, now with their screens. The engine, CLI and MCP parts of
+sessions 12 to 17 come with it; their screens arrive in the next versions. Still on the
+`lote/a1-v2` branch and not published: 1.0.x stays the stable line.
+
+### Added
+
+- **KPIs in the app**: edit them in the catalog and pick them on processes and elements (#967), a board
+  with value, status, source and date (#968), the history as a table and a line (#969), recording and
+  correcting values with undo (#970), importing and exporting them with Excel or CSV (#971), and KPIs on
+  the process card and where they are used (#972).
+- KPI measurements as sheets in the engine, CLI and MCP (#964, #966).
+
+Without screens yet:
+
+- **Repository manual** in Word and HTML, with a chapter per process, annexes, cross links and KPI
+  values (#985, #986, #989), and its CLI and MCP commands, with those of the risk report (#988).
+- **Suppliers, customers and external units**: the SIPOC table and the impact report, with exports
+  (#1003–#1006, #1008, #1009, #1011, #1012).
+- **Attachments**: files stored inside the repository, with limits and checks (#932–#937).
+- **Document and application maps**, whose nodes stand for catalog objects, and systems that depend on
+  others (#1154–#1162).
+- **Products and data entities**, and what each task makes and uses (#1243–#1252).
+- **Versions of a process**: states, recovery and comparison (#1222–#1232).
+- **Quality records**: audits, findings and actions (#1291–#1299).
+- Groundwork of the Studio mode: types, history, layouts, colours, dock, tabs and selection (#1084,
+  #1086, #1100–#1104), and a script that records what Classic does (#1087). Nothing of the interface
+  changes yet.
+- `lila export doc` accepts a project folder (#745).
+
+### Fixed
+
+- **BPMN files that are not UTF-8 keep their accents**, with a warning (#726, #1147).
+- **Saving**: every writer of a project folder shares one lock (#1031, #1172); a linked or read-only
+  `.lila` is kept as such (#1042); a `.lila` of a newer format version is never overwritten (#1056); names
+  that Windows or a folder cannot hold are refused before writing (#977, #981).
+- **Damaged or hostile archives** are refused with a message, and a damaged `.lila` says how to rescue its
+  other files (#933, #951, #1079, #1080).
+- **The unsaved mark** sees which process is left and its name (#1033); a map name being typed is saved
+  (#1046); a reparse of a document no longer open is discarded (#973).
+- Cutting and pasting the only pool keeps the data of its process (#1030). The risk assessment editor saves
+  only what was chosen (#1044). A confirmation does what it showed, or asks again (#1045). Refusals say
+  what happened (#1050).
+- **Desktop on Linux**: changes made outside Lila after a save are noticed (#1064, #1173).
+- Exports open and keep the text they were given (#1024, #1048, #1071, #1083). Equal names are told apart
+  in the manual (#1128).
+- Persons' ids no longer appear in the reason of a broken file (#1061). An answer that is too large for MCP
+  is refused with a message (#1049).
+
+### Known gaps
+
+- Editing an extended attribute while another program changes the same value can overwrite that change
+  without a notice (#1043).
+
 ## [2.0.0-alpha.9] - 2026-12-22
 
 Session 10 of the ADONIS parity plan: the repository answers questions about itself. The KPI engine

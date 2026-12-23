@@ -20,7 +20,7 @@
  * Los literales van escritos donde se usan: `strings.es.ts` es LILA-066.
  */
 import { documentationHolder } from '@lila-modeler/engine/bpmn';
-import { processIds, type ProcessDocument } from '@lila-modeler/engine/project';
+import { processesOf, processIds, type ProcessDocument } from '@lila-modeler/engine/project';
 import { isExpanded } from 'bpmn-js/lib/util/DiUtil';
 import { useEffect, useReducer, useRef, useState, Fragment } from 'react';
 import { ANCHO_MAXIMO, ANCHO_MINIMO, conAncho, problemaDeMedida } from './ancho';
@@ -30,6 +30,7 @@ import { atajoPorId, etiqueta, MAC } from './atajos';
 import { AtributosDelElemento } from './AtributosExtendidos';
 import { COLORES, colorComun, pintable, type ColorId, type ElementoColoreable } from './colores';
 import { iconoDeTipo } from './Paleta';
+import { corridaSinLeer, KpiDato, serieDeLectura, useLecturasKpi, type FuenteKpi } from './KpiList';
 import { LaneRole } from './LaneRole';
 import { pickerKindOf, resolveReference } from './catalogPicker';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
@@ -376,6 +377,8 @@ interface Props {
    * diagram, a one-process project) the «Called process» field is hidden.
    */
   llamables?: readonly ProcesoLlamable[] | undefined;
+  /** #972: the KPIs of the canvas process; without it a picked KPI says nothing of its value. */
+  kpis?: FuenteKpi | undefined;
 }
 
 /** #735: another process of the project, as the «Called process» field offers it. */
@@ -406,7 +409,7 @@ export function procesosLlamables(procesos: readonly ProcessDocument[], activo: 
   });
 }
 
-export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo, llamables }: Props): React.JSX.Element {
+export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo, llamables, kpis }: Props): React.JSX.Element {
   const S = useStrings();
   const [seleccion, setSeleccion] = useState<ElementoLienzo[]>([]);
   // El moddle no es estado de React: se lee en cada render. Este contador es lo que fuerza a
@@ -439,6 +442,8 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
   }, [modelador]);
 
   const elemento = seleccion.length === 1 ? seleccion[0] : undefined;
+  const conKpis = catalogo?.conCatalogo === true && catalogo.objetos.some((o) => o.type === 'kpi');
+  const lecturas = useLecturasKpi(kpis, conKpis && pestana === 'documentacion' && elemento !== undefined);
 
   // Sin lienzo, o varios elementos a la vez: el mensaje suelto de siempre. Lo de varios sigue
   // sin acción propia (LILA-060); la cabecera rica de abajo es solo para «nada» o «uno».
@@ -468,7 +473,7 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
       {pestana === 'propiedades' ? (
         <Propiedades elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} avanzado={avanzado} pintar={modelador.servicios.colores?.pintar} ancho={modelador.servicios.ancho} carriles={modelador.servicios.carriles} raiz={modelador.servicios.rootElement?.() as ElementoLienzo | undefined} llamables={llamables} />
       ) : (
-        <Documentacion elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} catalogo={catalogo} carrilRol={modelador.servicios.carrilRol} />
+        <Documentacion elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} catalogo={catalogo} carrilRol={modelador.servicios.carrilRol} kpis={kpis === undefined ? undefined : { ...lecturas, onAbrir: kpis.onAbrir }} />
       )}
     </>
   );
@@ -1104,7 +1109,10 @@ function Colores({ elementos, pintar, refrescar }: {
   );
 }
 
-function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol }: PropsPestana & { catalogo?: CatalogoPanel | undefined; carrilRol?: Servicios['carrilRol'] }): React.JSX.Element {
+/** #972: the readings of the canvas process and the way to a KPI's detail. */
+type KpisDelPanel = ReturnType<typeof useLecturasKpi> & Pick<FuenteKpi, 'onAbrir'>;
+
+function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol, kpis }: PropsPestana & { catalogo?: CatalogoPanel | undefined; carrilRol?: Servicios['carrilRol']; kpis?: KpisDelPanel | undefined }): React.JSX.Element {
   const S = useStrings();
   const proceso = procesoRelacionado(elemento);
   const documentado = proceso ?? elemento;
@@ -1232,7 +1240,7 @@ function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol }: P
       )}
 
       {referencias().map(([tipo, etiqueta, ayuda]) => {
-        const comunes = { tipo, escritor, refrescar, catalogo };
+        const comunes = { tipo, escritor, refrescar, catalogo, kpis: tipo === 'lila:KpiRef' ? kpis : undefined };
         if (!DEL_PROCESO.has(tipo)) return <ListaDeReferencias key={tipo} {...comunes} ayuda={ayuda} etiqueta={etiqueta} elemento={elemento} />;
         // RM-03 § 5.2: the risks, controls and KPIs of a pool are its process's, never the participant's.
         const enPool = elemento.businessObject.$type === 'bpmn:Participant';
@@ -1348,7 +1356,8 @@ function ListaDeReferencias({
   escritor,
   refrescar,
   catalogo,
-}: PropsPestana & { tipo: string; etiqueta: string; ayuda: string; catalogo?: CatalogoPanel | undefined }): React.JSX.Element {
+  kpis,
+}: PropsPestana & { tipo: string; etiqueta: string; ayuda: string; catalogo?: CatalogoPanel | undefined; kpis?: KpisDelPanel | undefined }): React.JSX.Element {
   const S = useStrings();
   const referencias = leerExtensiones(elemento, tipo);
   const anadir = useRef<HTMLButtonElement>(null);
@@ -1360,7 +1369,8 @@ function ListaDeReferencias({
     <section className="grupo">
       <h3>{etiqueta}</h3>
       {referencias.map((referencia, i) => (
-        <div className="fila" key={i}>
+        <Fragment key={i}>
+        <div className="fila">
           {catalogo !== undefined && tipoCatalogo !== null ? (
             <SelectorCatalogo
               key={elemento.id}
@@ -1401,6 +1411,8 @@ function ListaDeReferencias({
             {S.propiedades.cruz}
           </button>
         </div>
+        {kpis !== undefined && <KpiDeFila kpis={kpis} id={referencia.ref ?? ''} elemento={elemento} catalogo={catalogo} />}
+        </Fragment>
       ))}
       <button
         ref={anadir}
@@ -1416,5 +1428,31 @@ function ListaDeReferencias({
         {S.propiedades.anadir}
       </button>
     </section>
+  );
+}
+
+/** #972: beside a picked KPI, what it is worth here (RM-05 § 4.5) and the way to its detail. */
+function KpiDeFila({ kpis, id, elemento, catalogo }: {
+  kpis: KpisDelPanel; id: string; elemento: ElementoLienzo; catalogo?: CatalogoPanel | undefined;
+}): React.JSX.Element | null {
+  const S = useStrings();
+  const K = S.tableroKpi;
+  // By the list, not by key: an id is the user's text.
+  const kpi = catalogo?.objetos.find((o) => o.type === 'kpi' && o.id === id);
+  if (kpi === undefined) return null;
+  const { lecturas, error } = kpis;
+  const lugar = elemento.businessObject.$type === 'bpmn:Process' ? undefined : (elemento.businessObject as { id?: string }).id;
+  const lectura = lecturas?.readings.find((r) => r.kpi === id && r.at?.element === lugar);
+  return (
+    <div className="kpi-de-fila">
+      {lectura === undefined
+        // Not read yet: the line keeps its place so the panel does not jump.
+        ? <p className="kpi-nota">{error !== null ? K.error(error) : lecturas?.ilegible === true ? K.procesoSinLeer : K.pendiente}</p>
+        : <KpiDato lectura={lectura} sinLeer={kpi['source'] === 'simulated' && corridaSinLeer(lecturas!.documento, processesOf(lecturas!.documento)[0]!.slug)} />}
+      <button type="button" className="enlace" aria-label={`${S.detalleKpi.abrir} ${kpi.name}`} onClick={() => {
+        // Without a reading there is no series to name: the detail opens on the first.
+        kpis.onAbrir(id, lectura === undefined ? null : serieDeLectura(lecturas!.documento, lecturas!.today, lectura, kpi));
+      }}>{S.detalleKpi.abrir}</button>
+    </div>
   );
 }

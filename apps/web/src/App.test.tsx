@@ -15,13 +15,16 @@ import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
 import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps } from '@lila-modeler/engine/project';
+import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
 import { App, temaClaro } from './App';
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST as RECEPTIONIST_HOTEL, SHIFT_SUPERVISOR } from './RaciView.fixture';
+import { MODELOS_ILEGIBLES } from './modelosIlegibles.fixture';
 import { ARCHIVE_LOST, DATA_LEAK, KEY_CARD_AUDIT, LOST_KEYS, NO_SHOW, OVERBOOKING, RECONCILIATION, RISK_CATALOG, riskHotelRepository, SCALE_5X5, TOKENISATION } from './RiskHotel.fixture';
 import { HOTEL_POOLS_CATALOG } from './catalogPools.fixture';
+import { hotelArchive, QUALITY_FILES, QUALITY_RECORDS } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { insightsHotelRepository, SYSTEM_MISSING } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
@@ -104,6 +107,7 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   referencias: vi.fn(),
   // #93: the catalog the shell hands the properties panel, to play the pickers' create, adopt and read.
   catalogo: undefined as import('./SelectorCatalogo').CatalogoPanel | undefined,
+  kpis: undefined as unknown,
   // #788: the process list the shell hands the process tabs, its in-memory state read before a save.
   pestanas: [] as readonly { slug: string; name: string; id?: string }[],
   // #791: the canvas's undo and its size reread, when it comes back from behind a map.
@@ -173,7 +177,7 @@ vi.mock('./PanelResumen', async (real) => ({ ...(await real<object>()), PanelRes
 vi.mock('./VistaComparar', async (real) => ({ ...(await real<object>()), VistaComparar: ({ nombreRef, nombreOtro, onCerrar }: { nombreRef: string; nombreOtro: string; onCerrar: () => void }) =>
   <div><span data-mock="comparar">{nombreRef} vs {nombreOtro}</span><button type="button" onClick={onCerrar}>{`${T.c5.comparar.cerrar} ✕`}</button></div> }));
 vi.mock('./MapasComparados', () => ({ MapasComparados: ({ nombreRef, nombreOtro }: { nombreRef: string; nombreOtro: string }) => <div data-mock="mapas">{nombreRef} vs {nombreOtro}</div> }));
-vi.mock('./PropertiesPanel', async (real) => ({ ...(await real<object>()), PanelPropiedades: ({ catalogo }: { catalogo?: typeof mocks.catalogo }) => { mocks.catalogo = catalogo; return null; } }));
+vi.mock('./PropertiesPanel', async (real) => ({ ...(await real<object>()), PanelPropiedades: ({ catalogo, kpis }: { catalogo?: typeof mocks.catalogo; kpis?: unknown }) => { mocks.catalogo = catalogo; mocks.kpis = kpis; return null; } }));
 // Animate (#419 test) mounts the replay controls, which drive a real bpmn-js; not this suite's business.
 vi.mock('./PestanasProcesos', async (real) => {
   const { PestanasProcesos } = await real<typeof import('./PestanasProcesos')>();
@@ -3704,6 +3708,42 @@ it('KPI measurements go through the app: a save, a new process, a catalog change
   expect(await escritos()).toEqual(records);
   await act(async () => { botonDeshacerCatalogo().click(); });
   expect(await escritos()).toEqual(records);
+});
+
+it('quality records and their switch go through the app: a save, a new process, a catalog change and its undo keep every file under records/ (#1291)', async () => {
+  const records: Record<string, string> = { ...QUALITY_FILES, 'records/quality-audit/bad.json': '{' };
+  vi.mocked(session.openProject).mockResolvedValueOnce(readLila(hotelArchive(records)));
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  const escritos = async (): Promise<Record<string, string>> => {
+    await click(T.app.guardar);
+    const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+    expect(guardado.quality).toEqual({ formatVersion: 1, enabled: true });
+    expect(guardado.qualityRecords).toEqual(QUALITY_RECORDS);
+    return Object.fromEntries(Object.entries(unzipSync(encodeProject(guardado))).filter(([n]) => n.startsWith('records/')).map(([n, b]) => [n, strFromU8(b)]));
+  };
+  expect(await escritos()).toEqual(records);
+  await act(async () => porEtiqueta(T.procesos.nuevo).click());
+  await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+  expect(await escritos()).toEqual(records);
+  await click(T.app.pestanas.documentacion);
+  await asentarReparse();
+  await (await enCatalogo((c) => c.crear('role', 'Valet'))).resultado;
+  expect(await escritos()).toEqual(records);
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(await escritos()).toEqual(records);
+});
+
+it('the desktop recovery copy carries the quality records and their switch (#1291)', async () => {
+  const puente = puenteRecuperacion(hotelArchive(QUALITY_FILES));
+  vi.useFakeTimers();
+  try {
+    await montar();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5200); });
+    const copia = decodeLila(puente.writeRecovery.mock.calls.at(-1)![0] as Uint8Array);
+    expect(copia.qualityRecords).toEqual(QUALITY_RECORDS);
+    expect(copia.quality?.enabled).toBe(true);
+  } finally { vi.useRealTimers(); }
 });
 
 it('a process added to a version 3 project gets one id, the same in every save (#92)', async () => {
@@ -9661,3 +9701,496 @@ describe('the notice of a deleted only pool (#1030)', () => {
     expect(aviso()).toBeDefined();
   });
 });
+
+it('a delete refused by one process that cannot be rewritten names it and the task in words, in EN and ES (#1050)', async () => {
+  lienzoQueRecuerda();
+  const doc = await riskHotelRepository();
+  await abrirRepositorio(withProcesses(doc, processesOf(doc).map((p) => (p.slug === 'archive'
+    ? { ...p, id: 'constructor', model: { ...p.model, xml: p.model.xml.replaceAll('Task_File', '1-Task_File') } } : p))));
+  await asentarReparse();
+  await abrirCatalogo();
+  await borrarEnCatalogo('Auditor');
+  const aviso = (): string => panelCatalogo()!.querySelector('.catalogo-error')!.textContent!;
+  await vi.waitFor(() => { expect(aviso()).toMatch(/^The catalog was not changed: Archive cannot be rewritten: line \d+: the id "1-Task_File" of <bpmn:task> is not an XML name/); });
+  expect(aviso()).not.toContain('{');
+  act(() => setLocale('es'));
+  await pulsarEnCatalogo(campoCatalogo(ES.catalogo.panel.borrarDe('Auditor')));
+  await vi.waitFor(() => { expect(aviso()).toMatch(/No se puede reescribir Archive: línea \d+: el id "1-Task_File"/); });
+  expect(aviso()).not.toContain('{');
+  act(() => setLocale('en'));
+});
+
+it.each(MODELOS_ILEGIBLES)('a delete refused by %s says why in words, in EN and ES (#1050)', async (_nombre, romper, razon) => {
+  lienzoQueRecuerda();
+  const doc = await riskHotelRepository();
+  await abrirRepositorio(withProcesses(doc, processesOf(doc).map((p) => (p.slug === 'archive'
+    ? { ...p, model: { ...p.model, xml: romper(p.model.xml) } } : p))));
+  await asentarReparse();
+  await abrirCatalogo();
+  await borrarEnCatalogo('Auditor');
+  const aviso = (): string => panelCatalogo()!.querySelector('.catalogo-error')?.textContent ?? '';
+  const dicho = (S: typeof T | typeof ES): string => S.catalogo.error(S.catalogo.procesoRechazado('Archive', S.catalogo[razon]));
+  await vi.waitFor(() => { expect(aviso()).toBe(dicho(T)); });
+  act(() => setLocale('es'));
+  await pulsarEnCatalogo(campoCatalogo(ES.catalogo.panel.borrarDe('Auditor')));
+  await vi.waitFor(() => { expect(aviso()).toBe(dicho(ES)); });
+  act(() => setLocale('en'));
+});
+
+// ---------- KPI board (#968) ----------
+
+const tablero968 = () => container.querySelector<HTMLDialogElement>('dialog.tablero-kpi');
+const enTablero968 = (texto: string): HTMLButtonElement =>
+  [...tablero968()!.querySelectorAll('button')].find((b) => b.textContent === texto || b.getAttribute('aria-label') === texto)!;
+const HUERFANAS_968 = [{ ...MEDICIONES_967[0]!, id: 'kpi-h9gh0st0000x' }];
+async function abrirTablero968(): Promise<void> {
+  await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.tableroKpi.abrir)!.click(); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(tablero968()!.textContent).not.toContain(T.tableroKpi.pendiente);
+  });
+}
+
+it('the KPI board deletes the measurements of a KPI that does not exist as one catalog change: unsaved, and one undo brings them back (#968)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio({ ...tresProcesos(), catalog: [RECEPCIONISTA, KPI_967], measurements: [...HUERFANAS_968, ...MEDICIONES_967] });
+  await abrirTablero968();
+  expect(tablero968()!.textContent).toContain('kpi-h9gh0st0000x — 2 measurements');
+  await act(async () => { enTablero968(T.tableroKpi.borrarDe('kpi-h9gh0st0000x')).click(); });
+  await act(async () => { enTablero968(T.tableroKpi.borrarSi).click(); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(tablero968()!.textContent).not.toContain('kpi-h9gh0st0000x');
+  });
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  await act(async () => { enTablero968(T.tableroKpi.cerrar).click(); });
+  expect(tablero968()).toBeNull();
+  expect((await guardarYLeer()).measurements).toEqual(MEDICIONES_967);
+
+  await click(T.catalogo.deshacer);
+  expect((await guardarYLeer()).measurements).toEqual([...HUERFANAS_968, ...MEDICIONES_967]);
+});
+
+// ---------- KPI detail (#969) ----------
+
+const detalle969 = () => container.querySelector<HTMLDialogElement>('dialog.detalle-kpi');
+const boton969 = (raiz: ParentNode, texto: string): HTMLButtonElement =>
+  [...raiz.querySelectorAll('button')].find((b) => b.textContent === texto)!;
+async function esperarDetalle969(): Promise<void> {
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(detalle969()!.textContent).not.toContain(T.tableroKpi.pendiente);
+  });
+}
+const esc969 = async (): Promise<void> => {
+  await act(async () => { detalle969()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+};
+
+it('the KPI detail opens over the board, which comes back with the focus; its «Open in the catalog» leaves both (#969)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio({ ...tresProcesos(), catalog: [RECEPCIONISTA, KPI_967], measurements: MEDICIONES_967 });
+  await abrirTablero968();
+  const nombre = enTablero968(KPI_967.name);
+  nombre.focus();
+  await act(async () => { nombre.click(); });
+  await esperarDetalle969();
+  expect(detalle969()!.open).toBe(true);
+  expect(tablero968()!.open).toBe(false);
+  await esc969();
+  expect(detalle969()).toBeNull();
+  expect(tablero968()!.open).toBe(true);
+  expect(document.activeElement).toBe(nombre);
+
+  await act(async () => { nombre.click(); });
+  await esperarDetalle969();
+  await act(async () => { boton969(detalle969()!, T.detalleKpi.enCatalogo).click(); });
+  expect(detalle969()).toBeNull();
+  expect(tablero968()).toBeNull();
+  expect(container.querySelector('dialog.catalogo[open] [aria-current="true"]')!.textContent).toContain(KPI_967.name);
+});
+
+it('the KPI detail opens over the catalog panel, which keeps what was typed (#969)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio({ ...tresProcesos(), catalog: [RECEPCIONISTA, KPI_967], measurements: MEDICIONES_967 });
+  await click(T.catalogo.panel.abrir);
+  const panel = container.querySelector<HTMLDialogElement>('dialog.catalogo')!;
+  await act(async () => { [...panel.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].find((b) => b.querySelector('.nombre')!.textContent === KPI_967.name)!.click(); });
+  const nuevo = panel.querySelector<HTMLInputElement>(`input[aria-label="${T.catalogo.panel.atributoNuevoNombre}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(nuevo, 'typed');
+    nuevo.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const abrir = boton969(panel, T.detalleKpi.abrir);
+  abrir.focus();
+  await act(async () => { abrir.click(); });
+  await esperarDetalle969();
+  expect(panel.open).toBe(false);
+  expect(boton969(detalle969()!, T.detalleKpi.enCatalogo)).toBeUndefined();
+  await esc969();
+  expect(detalle969()).toBeNull();
+  expect(panel.open).toBe(true);
+  expect(document.activeElement).toBe(abrir);
+  expect(nuevo.value).toBe('typed');
+});
+
+// ---------- KPI values (#970) ----------
+
+const V970 = T.valoresKpi;
+async function pulsar970(texto: string): Promise<void> {
+  const b = [...detalle969()!.querySelectorAll('button')].find((x) => x.textContent === texto || x.getAttribute('aria-label') === texto)!;
+  await act(async () => { b.click(); });
+  if (detalle969() !== null) await esperarDetalle969();
+}
+const campo970 = (nombre: string): HTMLInputElement =>
+  [...detalle969()!.querySelectorAll('.kpi-formulario label')].find((l) => l.querySelector('span')!.textContent!.startsWith(nombre))!.querySelector<HTMLInputElement>('input, select')!;
+async function abrirDetalle970(kpi = KPI_967.name): Promise<void> {
+  await abrirTablero968();
+  await act(async () => { enTablero968(kpi).click(); });
+  await esperarDetalle969();
+}
+/** The session of the desktop: the menu, the close guard and the watcher reach the app under a dialog. */
+async function montarEscritorio970() {
+  let pedir!: () => Promise<SaveOutcome>;
+  let avisar!: () => void;
+  const reload = vi.fn();
+  session = { ...session, reload, onSaveRequested: (cb: typeof pedir) => { pedir = cb; return () => {}; }, onExternalChange: (cb: () => void) => { avisar = cb; return () => {}; } } as unknown as ProjectSessionStore;
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<App store={session} />));
+  lienzoQueRecuerda();
+  return { reload, avisar: async () => { await act(async () => { avisar(); }); }, cerrar: async () => { let r!: SaveOutcome; await act(async () => { r = await pedir(); }); return r; } };
+}
+const PROCESOS_970 = (): ProjectDocument => {
+  const doc = tresProcesos();
+  return { ...doc, process: { ...doc.process!, id: 'process-check-in' }, processes: doc.processes!.map((p) => ({ ...p, id: `process-${p.slug}` })), catalog: [RECEPCIONISTA, { ...KPI_967, source: 'observed' }], measurements: MEDICIONES_967 };
+};
+
+it('a KPI value is recorded on a process of the repository: unsaved, saved, and one catalog undo that leaves the canvas alone (#970)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.fecha), '2026-12-15');
+  teclear(campo970(V970.valor), '3.9');
+  const elegir = async (nombre: string, valor: string): Promise<void> => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(campo970(nombre), valor);
+    campo970(nombre).dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await elegir(V970.lugar, 'other');
+  await elegir(V970.proceso, 'process-billing');
+  await pulsar970(V970.registrar);
+  expect(detalle969()!.querySelector('.kpi-escritura [role="status"]')!.textContent).toBe(V970.registrado('2026-12-15', '3.9 min'));
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  await pulsar970(T.tableroKpi.cerrar);
+  await act(async () => { enTablero968(T.tableroKpi.cerrar).click(); });
+  const nuevo = { process: 'process-billing', date: '2026-12-15', value: 3.9, unit: 'min', source: 'observed' };
+  expect((await guardarYLeer()).measurements![0]!.measurements).toEqual([...MEDICIONES_967[0]!.measurements, nuevo]);
+
+  // Drawn since: the catalog undo takes the value away and nothing else.
+  await act(async () => { mocks.changed(); });
+  const xml = (await guardarYLeer()).model;
+  await click(T.catalogo.deshacer);
+  const deshecho = await guardarYLeer();
+  expect(deshecho.measurements).toEqual(MEDICIONES_967);
+  expect(deshecho.model).toEqual(xml);
+});
+
+it('a typed KPI value goes into the file on the close guard; one that cannot be recorded stays, says why and keeps the window open (#970)', async () => {
+  const { cerrar } = await montarEscritorio970();
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.valor), '3,9');
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  expect(await cerrar()).toBe('cancelled');
+  expect(session.setDirty).toHaveBeenLastCalledWith(true);
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].measurements).toEqual(MEDICIONES_967);
+  expect(campo970(V970.valor).value).toBe('3,9');
+  expect(detalle969()!.textContent).toContain(V970.valorInvalido);
+  expect(container.textContent).toContain(T.app.formularioSinGuardar);
+  // It would replace a stored value: a question is not answered by saving.
+  teclear(campo970(V970.valor), '3.9');
+  teclear(campo970(V970.fecha), MEDICIONES_967[0]!.measurements[0]!.date);
+  expect(await cerrar()).toBe('cancelled');
+  expect(detalle969()!.textContent).toContain(V970.seDescarta);
+  teclear(campo970(V970.fecha), '2026-12-15');
+  expect(await cerrar()).toBe('saved');
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].measurements![0]!.measurements).toContainEqual({ date: '2026-12-15', value: 3.9, unit: 'min', source: 'observed' });
+});
+
+it('a typed KPI value is asked about before a reload from disk or another project; discarded there, it does not reach the other (#970)', async () => {
+  const { avisar, reload } = await montarEscritorio970();
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.valor), 'x');
+  await avisar();
+  expect(reload).not.toHaveBeenCalled();
+  expect(container.textContent).toContain(T.app.recargarCambioExterno);
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...PROCESOS_970(), id: 'other', name: 'Other' });
+  await click(T.app.abrir);
+  const pregunta = container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')!;
+  await act(async () => { enDialogo(pregunta, T.app.guardarYContinuar).click(); });
+  expect(pregunta.textContent).toContain(T.app.formularioSinGuardar);
+  expect(campo970(V970.valor).value).toBe('x');
+  await act(async () => { enDialogo(pregunta, T.app.descartar).click(); });
+  await esperarDetalle969();
+  expect(detalle969()!.textContent).toContain(T.detalleKpi.otroProyecto);
+  expect(detalle969()!.querySelector('.kpi-formulario')).toBeNull();
+  expect(container.textContent).toContain(T.app.guardado);
+});
+
+/** The app with every door that opens a project, each handing over `doc`. */
+async function montarPuertas970(doc: () => ProjectDocument) {
+  let menu!: (a: unknown) => void;
+  let ruta!: (r: { dir: string; file?: string }) => void;
+  let lanzar!: (p: { files: readonly unknown[] }) => void;
+  vi.stubGlobal('lila', { onMenu: (cb: typeof menu) => { menu = cb; return () => {}; }, pendingOpenPath: async () => null,
+    onOpenPath: (cb: typeof ruta) => { ruta = cb; return () => {}; }, readSettings: async () => ({}), writeSettings: async () => {}, exportar: vi.fn(async () => null) });
+  vi.stubGlobal('launchQueue', { setConsumer: (c: typeof lanzar) => { lanzar = c; } });
+  const lee = vi.fn(async () => doc());
+  Object.assign(session, { openRecent: lee, openHandle: lee, importBpmn: vi.fn(async () => ({ dir: '/copy', file: 'model.bpmn' })), forget: vi.fn() });
+  const escritorio = await montarEscritorio970();
+  const puertas: Record<string, () => void> = {
+    open: () => { vi.mocked(session.openProject).mockResolvedValueOnce(doc()); menu('abrir'); },
+    'open a file': () => { vi.mocked(session.openProject).mockResolvedValueOnce(doc()); menu('abrirArchivo'); },
+    recent: () => menu({ openRecent: '/copy' }),
+    'import BPMN': () => menu('importarBpmn'),
+    'from the system': () => ruta({ dir: '/copy.lila' }),
+    new: () => { vi.mocked(session.createProject).mockResolvedValueOnce(doc()); menu('nuevo'); },
+    launched: () => lanzar({ files: [{ kind: 'file', name: 'copy.lila', getFile: vi.fn() }] }),
+  };
+  return { ...escritorio, menu: (a: unknown) => menu(a), puertas };
+}
+
+it.each(['open', 'open a file', 'recent', 'import BPMN', 'from the system', 'new', 'launched'])('a typed KPI value discarded to open a copy with the same id never reaches it: %s (#970)', async (puerta) => {
+  const copia = (): ProjectDocument => PROCESOS_970();
+  const { puertas, cerrar } = await montarPuertas970(copia);
+  await abrirRepositorio(copia());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.valor), '3.3');
+  await act(async () => { puertas[puerta]!(); });
+  const pregunta = container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')!;
+  await act(async () => { enDialogo(pregunta, T.app.descartar).click(); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(detalle969()!.textContent).toContain(T.detalleKpi.otroProyecto);
+  });
+  expect(detalle969()!.querySelector('.kpi-formulario')).toBeNull();
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+  expect(await cerrar()).toBe('saved');
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].measurements).toEqual(MEDICIONES_967);
+});
+
+it('a delete asked on the KPI board or detail is not done on a copy opened under it (#970)', async () => {
+  const conHuerfanas = (): ProjectDocument => ({ ...PROCESOS_970(), measurements: [...HUERFANAS_968, ...MEDICIONES_967] });
+  const { puertas, cerrar } = await montarPuertas970(conHuerfanas);
+  await abrirRepositorio(conHuerfanas());
+  await abrirTablero968();
+  await act(async () => { enTablero968(T.tableroKpi.borrarDe('kpi-h9gh0st0000x')).click(); });
+  await act(async () => { puertas['recent']!(); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(tablero968()!.textContent).toContain(T.tableroKpi.yaNoEsta);
+  });
+  expect(enTablero968(T.tableroKpi.borrarSi)).toBeUndefined();
+  await act(async () => { enTablero968(KPI_967.name).click(); });
+  await esperarDetalle969();
+  await pulsar970(V970.eliminarTodos(2));
+  await act(async () => { puertas['recent']!(); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(detalle969()!.textContent).toContain(T.detalleKpi.otroProyecto);
+  });
+  expect(detalle969()!.querySelector('.kpi-confirmar')).toBeNull();
+  expect(await cerrar()).toBe('saved');
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].measurements).toEqual([...HUERFANAS_968, ...MEDICIONES_967]);
+});
+
+it('a reload of the same file keeps a typed KPI value, which can then be recorded (#970)', async () => {
+  const { avisar, reload, cerrar } = await montarPuertas970(PROCESOS_970);
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.valor), '3.3');
+  reload.mockResolvedValue(PROCESOS_970());
+  await avisar();
+  await click(T.app.recargarCambioExterno);
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(container.textContent).not.toContain(T.app.cambioExterno);
+    expect(reload).toHaveBeenCalled();
+    expect(detalle969()!.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
+  });
+  expect(campo970(V970.valor).value).toBe('3.3');
+  expect(await cerrar()).toBe('saved');
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].measurements![0]!.measurements).toContainEqual(expect.objectContaining({ value: 3.3 }));
+});
+
+it('exporting the document records a complete KPI value, and does not call itself a busy file (#970)', async () => {
+  const { menu } = await montarPuertas970(PROCESOS_970);
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  for (const [accion, valor] of [['exportarDocx', '3.3'], ['exportarHtml', '3.4']] as const) {
+    await pulsar970(V970.agregar);
+    teclear(campo970(V970.valor), valor);
+    teclear(campo970(V970.fecha), accion === 'exportarDocx' ? '2026-12-10' : '2026-12-11');
+    await act(async () => { menu(accion); });
+    await esperarDetalle969();
+    expect(detalle969()!.querySelector('.kpi-escritura [role="status"]')?.textContent, accion).toContain(`${valor} min`);
+    expect(detalle969()!.textContent).not.toContain(V970.ocupado);
+    await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); expect([...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.app.abrir)!.disabled).toBe(false); });
+  }
+});
+
+it('a measurement file that cannot be read after a reload is not written over, and the typed value stays (#970)', async () => {
+  const { avisar, reload } = await montarEscritorio970();
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.valor), '3.9');
+  const ruta = `records/kpi-observation/${KPI_967.id}.json`;
+  const { measurements: _, ...sinArchivo } = PROCESOS_970();
+  reload.mockResolvedValue({ ...sinArchivo, problems: [{ file: ruta, message: 'cut' }] });
+  await avisar();
+  await click(T.app.recargarCambioExterno);
+  await esperarDetalle969();
+  await vi.waitFor(() => expect(detalle969()!.querySelector('.catalogo-error')?.textContent).toBe(T.tableroKpi.motivos.unreadable));
+  expect(campo970(V970.valor).value).toBe('3.9');
+  await pulsar970(V970.registrar);
+  expect(detalle969()!.textContent).toContain(`${V970.rechazo.inicio.add}: ${V970.rechazo.motivo.unreadable(ruta)}`);
+  expect(campo970(V970.valor).value).toBe('3.9');
+});
+
+it('deleting a process says how many measurements are kept; they stay as unresolved and can be deleted from the detail (#970)', async () => {
+  lienzoQueRecuerda();
+  const doc = PROCESOS_970();
+  const suya = { process: 'process-check-in', date: '2026-11-30', value: 1.5, unit: 'min', source: 'manual' as const };
+  await abrirRepositorio({ ...doc, measurements: [{ ...MEDICIONES_967[0]!, measurements: [...MEDICIONES_967[0]!.measurements, suya] }] });
+  await act(async () => porEtiqueta(T.procesos.borrarProceso('Check-in')).click());
+  const dialogoBorrar = container.querySelector('dialog.dialogo-proceso')!;
+  expect(dialogoBorrar.textContent).toContain(T.procesos.confirmarBorrarMediciones(1));
+  await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+  await abrirTablero968();
+  const fila = [...tablero968()!.querySelectorAll('tbody tr')].find((tr) => tr.textContent!.includes('process-check-in'))!;
+  await act(async () => { fila.querySelector('button')!.click(); });
+  await esperarDetalle969();
+  expect(detalle969()!.textContent).toContain(T.detalleKpi.sinResolver);
+  await pulsar970(V970.eliminarDe('2026-11-30, 1.5 min'));
+  await pulsar970(V970.eliminarSi(1));
+  await pulsar970(T.tableroKpi.cerrar);
+  await act(async () => { enTablero968(T.tableroKpi.cerrar).click(); });
+  expect((await guardarYLeer()).measurements).toEqual(MEDICIONES_967);
+});
+
+// ---------- KPI values from a sheet (#971) ----------
+
+const importar971 = () => container.querySelector<HTMLDialogElement>('dialog.importar-kpi');
+async function elegirHoja971(filas: string): Promise<void> {
+  await act(async () => { enTablero968(T.tableroKpi.importar).click(); });
+  const input = importar971()!.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(input, 'files', { configurable: true, value: [new File([`kpi,date,value\n${filas}`], 'values.csv')] });
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(importar971()!.querySelector('[data-seccion="nuevas"]')).not.toBeNull();
+  });
+}
+
+it('KPI values imported from the board are unsaved, saved, and one catalog undo takes them back (#971)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(PROCESOS_970());
+  await abrirTablero968();
+  await elegirHoja971(`${KPI_967.id},2026-12-15,3.9\n${KPI_967.id},2026-12-16,4.1\n`);
+  expect(tablero968()!.open).toBe(false);
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+  await act(async () => { enDialogo(importar971()!, T.importarKpi.aplicar).click(); });
+  expect(importar971()!.textContent).toContain(T.importarKpi.hecho(2, 0, T.catalogo.deshacer));
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  await act(async () => { enDialogo(importar971()!, T.importarKpi.cerrar).click(); });
+  expect(importar971()).toBeNull();
+  expect(tablero968()!.open).toBe(true);
+  await act(async () => { enTablero968(T.tableroKpi.cerrar).click(); });
+  expect((await guardarYLeer()).measurements![0]!.measurements).toHaveLength(MEDICIONES_967[0]!.measurements.length + 2);
+  await click(T.catalogo.deshacer);
+  expect((await guardarYLeer()).measurements).toEqual(MEDICIONES_967);
+});
+
+it('a copy opened under the import closes it, and nothing of the file reaches the copy (#971)', async () => {
+  const { puertas } = await montarPuertas970(PROCESOS_970);
+  await abrirRepositorio(PROCESOS_970());
+  await abrirTablero968();
+  await elegirHoja971(`${KPI_967.id},2026-12-15,3.9\n`);
+  await act(async () => { puertas['recent']!(); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(importar971()).toBeNull();
+  });
+  expect(tablero968()!.open).toBe(true);
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+});
+
+it('the KPI board downloads the sheet of the values (#971)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(PROCESOS_970());
+  await abrirTablero968();
+  await act(async () => { enTablero968(T.tableroKpi.exportar('CSV')).click(); });
+  await vi.waitFor(() => { expect(mocks.descargar).toHaveBeenCalled(); });
+  const [blob, nombre] = mocks.descargar.mock.calls.at(-1)! as [Blob, string];
+  expect(nombre).toMatch(/KPI values\.csv$/);
+  expect(await blob.text()).toContain(`${KPI_967.id},${KPI_967.name}`);
+});
+
+// ---------- KPIs on the card and in Properties (#972) ----------
+
+const kpisDelPanel = () => mocks.kpis as FuenteKpi;
+const lineaDelPanel = async (): Promise<number | undefined> => {
+  const doc = await kpisDelPanel().leer();
+  const lecturas = await lecturasDeProceso(doc, processesOf(doc)[0]!.slug, 'en', () => true);
+  return lecturas!.readings.find((r) => r.at?.element === undefined)?.value?.value;
+};
+
+it('the panel reads the canvas process live, the detail opens over it and over the card, and a value entered there is in both without reopening (#972)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = PROCESOS_970();
+  const xml = doc.model.xml.replace(/<bpmn:process\b[^>]*[^/]>/, `$&<bpmn:extensionElements><lila:kpiRef ref="${KPI_967.id}" /></bpmn:extensionElements>`);
+  await abrirRepositorio({ ...doc, formatVersion: 3, model: { ...doc.model, xml } });
+  expect(lienzo.xml()).toBe(xml);
+  await click(T.app.pestanas.documentacion);
+  expect(await lineaDelPanel()).toBe(4.6);
+
+  const anadir = async (valor: string, fecha: string): Promise<void> => {
+    await esperarDetalle969();
+    await pulsar970(V970.agregar);
+    teclear(campo970(V970.fecha), fecha);
+    teclear(campo970(V970.valor), valor);
+    await pulsar970(V970.registrar);
+    await pulsar970(T.tableroKpi.cerrar);
+  };
+  const antes = kpisDelPanel().revision;
+  await act(async () => { kpisDelPanel().onAbrir(KPI_967.id, null); });
+  await anadir('3.9', '2026-12-15');
+  expect(kpisDelPanel().revision).not.toBe(antes);
+  expect(await lineaDelPanel()).toBe(3.9);
+
+  await act(async () => { botonFicha().click(); });
+  const seccion = (): HTMLElement | null => ficha()!.querySelector<HTMLElement>('[data-seccion="kpis"]');
+  const esperarTexto = async (texto: string): Promise<void> => {
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(seccion()?.textContent).toContain(texto);
+    }, { timeout: 5000 });
+  };
+  await esperarTexto('3.9 min');
+  const nombre = seccion()!.querySelector<HTMLButtonElement>('.kpi-fila-nombre > button')!;
+  nombre.focus();
+  await act(async () => { nombre.click(); });
+  await esperarDetalle969();
+  expect(ficha()!.open).toBe(false);
+  await anadir('3.1', '2026-12-16');
+  expect(ficha()!.open).toBe(true);
+  await esperarTexto('3.1 min');
+  expect(document.activeElement).toBe(nombre);
+}, 30000);

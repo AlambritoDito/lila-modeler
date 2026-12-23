@@ -23,13 +23,15 @@ export {
   preservedFromFolder,
   ProjectIOError,
   readKeptEntry,
+  folderVersionReader,
   readProjectFolder,
   readQuietly,
   rememberSnapshot,
   writeProjectFolder,
+  FolderGoneError,
   WindowsNamesError,
 } from './projectIO.js';
-export type { DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions } from './projectIO.js';
+export type { CheckedEntry, DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions, WriteReport } from './projectIO.js';
 export { asProjectIOError, NewerLilaError, readLilaFile, withLilaLock, writeLilaFile } from './lilaFile.js';
 export type { WriteLilaOptions } from './lilaFile.js';
 export { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
@@ -142,10 +144,12 @@ export type { CatalogFieldSpec } from './catalog-fields.js';
 export { CATALOG_CODES, MAP_CODES } from './lilaFile.js';
 export { attributeDefinitionsOf, defineLilaAttribute, lilaAttributeList } from './attributes.js';
 export type { DefineAttributeRequest, DefineAttributeResult, LilaAttributeList, RemovedAttributeValue } from './attributes.js';
+export { attachLilaFile, copyLilaProject, detachLilaFile, extractLilaAttachment, lilaAttachmentList, lilaProjectLimits, pruneLilaAttachments } from './attachments.js';
+export type { LilaAttachmentList, LilaAttachmentSummary, LilaLimits } from './attachments.js';
 export { lilaMapList, lilaMapShow, lilaMapSvg } from './map.js';
 export type { LilaMapHeader, LilaMapList, LilaMapNode, LilaMapRequest, LilaMapShow } from './map.js';
 export { editLilaProcess } from './edit.js';
-export { lilaProjectInventory, lilaScenarioView } from './inventory.js';
+export { lilaProjectInventory, lilaScenarioView, versionsOfDeletedProcesses } from './inventory.js';
 export type { LilaProcessSummary, LilaProjectInventory, LilaRunSummary, LilaScenarioSummary, LilaScenarioView } from './inventory.js';
 export type { EditedLilaProcess, EditLilaProcessOptions } from './edit.js';
 export { putLilaProcessBpmn, readLilaProcessBpmn } from './process-bpmn.js';
@@ -172,3 +176,23 @@ export type {
   RenameLilaScenarioRequest,
   RenameLilaScenarioResult,
 } from './manage.js';
+export {
+  lilaVersionCompare,
+  lilaVersionCreate,
+  lilaVersionDelete,
+  lilaVersionList,
+  lilaVersionRecover,
+  lilaVersionSet,
+  lilaVersionShow,
+  printableVersionText,
+} from './versions.js';
+export type { LilaVersion, LilaVersionTarget } from './versions.js';
+export {
+  lilaQualityExport,
+  lilaQualityList,
+  lilaQualityShow,
+  type LilaQualityExport,
+  type LilaQualityExportRequest,
+  type LilaQualityListRequest,
+  type LilaQualityShowRequest,
+} from './quality.js';

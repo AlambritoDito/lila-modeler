@@ -107,6 +107,20 @@ describe('safe delete (#675)', () => {
   });
 });
 
+describe('evidence of a quality record (#1294)', () => {
+  it('a document a record names stays: the engine\'s refusal reaches the panel, in use or not', async () => {
+    const PHOTO: CatalogObject = { type: 'document', id: 'document-photo', name: 'Photo', revision: 1 };
+    const doc: ProjectDocument = {
+      ...withCatalog(DOC, [...DOC.catalog!, PHOTO]),
+      qualityRecords: [{ formatVersion: 1, type: 'quality-action', id: 'quality-action-a', name: 'A', state: 'open', evidenceRefs: [PHOTO.id] }],
+    };
+    const refused = 'document/document-photo: nothing was changed. It is evidence of 1 quality records.';
+    await expect(attemptDelete(doc, PHOTO)).rejects.toThrow(refused);
+    await expect(attemptDelete(doc, PHOTO, { removeReferences: true })).rejects.toThrow(refused);
+    expect(doc.catalog).toContainEqual(PHOTO);
+  });
+});
+
 describe('adopt with rewrite (#675)', () => {
   it('says which values are rewritten on adoption: not an id, or the id of an object of another type', () => {
     expect(adoptionRewrites(DOC.catalog!, 'cajero')).toBe(false);
@@ -159,5 +173,22 @@ describe('suppliers of an unknown type (#1004)', () => {
     expect(index.unresolved.map((r) => r.id)).toContain('person-x');
     expect(adoptionPlaces(index, 'person', 'person-x')).toEqual([]);
     expect(adoptionPlaces(index, 'unit', 'unit-x')).toHaveLength(1);
+  });
+});
+
+describe('what a task uses, of an unknown type (#1247)', () => {
+  const objects = xml('Task_Objects', '')
+    .replace('xmlns:lila=', 'xmlns:lilaobjects="https://lila-modeler.org/schema/bpmn/objects/1" xmlns:lila=')
+    .replace('<bpmn:task', '<bpmn:extensionElements><lilaobjects:uses type="system" ref="sys-x" /><lilaobjects:makes type="product" ref="product-x" /></bpmn:extensionElements><bpmn:task');
+
+  it('resolves to nothing in the panel index and is not adopted; a product is', async () => {
+    const catalog: CatalogObject[] = [{ type: 'system', id: 'sys-x', name: 'X', revision: 1 }];
+    const scans = await scanProcesses([{ slug: 'objects', xml: objects }], new Map());
+    const index = buildIndex(catalog, scans);
+    expect(index.uses['system/sys-x']).toEqual([]);
+    expect(adoptionPlaces(index, 'system', 'sys-x')).toEqual([]);
+    expect(adoptionPlaces(index, 'product', 'product-x')).toHaveLength(1);
+    const with_ = buildIndex([...catalog, { type: 'product', id: 'product-x', name: 'P', revision: 1 }], scans);
+    expect(with_.uses['product/product-x']).toEqual([expect.objectContaining({ slug: 'objects', relation: 'makes:product' })]);
   });
 });

@@ -47,6 +47,7 @@ export const en = {
     registroRiesgos: 'Risk register…',
     mapaRiesgos: 'Risk heatmap…',
     matrizRiesgos: 'Risk–control matrix…',
+    kpis: 'KPIs',
     tablas: 'Tables…',
     texto: 'Read as text…',
     arbolProcesos: 'Process tree…',
@@ -151,6 +152,9 @@ export const en = {
   /** #977: a write to a folder on Windows refused for its names; `list` is quoted names. */
   nombresWindows: (list: string, more: number) =>
     `Nothing was written. Windows cannot use these names in a folder: ${list}${more > 0 ? ` and ${more} more` : ''} (reserved names such as CON or NUL, a final dot or space, or < > : " | ? *). Rename them, or save the project as a .lila file, which keeps them.`,
+  /** #1172: the folder was moved or deleted while it was being saved; `wrote`: files had been replaced. */
+  carpetaDesaparecida: (folder: string, wrote: boolean) =>
+    `The folder was moved or deleted while it was being saved, so the save did not finish: ${folder}. ${wrote ? 'If it is elsewhere now, it may hold both new and old files.' : 'Nothing was saved.'} Use Save as to keep your work.`,
   /** #1056: a save refused because of the version of the `.lila` it would replace. */
   archivoMasNuevo: (archivo: string, version: number) =>
     `Nothing was written: "${archivo}" declares format version ${version}, which this version of Lila Modeler cannot read (a newer one may have written it). Save under another name.`,

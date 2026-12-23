@@ -4,7 +4,7 @@
  * stay, made of Room night and Breakfast, and the data entities Booking and Guest (#1245, § 3).
  * `docs/PRODUCTS_AND_DATA.md` §§ 2, 3 and 9 show them.
  */
-import { compareCatalogObjects, encodeLila, type CatalogObject, type ProjectDocument } from '../../../src/project/index.js';
+import { compareCatalogObjects, encodeLila, processesOf, withProcesses, type CatalogObject, type ProjectDocument } from '../../../src/project/index.js';
 import { HOTEL_CATALOG, hotelRepository } from './hotel.js';
 
 export const PRODUCT_MANAGER = 'role-h0pm0000000x';
@@ -34,6 +34,9 @@ export const DATA_OBJECTS: readonly CatalogObject[] = [
   entity(GUEST, 'Guest', [{ name: 'Full name' }, { name: 'E-mail', description: 'Where the invoice goes' }]),
 ];
 
+/** Booking as § 3.1 writes it, with its relation to Guest (#1246): pass it to `productsHotel`. */
+export const RELATED_BOOKING: CatalogObject = { ...DATA_OBJECTS[0]!, relatesTo: [{ ref: GUEST, label: 'made by' }] };
+
 /** The repository, with `more` objects added; one with the type and id of another takes its place. */
 export function productsHotel(...more: readonly CatalogObject[]): ProjectDocument {
   const objects = new Map([...HOTEL_CATALOG, ...PRODUCT_OBJECTS, ...DATA_OBJECTS, ...more].map((o) => [`${o.type}/${o.id}`, o]));
@@ -42,3 +45,18 @@ export function productsHotel(...more: readonly CatalogObject[]): ProjectDocumen
 
 /** `productsHotel()` as a `.lila`. */
 export const productsHotelLila = (...more: readonly CatalogObject[]): Uint8Array => encodeLila(productsHotel(...more));
+
+export const OBJECTS_NS = 'https://lila-modeler.org/schema/bpmn/objects/1';
+
+/**
+ * `document` with the BPMN of § 9 (#1247) in Check-in: `Task_Verify` uses and makes Booking, and the
+ * process makes Hotel stay. `task` is written after the two of the task, as a hand would.
+ */
+export function withMakesAndUses(document: ProjectDocument, task = ''): ProjectDocument {
+  const booking = `type="data-entity" ref="${BOOKING}"`;
+  return withProcesses(document, processesOf(document).map((p) => (p.slug !== 'check-in' ? p : { ...p, model: { ...p.model, xml: p.model.xml
+    .replace(' xmlns:lila=', ` xmlns:lilaobjects="${OBJECTS_NS}" xmlns:lila=`)
+    .replace(/<bpmn:process [^>]*>/, `$&<bpmn:extensionElements><lilaobjects:makes type="product" ref="${HOTEL_STAY}" /></bpmn:extensionElements>`)
+    .replace(/(<bpmn:task id="Task_Verify"[\s\S]*?)(<\/bpmn:extensionElements>)/, `$1<lilaobjects:uses ${booking} /><lilaobjects:makes ${booking} />${task}$2`),
+  } })), { repository: true });
+}

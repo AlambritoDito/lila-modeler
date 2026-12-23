@@ -9,7 +9,7 @@
  * new model revision before the caller goes on, so a save compares against the token that
  * includes that value.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 
 interface EdicionDirecta { isActive?(): boolean; complete?(): void }
@@ -19,12 +19,16 @@ export function confirmarEdicionEnCurso(directEditing?: EdicionDirecta): void {
   const campo = activo instanceof HTMLInputElement || activo instanceof HTMLTextAreaElement ? activo : null;
   const editando = directEditing?.isActive?.() === true;
   // Nothing to commit, no `flushSync`: Run can also start from an effect, where it may not flush.
-  if (!editando && campo === null) return;
+  if (!editando && campo === null && formularios.size === 0) return;
   flushSync(() => {
     if (editando) directEditing?.complete?.();
     campo?.blur();
+    for (const enviar of [...formularios.values()]) enviar();
   });
 }
+
+/** #970: how to commit each form with typed text that writes with a button, not on blur. */
+const formularios = new Map<object, () => void>();
 
 /**
  * Fields holding a valid value not yet in the model. While there is one the project counts as
@@ -47,6 +51,25 @@ export function useBorradorPendiente(): boolean {
     oyentes.add(oyente);
     return () => oyentes.delete(oyente);
   }, hayBorradorPendiente);
+}
+
+/** Whether a form still holds typed text: after `confirmarEdicionEnCurso`, what it could not write. */
+export const hayFormularioPendiente = (): boolean => formularios.size > 0;
+
+/**
+ * #970: a form of several fields with a button of its own. While `pendiente` it counts as unsaved,
+ * and saving or exporting calls `enviar`: what cannot be written stays in the form, which says why.
+ */
+export function useFormularioPendiente(pendiente: boolean, enviar: () => void): void {
+  const campo = useRef({}).current;
+  const ultimo = useRef(enviar);
+  ultimo.current = enviar;
+  useEffect(() => {
+    if (pendiente) formularios.set(campo, () => ultimo.current());
+    else formularios.delete(campo);
+    marcarBorrador(campo, pendiente);
+  }, [campo, pendiente]);
+  useEffect(() => () => { formularios.delete(campo); marcarBorrador(campo, false); }, [campo]);
 }
 
 /**

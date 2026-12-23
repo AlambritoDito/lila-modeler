@@ -15,10 +15,13 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { createHash } from 'node:crypto';
 
-import { unzipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 
 import { decodeLila, encodeLila, type ProcessDocument, type ProjectDocument } from '../../engine/src/project/index.js';
 import { HOTEL_MAP_ENTRY, hotelWithMaps } from '../../engine/test/project/fixtures/maps-hotel.js';
+import { PHOTO, qualityHotel, SAVED_VERSION } from '../../engine/test/project/fixtures/quality-hotel.js';
+import { versionsQualityLila } from '../../engine/test/project/fixtures/quality-versions.js';
+import { RECONCILIATION } from '../../engine/test/project/fixtures/risk-hotel.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const lilaBin = join(repo, 'packages/engine/bin/lila.js');
@@ -157,4 +160,51 @@ test('delete_process of a process map nodes target: E-PROCESO-EN-USO, then remov
   expect(deleted.isError, deleted.text).toBe(false);
   expect(JSON.parse(deleted.text)).toMatchObject({ written: true, detached: ['map-h0t3lm4pr00t/node-ch3ck0ut0001'], slugs: ['check-in', 'billing', 'archive'] });
   expect(sha(unzipSync(new Uint8Array(readFileSync(file)))[HOTEL_MAP_ENTRY]!)).toBe('f2eeb8b17d1e5a838793d62913244638a0346dfd44ae79ce62206b93fd2315c3');
+}, 120_000);
+
+test('delete_catalog_object keeps a document that is evidence of a quality record, unless dropEvidence (RM-10 § 5.3)', async () => {
+  const file = join(temp, 'evidence.lila');
+  writeFileSync(file, encodeLila(qualityHotel()));
+  const before = readFileSync(file);
+  const args = { project: 'evidence.lila', id: PHOTO };
+  for (const extra of [{}, { dryRun: true }]) {
+    const refused = await call('delete_catalog_object', { ...args, ...extra });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toBe(
+      `delete_catalog_object: document/${PHOTO}: nothing was changed. It is evidence of 1 quality records. To go on, pass dropEvidence (CLI: --drop-evidence).`,
+    );
+  }
+  expect(readFileSync(file)).toEqual(before);
+  const done = await call('delete_catalog_object', { ...args, dropEvidence: true });
+  expect(done.isError, done.text).toBe(false);
+  expect(decodeLila(readFileSync(file)).qualityRecords).toEqual(qualityHotel().qualityRecords);
+});
+
+test('the deletes say how many quality records name the target; edit_process says nothing (RM-10 § 5.3)', async () => {
+  const file = join(temp, 'numbers.lila');
+  // No call activity names a process, so check-in can be deleted.
+  const entries = unzipSync(await versionsQualityLila({ 'records/quality-action/bad.json': '{' }));
+  for (const [name, bytes] of Object.entries(entries)) {
+    if (name.startsWith('processes/') && name.endsWith('.bpmn')) entries[name] = strToU8(new TextDecoder().decode(bytes).replace(/ calledElement="[^"]*"/g, ''));
+  }
+  writeFileSync(file, zipSync(entries));
+  const project = 'numbers.lila';
+  const archived = await call('update_process_version', { project, id: SAVED_VERSION, state: 'archived' });
+  expect(archived.isError, archived.text).toBe(false);
+  const bytes = readFileSync(file);
+  for (const [name, args, uses] of [
+    ['delete_catalog_object', { id: RECONCILIATION, removeReferences: true }, 2],
+    ['delete_catalog_object', { id: PHOTO, dropEvidence: true }, 1],
+    ['delete_process', { process: 'check-in' }, 1],
+    ['delete_process', { process: 'check-in', deleteVersions: true }, 3],
+    ['delete_process_version', { id: SAVED_VERSION }, 2],
+  ] as const) {
+    const answer = await call(name, { project, ...args, dryRun: true });
+    expect(answer.isError, answer.text).toBe(false);
+    expect(JSON.parse(answer.text)).toMatchObject({ qualityUses: uses, unreadableRecords: 1 });
+  }
+  expect(readFileSync(file)).toEqual(bytes);
+  const edited = await call('edit_process', { project, process: 'check-in', operations: [{ op: 'remove', id: 'Task_Verify' }] });
+  expect(edited.isError, edited.text).toBe(false);
+  expect(edited.text).not.toMatch(/qualityUses|unreadableRecords/);
 }, 120_000);

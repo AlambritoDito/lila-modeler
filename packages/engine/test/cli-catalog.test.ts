@@ -32,10 +32,13 @@ import { hotelTables, KEY_ENCODER } from './project/fixtures/hotel-tables.js';
 import { KEPT, keptSix } from './project/fixtures/kept-six.js';
 import { APPLICATIONS_MAP_ID, mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from './project/fixtures/map-kinds-hotel.js';
 import { GUEST_SATISFACTION, KPI_MISSING, kpiHotelLila } from './project/fixtures/kpi-hotel.js';
-import { BOOKING, BREAKFAST, HOTEL_STAY, product, PRODUCT_MANAGER, productsHotelLila, ROOM_NIGHT, WEEKEND_PACKAGE } from './project/fixtures/products-hotel.js';
+import { BOOKING, BREAKFAST, GUEST, HOTEL_STAY, product, PRODUCT_MANAGER, productsHotelLila, RELATED_BOOKING, ROOM_NIGHT, WEEKEND_PACKAGE } from './project/fixtures/products-hotel.js';
 import { encodeLila as encodeLilaV1 } from './project/fixtures/lila-v1.js';
+import { hotelArchive, QUALITY_FILES, SWITCH_ENTRY } from './project/fixtures/quality-hotel.js';
+import { versionsQualityLila } from './project/fixtures/quality-versions.js';
+import { frozenEntry, RELEASED, versionsHotel } from './project/fixtures/versions-hotel.js';
 
-const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29';
+const HOTEL_SHA = 'efe6bb40ad2c7749544445c3b6e4c054f2d22c54132ed753328072cf62cf4e67';
 const AUDITOR = 'role-h8ad7t0r3x5q';
 const FINANCE = 'unit-h4fn2c3e7a9z';
 
@@ -364,10 +367,10 @@ describe('lila catalog import', () => {
   test('--help lists export and import after the other subcommands, in both languages', async () => {
     const en = await lila('catalog', '--help');
     const lines = en.out.split('\n').filter((line) => /^\s+lila catalog \w+/.test(line)).map((line) => line.trim().split(' ')[2]);
-    expect(lines).toEqual(['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'assess', 'export', 'import']);
+    expect(lines).toEqual(['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'assess', 'export', 'import', 'attach', 'detach', 'extract', 'attachments']);
     expect(en.out).toContain('lila catalog import <project.lila> <sheet.xlsx|sheet.csv> [--type type] [--create-with-ids]');
     expect((await lila('catalog', '--help', '--locale', 'es')).out).toContain('lila catalog export <proyecto.lila> --out archivo.xlsx|archivo.csv');
-    expect((await lila('catalog', 'nope')).err).toContain('use list, show, create, update, delete, usages, adopt, assess, export, import.');
+    expect((await lila('catalog', 'nope')).err).toContain('use list, show, create, update, delete, usages, adopt, assess, export, import, attach, detach, extract, attachments.');
   });
 });
 
@@ -489,6 +492,60 @@ test('lila catalog on a product (#1244): create, components and their loops, saf
   expect(JSON.parse(entry(HOTEL_STAY))).toMatchObject({ componentRefs: [BREAKFAST], revision: 2 });
 });
 
+test('lila validate (#1293): the warnings of quality records last, whatever --process says, and none while off', async () => {
+  const file = join(scratch, 'quality.lila');
+  const warnings = async (...args: string[]): Promise<{ code: string; file?: string; message: string }[]> =>
+    (JSON.parse((await lila('validate', file, '--json', ...args)).out) as { catalogWarnings: { code: string; file?: string; message: string }[] }).catalogWarnings;
+  writeFileSync(file, hotelArchive({}));
+  const plain = await lila('validate', file, '--process', 'check-in', '--json');
+  const without = await warnings('--process', 'check-in');
+
+  writeFileSync(file, hotelArchive(QUALITY_FILES));
+  const on = await warnings('--process', 'check-in');
+  expect(on.slice(0, without.length)).toEqual(without);
+  const added = on.slice(without.length);
+  expect(added.map((w) => [w.code, w.file])).toEqual([
+    ['W-REGISTRO-AUSENTE', 'records/quality-audit/quality-audit-4k9w2m7q1z8c.json'],
+    ['W-REGISTRO-AUSENTE', 'records/quality-finding/constructor.json'],
+    ['W-REGISTRO-AUSENTE', 'records/quality-finding/constructor.json'],
+    ['W-REGISTRO-AUSENTE', 'records/quality-finding/quality-finding-b7x1n5t9c3ld.json'],
+  ]);
+  expect((await warnings('--process', 'billing')).filter((w) => w.code.startsWith('W-REGISTRO'))).toEqual(added);
+  expect((await lila('validate', file, '--process', 'check-in', '--lang', 'es')).out).toContain('W-REGISTRO-AUSENTE  records/quality-finding/constructor.json: about nombra __proto__');
+
+  writeFileSync(file, hotelArchive({ ...QUALITY_FILES, [SWITCH_ENTRY]: '{"formatVersion": 1, "enabled": false}' }));
+  expect((await lila('validate', file, '--process', 'check-in', '--json')).out).toBe(plain.out);
+});
+
+test('lila validate (#1293) on a repository with versions: exactly the two absent elements of the draft', async () => {
+  const path = join(scratch, 'versions-quality.lila');
+  writeFileSync(path, await versionsQualityLila());
+  const run = await lila('validate', path, '--process', 'check-in', '--json');
+  expect(run.err).toBe('');
+  const { catalogWarnings } = JSON.parse(run.out) as { catalogWarnings: { code: string; file?: string; field?: string; message: string }[] };
+  const file = 'records/quality-finding/constructor.json';
+  expect(catalogWarnings.filter((w) => w.code.startsWith('W-REGISTRO'))).toEqual(
+    ['__proto__', 'toString'].map((element) => ({
+      code: 'W-REGISTRO-AUSENTE', file, field: 'about',
+      message: `${file}: about names ${element} (process process-h1chk1n0a2b3), which is not in the repository; it is kept as it is.`,
+    })),
+  );
+
+  // The released version without the element its record names: said while its content can be read.
+  const hotel = await versionsHotel();
+  const model = frozenEntry(RELEASED, 'model.bpmn');
+  const changed = { [model]: hotel.files[model]!.replaceAll('Task_Verify', 'Task_Verifi') };
+  const absent = async (extra: Record<string, string | null>): Promise<number> => {
+    writeFileSync(path, await versionsQualityLila(extra));
+    const again = await lila('validate', path, '--process', 'check-in', '--json');
+    expect(again.code).toBe(run.code);
+    return (JSON.parse(again.out) as { catalogWarnings: { code: string }[] }).catalogWarnings.filter((w) => w.code === 'W-REGISTRO-AUSENTE').length;
+  };
+  expect(await absent(changed)).toBe(3);
+  expect(await absent({ ...changed, [frozenEntry(RELEASED, 'as-is.scenario.json')]: null })).toBe(2);
+  expect(await absent({ [model]: 'not a model' })).toBe(2);
+});
+
 test('lila catalog on a data entity (#1245): data fields as options, never JSON, and the refusals', async () => {
   const file = join(scratch, 'entities.lila');
   writeFileSync(file, productsHotelLila());
@@ -516,6 +573,47 @@ test('lila catalog on a data entity (#1245): data fields as options, never JSON,
   expect(JSON.parse(entry(BOOKING))).toMatchObject({ dataFields: [{ name: '[VIP] flag' }] });
   expect((await lila('catalog', 'update', file, BOOKING, '--base-revision', '2', '--clear-data-fields')).code).toBe(0);
   expect(JSON.parse(entry(BOOKING))).not.toHaveProperty('dataFields');
+});
+
+test('relations between data entities (#1246): written as § 3.1, checked, listed, freed by a delete, and `validate` tells their labels apart', async () => {
+  const file = join(scratch, 'relations.lila');
+  writeFileSync(file, productsHotelLila());
+  const stored = (): unknown => (JSON.parse(strFromU8(unzipSync(readFileSync(file))[`catalog/data-entity/${BOOKING}.json`]!)) as Record<string, unknown>)['relatesTo'];
+  const update = (revision: number, ...argv: string[]) => lila('catalog', 'update', file, BOOKING, '--base-revision', String(revision), ...argv);
+  expect((await update(1, '--relation', `${GUEST}: made by`)).code).toBe(0);
+  expect(stored()).toEqual([{ ref: GUEST, label: 'made by' }]);
+  expect((await lila('catalog', 'usages', file, GUEST)).out).toContain(`data-entity/${BOOKING} relatesTo`);
+
+  const before = identity(file);
+  for (const [text, ...values] of [
+    ['relatesTo lists', GUEST, GUEST],
+    ['matches no data-entity', 'nobody'],
+    ['(a product has that id)', HOTEL_STAY],
+    ['"relatesTo" must be a list of 1 to 100', `${GUEST}: ${'l'.repeat(81)}`],
+    ['--relation is one entry', `${GUEST}: a\nb`],
+  ] as const) {
+    const refused = await update(2, ...values.flatMap((value) => ['--relation', value]));
+    expect([refused.code, refused.err]).toEqual([1, expect.stringContaining(text)]);
+  }
+  expect((await update(2, '--relation', GUEST, '--clear-relations')).code).toBe(1);
+  expect(identity(file)).toEqual(before);
+
+  expect((await update(2, '--relation', `${GUEST}: billing`, '--relation', `${GUEST}: delivery`, '--relation', BOOKING)).code).toBe(0);
+  const warned = async (path: string): Promise<string[]> => {
+    const { out, err } = await lila('validate', path, '--process', 'check-in');
+    expect(err).toBe('');
+    return out.split('\n').filter((line) => line.includes('W-REF-DUPLICADA'));
+  };
+  expect(await warned(file)).toEqual([]);
+  const repeated = join(scratch, 'repeated.lila');
+  writeFileSync(repeated, productsHotelLila({ ...RELATED_BOOKING, relatesTo: [{ ref: GUEST, label: 'a' }, { ref: GUEST, label: 'a' }] }));
+  expect(await warned(repeated)).toEqual([expect.stringContaining(`data-entity/${BOOKING}: relatesTo lists "${GUEST}" more than once`)]);
+  const inUse = await lila('catalog', 'delete', file, GUEST);
+  expect([inUse.code, inUse.err]).toEqual([1, expect.stringContaining(`data-entity/${BOOKING} relatesTo`)]);
+  expect((await lila('catalog', 'delete', file, GUEST, '--remove-references')).code).toBe(0);
+  expect(stored()).toEqual([{ ref: BOOKING }]);
+  expect((await update(4, '--clear-relations')).code).toBe(0);
+  expect(stored()).toBeUndefined();
 });
 
 test('a text such as _x0041_ goes through catalog export and import unchanged (#1071)', async () => {

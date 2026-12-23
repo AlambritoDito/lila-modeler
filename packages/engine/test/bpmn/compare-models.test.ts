@@ -1,8 +1,8 @@
 /**
  * #1228, `bpmn/compare-models.ts`: two diagrams of a process element by element (RM-09,
  * `docs/VERSIONS.md` §§ 6.1-6.4 and the model half of § 6.6). Every hostile file is built here.
- * M1, the working draft and the frozen diagram of `constructor` are built as the versions fixture
- * of #1222 builds them, until the test can take them from it.
+ * M1, the working draft and the frozen diagram of `constructor` are those of the versions fixture
+ * of #1222.
  */
 import { describe, expect, test } from 'vitest';
 import { compareModels, type ItemChange, type ModelComparison } from '../../src/bpmn/compare-models.js';
@@ -10,8 +10,7 @@ import { autoLayout } from '../../src/bpmn/layout.js';
 import { BpmnModdle } from '../../src/bpmn/moddle.js';
 import { LILA_MODDLE } from '../../src/bpmn/moddle-extensions.js';
 import { processesOf } from '../../src/project/repository.js';
-import { HOTEL_CATALOG } from '../project/fixtures/hotel.js';
-import { hotelPoolsRepository } from '../project/fixtures/hotel-pools.js';
+import { ARCHIVED, contentOf, RELEASED, versionsHotel } from '../project/fixtures/versions-hotel.js';
 
 const BPMN = 'http://www.omg.org/spec/BPMN/20100524/MODEL';
 const NS = `xmlns:bpmn="${BPMN}" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:bioc="http://bpmn.io/schema/bpmn/biocolor/1.0"`;
@@ -32,26 +31,11 @@ const item = (id: string, change: ItemChange['change'], type: string, { name, pa
 });
 const NOTHING = { file: [], totals: { added: 0, removed: 0, changed: 0, visual: 0 }, items: [] };
 
-function replace(text: string, from: string | RegExp, to: string): string {
-  const out = text.replace(from, to);
-  if (out === text) throw new Error(`the fixture found no ${String(from)}`);
-  return out;
-}
-
-const [checkIn, billing] = processesOf(hotelPoolsRepository(HOTEL_CATALOG));
-const m1 = await autoLayout(checkIn!.model.xml);
-let draft = replace(m1, /<bpmn:task id="Task_Verify" name="Verify booking">/, '<bpmn:userTask id="Task_Verify" name="Verify booking">\n      <bpmn:documentation>Ask for the booking code.</bpmn:documentation>');
-draft = replace(draft, /(<bpmn:userTask id="Task_Verify"[\s\S]*?)<\/bpmn:task>/, '$1</bpmn:userTask>');
-draft = replace(draft, /\n *<lila:responsibility type="I" roleRef="[^"]*" \/>/, '');
-draft = replace(draft, /<bpmn:callActivity id="Call_Bill"[^>]*>([\s\S]*?)<\/bpmn:callActivity>/, '<bpmn:task id="Task_Key" name="Hand over the key">$1</bpmn:task>');
-draft = draft.replaceAll('Call_Bill', 'Task_Key');
-draft = replace(draft, 'x="807"', 'x="857"');
-draft = replace(draft, /(<bpmndi:BPMNEdge[^>]*bpmnElement="Flow_5"[\s\S]*?)x="807"/, '$1x="857"');
-const audited = replace(
-  replace(m1, 'name="Verify booking"', 'name="Check booking"'),
-  /(<bpmn:task id="Task_Verify"[\s\S]*?)(\n *<\/bpmn:extensionElements>)/,
-  '$1\n        <lila:systemRef ref="system-h0pms00000a1" />$2',
-);
+const hotel = await versionsHotel();
+const [checkIn, billing] = processesOf(hotel.document);
+const m1 = contentOf(hotel, RELEASED).model;
+const draft = checkIn!.model.xml;
+const audited = contentOf(hotel, ARCHIVED).model;
 
 describe('the versions fixture (#1222)', () => {
   const [informed, responsible] = ['responsibility:I role-h8ad7t0r3x5q', 'responsibility:R role-h7bl1l5g4c2k'];

@@ -2,6 +2,7 @@
  * #1011: `get_process_sipoc` and `annotate_element` with `suppliers` and `customers`, over stdio
  * against the real `lila mcp` (needs `dist/`).
  */
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +13,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
+import { BOOKING, HOTEL_STAY, productsHotel, withMakesAndUses } from '../../engine/test/project/fixtures/products-hotel.js';
 import { NIGHT_CLEANING, PERSON_SUPPLIER, sipocHotelRepository } from '../../engine/test/project/fixtures/sipoc-hotel.js';
 
 const lilaBin = join(fileURLToPath(new URL('../../../', import.meta.url)), 'packages/engine/bin/lila.js');
@@ -69,4 +71,17 @@ test('an answer over the size limit is refused and the connection lives on', asy
   expect(big.isError).toBe(true);
   expect(big.text).toContain('get_process_sipoc: the answer is too large');
   expect((await call('get_process_sipoc', { process: 'check-in' })).isError).toBe(false);
+}, 60_000);
+
+test('products and data are listed with their type, in the tool and in the text of the CLI (#1249)', async () => {
+  const products = join(scratch, 'products.lila');
+  writeFileSync(products, await encodeLila(withMakesAndUses(productsHotel(), '<lilaobjects:uses type="product" ref="person-x" />')));
+  const answer = await json('get_process_sipoc', { project: products, process: 'check-in' }) as { tables: { inputs: unknown[]; outputs: unknown[] }[] };
+  expect(answer.tables[0]!.inputs).toMatchObject([{ type: 'data-entity', id: BOOKING, name: 'Booking' }, { type: 'product', id: 'a person (name left out)' }]);
+  expect(answer.tables[0]!.outputs).toMatchObject([{ type: 'data-entity', id: BOOKING }, { type: 'product', id: HOTEL_STAY, name: 'Hotel stay' }]);
+  const text = execFileSync(process.execPath, [lilaBin, 'insights', 'sipoc', products, '--process', 'check-in'], { encoding: 'utf8' });
+  expect(text).toContain(`data-entity Booking (${BOOKING}): `);
+  expect(text).toContain(`product Hotel stay (${HOTEL_STAY}): `);
+  expect(text).toContain('product a person (name left out): ');
+  expect(text).not.toContain('person-x');
 }, 60_000);

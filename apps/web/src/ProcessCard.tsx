@@ -11,11 +11,12 @@
 import { formatNumber, type BaseTimeUnit } from '@lila-modeler/engine/format';
 import {
   processCard, processCardWorkbook, processesOf,
-  type CardElementUse, type CardEntry, type CardRun, type ProcessCard as Ficha, type ProjectDocument,
+  type CardElementUse, type CardEntry, type CardRun, type KpiPlace, type KpiReading, type ProcessCard as Ficha, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { exactDuration, formatDisplay, formatDisplayDurationWithUnit } from './formatDisplay';
 import { useLocale, useStrings } from './i18n';
+import { corridaSinLeer, KpiList, lecturasDeProceso, serieDeLectura, texto, type LecturasDeProceso } from './KpiList';
 import { dibujarMas, FILAS_POR_TANDA, unaLinea, USOS_POR_TANDA, USOS_VISIBLES } from './RiskRegister';
 
 /** Where a row of the card leads. The dialog has closed by the time it is asked for. */
@@ -80,6 +81,10 @@ interface Props {
   onIr: (destino: DestinoFicha) => void;
   /** The object card, over this one; the card stays and comes back when that closes. */
   onFicha: (objeto: { readonly type: string; readonly id: string }) => void;
+  /** #972: the KPI detail on the series of a row, over this card. */
+  onKpi?: ((kpi: string, lugar: KpiPlace | null) => void) | undefined;
+  /** Which opened document this is: the card of another one is never shown. */
+  apertura?: number | undefined;
   onCerrar: () => void;
 }
 
@@ -88,7 +93,7 @@ const LISTAS = [
   ['outputs', 'document'], ['risks', 'risk'], ['controls', 'control'],
 ] as const;
 
-export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onCerrar }: Props): React.JSX.Element {
+export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onKpi, apertura = 0, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaProceso;
   const locale = useLocale();
@@ -100,8 +105,8 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
   const restaurar = useAnfitrion();
   const [leido, setLeido] = useState<{ readonly documento: ProjectDocument; readonly enLienzo: string; readonly revision: unknown } | null>(null);
   const [slug, setSlug] = useState<string | null>(null);
-  const [calculada, setCalculada] = useState<{ readonly ficha: Ficha; readonly revision: unknown } | null>(null);
-  const ficha = calculada?.ficha ?? null;
+  const [calculada, setCalculada] = useState<{ readonly ficha: Ficha; readonly kpis: LecturasDeProceso | string | null; readonly revision: unknown; readonly apertura: number } | null>(null);
+  const ficha = calculada !== null && calculada.apertura === apertura ? calculada.ficha : null;
   // Never export a card older than the repository: off until it has been read again.
   const vieja = calculada !== null && calculada.revision !== revision;
   const [error, setError] = useState<string | null>(null);
@@ -130,10 +135,13 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
     setError(null);
     const proceso = processesOf(leido.documento).find((p) => p.slug === slug);
     if (proceso === undefined) return undefined;
-    processCard(leido.documento, proceso.id ?? proceso.slug)
-      .then((f) => { if (vigente) setCalculada({ ficha: f, revision: leido.revision }); }, (e: unknown) => { if (vigente) setError(unaLinea(e)); });
+    Promise.all([
+      processCard(leido.documento, proceso.id ?? proceso.slug),
+      // The KPIs that cannot be read say so in their section: the rest of the card stays.
+      lecturasDeProceso(leido.documento, proceso.slug, locale, () => vigente).catch((e: unknown) => unaLinea(e)),
+    ]).then(([f, kpis]) => { if (vigente) setCalculada({ ficha: f, kpis, revision: leido.revision, apertura }); }, (e: unknown) => { if (vigente) setError(unaLinea(e)); });
     return () => { vigente = false; };
-  }, [leido, slug]);
+  }, [leido, slug, locale]);
 
   useFocoDentro(dialogo, primero, [ficha]);
 
@@ -282,6 +290,46 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
     );
   }
 
+  /** #972: the KPIs of the process: its readings, then the linked ids that are no KPI. */
+  function seccionKpis(f: Ficha, kpis: LecturasDeProceso | string | null): React.JSX.Element | null {
+    if (kpis === null) return null;
+    const K = S.tableroKpi;
+    const titulo = (n: number): React.JSX.Element => <h3 id={`${base}-kpis`}>{F.secciones.kpis}{n > 0 && <span className="ficha-conteo">{n}</span>}</h3>;
+    const marco = (n: number, contenido: React.ReactNode): React.JSX.Element => (
+      <section className="ficha-seccion ficha-kpis" data-seccion="kpis" aria-labelledby={`${base}-kpis`}>{titulo(n)}{contenido}</section>
+    );
+    if (typeof kpis === 'string') return marco(0, <p className="ficha-aviso">{K.error(kpis)}</p>);
+    const objetos = new Map((kpis.documento.catalog ?? []).filter((o) => o.type === 'kpi').map((o) => [o.id, o]));
+    const { readings, sinObjeto, ilegible } = kpis;
+    const vistas = limites.get('kpis') ?? FILAS_POR_TANDA;
+    const total = readings.length + sinObjeto.length;
+    const sinLeer = corridaSinLeer(kpis.documento, f.slug);
+    const { elementos } = kpis;
+    function lugar(r: KpiReading): React.ReactNode {
+      const element = r.at?.element;
+      const nombre = element === undefined ? undefined : elementos?.get(element);
+      // Deleted, with values left: said, and no link.
+      if (element !== undefined && elementos !== undefined && nombre === undefined) return <span className="no-resuelto">{texto(K.elementoAusente(element))}</span>;
+      const d = destinoDe(f, element === undefined ? { element: '', elementName: '', processLevel: true } : { element, elementName: nombre ?? '' });
+      return enlace(element === undefined ? d.texto : conId(d.texto, element), d.titulo, d.destino);
+    }
+    return marco(total, <>
+      {ilegible && <p className="ficha-aviso">{K.procesoSinLeer}</p>}
+      {total === 0 ? !ilegible && <p className="catalogo-vacio">{F.ninguno}</p> : <>
+        {readings.length > 0 && <KpiList
+          readings={readings.slice(0, vistas)}
+          kpis={objetos}
+          lugar={lugar}
+          sinLeer={sinLeer}
+          mostrarIds={mostrarIds}
+          onAbrir={(r, kpi) => onKpi?.(kpi.id, serieDeLectura(kpis.documento, kpis.today, r, kpi))}
+        />}
+        {sinObjeto.length > 0 && <ul className="ficha-filas">{sinObjeto.map((entry) => filaObjeto(f, 'kpis', 'kpi', entry))}</ul>}
+        {mas('kpis', vistas, readings.length, FILAS_POR_TANDA, F.mas)}
+      </>}
+    </>);
+  }
+
   const procesos = leido === null ? [] : processesOf(leido.documento);
 
   return (
@@ -313,6 +361,7 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
         {ficha !== null && <>
           {ficha.unreadable !== undefined && <p className="catalogo-error" role="status">{F.ilegible(unaLinea(ficha.unreadable))}</p>}
           {ultimaCorrida(ficha, ficha.lastRun)}
+          {seccionKpis(ficha, calculada!.kpis)}
           {LISTAS.map(([lista, type]) => {
             const entries = ficha[lista];
             // No list is not an empty one: the model was not read.

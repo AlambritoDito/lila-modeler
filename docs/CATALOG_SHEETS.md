@@ -48,7 +48,7 @@ The type columns, in the export's order ([CATALOG_TYPES.md](CATALOG_TYPES.md) §
 | `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
 | `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
 | `product` | `ownerRef`, `ownerRef.name`, `componentRefs`, `componentRefs.name` |
-| `data-entity` | `ownerRef`, `ownerRef.name`, `dataFields` |
+| `data-entity` | `ownerRef`, `ownerRef.name`, `dataFields`, `relatesTo`, `relatesTo.name` |
 
 The `risk`, `control` and `risk-scale` sheets of the risk register workbook have the same columns
 and import the same way; its summary sheet is ignored.
@@ -73,6 +73,9 @@ with every copy of the file ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 4.3).
   write the list as JSON, or put another entry first. A number is its text; a date-typed cell is refused (`cell-type`); an
   empty cell removes the list. A stored field with the same name and description keeps its other members
   ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) §§ 3.4, 4).
+- **`relatesTo`**: one line per relation, `id: label`, or only the id, by the rules of `dataFields`
+  (`{ "ref", "label" }` in JSON). `relatesTo.name` has one name per line of it, in order, without the labels. The same
+  id with another label is another relation; the same id and label twice is refused (`duplicate-reference`).
 - **`head`, `key`, `external`**: `TRUE`, `true` or `1`; empty, `FALSE`, `false` or `0` mean no.
   An `external` stored by another tool as something that is not true or false is exported as its
   JSON text (`"yes"`, quotes included): that same text back changes nothing, a value of the list
@@ -137,7 +140,7 @@ its JSON is left out without notice. A stored one keeps its members.
 The catalog table uses the same cell rules: cells are matched by `id`, an unchanged cell writes
 nothing, an empty cell removes the field, and added references are checked at the end. A reference is
 picked by name, a list of ids from a list of names, a `kind`, `method` or `frequency` from its
-translated labels, and `head`, `key` or `external` with a checkbox. `id`, `revision`, the companion columns of
+translated labels, and `head`, `key` or `external` with a checkbox; `dataFields` and `relatesTo` are typed as several lines. `id`, `revision`, the companion columns of
 an export, the attachment columns and `attributes` are not typed into. Two groups a sheet does take
 are read-only in the table and set in the catalog panel: the assessment of a risk (`scaleRef`, the
 four levels and `assessedOn`: one typed cell cannot be a complete assessment) and the JSON lists

@@ -14,7 +14,7 @@ import {
   CatalogError,
   isAdoptableId,
   processesOf,
-  isUnknownParty,
+  isUnknownTyped,
   measurementPath,
   type CatalogObject,
   type CatalogOperationResult,
@@ -24,9 +24,14 @@ import {
   type ProjectDocument,
   type UnresolvedReference,
   deleteCatalogObject,
+  deleteMeasurements,
   relationOf,
+  type CatalogChange,
+  type Measurement,
 } from '@lila-modeler/engine/project';
-import { readCatalogReferences } from '@lila-modeler/engine/bpmn';
+import { AnnotationContentLossError, describeContentLoss, PrefixInUseError, readCatalogReferences } from '@lila-modeler/engine/bpmn';
+import { messages } from '@lila-modeler/engine/messages';
+import type { Locale } from './i18n';
 import type { CatalogIndexState } from './catalogo';
 import { mismoContenido } from './confirmacion';
 
@@ -104,6 +109,32 @@ export async function attemptDelete(document: ProjectDocument, object: Target, c
   return { state: 'deleted', result: await deleteCatalogObject(document, { id: object.id, type: object.type, baseRevision: object.revision, ...choice }) };
 }
 
+/** What the KPI board shows before it deletes the measurements of a KPI that does not exist (#968). */
+export interface OrphanStatement {
+  /** Which opened document it was read from: a copy of a project has its id. */
+  readonly opened: number;
+  readonly kpi: string;
+  readonly measurements: readonly Measurement[];
+}
+
+/** `asked`: `says` is what the document holds now, not what was shown. `gone`: no file, or its KPI is back. */
+export type OrphanAttempt =
+  | { readonly state: 'deleted'; readonly result: { readonly document: ProjectDocument; readonly changed: boolean; readonly change: CatalogChange } }
+  | { readonly state: 'asked'; readonly says: OrphanStatement }
+  | { readonly state: 'gone' };
+
+/**
+ * Deletes the measurements `seen` shows, if `document` still says the same (#1045). The change names
+ * the KPI as deleted, which is what makes «Undo last catalog change» bring the file back.
+ */
+export function attemptDeleteOrphan(document: ProjectDocument, opened: number, seen: OrphanStatement): OrphanAttempt {
+  const file = document.measurements?.find((m) => m.id === seen.kpi);
+  if (opened !== seen.opened || file === undefined || file.measurements.length === 0 || document.catalog?.some((o) => o.type === 'kpi' && o.id === seen.kpi) === true) return { state: 'gone' };
+  if (!mismoContenido(file.measurements, seen.measurements)) return { state: 'asked', says: { ...seen, measurements: file.measurements } };
+  const { document: after, changed } = deleteMeasurements(document, seen.kpi, 'all');
+  return { state: 'deleted', result: { document: after, changed, change: { created: [], updated: [], deleted: [`kpi/${seen.kpi}`], processes: [], wouldUpgrade: false } } };
+}
+
 /**
  * Whether adopting `id` rewrites BPMN (RM-01 § 2.3): a value that is not of the id grammar, is a
  * reserved name, or is already the id of an object of another type cannot be the new object's id,
@@ -116,8 +147,36 @@ export function adoptionRewrites(catalog: readonly CatalogObject[], id: string):
 /** The unresolved references adopting `id` as a `type` resolves, or why they are not known yet. */
 export function adoptionPlaces(index: CatalogIndexState, type: string, id: string): readonly UnresolvedReference[] | 'pending' | 'unavailable' {
   if (typeof index === 'string') return index;
-  // A supplier or customer of an unknown type is not adopted: it points at no object (RM-06 § 5.4).
-  return index.unresolved.filter((r) => r.type === type && r.id === id && !('element' in r && isUnknownParty(r.relation)));
+  // One of an unknown type is not adopted: it points at no object (RM-06 § 5.4, RM-08 § 6).
+  return index.unresolved.filter((r) => r.type === type && r.id === id && !('element' in r && isUnknownTyped(r.relation)));
+}
+
+const BPMN_MODEL = 'http://www.omg.org/spec/BPMN/20100524/MODEL';
+
+/** The words for a model the reader fails on with no content reason of its own. */
+export interface RazonesDeLectura {
+  readonly xmlRoto: string;
+  readonly noEsBpmn: string;
+  readonly noSeLee: string;
+}
+
+/**
+ * #1050: why a model cannot be read or written back, in words: what the engine says of its content,
+ * or else what a check of the XML finds. Never the parser's text: it arrives both as a plain error
+ * and as a content issue of kind `other`.
+ */
+export function motivoDelModelo(error: unknown, xml: string, locale: Locale, razones: RazonesDeLectura): string {
+  const C = messages(locale).cli;
+  if (error instanceof PrefixInUseError) return C.prefixInUse(error.use.prefix, error.use.namespace);
+  const issues = error instanceof AnnotationContentLossError ? error.issues : [];
+  const words = issues.filter((issue) => issue.kind !== 'other');
+  if (words.length > 0 && words.length === issues.length) return describeContentLoss(words, C);
+  const leido = new DOMParser().parseFromString(xml, 'application/xml');
+  // The control characters XML forbids are checked apart: a browser's parser may stop at a NUL.
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(xml) || leido.getElementsByTagName('parsererror').length > 0) return razones.xmlRoto;
+  if (words.length > 0) return describeContentLoss(words, C);
+  const raiz = leido.documentElement;
+  return raiz.localName === 'definitions' && raiz.namespaceURI === BPMN_MODEL ? razones.noSeLee : razones.noEsBpmn;
 }
 
 /** One catalog reference of an element: its relation (`responsibility:R`, `systemRef`…) and the id it holds. */
@@ -131,7 +190,7 @@ export type ReferenceChanges = ReadonlyMap<string, readonly ElementReference[]>;
 
 /**
  * Every catalog reference of `xml` by element, in document order, each copy of a repeated one: the
- * usage index counts a repeated supplier or customer once, and the canvas must keep them all.
+ * usage index counts a repeated supplier, customer or object once, and the canvas must keep them all.
  */
 async function referencesByElement(xml: string): Promise<Map<string, ElementReference[]>> {
   const out = new Map<string, ElementReference[]>();

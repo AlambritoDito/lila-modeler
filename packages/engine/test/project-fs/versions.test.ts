@@ -2,13 +2,14 @@
  * The cards of saved versions on disk (#1222, RM-09 §§ 2.1, 2.4; RM-04 § 9.1): the folder reader and
  * writer and every copy between a folder and a `.lila`. The archive half: `project/versions.test.ts`.
  */
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { encodeLila, localizedReason, processesOf, withProcesses, type ProjectDocument } from '../../src/project/index.js';
-import { keptFromFolder, keptFromPreserved, openLilaProcess, writeLilaProject, preservedFromFolder, readLilaFile, readProjectFolder, readQuietly, writeLilaFile, writeProjectFolder } from '../../src/project-fs/index.js';
+import { encodeLila, localizedReason, processesOf, readVersion, withProcesses, type ProjectDocument } from '../../src/project/index.js';
+import { folderVersionReader, writeProjectFolderScenario, keptFromFolder, keptFromPreserved, openLilaProcess, writeLilaProject, preservedFromFolder, readLilaFile, readProjectFolder, readQuietly, writeLilaFile, writeProjectFolder } from '../../src/project-fs/index.js';
+import { openExportSource, openReadableProject } from '../../src/project-fs/input.js';
 import { ARCHIVED, cardEntry, contentOf, filesWithout, ODD, ODD_FILES, withOddVersion, frozenEntry, GONE, IDS, overBoundsCards, RELEASED, versionsHotel, versionsHotelLila, type VersionsHotel } from '../project/fixtures/versions-hotel.js';
 
 const hotel: VersionsHotel = await versionsHotel();
@@ -192,13 +193,17 @@ describe('the folder writer', () => {
   it('removes the card that left the document and its files, and no other file of its folder', async () => {
     const root = await folderOf();
     await put(root, frozenEntry(ARCHIVED, 'notes.txt'), 'mine');
-    await put(root, frozenEntry(ARCHIVED, 'As-is.scenario.json'), 'another spelling');
+    // A disk that ignores case (macOS, Windows) has one file for both spellings, the frozen one, so
+    // only a disk that tells them apart can hold a second file. Asked of the disk, not of the platform.
+    const spelled = frozenEntry(ARCHIVED, 'As-is.scenario.json');
+    const apart = await stat(join(root, spelled)).then(() => false, () => true);
+    if (apart) await put(root, spelled, 'another spelling');
     const { document } = await readProjectFolder(root);
     await writeProjectFolder(root, without(document, ARCHIVED));
     expect(records(await filesUnder(root))).toEqual({
       ...filesWithout(hotel, ARCHIVED),
       [frozenEntry(ARCHIVED, 'notes.txt')]: 'mine',
-      [frozenEntry(ARCHIVED, 'As-is.scenario.json')]: 'another spelling',
+      ...(apart && { [spelled]: 'another spelling' }),
     });
   });
 
@@ -439,5 +444,118 @@ describe('the frozen files on disk (#1223, §§ 2.5, 3.3, 3.5)', () => {
     const before = await readFile(real);
     await expect(writeLilaFile(link, without(document, RELEASED), { overwrite: true })).rejects.toMatchObject({ code: 'E-SOLO-LECTURA' });
     expect(await readFile(real)).toEqual(before);
+  });
+});
+
+/** #1224: a saved version's folder is not a project (§ 2.3), and its content is read without links. */
+describe('a frozen folder', () => {
+  const FROZEN = `records/process-version/${RELEASED}`;
+  const everything = async (root: string): Promise<Files> => filesUnder(root);
+  const frozenError = (repository: string) => ({
+    code: 'LILA-VERSION',
+    reason: 'frozen',
+    params: [repository],
+    message: `E-VERSION: this file belongs to a saved version of ${repository}; open the repository instead.`,
+  });
+
+  it('is refused by every reader and writer, however its path is spelled, and nothing is written', async () => {
+    const root = await folderOf();
+    const folder = join(root, FROZEN);
+    const link = join(dir, 'link');
+    await symlink(folder, link);
+    const { document } = await readProjectFolder(root);
+    const before = await everything(root);
+    // The repository is named as the path was given. Only the link does not show it, so there it is
+    // where the link leads, which also resolves a temporary folder behind a link (macOS `/var`).
+    const behind = await realpath(root);
+    for (const path of [folder, `${folder}/`, link]) {
+      const repository = path === link ? behind : root;
+      await expect(readProjectFolder(path), path).rejects.toMatchObject(frozenError(repository));
+      for (const model of ['model.bpmn', 'Model.bpmn']) await expect(readProjectFolder(path, model)).rejects.toMatchObject({ reason: 'frozen' });
+      await expect(writeProjectFolder(path, document)).rejects.toMatchObject({ reason: 'frozen' });
+      await expect(writeProjectFolder(path, document, { diagramOnly: true })).rejects.toMatchObject({ reason: 'frozen' });
+      await expect(openExportSource(path), path).rejects.toMatchObject({ reason: 'frozen' });
+      await expect(openReadableProject(join(path, 'lila-project.json'), { locale: 'es' })).rejects.toThrow(`E-VERSION: este archivo es de una versión guardada de ${repository}; abre el repositorio.`);
+      for (const file of ['as-is.scenario.json', 'new.scenario.json']) {
+        await expect(writeProjectFolderScenario(join(path, file), {})).rejects.toMatchObject({ reason: 'frozen' });
+      }
+    }
+    expect(await everything(root)).toEqual(before);
+  });
+
+  it('is told by the path too when records/ is a link', async () => {
+    const root = await folderOf();
+    await rename(join(root, 'records'), join(dir, 'elsewhere'));
+    await symlink(join(dir, 'elsewhere'), join(root, 'records'));
+    await expect(readProjectFolder(join(root, FROZEN))).rejects.toMatchObject(frozenError(root));
+  });
+
+  it('is an ordinary folder once copied elsewhere, and so is any other file of it', async () => {
+    const root = await folderOf();
+    const copy = join(dir, 'copy', RELEASED);
+    await cp(join(root, FROZEN), copy, { recursive: true });
+    expect((await readProjectFolder(copy)).loose).toBe(false);
+    // Without the manifest three levels above, the same path is any other folder.
+    const lone = join(dir, 'lone', FROZEN);
+    await cp(join(root, FROZEN), lone, { recursive: true });
+    expect((await readProjectFolder(lone)).loose).toBe(false);
+    await put(join(root, FROZEN), 'other.bpmn', hotel.files[frozenEntry(RELEASED, 'model.bpmn')]!);
+    expect((await readProjectFolder(join(root, FROZEN), 'other.bpmn')).loose).toBe(true);
+  });
+
+  it('reads the frozen files of a folder, and never through a link', async () => {
+    const root = await folderOf();
+    const read = async () => {
+      const { document, kept } = await readProjectFolder(root);
+      return readVersion(document, folderVersionReader(root, kept), RELEASED);
+    };
+    expect((await read()).integrity).toBe('ok');
+    const { document, kept } = await readProjectFolder(root);
+    const model = join(root, FROZEN, 'model.bpmn');
+    const target = join(dir, 'target.bpmn');
+    await rename(model, target);
+    await symlink(target, model);
+    // Linked after the folder was read, and before.
+    expect((await readVersion(document, folderVersionReader(root, kept), RELEASED)).files[0]!.integrity).toBe('missing');
+    expect((await read()).files[0]!.integrity).toBe('missing');
+    await rename(join(root, FROZEN), join(dir, 'version'));
+    await symlink(join(dir, 'version'), join(root, FROZEN));
+    expect((await read()).files.map((f) => f.integrity)).toEqual(['missing', 'missing', 'missing']);
+  });
+});
+
+/** #1224, QA: an excluded card is `unreadable-card` in a folder as in an archive (§ 2.4). */
+describe('a card that cannot be read', () => {
+  const card = hotel.files[cardEntry(RELEASED)]!;
+  const cases: [string, string][] = [
+    ['broken JSON', '{'],
+    ['over the bounds', overBoundsCards(hotel)[0]![1]],
+    ['another id than its file', card.replace(`"id": "${RELEASED}"`, '"id": "version-other"')],
+    ['a newer formatVersion', card.replace('"formatVersion": 1', '"formatVersion": 2')],
+  ];
+
+  it.each(cases)('%s: unreadable-card from every opener, listed once, and a save keeps its bytes', async (_what, text) => {
+    const bytes = await versionsHotelLila({ [cardEntry(RELEASED)]: text });
+    const [root, file] = [await folderOf(bytes), await lilaOf(bytes)];
+    const refusal = { reason: 'unreadable-card', params: [cardEntry(RELEASED)] };
+    const listed = (problems: readonly { file: string }[] = []) => problems.filter((p) => p.file === cardEntry(RELEASED)).length;
+    const folder = await readProjectFolder(root);
+    expect([listed(folder.problems), listed(folder.document.problems)]).toEqual([1, 1]);
+    await expect(readVersion(folder.document, folderVersionReader(root, folder.kept), RELEASED)).rejects.toMatchObject(refusal);
+    for (const path of [root, file]) {
+      const opened = await openExportSource(path, { process: 'check-in' });
+      const readable = await openReadableProject(path);
+      expect([listed(opened.document.problems), listed(readable.problems)]).toEqual([1, 1]);
+      for (const document of [opened.document, readable.document]) {
+        await expect(readVersion(document, opened.readVersionFile, RELEASED)).rejects.toMatchObject(refusal);
+      }
+      await expect(readVersion(opened.document, opened.readVersionFile, RELEASED)).rejects.toMatchObject(refusal);
+    }
+    // Saved with the problems in the document, in place and as a copy: the card stays as it was.
+    await writeProjectFolder(root, folder.document);
+    expect(records(await filesUnder(root))).toEqual({ ...hotel.files, [cardEntry(RELEASED)]: text });
+    const copy = join(dir, 'copy.lila');
+    await writeLilaFile(copy, folder.document, { saveAs: true, preserved: await preservedFromFolder(root, folder.kept, folder.document) });
+    expect(records(await filesOf(copy))).toEqual({ ...hotel.files, [cardEntry(RELEASED)]: text });
   });
 });

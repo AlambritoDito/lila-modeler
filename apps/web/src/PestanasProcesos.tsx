@@ -25,7 +25,7 @@ export interface PestanaProceso {
 
 /** #1045: a dialog keeps the process it names, never its position: a reload moves the others under it. */
 type Objetivo = { proyecto: string | undefined; proceso: PestanaProceso };
-type Peticion = { tipo: 'nuevo' } | ({ tipo: 'renombrar' } & Objetivo) | ({ tipo: 'borrar'; usos: readonly string[]; roles: readonly string[] } & Objetivo);
+type Peticion = { tipo: 'nuevo' } | ({ tipo: 'renombrar' } & Objetivo) | ({ tipo: 'borrar'; usos: readonly string[]; roles: readonly string[]; mediciones: number } & Objetivo);
 
 export function PestanasProcesos(props: {
   /** #1045: the project's id: a process of another one with the same slug is another process. */
@@ -64,6 +64,8 @@ export function PestanasProcesos(props: {
   usosDeProceso?: (indice: number) => readonly string[];
   /** #803: the names of the roles with a pool link to the process at `indice`; the same confirmation names them. */
   rolesDeProceso?: (indice: number) => readonly string[];
+  /** #970: how many KPI measurements the process at `indice` has: they are kept, and the same confirmation says so (RM-05 § 10.4). */
+  medicionesDeProceso?: (indice: number) => number;
 }): React.JSX.Element {
   const S = useStrings();
   const [peticion, setPeticion] = useState<Peticion | null>(null);
@@ -84,7 +86,7 @@ export function PestanasProcesos(props: {
     setAviso(null);
     setPeticion(p);
   };
-  const pedirBorrar = (i: number): void => pedir({ tipo: 'borrar', proyecto: props.proyecto, proceso: props.procesos[i]!, usos: props.usosDeProceso?.(i) ?? [], roles: props.rolesDeProceso?.(i) ?? [] });
+  const pedirBorrar = (i: number): void => pedir({ tipo: 'borrar', proyecto: props.proyecto, proceso: props.procesos[i]!, usos: props.usosDeProceso?.(i) ?? [], roles: props.rolesDeProceso?.(i) ?? [], mediciones: props.medicionesDeProceso?.(i) ?? 0 });
   const aceptar = (): void => {
     // While a file operation holds the app nothing would be done: the dialog stays.
     if (peticion === null || props.deshabilitado) return;
@@ -96,7 +98,7 @@ export function PestanasProcesos(props: {
       const i = props.proyecto !== peticion.proyecto ? -1 : props.procesos.findIndex((p) => (proceso.id === undefined ? p.slug === proceso.slug : p.id === proceso.id));
       if (i < 0 || !varios) { setAviso({ texto: varios ? S.app.confirmarPerdido(proceso.name) : S.procesos.soloUno, fin: true }); return; }
       if (peticion.tipo === 'renombrar') props.onRenombrar(i, limpio);
-      else if (props.procesos[i]!.name === proceso.name && mismoContenido(props.usosDeProceso?.(i) ?? [], peticion.usos) && mismoContenido(props.rolesDeProceso?.(i) ?? [], peticion.roles)) props.onBorrar(i);
+      else if (props.procesos[i]!.name === proceso.name && mismoContenido(props.usosDeProceso?.(i) ?? [], peticion.usos) && mismoContenido(props.rolesDeProceso?.(i) ?? [], peticion.roles) && (props.medicionesDeProceso?.(i) ?? 0) === peticion.mediciones) props.onBorrar(i);
       else { pedirBorrar(i); setAviso({ texto: S.app.confirmarCambio, fin: false }); return; }
     }
     cerrar();
@@ -152,6 +154,7 @@ export function PestanasProcesos(props: {
                 </>}
                 {/* #803: the roles that lose a pool link with it (RM-03 § 7), after the map nodes. */}
                 {peticion.roles.length > 0 && <p>{S.procesos.confirmarBorrarEnRoles(peticion.roles.length, peticion.roles.join(', '))}</p>}
+                {peticion.mediciones > 0 && <p>{S.procesos.confirmarBorrarMediciones(peticion.mediciones)}</p>}
               </div>
               : (
                 <label className="campo-proceso">

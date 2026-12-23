@@ -46,6 +46,9 @@
  * read and written the same way into `versions`; their frozen files, `records/process-version/<id>/`,
  * stay kept entries, written from `versionContents` while the version is new and left out once its card
  * is deleted. Every other name under `records/` stays reserved.
+ *
+ * The quality records (RM-10), `records/quality-<audit|finding|action>/<id>.json`, and their switch,
+ * `records/quality.json`, are read and written the same way into `qualityRecords` and `quality`.
  */
 import { deflateSync, strFromU8, strToU8 } from 'fflate';
 import { version as engineVersion } from '../version.js';
@@ -66,6 +69,19 @@ import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, run
 import { JsonBoundsError, parseProjectJson } from './json-bounds.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
+import {
+  compareQualityRecords,
+  isQualityEntry,
+  qualityFileBytes,
+  qualityFiles,
+  readQualityFile,
+  refusedQualityFile,
+  type QualityRecord,
+  type QualitySettings,
+  type QualityWriteRefusal,
+  QUALITY_DIRS,
+  QUALITY_SETTINGS_FILE,
+} from './quality.js';
 import { isProcessSlug, processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from './types.js';
 import { asVersion3, formatVersionOf } from './upgrade.js';
@@ -76,6 +92,7 @@ import {
   orphanVersionFolders,
   readVersionCardBytes,
   versionCardBytes,
+  versionCardPaths,
   versionContentFiles,
   versionPath,
   type VersionCard,
@@ -170,8 +187,9 @@ export interface LilaPreserved {
   readonly entries: Readonly<Record<string, Uint8Array>>;
   /**
    * The bytes each catalog object, each map (`maps/<id>.json`, RM-02 § 2.5), each measurement file
-   * (RM-05 § 2.4), each version card (RM-09 § 2.2) and each model that is not UTF-8 (#1147) was read
-   * from, by entry name: an unchanged one is written back with them.
+   * (RM-05 § 2.4), each version card (RM-09 § 2.2), each quality record and their switch (RM-10 § 2.2)
+   * and each model that is not UTF-8 (#1147) was read from, by entry name: an unchanged one is written
+   * back with them.
    */
   readonly objects: Readonly<Record<string, Uint8Array>>;
   /**
@@ -194,13 +212,28 @@ export interface LilaPreserved {
 
 export { assertNotSkipped };
 
+/** The entries of the records `document` holds: catalog objects, maps, measurements, quality and version cards. */
+export function lilaRecordPaths(document: ProjectDocument): Set<string> {
+  return new Set([
+    ...(document.catalog ?? []).map(catalogObjectPath),
+    ...(document.maps ?? []).map(({ id }) => mapPath(id)),
+    ...(document.measurements ?? []).map(({ id }) => measurementPath(id)),
+    ...qualityFiles(document).map(([entry]) => entry),
+    ...versionCardPaths(document),
+  ]);
+}
+
 /**
- * `preserved` with each version card whose entry name is not in `seen` moved from `objects` to
- * `entries`: a card this session never read or wrote (another program's) is written back with its
- * files and never taken for a deleted one (RM-09 § 3.3).
+ * `preserved` with each loaded record whose entry name is not in `seen` moved from `objects` to
+ * `entries`: a record this session never read or wrote (another program's) is written back and never
+ * taken for a deleted one, as a folder keeps its file (#1338). The bytes of a model are no record.
  */
-export function keepUnseenVersions(preserved: LilaPreserved, seen: ReadonlySet<string>): LilaPreserved {
-  const unseen = Object.keys(preserved.objects).filter((name) => isVersionCardPath(name) && !seen.has(name));
+export function keepUnseenRecords(
+  preserved: LilaPreserved,
+  seen: ReadonlySet<string>,
+  isRecord: (name: string) => boolean = (name) => !name.endsWith(MODEL_FILE),
+): LilaPreserved {
+  const unseen = Object.keys(preserved.objects).filter((name) => isRecord(name) && !seen.has(name));
   if (unseen.length === 0) return preserved;
   // Without a prototype, as the decoder's: a kept entry may be called `__proto__`.
   const entries = Object.assign(Object.create(null), preserved.entries) as Record<string, Uint8Array>;
@@ -210,6 +243,11 @@ export function keepUnseenVersions(preserved: LilaPreserved, seen: ReadonlySet<s
     delete objects[name];
   }
   return { ...preserved, entries, objects };
+}
+
+/** `keepUnseenRecords` for the version cards alone: another program's keeps its files (RM-09 § 3.3). */
+export function keepUnseenVersions(preserved: LilaPreserved, seen: ReadonlySet<string>): LilaPreserved {
+  return keepUnseenRecords(preserved, seen, isVersionCardPath);
 }
 
 /** Top-level folders RM-01 § 1.1 reserves for later phases (and `attachments/`, not read in A1): kept silently. */
@@ -245,6 +283,9 @@ interface Extras {
   readonly slugs: readonly string[];
   /** Model id of each listed process, by slug (versions 2 and 3 only). */
   readonly models?: Readonly<Record<string, string>>;
+  readonly qualityRecords: QualityRecord[];
+  /** The switch of the quality records, when it was loaded. */
+  quality?: QualitySettings;
   /** `true` once something only version 3 holds was found (RM-01 § 1.3): a catalog object or a reserved name. */
   version3: boolean;
   /** The entries the decoder tried to read and could not: excluded from the document, kept as is. */
@@ -264,6 +305,7 @@ function newExtras(manifests: readonly ProcessManifest[] = []): Extras {
     entries: Object.create(null) as Record<string, Uint8Array>,
     objects: Object.create(null) as Record<string, Uint8Array>,
     slugs: manifests.map((m) => m.slug),
+    qualityRecords: [],
     version3: false,
     excluded: new Set<string>(),
   };
@@ -323,6 +365,21 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
       extras.entries[name] = raw;
       extras.excluded.add(name);
     }
+    return;
+  }
+  if (isQualityEntry(name)) {
+    extras.version3 = true;
+    const read = readQualityFile(name, raw);
+    if ('problem' in read) {
+      // Excluded and explained (RM-10 § 2.4), and kept byte for byte.
+      extras.problems.push({ file: name, message: read.problem });
+      extras.entries[name] = raw;
+      extras.excluded.add(name);
+      return;
+    }
+    if ('settings' in read) extras.quality = read.settings;
+    else extras.qualityRecords.push(read.record);
+    extras.objects[name] = raw;
     return;
   }
   const version = VERSION_ENTRY.exec(name);
@@ -458,6 +515,21 @@ function measurementsOf(extras: Extras): { measurements?: MeasurementFile[] } {
   return extras.measurements.length > 0 ? { measurements: [...extras.measurements].sort(compareMeasurementFiles) } : {};
 }
 
+/** The quality records as read, sorted by type and then id, and their switch; with none, nothing to add to the document. */
+function qualityOf(extras: Extras): { quality?: QualitySettings; qualityRecords?: QualityRecord[] } {
+  return {
+    ...(extras.quality === undefined ? {} : { quality: extras.quality }),
+    ...(extras.qualityRecords.length > 0 ? { qualityRecords: [...extras.qualityRecords].sort(compareQualityRecords) } : {}),
+  };
+}
+
+/** What the archive writer says of each refusal of a file of the quality records. */
+const QUALITY_REFUSALS: Readonly<Record<QualityWriteRefusal, string>> = {
+  invalid: 'is not valid, or is twice in the document',
+  unreadable: 'could not be read; fix it by hand first',
+  'too-large': 'would be larger than 1 MiB',
+};
+
 /** The version cards as read, sorted by id; with none, nothing to add to the document. */
 function versionsOf(extras: Extras): { versions?: VersionCard[] } {
   return extras.versions.length > 0 ? { versions: [...extras.versions].sort(compareVersionCards) } : {};
@@ -549,21 +621,8 @@ function json(value: unknown): Uint8Array {
   return strToU8(`${JSON.stringify(value, null, 2)}\n`);
 }
 
-/**
- * The canonical entry order: manifest, model, scenarios sorted by name, runs sorted by id; in a
- * version 3 archive the catalog objects next, by type and then id (RM-01 § 1.5); and last the
- * entries `preserved` keeps, attachments first and then the rest, each sorted by name. It is what
- * makes two encodings of the same document byte-identical, and it is the order `lilaEntryNames`
- * reports.
- *
- * `preserved` is what `decodeLilaArchive` returned for the archive this document came from (or
- * `null`): its entries are written back as `placeKeptEntries` places them, never dropped, and an unchanged
- * catalog object is written with the bytes it was read from. A version 3 document whose processes
- * lack an id gets fresh ones here; call `asVersion3` first to keep them stable across saves.
- */
-export function encodeLila(document: ProjectDocument, preserved: LilaPreserved | null = null): Uint8Array<ArrayBuffer> {
-  assertNotSkipped(preserved);
-  const valid = readProjectDocument(document);
+/** The entries of an archive to be written; `put` refuses the names no reader would take back. */
+function archiveFiles() {
   // Without a prototype: a kept entry may be called `__proto__`.
   const files = Object.create(null) as Record<string, [Uint8Array, { mtime: Date; level: 0 | 6 }]>;
   // The readers see a name decoded from UTF-8, which drops a leading U+FEFF and turns a lone surrogate
@@ -579,8 +638,76 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
       throw new ProjectFormatError('LILA-ENTRY-PATH', `the entries ${a} and ${b} would have the same name in the archive; rename one of them. Nothing was written.`);
     }
     readAs.set(read, name);
-    files[name] = [bytes, { mtime: FIXED_MTIME, level }];
+    // Attachments are stored, not compressed (RM-01 § 1.5): they usually are already.
+    files[name] = [bytes, { mtime: FIXED_MTIME, level: name.startsWith('attachments/') ? 0 : level }];
   };
+  return { files, put };
+}
+
+/** A name under `attachments/`, also spelled `./attachments/x`, `attachments//x` or `attachments/.`; not a file `attachments`. */
+const UNDER_ATTACHMENTS = /^(?:\.?\/)*attachments\//;
+
+/**
+ * The `.lila` `bytes`, which the caller has decoded, written again for a copy (RM-04 § 9.1): every
+ * entry with its content untouched, in its order, so no file is re-serialized. Litter and folder
+ * records stay behind, as in every write. `withoutAttachments` also leaves out all of
+ * `attachments/` (§ 9.3). `withoutRecords` leaves out the quality records and their switch (RM-10
+ * § 8.2), and counts them in `recordsLeftOut`. `without` names further entries to leave out, in any
+ * spelling a folder takes for theirs. `entries`: what the copy holds.
+ */
+export function copyLilaEntries(
+  bytes: Uint8Array,
+  options: {
+    readonly withoutAttachments?: boolean | undefined;
+    readonly withoutRecords?: boolean | undefined;
+    readonly without?: Iterable<string> | undefined;
+  } = {},
+): { readonly bytes: Uint8Array<ArrayBuffer>; readonly entries: Readonly<Record<string, Uint8Array>>; readonly recordsLeftOut: number } {
+  const source = unzip(bytes);
+  const { files, put } = archiveFiles();
+  const entries = Object.create(null) as Record<string, Uint8Array>;
+  const without = new Set(Array.from(options.without ?? [], folderNameKey));
+  let recordsLeftOut = 0;
+  for (const name of Object.keys(source)) {
+    // By the name the copy will be read by.
+    const read = strFromU8(strToU8(name));
+    if (isLitter(read) || read.endsWith('/') || (options.withoutAttachments === true && UNDER_ATTACHMENTS.test(read))) continue;
+    if (options.withoutRecords === true && isUnderQuality(read)) {
+      recordsLeftOut++;
+      continue;
+    }
+    if (without.size > 0 && without.has(folderNameKey(read))) continue;
+    put(name, source[name]!);
+    entries[name] = source[name]!;
+  }
+  return { bytes: zipWithinLimits(files), entries, recordsLeftOut };
+}
+
+/** The switch and the three folders of the quality records, as `folderNameKey` compares names. */
+const QUALITY_PLACES = [QUALITY_SETTINGS_FILE, ...QUALITY_DIRS.values()].map(folderNameKey);
+
+/** `true` for an entry that a folder would store as the switch, or as or under a folder of records. */
+function isUnderQuality(name: string): boolean {
+  const key = folderNameKey(name);
+  return QUALITY_PLACES.some((place) => key === place || key.startsWith(`${place}/`));
+}
+
+/**
+ * The canonical entry order: manifest, model, scenarios sorted by name, runs sorted by id; in a
+ * version 3 archive the catalog objects next, by type and then id (RM-01 § 1.5); and last the
+ * entries `preserved` keeps, attachments first and then the rest, each sorted by name. It is what
+ * makes two encodings of the same document byte-identical, and it is the order `lilaEntryNames`
+ * reports.
+ *
+ * `preserved` is what `decodeLilaArchive` returned for the archive this document came from (or
+ * `null`): its entries are written back as `placeKeptEntries` places them, never dropped, and an unchanged
+ * catalog object is written with the bytes it was read from. A version 3 document whose processes
+ * lack an id gets fresh ones here; call `asVersion3` first to keep them stable across saves.
+ */
+export function encodeLila(document: ProjectDocument, preserved: LilaPreserved | null = null): Uint8Array<ArrayBuffer> {
+  assertNotSkipped(preserved);
+  const valid = readProjectDocument(document);
+  const { files, put } = archiveFiles();
   /** One process's version 1 layout under `prefix` (`''` for a version 1 archive). */
   const putProcess = (prefix: string, process: Pick<ProcessDocument, 'model' | 'scenarios' | 'runs'>, movedFrom?: string): void => {
     // #1147: a model that was not UTF-8 and whose text is unchanged keeps its bytes.
@@ -644,6 +771,13 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
     const bytes = measurementFileBytes(file, preserved?.objects[path]);
     if (bytes !== null) own.set(path, bytes);
   }
+  // And the quality records with their switch (RM-10 § 2.2).
+  const refused = refusedQualityFile(valid, (entry) => preserved !== null && Object.hasOwn(preserved.entries, entry), (entry) => preserved?.objects[entry]);
+  if (refused !== null) {
+    const { entry, why } = refused;
+    throw new ProjectFormatError('LILA-DOCUMENT', `${entry} ${QUALITY_REFUSALS[why]}. Nothing was written.`, entry, undefined, why === 'too-large' ? why : undefined);
+  }
+  for (const [path, value] of qualityFiles(valid)) own.set(path, qualityFileBytes(path, value, preserved?.objects[path]));
   // And the version cards (RM-09 § 2.2).
   for (const card of valid.versions ?? []) {
     const path = versionPath(card.id);
@@ -674,8 +808,7 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
     for (const [name, source] of placed) tail.push([name, preserved.entries[source] as Uint8Array]);
   }
   for (const [name, bytes] of tail.sort(([a], [b]) => keptOrder(a, b))) {
-    // Attachments are stored, not compressed (RM-01 § 1.5): they usually are already.
-    put(name, bytes, name.startsWith('attachments/') ? 0 : 6);
+    put(name, bytes);
   }
   return zipWithinLimits(files);
 }
@@ -696,6 +829,11 @@ export function archiveSize(entries: readonly { readonly name: string; readonly 
   let total = 22;
   for (const { name, size } of entries) total += 76 + 2 * strToU8(name).length + size;
   return total;
+}
+
+/** The data of an entry as the archive holds it: stored at level 0, deflated otherwise. */
+export function packedEntry(raw: Uint8Array, level: 0 | 6): Uint8Array {
+  return level === 0 ? raw : deflateSync(raw, { level });
 }
 
 /**
@@ -730,7 +868,7 @@ function zipWithinLimits(files: Record<string, [Uint8Array, { mtime: Date; level
     if (encodedName.length > 0xffff) {
       throw new ProjectFormatError('LILA-ENTRY-PATH', `entry name longer than 65,535 bytes: ${JSON.stringify(name.slice(0, 80))}…`);
     }
-    const data = level === 0 ? raw : deflateSync(raw, { level });
+    const data = packedEntry(raw, level);
     return { name, encodedName, raw, level, data, size: data.length };
   });
   checkUnpacked(entries.reduce((sum, { raw, size }) => sum + Math.max(raw.length, size), 0));
@@ -933,6 +1071,13 @@ export function folderEntryPath(name: string): string {
 export function folderNameKey(name: string): string {
   return folderEntryPath(name).normalize('NFC').toLowerCase().toUpperCase().toLowerCase().normalize('NFC');
 }
+
+/** Bytes of the longest suffix the folder writer adds to a file while it commits: `.prev-<pid of up to 7 digits>-<uuid>`. */
+export const TEMP_SUFFIX_BYTES = 50;
+/** Longest segment of a path, in UTF-8 bytes; the same on every platform (RM-04 § 9.1). */
+export const SEGMENT_BYTES = 255;
+/** Longest last segment of a name a copy into a folder writes: it must also fit with the writer's suffix. */
+export const MAX_SEGMENT_BYTES = SEGMENT_BYTES - TEMP_SUFFIX_BYTES;
 
 /**
  * The first pair of names that would be the same file, or a file and a folder, on a
@@ -1216,7 +1361,7 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
   };
   // A catalog object or a reserved name in a version 1 archive (added by hand or by another tool)
   // is loaded, and makes the document version 3 (RM-01 § 1.3): its next save writes it as one.
-  const read = extras.version3 ? asVersion3({ ...document, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras) }) : document;
+  const read = extras.version3 ? asVersion3({ ...document, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras), ...qualityOf(extras) }) : document;
   return { document: readProjectDocument(read), preserved: preservedOf(extras) };
 }
 
@@ -1227,7 +1372,12 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
  * ones (#725), so a writer can carry them through (`writeLilaFile`) without building the document again. Throws a
  * `ProjectFormatError` where `decodeLilaArchive` would on the container and the manifest.
  */
-export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; readonly preserved: LilaPreserved } {
+export function readLilaPreserved(bytes: Uint8Array): {
+  readonly id: string;
+  readonly preserved: LilaPreserved;
+  /** The entries that do not match their CRC-32: what they say is not to be trusted. */
+  readonly damaged: readonly string[];
+} {
   const damaged: string[] = [];
   const entries = unzip(bytes, damaged);
   // Only then is the document built: to refuse exactly what `decodeLilaArchive` refuses (#951).
@@ -1276,7 +1426,7 @@ export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; rea
     }
     readOtherEntry(name, raw, extras);
   }
-  return { id: parsed.id, preserved: preservedOf(extras) };
+  return { id: parsed.id, preserved: preservedOf(extras), damaged };
 }
 
 /**
@@ -1453,12 +1603,12 @@ function decodeRepository(
     scenarios: first.scenarios,
     scenarioRevisions: first.scenarioRevisions,
     runs: first.runs,
-    ...(version3 ? { formatVersion: 3 as const, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras) } : {}),
+    ...(version3 ? { formatVersion: 3 as const, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras), ...qualityOf(extras) } : {}),
     ...(version3 && parsed.limits !== undefined ? { limits: parsed.limits } : {}),
     ...(problems.length > 0 ? { problems } : {}),
   };
   const read = withProcesses(base, processes, { repository: true });
   // A version 2 archive with a catalog object or a reserved name becomes version 3 (RM-01 § 1.3).
-  const document = !version3 && extras.version3 ? asVersion3({ ...read, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras) }) : read;
+  const document = !version3 && extras.version3 ? asVersion3({ ...read, catalog, ...mapsOf(extras), ...measurementsOf(extras), ...versionsOf(extras), ...qualityOf(extras) }) : read;
   return { document: readProjectDocument(document), preserved: preservedOf(extras) };
 }

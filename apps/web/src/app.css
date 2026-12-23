@@ -3382,6 +3382,7 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .arbol-nodo[aria-current='true'] > .arbol-fila .arbol-nombre { font-weight: 600; }
 .arbol-nodo:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
 .arbol-nombre { overflow-wrap: anywhere; }
+.arbol-ilegible, .arbol-sin-resolver .catalogo-aviso, .importar-repetidos { min-width: 0; overflow-wrap: anywhere; }
 .arbol-procesos .ciclo { border: 1px solid var(--status-warning); color: var(--status-warning); flex: none; font-size: 11px; padding: 0 4px; }
 .arbol-llamadas { align-items: baseline; color: var(--fg-muted); display: flex; flex-wrap: wrap; font-size: 11px; gap: 2px 6px; }
 .arbol-llamadas .catalogo-uso { font-size: 11px; padding: 0 2px; width: auto; }
@@ -5754,6 +5755,101 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .resumen-filas .ficha-filas { border-top: 1px solid var(--border); }
 .resumen-filas .ficha-llamada { column-gap: 12px; }
 .resumen-filas .ficha-marca { overflow-wrap: anywhere; }
+.kpi-fila-nombre { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.kpi-dato-linea { align-items: baseline; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.kpi-dato-linea .kpi-valor { font-weight: 600; }
+.kpi-dato, .kpi-de-fila { min-width: 0; overflow-wrap: break-word; }
+.kpi-dato-linea > * { min-width: 0; }
+@media (max-width: 600px) { .ficha-kpis .ficha-filas > li { grid-template-columns: minmax(0, 1fr); } }
+.kpi-de-fila { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-size: 12px; min-height: 3.4em; padding: 0 0 4px; }
+.kpi-de-fila > p { margin: 0; }
 .ficha-evaluacion { border-collapse: collapse; table-layout: fixed; width: 100%; }
 .ficha-evaluacion th, .ficha-evaluacion td { border-bottom: 1px solid var(--border); font-weight: 400; overflow-wrap: anywhere; padding: calc(5px * var(--espacio, 1)) 16px calc(5px * var(--espacio, 1)) 0; text-align: left; vertical-align: baseline; }
 .ficha-evaluacion tbody th, .ficha-evaluacion thead th { color: var(--fg-muted); }
+/* #968: the KPI board, a catalog-styled dialog with the register's table. */
+.tablero-kpi.catalogo { max-width: min(1200px, 96vw); width: 96vw; }
+.kpi-filtro { align-items: center; display: flex; gap: 6px; margin-right: auto; min-width: 0; }
+.kpi-filtro select { max-width: 100%; min-width: 0; }
+.kpi-cuentas { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 0 0 8px; padding: 0; }
+.kpi-marca svg { flex: none; margin-right: 4px; vertical-align: -1px; }
+.kpi-met svg { color: var(--status-success); }
+.kpi-near svg { color: var(--status-warning); }
+.kpi-missed svg { color: var(--status-error); }
+.kpi-nota { color: var(--fg-muted); display: block; font-size: 11px; }
+.kpi-valor { font-variant-numeric: tabular-nums; }
+/* The register cuts anywhere; here a word keeps its column as wide as itself, and only an unbroken run
+   longer than any word (an id, a URL) is cut. What still does not fit scrolls sideways. */
+.registro-tabla.kpi-tabla th, .registro-tabla.kpi-tabla td, .kpi-tabla .catalogo-uso { overflow-wrap: break-word; }
+.kpi-tabla .kpi-corrido { overflow-wrap: anywhere; }
+.kpi-tabla td:has(.kpi-corrido) { min-width: 6rem; }
+.kpi-tabla .catalogo-uso { width: auto; }
+.kpi-fecha { white-space: nowrap; }
+.tablero-kpi h3 { font-size: 1em; margin: 16px 0 6px; }
+.kpi-huerfanas, .kpi-avisos { margin: 0; overflow-wrap: anywhere; padding-left: 18px; }
+.kpi-huerfanas > li > .boton { margin-left: 8px; }
+.kpi-confirmar p { margin: 4px 0; }
+.kpi-confirmar .boton { margin-right: 8px; }
+/* #969: one KPI. The line's colours are the text's, which every theme reads; the target is dashed too. */
+.detalle-kpi.catalogo { max-width: min(900px, 96vw); width: 96vw; }
+.detalle-kpi h2 { min-width: 0; overflow-wrap: break-word; }
+.detalle-kpi h3 { font-size: 1em; margin: 16px 0 6px; }
+/* Blocks, not columns: `break-word` cuts only a text wider than its line. */
+.registro-cuerpo > .kpi-sin-resolver { margin-top: 4px; overflow-wrap: break-word; }
+.kpi-sin-resolver .no-resuelto { color: var(--status-warning); }
+.kpi-ultimo { display: grid; gap: 4px 12px; grid-template-columns: max-content minmax(0, 1fr); margin: 0; }
+.kpi-ultimo dt { color: var(--fg-muted); }
+.kpi-ultimo dd { margin: 0; overflow-wrap: break-word; }
+.kpi-linea svg { font-size: 11px; }
+.kpi-linea .kpi-reja { stroke: var(--border); }
+.kpi-linea .kpi-eje { fill: var(--fg-muted); }
+.kpi-linea .kpi-meta line { stroke: var(--fg-muted); stroke-dasharray: 6 4; stroke-width: 1.5; }
+.kpi-linea .kpi-meta text { fill: var(--fg-primary); }
+.kpi-linea .kpi-trazo { fill: none; stroke: var(--fg-primary); stroke-linejoin: round; stroke-width: 2; }
+.kpi-linea .kpi-punto { fill: var(--fg-primary); }
+.kpi-fuera { color: var(--fg-muted); margin: 4px 0; padding-left: 18px; }
+.detalle-kpi .kpi-valores { margin-top: 16px; }
+.kpi-junto { white-space: nowrap; }
+.kpi-marca-fila { display: block; }
+.detalle-kpi .catalogo-nota { margin: 12px 0 0; }
+/* #970: the form and the questions over the values. */
+.kpi-escritura > .acciones, .kpi-formulario .acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.kpi-escritura > .acciones { margin-bottom: 12px; }
+.kpi-formulario .campo { align-items: stretch; }
+.kpi-escritura .boton { height: auto; max-width: 100%; min-height: 28px; overflow-wrap: break-word; text-align: left; white-space: normal; }
+.detalle-kpi .kpi-escritura > .catalogo-nota { margin: 0 0 8px; }
+.kpi-formulario, .kpi-escritura > .kpi-confirmar { border: 1px solid var(--border); margin: 0 0 12px; max-width: 560px; padding: 12px; }
+.kpi-formulario h3 { margin: 0; }
+.kpi-formulario input[aria-invalid='true'], .kpi-formulario select[aria-invalid='true'] { border-color: var(--status-warning); }
+.kpi-guardados { list-style: none; margin: 0; overflow-wrap: break-word; padding: 0; }
+.kpi-escritura p, .kpi-escritura output { overflow-wrap: break-word; }
+.kpi-confirmar .kpi-ultimo { margin-bottom: 8px; }
+.kpi-acciones .boton { margin: 0 4px 4px 0; }
+/* Eight columns do not fit a narrow window or 200 % zoom: each row is read as a card, nothing clipped. */
+@media (max-width: 860px) {
+  .kpi-tabla, .kpi-tabla caption, .kpi-tabla tbody, .kpi-tabla tbody tr, .kpi-tabla tbody th, .kpi-tabla td { display: block; }
+  .kpi-tabla thead { display: none; }
+  .kpi-tabla tbody tr { border: 1px solid var(--border); margin-bottom: 8px; }
+  .registro-tabla.kpi-tabla tbody th, .registro-tabla.kpi-tabla td { border: none; min-width: 0; }
+  .kpi-tabla td::before { color: var(--fg-muted); content: attr(data-columna); }
+  .kpi-tabla .catalogo-uso { max-width: 100%; }
+  .kpi-tabla .registro-fecha { white-space: normal; }
+}
+
+/* #971: the import of KPI values. Words are not cut; only a run longer than the line is. */
+.importar-kpi .registro-cuerpo { overflow-wrap: break-word; }
+.importar-kpi-avisos { flex: none; max-height: 40%; overflow: auto; overflow-wrap: break-word; }
+.importar-kpi-avisos p { border-bottom: 1px solid var(--border); color: var(--status-warning); margin: 0; padding: calc(8px * var(--espacio, 1)) 16px; }
+.importar-kpi-avisos:has(> button) p { border-bottom: 0; }
+.importar-kpi-avisos > button { margin: 0 16px calc(8px * var(--espacio, 1)); }
+.importar-kpi-avisos:has(> button) { border-bottom: 1px solid var(--border); }
+.importar-kpi-avisos.importado p { color: var(--fg-primary); }
+.importar-kpi h3 { font-size: 1em; margin: 16px 0 6px; }
+.importar-kpi input[type='file'] { max-width: 100%; }
+.importar-kpi input[type='checkbox'] { padding: 0; width: 14px; }
+.importar-kpi-archivo { display: block; margin-bottom: 8px; }
+.importar-kpi-filas { list-style: none; margin: 0 0 8px; padding: 0; }
+.importar-kpi-filas > li { border-bottom: 1px solid var(--border); display: flex; flex-direction: column; padding: calc(4px * var(--espacio, 1)) 0; }
+.importar-kpi-donde { color: var(--fg-muted); }
+.importar-kpi-futuro { color: var(--status-warning); }
+.importar-kpi-pie { align-items: center; border-top: 1px solid var(--border); display: flex; flex: none; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding: calc(8px * var(--espacio, 1)) 16px; }
+.importar-kpi-pie p { flex: 1 1 12rem; }

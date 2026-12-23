@@ -9,7 +9,7 @@
  * (§ 3, #762), and nothing costs more than the size of the container (65,534 entries, 2 GiB).
  */
 import { canonicalCatalogObject, catalogObjectPath, compareCatalogObjects, isEditableCatalogObject, isKnownCatalogType, type CatalogObject } from './catalog.js';
-import { CatalogError, changeOf, getCatalogObject, type CatalogOperationResult } from './catalog-ops.js';
+import { assertNotEvidence, CatalogError, changeOf, getCatalogObject, type CatalogOperationResult } from './catalog-ops.js';
 import { isPlainObject } from './document.js';
 import type { LilaPreserved } from './lila.js';
 import type { ProjectDocument, ProjectProblem } from './types.js';
@@ -73,6 +73,10 @@ export type AttachmentRefusal =
 export interface AttachmentProblem {
   readonly reason: AttachmentRefusal;
   readonly limit?: number;
+  /** A writer's `unreadable`: the entry, the file name the field gives it and what uses it (`<type>/<id>`). */
+  readonly entry?: string;
+  readonly name?: string;
+  readonly documents?: readonly string[];
 }
 
 const ENGLISH: Readonly<Record<AttachmentRefusal, string>> = {
@@ -96,7 +100,10 @@ const ENGLISH: Readonly<Record<AttachmentRefusal, string>> = {
 export class AttachmentError extends Error {
   readonly code = 'LILA-ATTACHMENT';
   constructor(readonly problem: AttachmentProblem) {
-    super(`${ENGLISH[problem.reason]}${problem.limit === undefined ? '' : ` (at most ${problem.limit} bytes)`}.`);
+    const { reason, limit, name, documents } = problem;
+    const which = name === undefined ? '' : `: ${JSON.stringify(name)}`;
+    const users = documents === undefined ? '' : ` (used by ${documents.join(', ')}); nothing was written. Add the file again or remove the attachment`;
+    super(`${ENGLISH[reason]}${limit === undefined ? '' : ` (at most ${limit} bytes)`}${which}${users}.`);
     this.name = 'AttachmentError';
   }
 }
@@ -593,11 +600,19 @@ function withField(document: ProjectDocument, current: CatalogObject, attachment
  * are those in the container or staged. `entry.isNew` says that none has that name; when `false`
  * there may still be something to write, over a damaged entry (§ 6.1, step 4). The revision goes up
  * even when the same file is attached again, so that the save which repairs it is not skipped.
+ * Other bytes over the file of a document that is evidence need `dropEvidence` (`assertNotEvidence`).
  */
 export function attachFile(
   document: ProjectDocument,
   entries: Iterable<AttachmentEntry>,
-  request: { readonly id: string; readonly baseRevision: number; readonly name: string; readonly size: number; readonly sha256: string },
+  request: {
+    readonly id: string;
+    readonly baseRevision: number;
+    readonly name: string;
+    readonly size: number;
+    readonly sha256: string;
+    readonly dropEvidence?: boolean | undefined;
+  },
 ): CatalogOperationResult & { readonly entry: { readonly file: string; readonly isNew: boolean } } {
   const current = targetDocument(document, request.id, request.baseRevision);
   const name = attachmentName(request.name);
@@ -617,13 +632,20 @@ export function attachFile(
     const { repositoryBytes } = limitsOf(document);
     if (total > repositoryBytes) throw new AttachmentError({ reason: 'repository-full', limit: repositoryBytes });
   }
+  // The same bytes again replace nothing (RM-10 § 5.3).
+  const had = current['attachment'];
+  if (had !== undefined && namedBy(had).sha256 !== sha256) assertNotEvidence(document, current, request.dropEvidence);
   return { ...withField(document, current, ref), entry: { file, isNew } };
 }
 
-/** Removes the field of the document `id`, whatever it holds (§ 6.2). The entry stays until a save. */
-export function detachFile(document: ProjectDocument, request: { readonly id: string; readonly baseRevision: number }): CatalogOperationResult {
+/** Removes the field of the document `id`, whatever it holds (§ 6.2). The entry stays until a save. Evidence needs `dropEvidence`. */
+export function detachFile(
+  document: ProjectDocument,
+  request: { readonly id: string; readonly baseRevision: number; readonly dropEvidence?: boolean | undefined },
+): CatalogOperationResult {
   const current = targetDocument(document, request.id, request.baseRevision);
   if (!Object.hasOwn(current, 'attachment') || current['attachment'] === undefined) throw new AttachmentError({ reason: 'no-attachment' });
+  assertNotEvidence(document, current, request.dropEvidence);
   return withField(document, current);
 }
 
@@ -638,6 +660,27 @@ function namedIn(objects: Iterable<CatalogObject>): (entry: string) => boolean {
     if (file !== undefined) files.add(file);
   }
   return (entry) => files.has(entry) || hashes.has(hashOf(entry));
+}
+
+/** `true` for an entry that an `attachment` field of one of `objects`, valid or not, names (§ 4.3). */
+export function referredEntries(objects: Iterable<CatalogObject>): (entry: string) => boolean {
+  return namedIn(objects);
+}
+
+/**
+ * The bytes of an unloaded `catalog/**\/*.json` as `settleAttachments` and `pruneAttachments` take
+ * them: without a byte order mark, `null` when they are too long to be a string. A macOS AppleDouble
+ * file (`._x.json`, on a disk without extended attributes) is binary: its NULs would stop every
+ * removal for ever, so they are taken out, and a hash written in it still counts.
+ */
+export function catalogTextOf(bytes: Uint8Array): string | null {
+  try {
+    const text = new TextDecoder().decode(bytes);
+    const appleDouble = bytes[0] === 0 && bytes[1] === 5 && bytes[2] === 22 && bytes[3] === 7;
+    return appleDouble ? text.replaceAll('\0', '') : text;
+  } catch {
+    return null;
+  }
 }
 
 /**
