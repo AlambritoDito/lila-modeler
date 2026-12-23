@@ -58,7 +58,7 @@ const reference = (field: string, kind: 'reference' | 'idList' = 'reference'): T
 export const CATALOG_TABLE_COLUMNS: Readonly<Record<TableCatalogType, readonly TableColumn[]>> = {
   role: [...reference('unitRef'), column('poolLinks', 'json')],
   unit: [...reference('parentRef'), column('external', 'boolean')],
-  system: [...reference('ownerRef'), column('url', 'text')],
+  system: [...reference('ownerRef'), column('url', 'text'), ...reference('dependsOnRefs', 'idList')],
   document: [
     ...reference('ownerRef'),
     column('url', 'text'),
@@ -208,17 +208,24 @@ function namesOf(ids: readonly unknown[], name: (id: unknown) => string): string
 export function tableCell(type: string, column: TableColumn, value: unknown, name: (target: string, id: string) => string): CellValue {
   // #1005 (RM-06 § 3.4): `TRUE` or empty; a value that is neither is its JSON, so it imports back unchanged.
   if (column.field === 'external') return value === true ? true : value === undefined || value === false ? null : jsonCell(value);
+  // RM-07 § 12: a `dependsOnRefs` that is not a list of text is its JSON, so it imports back unchanged.
+  const dependencies = type === 'system' && column.field === 'dependsOnRefs';
+  if (dependencies && column.kind === 'idList' && value !== undefined && !Array.isArray(value)) return jsonCell(value);
   switch (column.kind) {
     case 'companion': {
       const reference = REFERENCE_FIELDS[type]?.[column.field];
       const one = (id: unknown): string => name(reference?.type ?? '', String(id));
-      if (reference?.many === true) return Array.isArray(value) && value.length > 0 ? namesOf(value, one) : null;
+      if (reference?.many === true) {
+        // RM-07 § 5: only the text entries of a malformed list are references.
+        const ids = !Array.isArray(value) ? [] : dependencies ? value.filter((id) => typeof id === 'string') : value;
+        return ids.length > 0 ? namesOf(ids, one) : null;
+      }
       return typeof value === 'string' ? one(value) : null;
     }
     case 'idList':
       if (!Array.isArray(value)) return plainCell(value);
       // A list holding something that is not text (a read-only object) is its JSON.
-      if (!value.every((id) => typeof id === 'string')) return JSON.stringify(value);
+      if (!value.every((id) => typeof id === 'string')) return jsonCell(value);
       return value.length === 0 ? null : formatIdListCell(value as string[]);
     case 'boolean':
       return value === false ? null : plainCell(value);

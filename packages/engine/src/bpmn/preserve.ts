@@ -48,6 +48,8 @@ export type ContentLossIssue =
   | { readonly kind: 'misplaced'; readonly tag: string; readonly line: number; readonly anchor: string }
   /** A reference to an id no element has (`ref`) has no place in what the change made of `element`. */
   | { readonly kind: 'danglingRef'; readonly property: string; readonly ref: string; readonly element: string }
+  /** A list of a `lila:` element written as an XML attribute (#1042): bpmn-moddle cannot write it. */
+  | { readonly kind: 'listAttribute'; readonly tag: string; readonly id: string; readonly line: number }
   /** A prefix of one of Lila's namespaces is bound to another one too, and an element would change its namespace. */
   | { readonly kind: 'reboundPrefix'; readonly prefix: string; readonly namespace: string }
   /** What this module has no words for: bpmn-moddle's own text. */
@@ -56,7 +58,10 @@ export type ContentLossIssue =
 /** The file has content that would be lost by writing it back; `issues` name each construct. */
 export class ContentLossError extends Error {
   constructor(readonly issues: readonly ContentLossIssue[]) {
-    super(`the file has content that cannot be written back: ${issues.map((issue) => JSON.stringify(issue)).join('; ')}`);
+    // A list written as an attribute (#1042) is worded here too: a caller that prints `message` shows no object.
+    const text = (issue: ContentLossIssue): string =>
+      issue.kind === 'listAttribute' ? describeContentLoss([issue], messages('en').cli) : JSON.stringify(issue);
+    super(`the file has content that cannot be written back: ${issues.map(text).join('; ')}`);
     this.name = 'ContentLossError';
   }
 
@@ -89,6 +94,8 @@ export function describeContentLoss(issues: readonly ContentLossIssue[], C: CliM
           return C.lossMisplaced(issue.tag, issue.line, issue.anchor);
         case 'danglingRef':
           return C.lossDanglingRef(issue.property, issue.ref, issue.element);
+        case 'listAttribute':
+          return C.lossListAttribute(issue.tag, issue.id, issue.line);
         case 'reboundPrefix':
           return C.prefixInUse(issue.prefix, issue.namespace);
         default:
@@ -210,19 +217,19 @@ const LILA_NAMESPACES: ReadonlyMap<string, string> = new Map(Object.values(LILA_
 const LILA_BINDING = new RegExp(`xmlns:(${[...LILA_NAMESPACES.keys()].join('|')})\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'g');
 
 /**
- * The first use, in file order, of the prefix `lila` or `lilasipoc` for a namespace that is not its
- * own (RM-06 § 2.2), the other one of Lila included: an element or an attribute, at any depth,
+ * The first use, in file order, of one of Lila's prefixes for a namespace that is not its own
+ * (RM-06 § 2.2), another one of Lila's included: an element or an attribute, at any depth,
  * wherever the prefix is declared. Read with it, bpmn-moddle renames an unknown namespace to one it
  * cannot write: writing the model throws (an element) or drops the content (an attribute); and with
- * a known one it may write an element under a prefix that is bound to the other there. `undefined`
+ * a known one it may write an element under a prefix that is bound to another there. `undefined`
  * when there is none, as in a file that only declares the prefix.
  *
- * The rename holds for the namespace and not for the prefix. So once one of the two prefixes is the
+ * The rename holds for the namespace and not for the prefix. So once one of Lila's prefixes is the
  * first to be bound to a namespace, a use of that namespace through another prefix (the default
  * namespace is written well) is as lost: it is the answer when the prefix itself has no use.
  */
 export function foreignPrefixUse(xml: string): ForeignPrefixUse | undefined {
-  // Nearly every file: neither prefix is bound to anything but its own namespace.
+  // Nearly every file: no prefix of Lila's is bound to anything but its own namespace.
   if ([...xml.matchAll(LILA_BINDING)].every(([, prefix, double, single]) => LILA_NAMESPACES.get(prefix!) === (double ?? single))) return undefined;
 
   const known = new Set(BpmnModdle(LILA_MODDLE).getPackages().map((pkg) => pkg.uri));
@@ -807,6 +814,37 @@ function standIn(danglings: readonly Dangling[], root: ModdleElement, removed: R
 /* ------------------------------------------------------------------------------------------- */
 
 /**
+ * Every `<lila:attributeDefinition options="a,b">` of `xml` (#1042). `options` is the one list among
+ * Lila's elements: written as an attribute, bpmn-moddle keeps its text where the list goes, without a
+ * warning. The model reads; reading that definition (`readAnnotations`) or writing it throws.
+ */
+export function listAttributeIssues(xml: string): ContentLossIssue[] {
+  // Nearly every file: no attribute of that name anywhere.
+  if (!/options\s*=/.test(xml)) return [];
+  const issues: ContentLossIssue[] = [];
+  let starts: number[] | undefined;
+  walkXml(
+    xml,
+    (tag, _stack, scope) => {
+      const lila = (name: string): boolean => unescapeXml(scope.get(prefixOf(name)) ?? '') === LILA_MODDLE.lila.uri;
+      if (local(tag.name) !== 'attributeDefinition' || !lila(tag.name)) return;
+      if (!tag.attrs.some(([name]) => name === 'options' || (local(name) === 'options' && name.includes(':') && lila(name)))) return;
+      starts ??= lineStarts(xml);
+      const id = tag.attrs.find(([name]) => name === 'id')?.[1] ?? '';
+      issues.push({ kind: 'listAttribute', tag: tag.name, id: unescapeXml(id), line: lineOf(starts, tag.start) });
+    },
+    () => undefined,
+  );
+  return issues;
+}
+
+/** For a `catch`: throws the raw `TypeError` such a list gives (#1042) as the refusal that names it, anything else as it is. */
+export function namedListCrash(xml: string, error: unknown): never {
+  const lists = error instanceof TypeError ? listAttributeIssues(xml) : [];
+  throw lists.length > 0 ? new ContentLossError(lists) : error;
+}
+
+/**
  * Reads `xml` with bpmn-moddle (and Lila's extensions) for a writer. Throws `ContentLossError`
  * when the file has content that neither bpmn-moddle nor this module can carry to the output.
  *
@@ -821,7 +859,8 @@ export async function readLossless(xml: string, { readOnly = false } = {}): Prom
     const root = read.rootElement;
     const write = async (): Promise<string> => {
       assertPrefixesFree(xml);
-      return namespacesKept(moddle, (await moddle.toXML(root, { format: true })).xml, root);
+      const out = await moddle.toXML(root, { format: true }).catch((error: unknown) => namedListCrash(xml, error));
+      return namespacesKept(moddle, out.xml, root);
     };
     return { moddle, root, reserved: new Set(), holds: () => false, write };
   }
@@ -869,6 +908,8 @@ export async function readLossless(xml: string, { readOnly = false } = {}): Prom
       let out: string;
       try {
         out = await namespacesKept(moddle, (await moddle.toXML(root, { format: true })).xml, root);
+      } catch (error) {
+        namedListCrash(xml, error);
       } finally {
         restore();
       }

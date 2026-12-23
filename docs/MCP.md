@@ -19,7 +19,9 @@ A `.bpmn` read from a path (by any tool, and by the CLI) is read as UTF-8 when i
 UTF-8. Otherwise a UTF-16 file and a declared encoding are honoured, and a file that declares none is
 read as Windows-1252. When the encoding had to be guessed, or the declaration does not match the
 bytes, the answer says so (`encodingWarning`, `notes` or a second text block; the CLI writes it to
-stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the project's problems.
+stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the project's problems, keeps
+its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UTF8`,
+[PROJECT_FORMAT.md](PROJECT_FORMAT.md#layout)).
 
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
   as `lila validate --json`: IR, `ignoredProcessIds`, `errors` and `warnings`. Supply exactly
@@ -141,20 +143,20 @@ stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the proj
   nothing. Returns `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** reads one catalog object, writing
   nothing. Returns `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   creates a role, unit, system, document, position, person, risk scale, risk, control or KPI. Returns `{ file, dryRun, changed, written, object,
   created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   renames an object or changes its fields. Returns what `create_catalog_object` returns.
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   sets or clears the assessment of a risk. Returns what `create_catalog_object` returns.
 - **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
   deletes an object; one in use only with `replaceWith` or `removeReferences`, and a `kpi` with
   measurements only with `deleteMeasurements`, and then `deletedMeasurements` says how many. Returns what
-  `create_catalog_object` returns.
+  `create_catalog_object` returns, plus `maps`, the ids of the maps rewritten, only when there are any.
 - **`find_usages({ project, id?, type?, locale? })`** says where objects are used, writing nothing.
   Returns `{ file, type?, id, resolved, uses }` for one id, or `{ file, uses, unresolved,
-  poolLinks, duplicateProcessIds }`.
+  poolLinks, duplicateProcessIds }`, plus `mapUses` when maps show the objects.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** turns a reference typed by
   hand into a catalog object. Returns what `create_catalog_object` returns.
 - **`export_catalog_sheet({ project, type?, format, saveTo, overwrite?, locale? })`** writes the
@@ -416,7 +418,7 @@ exactly as given, without checking them against the catalog. These eight tools m
 
 - **`list_catalog`** and **`get_catalog_object`** read objects whole: `type`, `id`, `name`,
   `revision`, and the fields they have (`description`, `attributes`, and `unitRef` and `poolLinks`
-  for a role, `parentRef` and `external` for a unit, `ownerRef` and `url` for a system or a document, `unitRef`,
+  for a role, `parentRef` and `external` for a unit, `ownerRef` and `url` for a system or a document, `dependsOnRefs` for a system, `unitRef`,
   `roleRefs` and `head` for a position, `positionRefs` for a person, `likelihoodLevels`,
   `impactLevels` and `bands` for a risk scale, `ownerRef`, `controlRefs` and the assessment for a
   risk, `ownerRef`, `kind`, `method`, `frequency`, `key` and `evidenceRefs` for a control, `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric` and `scenario` for a KPI). A
@@ -424,7 +426,7 @@ exactly as given, without checking them against the catalog. These eight tools m
   build does not know (written by a newer build) are listed too, and are read-only.
 - The catalog tools take only the members listed above: any other one is an error that names it,
   and nothing is written. A list (`roleRefs`, `positionRefs`, `poolLinks`, `controlRefs`,
-  `evidenceRefs`, `bands`) is replaced whole; `null`, or `[]`, removes it. The two level lists of a
+  `evidenceRefs`, `bands`, `dependsOnRefs`) is replaced whole; `null`, or `[]`, removes it. The two level lists of a
   risk scale are required.
 - **`create_catalog_object`** gives the object a generated id, `<type>-` and 12 random characters,
   and revision 1. Names are not unique and never a key; refer to the object by its id.
@@ -433,9 +435,10 @@ exactly as given, without checking them against the catalog. These eight tools m
   `null` removes an optional one, and the revision goes up by one. A rename writes only the object's
   file (`catalog/<type>/<id>.json`): no model changes, because models hold the id. An update that
   changes nothing writes nothing.
-  A create or update that adds a reference (`unitRef`, `parentRef`, `ownerRef`, `roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) to an id that names
+  A create or update that adds a reference (`unitRef`, `parentRef`, `ownerRef`, `roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`) to an id that names
   no object of the expected type is refused and writes nothing (create the unit before what points
-  at it); ids already stored are not re-checked.
+  at it); ids already stored are not re-checked. A system never adds itself to `dependsOnRefs`
+  (`self-reference`).
 - **`assess_risk`** is the one way to set the assessment of a risk (`scaleRef`, `inherent`,
   `residual`, `assessedOn`; `update_catalog_object` refuses these members). `inherent` and
   `residual` are `{ likelihood, impact }`, level numbers of the scale from `1`; `null` removes the
@@ -448,13 +451,21 @@ exactly as given, without checking them against the catalog. These eight tools m
   rewritten to it) or `removeReferences: true`. There is no forced delete that leaves broken
   references. References held by objects of types this build does not know
   are not seen, as RM-01 § 3.4 accepts. A replacement that would repeat a reference an element
-  already has is written once, and an object never becomes its own parent or owner.
+  already has is written once, and an object never becomes its own parent or owner. A system or
+  document that nodes of maps show is in use too, each node listed as `map <map id>/<node id>`:
+  `removeReferences` turns them into placeholders with the object's name and `replaceWith` makes them
+  show the other object (a name typed on a node stays), in the same write; `maps` lists the maps
+  rewritten. A map that would pass 2 MiB refuses the whole delete. Maps this build could not read
+  keep nothing in use and are not touched.
 - **`find_usages`** with `id` lists the uses of that object, each `{ process, slug, element,
   relation }` (`relation` is `responsibility:R`, `systemRef`, `documentRef`, `input`, `output`…;
   `process` is the process id, absent in a version 1 or 2 file) or `{ object, field }`. When no object has that id it answers `resolved: false` with the unresolved
   references to it. Without `id` it returns the whole index: `uses` by `<type>/<id>`, every
   `unresolved` reference, `poolLinks` (each role's resource pool links, `{ role, process, pool, resolved }`) and `duplicateProcessIds`, the BPMN process ids declared by more than one
-  process. The index is derived from the models on every call and never stored.
+  process. The index is derived from the models on every call and never stored. The nodes of maps
+  that show an object are apart, in `mapUses`, only when there are any: with `id` a list of
+  `{ map, node }` (with `resolved: false`, the broken nodes that name the id), without it an object
+  by `<type>/<id>`.
 - **`adopt_reference`** turns a reference typed by hand before the catalog existed into an object.
   A value that is a valid id (lowercase letters, digits and hyphens, at most 64, like `cajero`),
   not a reserved Windows name (`con`, `nul`…) and not the id of another object becomes the
@@ -491,7 +502,7 @@ person as a spreadsheet and take it back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHE
 - **`import_catalog_sheet`** reads the sheet (a `.csv` needs `type`; with an `.xlsx`, `type` reads
   only that sheet) and plans it: `rows`, each `create`, `update` (with the `fields` it changes) or
   `nothing`; `refused`, each `{ sheet, row, column, reason, message }` (`reason`: `cell-type`,
-  `unknown-id`, `no-reference`, `duplicate-reference`, `invalid`, `read-only`, `revision`, `parent-cycle`; the message is
+  `unknown-id`, `no-reference`, `duplicate-reference`, `invalid`, `read-only`, `revision`, `parent-cycle`, `self-reference`; the message is
   in English); `ignoredColumns`, `ignoredSheets`, `companionEdits` (name and attachment cells,
   never imported) and `wouldUpgrade`. Call it with `dryRun: true` first and show that plan. Without
   `dryRun` the accepted rows are applied as one change and the `.lila` is saved once, with the
@@ -1210,8 +1221,8 @@ answer with a summary unless `detail: "full"`).
 | `delete_scenario` | `lila scenario delete` | `dryRun` is `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
-| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`; `controlRefs`, `evidenceRefs` are a repeated `--control-ref`, `--evidence-ref`; `key` is `--key`/`--no-key`; `external` is `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` are `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (write a negative number as `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` are a repeated `--likelihood-level`, `--impact-level`, `--band from=name`. |
-| `update_catalog_object` | `lila catalog update` | `baseRevision` is `--base-revision`; `null` is `""`, and `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-bands` for the lists. |
+| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `dependsOnRefs` is a repeated `--depends-on-ref`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`; `controlRefs`, `evidenceRefs` are a repeated `--control-ref`, `--evidence-ref`; `key` is `--key`/`--no-key`; `external` is `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` are `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (write a negative number as `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` are a repeated `--likelihood-level`, `--impact-level`, `--band from=name`. |
+| `update_catalog_object` | `lila catalog update` | `baseRevision` is `--base-revision`; `null` is `""`, and `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-depends-on-refs`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-bands` for the lists. |
 | `assess_risk` | `lila catalog assess` | `scaleRef` is `--scale`; `inherent` and `residual` are `--inherent L,I` and `--residual L,I`, their `null` `--clear-inherent` and `--clear-residual`; `assessedOn` is `--assessed-on`. |
 | `get_risk_heatmap` | `lila risk heatmap` | `scale` is `--scale`, `basis` is `--basis`; `--csv` is CLI only. |
 | `get_risk_control_matrix` | `lila risk matrix` | `--csv` is CLI only. |
