@@ -18,6 +18,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 
 import { asVersion3, encodeLila, processesOf, withProcesses } from '../../engine/src/project/index.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelModel } from '../../engine/test/project/fixtures/catalog-hotel.js';
+import { hotelArchive, QUALITY_FILES } from '../../engine/test/project/fixtures/quality-hotel.js';
 import { absoluteLinks } from '../src/resources.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -420,6 +421,16 @@ test('validate_bpmn (#95): catalogWarnings for a version 3 .lila, as `lila valid
     expect(other.isError ?? false).toBe(false);
     expect(Object.keys(jsonOf(other))).toEqual(['ir', 'ignoredProcessIds', 'errors', 'warnings']);
   }
+}, 120_000);
+
+test('validate_bpmn (#1293): the warnings of quality records, as `lila validate --json`', async () => {
+  const file = join(temp, 'quality.lila');
+  writeFileSync(file, hotelArchive(QUALITY_FILES));
+  const result = await client.callTool({ name: 'validate_bpmn', arguments: { path: file, process: 'check-in' } });
+  const report = jsonOf(result);
+  expect(report.catalogWarnings.filter((w: { code: string }) => w.code === 'W-REGISTRO-AUSENTE')).toHaveLength(4);
+  const cli = JSON.parse(execFileSync(process.execPath, [lilaBin, 'validate', file, '--process', 'check-in', '--json'], { cwd: repo, encoding: 'utf8' }));
+  expect(report).toEqual(cli);
 }, 120_000);
 
 test('el servidor sobrevive a un error de tool y sigue respondiendo', async () => {

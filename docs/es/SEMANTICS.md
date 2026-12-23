@@ -1608,6 +1608,13 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
   sus `files`), y después un proceso con más de una versión liberada
   (`{ code, process, versions, message }`, por id de proceso). Van después de los avisos de mediciones y
   miran el repositorio entero, sea cual sea el proceso validado.
+- `W-REGISTRO-AUSENTE`, `W-REGISTRO-ESTADO`, `W-REGISTRO-FECHAS` y `W-REGISTRO-LIMITE` (#1293): los
+  registros de calidad ([registros de calidad](QUALITY_RECORDS.md) § 9.1), solo mientras están
+  activados: una referencia que no se resuelve (un aviso por cada una distinta), una fecha o `effective`
+  que no corresponde al estado o un hallazgo que no está abierto con una acción abierta, y `closedOn`
+  anterior a `foundOn` o `verifiedOn` anterior a `doneOn`. La entrada es `{ code, file, field, message }`,
+  después de todos los demás avisos de catálogo, por archivo. Pasados 1000 queda una última
+  `{ code, count, message }`. Cada registro se conserva tal cual.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: una tarea (de cualquier tipo), un subproceso (incluidos los
   subprocesos de evento, los de transacción y los ad hoc) o una call activity sin ningún
   `lila:responsibility type="R"` (una `R` mayúscula, como la escriben la app y `annotate_element`),
@@ -1647,6 +1654,11 @@ W-MEDICION-AMBITO: <file>: <n> mediciones son de <place>, que no está en el rep
 W-VERSION-CAMBIADA: <file>: <name> cambió después de crear la versión.
 W-VERSION-INCOMPLETA: <file>: falta <name>; la versión no se puede abrir.
 W-VERSION-LIBERADAS: Hay <n> versiones liberadas de <process>: <ids>. Ninguna cuenta como la liberada hasta archivar las demás.
+W-REGISTRO-AUSENTE: <file>: <field> nombra <target>, que no está en el repositorio; se conserva tal cual.
+W-REGISTRO-ESTADO: <file>: «<field>» no corresponde al estado <state>; se conserva tal cual.
+W-REGISTRO-ESTADO: <file>: el hallazgo está en <state> y la acción <id> sigue abierta.
+W-REGISTRO-FECHAS: <file>: «<field>» es anterior a «<other>»; se conserva tal cual.
+W-REGISTRO-LIMITE: <n> avisos más sobre registros de calidad quedan fuera (límite 1000).
 ```
 
 Como en todo este apartado, el código viaja en su propio campo y el `message` es el texto que

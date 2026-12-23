@@ -484,6 +484,12 @@ describe('the lila commands', () => {
       answers.usageIndex = JSON.stringify(usageIndex(document));
       seen[kind] = answers;
     }
+    // § 10: `catalogWarnings` may differ, by the warnings of § 9.1 and nothing else.
+    const validate = 'validate --process check-in --json';
+    const report = JSON.parse(seen.on![validate]!.slice(2)) as { catalogWarnings: { code: string }[] };
+    const others = report.catalogWarnings.filter((w) => !w.code.startsWith('W-REGISTRO-'));
+    expect(report.catalogWarnings).toHaveLength(others.length + 4);
+    seen.on![validate] = `0\n${JSON.stringify({ ...report, catalogWarnings: others }, null, 2)}`;
     for (const [what, answer] of Object.entries(seen.none!)) {
       expect(seen.on![what] === answer, `${what}, on`).toBe(true);
       expect(seen.off![what] === answer, `${what}, off`).toBe(true);

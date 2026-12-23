@@ -1341,5 +1341,14 @@ se puede leer. La carpeta de una versión guardada, `records/process-version/<id
 abrirla o guardarla como tal se rechaza (`E-VERSION`). `validate`, `run` y `export diagram` siguen
 aceptando su `model.bpmn`.
 
+**Registros de calidad (#1293).** Mientras los [registros de calidad](QUALITY_RECORDS.md) del
+repositorio están activados, `validate` también lista sus avisos, después de todos los demás y diga lo
+que diga `--process`: una referencia que no se resuelve (`W-REGISTRO-AUSENTE`), una fecha que no
+corresponde al estado o un hallazgo que no está abierto con una acción abierta (`W-REGISTRO-ESTADO`),
+fechas en desorden (`W-REGISTRO-FECHAS`) y, pasados 1000, cuántos quedan fuera (`W-REGISTRO-LIMITE`).
+Cada entrada es `{ code, file, field, message }`, la última `{ code, count, message }`. Un elemento de
+una versión guardada se busca en su modelo congelado, aunque haya cambiado; mientras falte un archivo de
+la versión, no da aviso.
+
 Las tools MCP aceptan un `.lila` de la misma forma, y `patch_scenario` puede escribir un escenario
 dentro de uno (`docs/MCP.md`).
