@@ -568,11 +568,18 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   with `E-OBJETO-EN-USO` and the list of its uses, unless `--replace-with <id>` (another object of
   the same type takes over every reference) or `--remove-references`. `--base-revision n` is
   checked when given. A `kpi` with measurements also needs `--delete-measurements`, which deletes
-  its measurement file with it.
+  its measurement file with it. A system or document that nodes of maps show is in use too: the
+  refusal lists each as `map <map id>/<node id>`, after the other uses. `--remove-references` turns
+  those nodes into placeholders with the object's name and `--replace-with` makes them show the other
+  object (a name typed on a node stays), in the same write; one line per map, `map <id>: N nodes
+  became placeholders` or `map <id>: N nodes now show <type>/<id>`, and `maps` in `--json`, only when
+  there are any.
 - `lila catalog usages <project.lila> [<id>]` is "where used" (`find_usages`): the uses of that
   object, each `slug element relation` or `object field`, or, when no object has that id, the
   references to it that do not resolve. Without `<id>`: the uses of every object, every unresolved
-  reference and the BPMN process ids declared by more than one process.
+  reference and the BPMN process ids declared by more than one process. The nodes of maps that show
+  an object come apart, after its uses (`mapUses` in `--json`, only when there are any): a map is not
+  a use in the usage index. With an id no object has, they are the broken nodes that name it.
 - `lila catalog adopt <project.lila> <ref> --type t` turns a reference typed by hand
   (`roleRef="cajero"`, `systemRef="POS"`) into an object (`adopt_reference`): a value that is a
   valid id becomes the object's id; any other gets a generated one, and every reference to it is
@@ -788,11 +795,15 @@ and a project folder is refused.
 - `lila insights object <project.lila> --id id [--type type]`: the card of a role, unit, system,
   document, risk or control: its fields and references, the processes and objects that use it and,
   for a role, its holders and pool links; for a risk, both assessments. `--type` is needed when
-  objects of several types have the id.
+  objects of several types have the id. An object that maps show also lists those nodes (map, node,
+  name and the group it is in), and its workbook has a `Maps` sheet.
 - `lila insights summary <project.lila>`: activities without a responsible, unresolved references,
   calls, pool links and map targets, unused objects, risks without a control or an assessment and
   elements with an uncontrolled risk. Each section says how much it examined, whether it was not
-  checked and why, and whether it is partial because a process could not be read.
+  checked and why, and whether it is partial because a process could not be read. A map node whose
+  object is missing is a map target with its type and id, and an unused object that maps show says on
+  how many (`onMaps` in `--json`; the `On maps` column, only when a row has it). Without `--persons`,
+  a person's id a map node names is left out, also as the name of a box that has none of its own.
 
 - `lila insights sipoc <project.lila> [--process slug] [--csv out.csv]`: the SIPOC table of one
   process ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): a block per `bpmn:process` of its model
@@ -810,7 +821,12 @@ and a project folder is refused.
   a person, a position, a product or a data entity, or a process (`--type process`, by its id or slug; when the slug of one
   process is the id of another, the id wins). `--type` is needed only when the id belongs to objects
   of two types, processes included, and the error names them. It lists the objects, elements,
-  processes and map nodes reached, direct and indirect apart, then the loops and how many processes
+  processes and map nodes reached, direct and indirect apart. A system reaches the systems that
+  depend on it (`dependsOnRefs`), never the ones it depends on. A map node shows a reached process or
+  an object ([MAP_KINDS.md](MAP_KINDS.md) § 11.3): the subject, or a system or document the report
+  follows, not one that is only listed because a role owns it. In `--json` such a row has `object`
+  (`{ type, id }`) instead of `process`; in the CSV and the workbook its `process` is empty and
+  `through` holds `<type>/<id>`. Then come the loops, of calls, units or systems, and how many processes
   were read, how many calls resolve to no process and how many ambiguous ones could also reach the
   report. With an unreadable process it says first that the report is partial and names it; with
   nothing reached, `Nothing found in N processes.` `--json` prints the report, which is also what
