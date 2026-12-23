@@ -378,9 +378,11 @@ export interface RecoverOptions {
 
 /**
  * `true` when a version of `process` has the digests of its working draft and its frozen files, read
- * now, are `ok` (§ 5, step 1). A card alone never counts.
+ * now, are `ok` (§ 5, step 1). A card alone never counts. Nor does any version hold a model with U+FFFD:
+ * a reader puts it where the bytes were not text (#726), and those bytes are only in the draft.
  */
 async function draftIsSaved(document: ProjectDocument, read: ReadVersionFile, process: ProcessDocument): Promise<boolean> {
+  if (process.model.xml.includes('\uFFFD')) return false;
   const draft = draftTexts(process).map(fileEntry);
   for (const card of versionsOf(document, process.id)) {
     const same =

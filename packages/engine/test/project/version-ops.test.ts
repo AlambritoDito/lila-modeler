@@ -545,6 +545,20 @@ describe('recoverVersion as the working draft', () => {
     }
   });
 
+  it('holds no draft whose model was not UTF-8: its bytes are only in the draft', async () => {
+    const xml = checkIn!.model.xml.replace('name="Greet guest"', 'name="Greet the guest at the café"');
+    // As windows-1252 writes it: one byte per character.
+    const bytes = Uint8Array.from(xml, (c) => c.charCodeAt(0));
+    const opened = decodeLilaArchive(await versionsHotelLila({ [`processes/${checkIn!.slug}/model.bpmn`]: bytes }));
+    expect(processById(opened.document, CHECK_IN).model.xml).toContain('caf\uFFFD');
+    const reader = versionFileReader(opened.preserved);
+    const made = await createVersion(opened.document, reader, CHECK_IN, NEW);
+    expect(await refusal(() => recover(RELEASED, {}, made.document, reader))).toEqual(['draft-not-saved']);
+    // The newest version has the same text, so there is nothing new to save: only discarding goes on.
+    expect((await refusal(() => recover(RELEASED, { saveDraftAs: '1.2' }, made.document, reader)))[0]).toBe('no-changes');
+    expect((await recover(RELEASED, DISCARD, made.document, reader)).process).toBe(CHECK_IN);
+  });
+
   it('takes the scenarios the version lacks, and gives no revision a stored run names', async () => {
     // The last one as a folder read may give it: without revisions.
     const runs = [run(AS_IS, 2, 5), run(TO_BE, 9, 4), { id: 'bad', scenarioName: AS_IS, inputs: {} } as unknown as StoredRun];
