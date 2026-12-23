@@ -15,6 +15,7 @@ import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
 import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps } from '@lila-modeler/engine/project';
+import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
@@ -106,6 +107,7 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   referencias: vi.fn(),
   // #93: the catalog the shell hands the properties panel, to play the pickers' create, adopt and read.
   catalogo: undefined as import('./SelectorCatalogo').CatalogoPanel | undefined,
+  kpis: undefined as unknown,
   // #788: the process list the shell hands the process tabs, its in-memory state read before a save.
   pestanas: [] as readonly { slug: string; name: string; id?: string }[],
   // #791: the canvas's undo and its size reread, when it comes back from behind a map.
@@ -175,7 +177,7 @@ vi.mock('./PanelResumen', async (real) => ({ ...(await real<object>()), PanelRes
 vi.mock('./VistaComparar', async (real) => ({ ...(await real<object>()), VistaComparar: ({ nombreRef, nombreOtro, onCerrar }: { nombreRef: string; nombreOtro: string; onCerrar: () => void }) =>
   <div><span data-mock="comparar">{nombreRef} vs {nombreOtro}</span><button type="button" onClick={onCerrar}>{`${T.c5.comparar.cerrar} ✕`}</button></div> }));
 vi.mock('./MapasComparados', () => ({ MapasComparados: ({ nombreRef, nombreOtro }: { nombreRef: string; nombreOtro: string }) => <div data-mock="mapas">{nombreRef} vs {nombreOtro}</div> }));
-vi.mock('./PropertiesPanel', async (real) => ({ ...(await real<object>()), PanelPropiedades: ({ catalogo }: { catalogo?: typeof mocks.catalogo }) => { mocks.catalogo = catalogo; return null; } }));
+vi.mock('./PropertiesPanel', async (real) => ({ ...(await real<object>()), PanelPropiedades: ({ catalogo, kpis }: { catalogo?: typeof mocks.catalogo; kpis?: unknown }) => { mocks.catalogo = catalogo; mocks.kpis = kpis; return null; } }));
 // Animate (#419 test) mounts the replay controls, which drive a real bpmn-js; not this suite's business.
 vi.mock('./PestanasProcesos', async (real) => {
   const { PestanasProcesos } = await real<typeof import('./PestanasProcesos')>();
@@ -9996,3 +9998,55 @@ it('the KPI board downloads the sheet of the values (#971)', async () => {
   expect(nombre).toMatch(/KPI values\.csv$/);
   expect(await blob.text()).toContain(`${KPI_967.id},${KPI_967.name}`);
 });
+
+// ---------- KPIs on the card and in Properties (#972) ----------
+
+const kpisDelPanel = () => mocks.kpis as FuenteKpi;
+const lineaDelPanel = async (): Promise<number | undefined> => {
+  const doc = await kpisDelPanel().leer();
+  const lecturas = await lecturasDeProceso(doc, processesOf(doc)[0]!.slug, 'en', () => true);
+  return lecturas!.readings.find((r) => r.at?.element === undefined)?.value?.value;
+};
+
+it('the panel reads the canvas process live, the detail opens over it and over the card, and a value entered there is in both without reopening (#972)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = PROCESOS_970();
+  const xml = doc.model.xml.replace(/<bpmn:process\b[^>]*[^/]>/, `$&<bpmn:extensionElements><lila:kpiRef ref="${KPI_967.id}" /></bpmn:extensionElements>`);
+  await abrirRepositorio({ ...doc, formatVersion: 3, model: { ...doc.model, xml } });
+  expect(lienzo.xml()).toBe(xml);
+  await click(T.app.pestanas.documentacion);
+  expect(await lineaDelPanel()).toBe(4.6);
+
+  const anadir = async (valor: string, fecha: string): Promise<void> => {
+    await esperarDetalle969();
+    await pulsar970(V970.agregar);
+    teclear(campo970(V970.fecha), fecha);
+    teclear(campo970(V970.valor), valor);
+    await pulsar970(V970.registrar);
+    await pulsar970(T.tableroKpi.cerrar);
+  };
+  const antes = kpisDelPanel().revision;
+  await act(async () => { kpisDelPanel().onAbrir(KPI_967.id, null); });
+  await anadir('3.9', '2026-12-15');
+  expect(kpisDelPanel().revision).not.toBe(antes);
+  expect(await lineaDelPanel()).toBe(3.9);
+
+  await act(async () => { botonFicha().click(); });
+  const seccion = (): HTMLElement | null => ficha()!.querySelector<HTMLElement>('[data-seccion="kpis"]');
+  const esperarTexto = async (texto: string): Promise<void> => {
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(seccion()?.textContent).toContain(texto);
+    }, { timeout: 5000 });
+  };
+  await esperarTexto('3.9 min');
+  const nombre = seccion()!.querySelector<HTMLButtonElement>('.kpi-fila-nombre > button')!;
+  nombre.focus();
+  await act(async () => { nombre.click(); });
+  await esperarDetalle969();
+  expect(ficha()!.open).toBe(false);
+  await anadir('3.1', '2026-12-16');
+  expect(ficha()!.open).toBe(true);
+  await esperarTexto('3.1 min');
+  expect(document.activeElement).toBe(nombre);
+}, 30000);

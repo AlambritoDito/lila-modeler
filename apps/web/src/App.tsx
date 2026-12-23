@@ -1733,6 +1733,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** #972: the canvas process alone, read live without parsing it, for the KPI readings of the panel. */
   async function procesoDelLienzo(): Promise<ProjectDocument> {
     const xml = await modelador!.exportar({ aceptarPerdida: true });
+    // #973, as `procesoActual`: with another document on the canvas the XML and the rest would mix.
+    if (carga !== cargaRef.current) throw new Error(S.app.errorModeloCambio);
     const yo = procesos[activo];
     const id = yo !== undefined ? yo.id : idSinLista.current;
     return withProcesses({ ...documentoDelCatalogo(), problems: projectProblems }, [{ ...(id !== undefined ? { id } : {}), slug: yo?.slug ?? processSlug(projectName), name: yo?.name ?? projectName,
