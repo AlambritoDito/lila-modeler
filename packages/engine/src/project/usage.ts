@@ -25,10 +25,13 @@ const EXPECTED_TYPE: Readonly<Record<'responsibility' | RefKind, string>> = {
   kpiRef: 'kpi',
 };
 
-/** One reference field: the type its ids name; `many` for a list of ids (RM-03 § 4.1). */
+/**
+ * One reference field: the type its ids name; `many` is `true` for a list of ids (RM-03 § 4.1) and
+ * `'entries'` for a list of objects that each hold their id in `ref` (RM-08 § 3.3).
+ */
 export interface ReferenceField {
   readonly type: string;
-  readonly many?: true;
+  readonly many?: true | 'entries';
 }
 
 /**
@@ -47,7 +50,7 @@ export const REFERENCE_FIELDS: Readonly<Record<string, Readonly<Record<string, R
   control: { ownerRef: { type: 'role' }, evidenceRefs: { type: 'document', many: true } },
   kpi: { ownerRef: { type: 'role' } },
   product: { ownerRef: { type: 'role' }, componentRefs: { type: 'product', many: true } },
-  'data-entity': { ownerRef: { type: 'role' } },
+  'data-entity': { ownerRef: { type: 'role' }, relatesTo: { type: 'data-entity', many: 'entries' } },
 };
 
 export type ReferenceTable = typeof REFERENCE_FIELDS;
@@ -109,6 +112,23 @@ export function catalogKey(object: Pick<CatalogObject, 'type' | 'id'>): string {
   return `${object.type}/${object.id}`;
 }
 
+/** The `ref` of an entry of an `'entries'` field; `undefined` when it has none. */
+export function refOfEntry(entry: unknown): unknown {
+  return typeof entry === 'object' && entry !== null && Object.hasOwn(entry, 'ref') ? (entry as { ref: unknown }).ref : undefined;
+}
+
+/**
+ * What tells one relation from another, its `ref` and `label` together (RM-08 § 3.3); `null` for an
+ * entry where either is not text, which is the same as no other. @internal
+ */
+export function entryKey(entry: unknown): string | null {
+  const ref = refOfEntry(entry);
+  if (typeof ref !== 'string') return null;
+  const label: unknown = Object.hasOwn(entry as object, 'label') ? (entry as { label: unknown }).label : undefined;
+  if (label === undefined) return JSON.stringify([ref]);
+  return typeof label === 'string' ? JSON.stringify([ref, label]) : null;
+}
+
 /**
  * The references `object` holds: one per text value, one per distinct id per field, in field order
  * and then first-occurrence order (RM-03 § 8.3). A non-text value or entry, and a list field that is
@@ -118,7 +138,7 @@ export function referencesOf(object: CatalogObject, table: ReferenceTable = REFE
   if (!Object.hasOwn(table, object.type)) return [];
   return Object.entries(table[object.type]!).flatMap(([field, { type, many }]) => {
     const value = Object.hasOwn(object, field) ? object[field] : undefined;
-    const values = many !== true ? [value] : Array.isArray(value) ? [...new Set<unknown>(value)] : [];
+    const values = many === undefined ? [value] : Array.isArray(value) ? [...new Set<unknown>(many === 'entries' ? value.map(refOfEntry) : value)] : [];
     return values.filter((id): id is string => typeof id === 'string').map((id) => ({ field, type, id }));
   });
 }

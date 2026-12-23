@@ -29,8 +29,10 @@ import type { ProjectDocument } from './types.js';
 import { formatVersionOf } from './upgrade.js';
 import {
   catalogKey,
+  entryKey,
   REFERENCE_FIELDS,
   referencesOf,
+  refOfEntry,
   isUnknownParty,
   usageIndex,
   type CatalogUse,
@@ -248,7 +250,8 @@ function assessmentWarnings(
 /**
  * The warnings of the reference fields of the objects of `catalog`, in catalog (array) order, then
  * field order, then list order: `W-REF-SIN-CATALOGO` for an id that matches no object of the type
- * the field expects, `W-REF-DUPLICADA` for an id a list repeats. One of each per field and id. A
+ * the field expects, `W-REF-DUPLICADA` for an id a list repeats (in `relatesTo`, with the same
+ * label). One of each per field and id. A
  * risk's assessment warnings, and a product's loop, follow those of its references.
  */
 export function objectWarnings(
@@ -287,7 +290,13 @@ export function objectWarnings(
         const value = object[field];
         const seen = new Set<unknown>();
         twice = new Set<unknown>();
-        for (const entry of Array.isArray(value) ? value : []) (seen.has(entry) ? twice : seen).add(entry);
+        const entries = table[object.type]![field]!.many === 'entries';
+        for (const entry of Array.isArray(value) ? (value as unknown[]) : []) {
+          // The same `ref` with another label is another relation (RM-08 § 3.3).
+          const key = entries ? entryKey(entry) : entry;
+          if (seen.has(key)) twice.add(entries ? refOfEntry(entry) : entry);
+          else if (key !== null) seen.add(key);
+        }
         repeated.set(field, twice);
       }
       if (twice.has(ref)) warnings.push({ code: 'W-REF-DUPLICADA', ...base, message: M['W-REF-DUPLICADA'](at, field, ref) });
