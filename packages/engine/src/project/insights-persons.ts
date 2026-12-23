@@ -4,6 +4,9 @@
  * stays, so the problem is still reported and counted. Pure.
  */
 import type { ImpactReport } from './impact.js';
+import type { CatalogReference } from '../bpmn/annotate.js';
+import type { Difference, Json } from '../bpmn/compare-models.js';
+import type { VersionComparison } from './version-compare.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { readableField } from './catalog.js';
 import { localizedReason } from './json-bounds.js';
@@ -127,6 +130,66 @@ export function printedName(document: ProjectDocument, locale: Locale = 'en'): (
     if (id === target.id) return shown;
     // Without a name of its own the box shows the id.
     return { ...shown, name: (node.name ?? '').trim() === '' ? id : shown.name, target: { ...target, id } };
+  };
+}
+
+/** The fields of § 6.3 whose values are text of the file; the others are types, names, texts or element ids. */
+const VALUE_FIELDS: ReadonlySet<string> = new Set(['attributes', 'properties', 'extensions']);
+
+/** `value` with `hide` over every string in it. Iterative: a content value is nested as the file has it. */
+function overStrings(value: Json, hide: (text: string) => string): Json {
+  const root: Json[] = [value];
+  const pending: [Record<string, Json>, string][] = [[root as unknown as Record<string, Json>, '0']];
+  while (pending.length > 0) {
+    const [holder, key] = pending.pop()!;
+    const held = holder[key]!;
+    if (typeof held === 'string') holder[key] = hide(held);
+    else if (typeof held === 'object' && held !== null) {
+      // `fromEntries` defines own properties: an attribute may be called `__proto__`.
+      const copy = (Array.isArray(held) ? [...held] : Object.fromEntries(Object.entries(held))) as Record<string, Json>;
+      holder[key] = copy;
+      for (const inner of Object.keys(copy)) pending.push([copy, inner]);
+    }
+  }
+  return root[0]!;
+}
+
+/**
+ * @internal The comparison of two versions without persons (#993, VERSIONS § 11): in `references`, an
+ * id that does not resolve to the type expected and is a person's or reads as one is left out; so is
+ * a content value that is such an id, or a list of them. Names, notes and documentation stay as written.
+ */
+export function comparisonWithoutPersons(comparison: VersionComparison, document: ProjectDocument, locale: Locale): VersionComparison {
+  if (!('items' in comparison)) return comparison;
+  const rule = personRule(document);
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const taken = new Set((document.catalog ?? []).map((object) => object.id));
+  const hidden = (id: string): boolean => rule(undefined, id) || (id.startsWith('person-') && !taken.has(id));
+  const value = (text: string): string =>
+    text.split(/([,;])/).map((part) => (hidden(part.trim()) ? part.replace(part.trim(), label) : part)).join('');
+  const reference = (text: string): string => {
+    const [, kind, type, id] = /^([^: ]*)(?::([^ ]*))? (.*)$/s.exec(text) ?? [];
+    if (id === undefined) return text;
+    const expected = expectedTypeOf({ kind: kind!, type } as Pick<CatalogReference, 'kind' | 'type'>);
+    // An unknown type, or a space where no id has one: a person anywhere in it is enough.
+    const left = expected === undefined || id.includes(' ') ? rule.within(expected ?? '', text.slice(kind!.length + 1)) : rule(expected, id);
+    return left ? `${expected === undefined ? kind : text.slice(0, text.length - id.length - 1)} ${label}` : text;
+  };
+  const difference = (found: Difference): Difference => {
+    const hide = found.field === 'references' ? reference : VALUE_FIELDS.has(found.field) ? value : undefined;
+    if (hide === undefined) return found;
+    return {
+      ...found,
+      ...(found.before === undefined ? {} : { before: overStrings(found.before, hide) }),
+      ...(found.after === undefined ? {} : { after: overStrings(found.after, hide) }),
+    };
+  };
+  const scrub = personScrubber(document, locale);
+  return {
+    ...comparison,
+    ...(comparison.incomplete === undefined ? {} : { incomplete: comparison.incomplete.map((side) => ({ ...side, lost: side.lost.map(scrub) })) }),
+    file: comparison.file.map(difference),
+    items: comparison.items.map((item) => ({ ...item, fields: item.fields.map(difference) })),
   };
 }
 

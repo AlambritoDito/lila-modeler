@@ -1,10 +1,11 @@
 /**
- * The versions of a process (#1231, RM-09 § 11): six thin layers over `@lila-modeler/engine/project-fs`,
+ * The versions of a process (#1231, #1232, RM-09 § 11): seven thin layers over `@lila-modeler/engine/project-fs`,
  * like `lila process version …`; registered by `createServer` (`server.ts`). The schemas stay loose
  * (a state, `as`) where a tighter one would make the SDK answer in English only.
  */
 import type { Locale } from '@lila-modeler/engine/messages';
 import {
+  lilaVersionCompare,
   lilaVersionCreate,
   lilaVersionDelete,
   lilaVersionList,
@@ -17,6 +18,31 @@ import { z } from 'zod';
 
 /** Versions of one `list_process_versions` answer without `limit`. */
 const PAGE = 100;
+
+/** Items of one `compare_process_versions` answer without `limit`. */
+const ITEMS = 200;
+/** The longest JSON text of a `before` or an `after` given whole. */
+const VALUE_CHARS = 2000;
+
+type Comparison = Awaited<ReturnType<typeof lilaVersionCompare>>;
+
+/** `found` with every long `before` and `after` as the start of its JSON text, and `truncated` on its difference. */
+function cut(found: Comparison): unknown {
+  if (!('items' in found)) return found;
+  const difference = (d: (typeof found.file)[number]) => {
+    let truncated = false;
+    const sides = (['before', 'after'] as const).flatMap((side) => {
+      if (d[side] === undefined) return [];
+      const json = JSON.stringify(d[side]);
+      if (json.length <= VALUE_CHARS) return [];
+      truncated = true;
+      // Half a surrogate pair is not a character.
+      return [[side, json.slice(0, VALUE_CHARS).replace(/[\uD800-\uDBFF]$/, '')]];
+    });
+    return truncated ? { ...d, ...Object.fromEntries(sides), truncated } : d;
+  };
+  return { ...found, file: found.file.map(difference), items: found.items.map((item) => ({ ...item, fields: item.fields.map(difference) })) };
+}
 
 /** What every description says (§ 11, § 4.4). */
 const PROVIDER = 'Version names, notes and frozen texts in the answers reach your model provider. ';
@@ -162,5 +188,39 @@ export function registerVersionTools(server: McpServer, localeOf: (locale: Local
       annotations: { destructiveHint: true },
     },
     ({ project: file, ...args }) => answer('recover_process_version', () => lilaVersionRecover({ ...args, file, locale: localeOf(args.locale) })),
+  );
+
+  server.registerTool(
+    'compare_process_versions',
+    {
+      title: 'Compare process versions',
+      description:
+        'What changed between two saved versions of one process of a .lila, or between a version and the ' +
+        'working draft (`draft`): the JSON of `lila process version compare`. `totals` counts the items ' +
+        `added, removed, changed and only moved or redrawn (\`visual\`); \`items\` gives ${ITEMS} unless \`limit\`, ` +
+        'and leaves the `visual` ones out unless `visual`. A `before` or `after` whose JSON text is over ' +
+        `${VALUE_CHARS} characters is a string with its first ${VALUE_CHARS} and \`truncated: true\`. \`scenarios\` ` +
+        'compares the scenarios; with `results`, one row per scenario on both sides with the saved run of ' +
+        'each side, `null` when it has none, and the comparison when both have one. A saved run counts for ' +
+        'a version only when it ran exactly that diagram and that scenario, names included. A side that ' +
+        'cannot be read is in `unreadable` and there are no lists. Names and ids of persons kept in the ' +
+        'catalog are left out of references unless `persons: true`; names, notes and documentation are ' +
+        `as written. Read-only. ${STATE}${PROVIDER}`,
+      inputSchema: z.object({
+        project,
+        before: z.string().describe('Id of a version, or `draft` for the working draft; a version with the id draft is `version:draft`.'),
+        after: z.string().describe('As `before`.'),
+        visual: z.boolean().optional().describe('Also list the items only moved or redrawn.'),
+        results: z.boolean().optional().describe('Also compare the saved results.'),
+        persons: z.boolean().optional().describe('Print the ids of persons. Default false: they are personal data.'),
+        limit: z.number().optional().describe(`How many items to return; default ${ITEMS}.`),
+        locale,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ project: file, limit, ...args }) =>
+      answer('compare_process_versions', async () =>
+        cut(await lilaVersionCompare({ ...args, file, limit: limit ?? ITEMS, locale: localeOf(args.locale) })),
+      ),
   );
 }

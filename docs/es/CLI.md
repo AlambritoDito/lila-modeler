@@ -345,6 +345,8 @@ npx lila scenario import proyecto.lila as-is as-is.xlsx
 
 Lo que tiene un `.lila`, leído sin escribir nada — ni escritura ni cambio de revisión:
 
+- Con una versión guardada, `project show` da además `versions` por proceso, y en texto dice cuántas son de
+  procesos eliminados, que no entran en ninguna cuenta.
 - `lila project show <proyecto.lila>` imprime el nombre del proyecto y su versión de formato (2
   para un repositorio de varios procesos, 1 si no) y, por proceso, su slug, nombre, id del
   `bpmn:process`, revisión del modelo y número de nodos de flujo, sus escenarios (entrada, nombre,
@@ -489,6 +491,9 @@ Ordenar un `.lila` — las tools MCP `rename_process`, `delete_process`, `rename
 
 - `lila process rename <proyecto.lila> <slug> --name <nombre>` renombra un proceso; su slug no
   cambia. Un proyecto con un solo proceso (que se llama como el proyecto) sale con `1`.
+- Las versiones de un proceso borrado se quedan; `--delete-versions` las borra también, las liberadas
+  incluidas. Con una versión guardada en el proyecto, la respuesta trae `keptVersions` o `deletedVersions`
+  (ids). Un rechazo no borra ninguna.
 - `lila process delete <proyecto.lila> <slug>` borra un proceso con sus escenarios y sus corridas
   guardadas. El último proceso, o uno que una actividad de llamada de otro proceso nombra en su
   `calledElement`, sale con `1` (el rechazo lista esas actividades). Si queda un solo proceso, el
@@ -555,6 +560,7 @@ lila process version set <proyecto.lila> <id> [--name nombre] [--note texto] [--
     [--released-on date] [--valid-until date|--clear-valid-until] [--archive-previous] [--today date] [--dry-run] [--json]
 lila process version delete <proyecto.lila> <id> [--dry-run] [--json]
 lila process version recover <proyecto.lila> <id> --as draft|process [--save-draft-as nombre|--discard-draft] [--dry-run] [--json]
+lila process version compare <proyecto.lila> <antes|draft> <después|draft> [--visual] [--results] [--persons] [--json]
 ```
 
 - `list` imprime las fichas, la más nueva primero, con `expired`, `bytes` y el día usado (`--today`, por
@@ -572,6 +578,15 @@ lila process version recover <proyecto.lila> <id> --as draft|process [--save-dra
   escenarios que no se pudieron leer; `draftLeftOut`, los que le faltan al borrador guardado.
 - Un modelo que no estaba en UTF-8 se congela con caracteres de reemplazo, no con sus bytes originales; la
   respuesta lo avisa.
+- `compare` dice qué cambió de `before` a `after`, dos versiones de un proceso; `draft` es el borrador de
+  trabajo, y una versión cuyo id es `draft` se escribe `version:draft`. Los elementos salen agregados,
+  eliminados, cambiados o solo movidos o redibujados (`visual`: se cuentan, y se listan con `--visual`); los
+  escenarios se comparan aparte. Un lado que no se puede leer se nombra con el motivo, y no hay listas.
+  `--results` añade una fila por escenario presente en ambos lados con la corrida guardada de cada uno,
+  `Sin corrida guardada` cuando no hay. Una corrida guardada cuenta para una versión solo si simuló
+  exactamente ese diagrama y ese escenario, nombres incluidos. Sin `--persons` los ids de personas se omiten
+  de referencias y valores; nombres, notas y documentación se imprimen como están escritos. No se corta nada
+  (#1232).
 - Los rechazos son `E-VERSION`, salida `1`, y no escriben nada. Un nombre que empieza con `-` se escribe
   `--name=-x`.
 
@@ -656,6 +671,10 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   resolver y los ids de proceso BPMN que declara más de un proceso. Los nodos de mapas que muestran
   un objeto van aparte, después de sus usos (`mapUses` en `--json`, solo cuando los hay): un mapa no
   es un uso en el índice de usos. Con un id que ningún objeto tiene, son los nodos rotos que lo nombran.
+- Las versiones guardadas van aparte: `usages <id> --versions` añade `versions` (`uses`, y `unreadable`, las
+  versiones que no se pudieron leer) cuando el proyecto tiene una versión. Necesita un id. Un uso ahí nunca
+  impide borrar: con una versión guardada, `delete` responde `versionUses`, en cuántas versiones se usa el
+  objeto (no cuántos usos), y `unreadableVersions`, solo cuando las hay, que no entran en esa cuenta.
 - `lila catalog adopt <proyecto.lila> <ref> --type t` convierte una referencia escrita a mano
   (`roleRef="cajero"`, `systemRef="POS"`) en un objeto (`adopt_reference`): un valor que es un id
   válido pasa a ser el id del objeto; cualquier otro recibe uno generado, y cada referencia a él se

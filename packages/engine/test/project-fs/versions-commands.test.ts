@@ -12,6 +12,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { messages } from '../../src/messages/index.js';
+import { encodeLila } from '../../src/project/index.js';
 import { versionCardText, type VersionCard } from '../../src/project/versions.js';
 import { onLilaProcessOpened } from '../../src/project-fs/input.js';
 import { lilaVersionCreate, lilaVersionRecover } from '../../src/project-fs/index.js';
@@ -44,7 +45,7 @@ async function json(...argv: string[]): Promise<Record<string, any>> {
 describe('lila process version', () => {
   it.each(['en', 'es'] as const)('has each of its usage lines once in %s', (locale) => {
     const lines = messages(locale).cli.usage().split('\n').filter((line) => line.includes('lila process version '));
-    expect(lines.map((line) => line.trim().split(' ')[3])).toEqual(['list', 'show', 'create', 'set', 'delete', 'recover']);
+    expect(lines.map((line) => line.trim().split(' ')[3])).toEqual(['list', 'show', 'create', 'set', 'delete', 'recover', 'compare']);
   });
 
   it('says what a dry run would save, what `--as process` does not use, and what `--as` accepts', async () => {
@@ -225,5 +226,126 @@ describe('lila process version', () => {
       console.log(`list ${extra.join('')}: ${ms} ms`);
       expect(ms).toBeLessThan(5000);
     }
+  }, 60_000);
+});
+
+/** `lila …`, any command. */
+function any(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
+  return new Promise((done) => {
+    execFile(process.execPath, [bin, ...argv], { maxBuffer: 1 << 26 }, (error, out, err) =>
+      done({ code: error === null ? 0 : Number(error.code), out, err }),
+    );
+  });
+}
+async function parsed(...argv: string[]): Promise<Record<string, any>> {
+  const ran = await any(...argv, '--json');
+  expect(ran.code, ran.err).toBe(0);
+  return JSON.parse(ran.out) as Record<string, any>;
+}
+
+const AUDITOR = 'role-h8ad7t0r3x5q';
+
+describe('compare, and where versions are affected (#1232)', () => {
+  it('compares a version with the draft: `visual` is only counted, `version:draft` is an id, no run is said', async () => {
+    const file = await fixture();
+    const found = await json('compare', file, RELEASED, 'draft');
+    expect(found['totals']).toEqual({ added: 1, removed: 1, changed: 4, visual: 1 });
+    expect(found['items'].map((i: any) => i.id)).not.toContain('End_1');
+    expect((await json('compare', file, RELEASED, 'draft', '--visual'))['items'].map((i: any) => i.id)).toContain('End_1');
+    expect((await lila('compare', file, RELEASED, 'version:draft')).err).toContain('there is no version draft.');
+    expect((await lila('compare', file, 'draft', 'draft')).err).toContain('E-VERSION');
+    expect((await lila('compare', file, RELEASED, BILLING_2026)).err).toContain('the two versions are of different processes.');
+    expect((await lila('compare', file, ARCHIVED, ARCHIVED)).out).toContain('No differences.');
+    for (const [lang, none] of [['en', 'No saved run'], ['es', 'Sin corrida guardada']] as const) {
+      const text = (await any('--lang', lang, 'process', 'version', 'compare', file, RELEASED, 'draft', '--results')).out;
+      expect(text).toContain(`to-be.scenario.json  ${none} → ${none}`);
+      expect(text.split(lang === 'en' ? 'names included' : 'nombres incluidos')).toHaveLength(2);
+    }
+    const gone = await versionsHotelLila({ [frozenEntry(ARCHIVED, 'model.bpmn')]: null });
+    writeFileSync(file, gone);
+    expect((await lila('compare', file, ARCHIVED, 'draft')).out).toContain('Before the audit (constructor): the content of this version is not in this copy.');
+  }, 60_000);
+
+  it('leaves out the ids of persons, in references and values, unless --persons', async () => {
+    const ref = (id: string) => `<lila:responsibility type="R" roleRef="${id}" />`;
+    const found: string[] = [];
+    for (const person of ['guest-desk', 'person-nobody']) {
+      const model = hotel.files[frozenEntry(RELEASED, 'model.bpmn')]!.replace(
+        /(<bpmn:task id="Task_Verify"[\s\S]*?)(\n *<\/bpmn:extensionElements>)/,
+        `$1\n${ref(person)}\n<lila:attributeValue ref="owner" value="${person}" />$2`,
+      );
+      const file = await fixture({ [frozenEntry(RELEASED, 'model.bpmn')]: model });
+      if (person === 'guest-desk') {
+        const catalog = [...hotel.document.catalog!, { type: 'person', id: person, name: 'Dana Kowal', revision: 1 }];
+        const entries = unzipSync(readFileSync(file));
+        const withPerson = unzipSync(encodeLila({ ...hotel.document, catalog }));
+        writeFileSync(file, zipSync({ ...entries, ...withPerson }));
+      }
+      for (const extra of [[], ['--json']]) {
+        const out = (await lila('compare', file, RELEASED, 'draft', ...extra)).out;
+        expect(out).toContain('a person (name left out)');
+        expect(out).not.toContain(person);
+        expect((await lila('compare', file, RELEASED, 'draft', '--persons', ...extra)).out).toContain(person);
+      }
+      found.push((await lila('compare', file, RELEASED, 'draft', '--json')).out);
+    }
+    expect(found[0]).toContain('responsibility:R a person (name left out)');
+  }, 60_000);
+
+  it('keeps or deletes the versions of a deleted process, and none on a refusal', async () => {
+    const file = await fixture();
+    expect((await any('process', 'delete', file, 'billing', '--delete-versions')).code).toBe(1);
+    expect((await json('list', file))['total']).toBe(4);
+    const uncalled = await versionsHotelLila();
+    const entries = unzipSync(uncalled);
+    for (const [name, bytes] of Object.entries(entries)) {
+      if (name.startsWith('processes/') && name.endsWith('.bpmn')) {
+        entries[name] = strToU8(new TextDecoder().decode(bytes).replace(/ calledElement="[^"]*"/g, ''));
+      }
+    }
+    writeFileSync(file, zipSync(entries));
+    expect((await parsed('process', 'delete', file, 'billing', '--dry-run'))['keptVersions']).toEqual([BILLING_2026]);
+    expect((await parsed('process', 'delete', file, 'billing', '--delete-versions'))['deletedVersions']).toEqual([BILLING_2026]);
+    expect(Object.keys(unzipSync(readFileSync(file))).filter((name) => name.includes(BILLING_2026))).toEqual([]);
+    expect((await json('list', file))['total']).toBe(3);
+  }, 60_000);
+
+  it('lists the uses in versions apart, and counts versions in the answer of a delete', async () => {
+    const file = await fixture();
+    const today = (await any('catalog', 'usages', file, AUDITOR, '--json')).out;
+    const found = await parsed('catalog', 'usages', file, AUDITOR, '--versions');
+    const { versions, ...rest } = found;
+    expect(`${JSON.stringify(rest, null, 2)}\n`).toBe(today);
+    expect(versions).toEqual({
+      uses: [ARCHIVED, RELEASED].map((version) => ({ version, process: expect.any(String), element: 'Task_Payment', relation: 'responsibility:I' })),
+      unreadable: [],
+    });
+    expect((await any('catalog', 'usages', file, '--versions')).code).toBe(1);
+
+    const system = await parsed('catalog', 'delete', file, 'system-h0pms00000a1', '--dry-run');
+    expect(system['versionUses']).toBe(1);
+    expect(system).not.toHaveProperty('unreadableVersions');
+    const role = 'role-h5rc9p4t1n6s';
+    expect((await parsed('catalog', 'usages', file, role, '--versions'))['versions'].uses).toHaveLength(4);
+    expect((await parsed('catalog', 'delete', file, role, '--remove-references', '--dry-run'))['versionUses']).toBe(2);
+    const unread = await fixture({ [frozenEntry(ARCHIVED, 'model.bpmn')]: null });
+    const answer = await parsed('catalog', 'delete', unread, 'system-h0pms00000a1', '--dry-run');
+    expect([answer['versionUses'], answer['unreadableVersions']]).toEqual([0, [ARCHIVED]]);
+    expect((await any('catalog', 'delete', unread, 'system-h0pms00000a1')).out).toContain('1 version could not be read');
+    // Uses that could not be read at all: a card left out is a version too.
+    const card = await fixture({ [cardEntry(ARCHIVED)]: '{' });
+    expect((await parsed('catalog', 'usages', card, 'system-h0pms00000a1', '--versions'))['versions'].unreadable).toEqual([ARCHIVED]);
+  }, 60_000);
+
+  it('counts the versions of each process, and says nothing of versions without them', async () => {
+    const file = await fixture();
+    const shown = await parsed('project', 'show', file);
+    expect(Object.fromEntries(shown['processes'].map((p: any) => [p.slug, p.versions]))).toEqual({ 'check-in': 2, billing: 1, archive: 0, 'check-out': 0 });
+    expect((await any('project', 'show', file)).out).toContain('1 version of a deleted process.');
+    const none = join(scratch, 'none.lila');
+    writeFileSync(none, zipSync(Object.fromEntries(Object.entries(unzipSync(await versionsHotelLila())).filter(([name]) => !name.startsWith('records/')))));
+    expect((await parsed('project', 'show', none))['processes'][0]).not.toHaveProperty('versions');
+    expect(await parsed('catalog', 'usages', none, AUDITOR, '--versions')).not.toHaveProperty('versions');
+    expect(await parsed('catalog', 'delete', none, 'system-h0pms00000a1', '--dry-run')).not.toHaveProperty('versionUses');
   }, 60_000);
 });

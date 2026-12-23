@@ -43,6 +43,8 @@ import {
 } from '../project/index.js';
 import type { LilaPreserved } from '../project/index.js';
 import { catalogFieldsOfType } from './catalog-fields.js';
+import { hasVersions, versionUses, type VersionUses } from '../project/version-uses.js';
+import type { ReadVersionFile } from '../project/versions.js';
 import { openLilaProject, writeLilaProject } from './input.js';
 import { attachmentIndexOf, CATALOG_CODES, planLilaWrite } from './lilaFile.js';
 import type { WriteReport } from './projectIO.js';
@@ -210,6 +212,8 @@ export interface LilaObjectUsages {
   readonly uses: readonly CatalogUse[];
   /** The map nodes that show the object, or with `resolved: false` the broken ones naming the id (RM-07 § 14); only when there are any. */
   readonly mapUses?: readonly MapUse[];
+  /** With `versions`, when the project has a version: the uses in saved versions, apart (RM-09 § 3.4). */
+  readonly versions?: VersionUses;
 }
 
 /** The whole usage index of a `.lila`, plus the map nodes that show each object, by `<type>/<id>`, when any does. */
@@ -221,9 +225,11 @@ export type LilaUsageIndex = UsageIndex & { readonly file: string; readonly mapU
  * checks before `adopt_reference`. Map nodes that show an object are apart, in `mapUses` (RM-07 § 10.1).
  */
 export async function lilaUsages(
-  target: LilaCatalogTarget & { readonly id?: string | undefined; readonly type?: string | undefined },
+  target: LilaCatalogTarget & { readonly id?: string | undefined; readonly type?: string | undefined; readonly versions?: boolean | undefined },
 ): Promise<LilaUsageIndex | LilaObjectUsages> {
   const locale = target.locale ?? 'en';
+  // Versions are asked about one object: the index covers the working drafts (RM-09 § 3.4).
+  if (target.versions === true && target.id === undefined) throw new Error(agentToolMessages(locale).catalogVersionsNeedId());
   const project = await openLilaProject(target.file, { locale });
   return guarded(project.file, locale, async () => {
     const index = await usageIndex(project.document);
@@ -236,17 +242,21 @@ export async function lilaUsages(
       return { file: project.file, ...index, ...(shown.length > 0 ? { mapUses: Object.fromEntries(shown) } : {}) };
     }
     const { id, type } = target;
+    const inVersions = async (of: string | undefined): Promise<{ versions?: VersionUses }> =>
+      target.versions === true && hasVersions(project.document)
+        ? { versions: await versionUses(project.document, project.processes[0]!.readVersionFile, { type: of, id }) }
+        : {};
     const objects = (project.document.catalog ?? []).filter((o) => o.id === id && (type === undefined || o.type === type));
     if (objects.length > 0) {
       const object = getCatalogObject(project.document, { id, type });
       const shown = maps.objects.get(catalogKey(object));
-      return { file: project.file, type: object.type, id, resolved: true, uses: index.uses[catalogKey(object)] ?? [], ...(shown === undefined ? {} : { mapUses: shown }) };
+      return { file: project.file, type: object.type, id, resolved: true, uses: index.uses[catalogKey(object)] ?? [], ...(shown === undefined ? {} : { mapUses: shown }), ...(await inVersions(object.type)) };
     }
     const uses = index.unresolved
       .filter((u) => u.id === id && (type === undefined || u.type === type))
       .map(({ type: _type, id: _id, ...use }: UnresolvedReference): CatalogUse => use);
     const broken = maps.unresolved.flatMap((u) => ('object' in u && u.object.id === id && (type === undefined || u.object.type === type) ? [{ map: u.map, node: u.node }] : []));
-    return { file: project.file, ...(type === undefined ? {} : { type }), id, resolved: false, uses, ...(broken.length > 0 ? { mapUses: broken } : {}) };
+    return { file: project.file, ...(type === undefined ? {} : { type }), id, resolved: false, uses, ...(broken.length > 0 ? { mapUses: broken } : {}), ...(await inVersions(type)) };
   });
 }
 
@@ -270,6 +280,10 @@ export interface LilaCatalogWrite extends CatalogChange {
   readonly attachmentsWritten?: readonly string[];
   /** Those it removes (RM-04 § 4.3). */
   readonly attachmentsRemoved?: readonly string[];
+  /** A delete, when the project has a version: how many versions use the object (RM-09 § 11). */
+  readonly versionUses?: number;
+  /** The versions that could not be read, which are not in `versionUses`; only when there are some. */
+  readonly unreadableVersions?: readonly string[];
 }
 
 /**
@@ -280,12 +294,12 @@ export interface LilaCatalogWrite extends CatalogChange {
  */
 export async function writeOperation(
   target: LilaCatalogTarget & { readonly dryRun?: boolean | undefined },
-  operation: (document: ProjectDocument, preserved: LilaPreserved) => Promise<CatalogOperationResult>,
+  operation: (document: ProjectDocument, preserved: LilaPreserved, read: ReadVersionFile) => Promise<CatalogOperationResult>,
   staged: ReadonlyMap<string, Uint8Array> = new Map(),
 ): Promise<{ write: LilaCatalogWrite; report: WriteReport }> {
   const locale = target.locale ?? 'en';
   const project = await openLilaProject(target.file, { locale });
-  const result = await guarded(project.file, locale, () => operation(project.document, project.preserved));
+  const result = await guarded(project.file, locale, () => operation(project.document, project.preserved, project.processes[0]!.readVersionFile));
   const dryRun = target.dryRun === true;
   const written = result.changed && !dryRun;
   const attachments = { staged, baseline: project.document };
@@ -369,8 +383,11 @@ export async function deleteLilaCatalogObject(
 ): Promise<LilaCatalogWrite> {
   const { file: _file, locale: _locale, dryRun: _dryRun, onMapNodes, ...options } = request;
   let measured = 0;
-  const { write, report } = await writeOperation(request, async (document) => {
+  let versions: VersionUses | undefined;
+  const { write, report } = await writeOperation(request, async (document, _preserved, read) => {
     const done = await deleteCatalogObject(document, options);
+    // Asked before the write, of the document as it is. A use there never refuses the delete.
+    if (hasVersions(document)) versions = await versionUses(document, read, { type: done.object.type, id: done.object.id });
     if (done.mapNodes !== undefined) onMapNodes?.(done.mapNodes);
     if (options.deleteMeasurements === true && done.object.type === 'kpi') {
       measured = document.measurements?.find((f) => f.id === done.object.id)?.measurements.length ?? 0;
@@ -380,6 +397,8 @@ export async function deleteLilaCatalogObject(
   return {
     ...write,
     ...(measured === 0 ? {} : { deletedMeasurements: measured }),
+    ...(versions === undefined ? {} : { versionUses: new Set(versions.uses.map((use) => use.version)).size }),
+    ...(versions === undefined || versions.unreadable.length === 0 ? {} : { unreadableVersions: versions.unreadable }),
     ...(write.object.type === 'document' && write.object['attachment'] !== undefined ? { attachmentsRemoved: report.attachmentsRemoved } : {}),
   };
 }

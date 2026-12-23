@@ -29,6 +29,7 @@ import {
   lilaAttributeList,
   lilaElementTable,
   lilaProjectInventory,
+  versionsOfDeletedProcesses,
   lilaRaciMatrix,
   lilaScenarioTemplate,
   lilaScenarioView,
@@ -400,15 +401,17 @@ async function manageProcessCommand(sub: 'rename' | 'delete', argv: readonly str
   const C = messages(locale).cli;
   const { values: parsed, positionals } = parseArgs({
     args: [...argv],
-    // `--name` only for a rename, `--remove-references` only for a delete.
+    // `--name` only for a rename, `--remove-references` and `--delete-versions` only for a delete.
     options: {
-      ...(sub === 'rename' ? { name: { type: 'string' as const } } : { 'remove-references': { type: 'boolean' as const } }),
+      ...(sub === 'rename'
+        ? { name: { type: 'string' as const } }
+        : { 'remove-references': { type: 'boolean' as const }, 'delete-versions': { type: 'boolean' as const } }),
       'dry-run': { type: 'boolean' },
       json: { type: 'boolean' },
     },
     allowPositionals: true,
   });
-  const values = parsed as { name?: string; 'remove-references'?: boolean; 'dry-run'?: boolean; json?: boolean };
+  const values = parsed as { name?: string; 'delete-versions'?: boolean; 'remove-references'?: boolean; 'dry-run'?: boolean; json?: boolean };
   if (positionals.length !== 2) return usageError(`process ${sub}`, C.expectedPositionals('<project.lila> <slug>'), locale);
   const [file, slug] = positionals as [string, string];
   const dryRun = values['dry-run'] === true;
@@ -418,7 +421,14 @@ async function manageProcessCommand(sub: 'rename' | 'delete', argv: readonly str
     result = await renameLilaProcess({ file, process: slug, name: values.name, dryRun, locale });
   } else {
     try {
-      result = await deleteLilaProcess({ file, process: slug, removeReferences: values['remove-references'] === true, dryRun, locale });
+      result = await deleteLilaProcess({
+        file,
+        process: slug,
+        removeReferences: values['remove-references'] === true,
+        deleteVersions: values['delete-versions'] === true,
+        dryRun,
+        locale,
+      });
     } catch (error) {
       // RM-02 § 7.3: the refusal names MCP's argument; say what it is on the command line.
       if ((error as { code?: unknown }).code !== MAP_CODES['LILA-PROCESS-IN-USE']) throw error;
@@ -668,7 +678,10 @@ function printInventory(inventory: LilaProjectInventory, locale: Locale): void {
     for (const run of process.runs) console.log(`    ${run.id}  ${run.scenario}  ${T.projectShowRun(run.replications, run.start, run.current)}`);
     console.log(T.projectShowAttributes(process.attributes === null ? null : process.attributes.length));
     printDefinitions(process.attributes ?? [], '    ', locale);
+    if (process.versions !== undefined) console.log(T.projectShowVersions(process.versions));
   }
+  const ofDeleted = versionsOfDeletedProcesses(inventory);
+  if (ofDeleted > 0) console.log(T.projectShowDeletedVersions(ofDeleted));
   if (inventory.attachments !== undefined) {
     const { count, bytes, missing, unreferenced } = inventory.attachments;
     console.log(T.projectShowAttachments(count, bytes, missing, unreferenced));

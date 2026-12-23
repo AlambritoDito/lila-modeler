@@ -34,6 +34,8 @@ import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { mapUseKeys, processMapUses } from '../project/map-ops.js';
 import { callActivitiesOf, detachProcess, MapError, nextScenarioRevisions, processesOf, processIds, withoutPoolLinksTo, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
 import { resolveScenarioPath } from '../scenario.js';
+import { deleteProcessVersions } from '../project/version-ops.js';
+import { hasVersions } from '../project/version-uses.js';
 import { findLilaScenario, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { MAP_CODES } from './lilaFile.js';
 import { BASE_SCENARIO } from './outline.js';
@@ -78,6 +80,8 @@ export interface DeleteLilaProcessRequest extends ManageTarget {
    * § 7.3). Never overrides the refusal for call activities.
    */
   readonly removeReferences?: boolean | undefined;
+  /** Delete its versions too, released ones included; without it they stay (RM-09 § 3.4). */
+  readonly deleteVersions?: boolean | undefined;
 }
 
 export interface DeleteLilaProcessResult extends ManageResult {
@@ -94,6 +98,9 @@ export interface DeleteLilaProcessResult extends ManageResult {
   readonly detached: readonly string[];
   /** The roles that lost (or would lose) a resource pool link to it, as `role/<id>`; absent when none. */
   readonly updatedRoles?: readonly string[];
+  /** The versions of the process, by id: kept, or with `deleteVersions` deleted. Only when the project has a version. */
+  readonly keptVersions?: readonly string[];
+  readonly deletedVersions?: readonly string[];
 }
 
 export interface RenameLilaScenarioRequest extends ManageTarget {
@@ -233,10 +240,13 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
   const { document: cleaned, updated: updatedRoles } =
     deleted.id === undefined ? { document: detachedDocument, updated: [] } : withoutPoolLinksTo(detachedDocument, deleted.id);
   const rest = all.filter((p) => p.slug !== deleted.slug);
-  const next = withProcesses(cleaned, rest);
+  // After every refusal: a refusal deletes no version.
+  const versions = deleted.id === undefined || !hasVersions(input.document) ? undefined : deleteProcessVersions(cleaned, deleted.id);
+  const without = request.deleteVersions === true && versions !== undefined ? versions.document : cleaned;
+  const next = withProcesses(without, rest);
   // Written with the survivor's slug (`repository`; the bytes are the same version 1 archive), so
   // the entries it kept as is move to the root with it (#725, `encodeLila`).
-  if (!dryRun) await writeLilaProject(input, withProcesses(cleaned, rest, { repository: true }), locale);
+  if (!dryRun) await writeLilaProject(input, withProcesses(without, rest, { repository: true }), locale);
   // Down to one process the project is version 1, whose process is named after the project.
   const slugs = processesOf(next).map((p) => p.slug);
   const removedScenarios = Object.keys(deleted.scenarios).sort();
@@ -252,10 +262,14 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
     slugs,
     detached,
     ...(updatedRoles.length > 0 ? { updatedRoles } : {}),
+    ...(versions === undefined ? {} : request.deleteVersions === true ? { deletedVersions: versions.deleted } : { keptVersions: versions.deleted }),
     summary: T.processDeleted(dryRun, deleted.slug, deleted.name, input.file, removedScenarios.length, removedRuns.length),
     notes: [
       ...(detached.length > 0 ? [T.manageDetachedNodes(dryRun, detached.length)] : []),
       ...(updatedRoles.length > 0 ? [T.manageUpdatedRoles(dryRun, updatedRoles.length)] : []),
+      ...(versions === undefined || versions.deleted.length === 0
+        ? []
+        : [T.manageVersions(dryRun, versions.deleted.length, request.deleteVersions === true)]),
       ...(rest.length === 1 ? [T.manageOneProcessLeft(rest[0]!.name, slugs[0]!)] : []),
     ],
   };

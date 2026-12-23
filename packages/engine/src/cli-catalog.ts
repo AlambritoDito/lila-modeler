@@ -29,6 +29,7 @@ import {
   lilaCatalogList,
   lilaCatalogObject,
   lilaUsages,
+  printableVersionText,
   pruneLilaAttachments,
   tableFormatOf,
   updateLilaCatalogObject,
@@ -238,6 +239,9 @@ function printWrite(
   for (const other of result.updated) if (other !== key) console.log(T.catalogAlsoUpdated(other));
   for (const { slug, references } of result.processes) console.log(T.catalogRewritten(slug, references, removed));
   for (const map of result.maps ?? []) console.log(T.catalogMapRewritten(map, rewritten!.nodes.get(map)!, rewritten!.now));
+  if (result.versionUses !== undefined) console.log(T.catalogUsedByVersions(result.versionUses));
+  const unread = result.unreadableVersions;
+  if (unread !== undefined) console.log(printableVersionText(T.catalogVersionsUnread(unread.length, unread.join(', '))));
   if (result.note !== undefined) console.log(`${messages(locale).cli.warningLabel()} ${result.note}`);
 }
 
@@ -411,12 +415,13 @@ async function deleteCommand(argv: readonly string[], locale: Locale): Promise<n
 }
 
 async function usagesCommand(argv: readonly string[], locale: Locale): Promise<number> {
-  const { values, positionals, locale: lang } = parse(argv, COMMON, locale);
+  const { values, positionals, locale: lang } = parse(argv, { ...COMMON, versions: { type: 'boolean' } }, locale);
   if (positionals.length < 1 || positionals.length > 2) {
     return usageError('usages', messages(lang).cli.expectedPositionals('<project.lila> [<id>]'), lang);
   }
   const [file, id] = positionals as [string, string | undefined];
-  const usages = await lilaUsages({ file, id, type: text(values.type), locale: lang });
+  if (values.versions === true && id === undefined) return usageError('usages', agentToolMessages(lang).catalogVersionsNeedId(), lang);
+  const usages = await lilaUsages({ file, id, type: text(values.type), versions: values.versions === true, locale: lang });
   return output(values.json === true, usages, () => {
     const T = agentToolMessages(lang);
     if ('resolved' in usages) {
@@ -425,6 +430,12 @@ async function usagesCommand(argv: readonly string[], locale: Locale): Promise<n
       for (const use of usages.uses) console.log(`  ${useText(use, lang)}`);
       if (usages.mapUses !== undefined) console.log(T.catalogShownOnMaps(usages.mapUses.length));
       for (const use of usages.mapUses ?? []) console.log(`  ${T.catalogUseInMap(use.map, use.node)}`);
+      if (usages.versions === undefined) return;
+      // Apart, under their own heading (RM-09 § 3.4). A card may hold control characters.
+      const { uses, unreadable } = usages.versions;
+      console.log(T.catalogUsesInVersions(uses.length));
+      for (const use of uses) console.log(`  ${printableVersionText(`${use.version}  ${use.element} (${use.relation})`)}`);
+      if (unreadable.length > 0) console.log(printableVersionText(T.catalogVersionsUnread(unreadable.length, unreadable.join(', '))));
       return;
     }
     for (const [key, uses] of Object.entries(usages.uses)) {

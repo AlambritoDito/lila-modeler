@@ -7,9 +7,11 @@ import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { isDate } from '../project/catalog-values.js';
+import { comparisonWithoutPersons } from '../project/insights-persons.js';
 import { processesOf } from '../project/repository.js';
 import type { ProjectDocument } from '../project/types.js';
 import { asVersion3 } from '../project/upgrade.js';
+import { compareVersions, type VersionComparison } from '../project/version-compare.js';
 import { createVersion, deleteVersion, recoverVersion, updateVersion, versionSize } from '../project/version-ops.js';
 import {
   isExpired,
@@ -113,6 +115,39 @@ function processNamed(document: ProjectDocument, slug: string | undefined, file:
   const found = all.find((p) => p.slug === slug);
   if (found === undefined) throw new Error(messages(locale).cli.lilaUnknownProcess(file, slug, slugs));
   return found;
+}
+
+/** A side of `compare`: `draft` is the working draft, so a version of that id is written `version:draft`. */
+const sideId = (side: string): string | null => (side === 'draft' ? null : side === 'version:draft' ? 'draft' : side);
+
+/**
+ * The JSON of § 6.6. `visual` items are only counted unless `visual`; `limit` is MCP's page of items,
+ * and `totals` counts them all.
+ */
+export async function lilaVersionCompare(
+  request: LilaVersionTarget & {
+    readonly before: string;
+    readonly after: string;
+    readonly visual?: boolean | undefined;
+    readonly results?: boolean | undefined;
+    readonly persons?: boolean | undefined;
+    readonly limit?: number | undefined;
+  },
+): Promise<VersionComparison> {
+  const locale = request.locale ?? 'en';
+  return refusing(locale, async () => {
+    const { document, read } = await open(request);
+    const { limit } = request;
+    if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1)) throw new VersionError('invalid', 'limit');
+    const [before, after] = [sideId(request.before), sideId(request.after)];
+    // The working draft against itself compares nothing.
+    if (before === null && after === null) throw new VersionError('invalid', 'after');
+    const found = await compareVersions(document, read, before, after, { results: request.results === true });
+    const answer = request.persons === true ? found : comparisonWithoutPersons(found, document, locale);
+    if (!('items' in answer)) return answer;
+    const items = request.visual === true ? answer.items : answer.items.filter((item) => item.change !== 'visual');
+    return { ...answer, items: items.slice(0, limit) };
+  });
 }
 
 /** Cards newest first; `limit` is MCP's page, the CLI lists all of them. */

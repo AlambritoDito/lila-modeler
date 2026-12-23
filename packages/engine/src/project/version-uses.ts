@@ -27,6 +27,11 @@ export interface VersionUses {
 
 const CARD_FILE = /^records\/process-version\/([^/]+)\.json$/;
 
+/** `true` when the project has a version, loaded or not: what a card that could not be read holds is one too. */
+export function hasVersions(document: ProjectDocument): boolean {
+  return (document.versions?.length ?? 0) > 0 || (document.problems ?? []).some(({ file }) => CARD_FILE.test(file));
+}
+
 /** `false` only when no reference of `xml` can be `id`: a character reference could spell it. */
 function mayName(xml: string, id: string): boolean {
   // Another character could be written as a named entity or be normalized: then every model is parsed.
@@ -39,8 +44,11 @@ function mayName(xml: string, id: string): boolean {
   return decoded.includes(id);
 }
 
-/** Every use of the object `type`/`id` in the frozen models of `document`'s versions. */
-export async function versionUses(document: ProjectDocument, read: ReadVersionFile, object: { type: string; id: string }): Promise<VersionUses> {
+/**
+ * Every use of the object `type`/`id` in the frozen models of `document`'s versions. Without `type`,
+ * every reference to `id`: what is asked of an id that no object has.
+ */
+export async function versionUses(document: ProjectDocument, read: ReadVersionFile, object: { type?: string | undefined; id: string }): Promise<VersionUses> {
   const uses: VersionUse[] = [];
   // A card that was not loaded is a version too.
   const loaded = new Set((document.versions ?? []).map((card) => card.id));
@@ -63,7 +71,7 @@ export async function versionUses(document: ProjectDocument, read: ReadVersionFi
     /** A supplier or customer an element repeats counts once, as in the usage index (RM-06 § 2.4). */
     const parties = new Set<string>();
     for (const reference of references) {
-      if (reference.ref !== object.id || expectedTypeOf(reference) !== object.type) continue;
+      if (reference.ref !== object.id || (object.type !== undefined && expectedTypeOf(reference) !== object.type)) continue;
       const use = { version: card.id, process: card.process, element: reference.elementId, relation: relationOf(reference) };
       if (reference.kind === 'supplier' || reference.kind === 'customer') {
         const key = JSON.stringify([use.element, use.relation]);
