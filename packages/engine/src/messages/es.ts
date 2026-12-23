@@ -122,6 +122,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                      [--process slug] [--run id|latest] [--scenario nombre] [--force]
      lila export results <proyecto.lila|carpeta> --out libro.xlsx|directorio [--format xlsx|csv]
                          [--process slug] [--run id|latest] [--scenario nombre] [--force]
+     lila export map <proyecto.lila|carpeta> <id de mapa> [--out archivo.svg] [--force] [--locale en|es]
      lila export manual <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
                         [--process slug ...] [--persons] [--force] [--locale en|es]
      lila export risk-report <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
@@ -212,6 +213,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila insights impact <proyecto.lila> --id id [--type tipo] [--csv salida.csv]
                         (todo subcomando de lila insights acepta además [--json]
                         [--xlsx salida.xlsx [--force]] [--locale en|es] y, salvo impact, [--persons])
+     lila map list <proyecto.lila|carpeta> [--json] [--locale en|es]
+     lila map show <proyecto.lila|carpeta> <id de mapa> [--json] [--locale en|es]
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
      lila kpi export <proyecto.lila> --out archivo.xlsx|archivo.csv [--force]
      lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv> [--replace] [--dry-run]
@@ -266,6 +269,9 @@ Comandos:
              proceso) e impact (lo que alcanza un cambio a un objeto o un proceso, paso a
              paso). Los nombres y ids de personas se omiten salvo con --persons; son datos
              personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.
+  map        Solo lectura: list muestra los mapas de un .lila o de una carpeta de proyecto y
+             show uno: sus nodos, conexiones, relaciones y avisos. export map lo dibuja como
+             SVG. Ver docs/es/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
 Un modelo puede ser un .bpmn o un proyecto .lila. Con un .lila, un escenario es una ruta .json o,
@@ -991,8 +997,8 @@ export const es: Catalog = {
     exportAlreadyWritten: (files) => `Ya se escribió: ${files}.`,
     exportTargetExists: (target) => `${target} ya existe; no se escribió nada. Pasa --force (\`overwrite\` en MCP) para reemplazarlo.`,
     exportNotDirectory: (path) => `no se puede escribir dentro de ${path}: es un archivo, no un directorio.`,
-    exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc, results, manual o risk-report.`,
-    exportPaths: () => 'diagram|doc|results|manual|risk-report y un <modelo.bpmn|proyecto.lila>',
+    exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc, results, map, manual o risk-report.`,
+    exportPaths: () => 'diagram|doc|results|map|manual|risk-report y un <modelo.bpmn|proyecto.lila>',
     exportInvalidFormat: (value, accepted) =>
       value === '' ? `elige un formato con --format: ${accepted}.` : `--format solo acepta: ${accepted}; se recibió "${value}".`,
     exportOutRequired: (kind) => `lila export ${kind} necesita --out <ruta>.`,
