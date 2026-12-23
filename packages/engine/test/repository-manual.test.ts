@@ -38,7 +38,7 @@ import {
 import { CHECK_IN, TIME, TIME_ENTRY } from './project/fixtures/measurements-hotel.js';
 import { leakyHotelRepository, manualHotelRepository } from './project/fixtures/manual-hotel.js';
 import { FRONT_OFFICE, RECEPTION_DESK } from './project/fixtures/hotel.js';
-import { OVERBOOKING } from './project/fixtures/risk-hotel.js';
+import { OVERBOOKING, RECONCILIATION } from './project/fixtures/risk-hotel.js';
 import { versionsHotel } from './project/fixtures/versions-hotel.js';
 
 /** A PNG of any size, padded to `bytes`. */
@@ -1141,5 +1141,76 @@ describe('external units in the manual (#1145)', () => {
       const document = await marked(value);
       expect([(await html(document)).text, (await docx(document)).xml]).toEqual(expected);
     }
+  });
+});
+
+describe('rows of every table of a Word file fit on a page (#1214)', () => {
+  /** Per table of the Word file, the texts of its cells by row, the header left out. */
+  function tablesOf(doc: Parameters<typeof toDocx>[0]): string[][][] {
+    const word = strFromU8(unzipSync(toDocx(doc))['word/document.xml']!);
+    return [...word.matchAll(/<w:tbl>.*?<\/w:tbl>/g)].map(([table]) => [...table.matchAll(/<w:tr>.*?<\/w:tr>/g)].slice(1).map(([row]) =>
+      [...row.matchAll(/<w:tc>.*?<\/w:tc>/g)].map(([cell]) =>
+        [...cell.matchAll(/<w:t xml:space="preserve">([^<]*)<\/w:t>|<w:(tab|br)\/>/g)].map((m) => m[1] ?? (m[2] === 'tab' ? '\t' : '\n')).join(''))));
+  }
+  const written = (rows: readonly (readonly string[])[], column: number): string => rows.map((row) => row[column]!).join('');
+
+  test('the risk and control tables of a chapter continue a long name, in Word only', async () => {
+    const name = '\uFF21\uFF01'.repeat(300);
+    const changed = withCatalog(await manualHotelRepository(), { 'Daily booking reconciliation': { name } });
+    const repository = await withXml(changed, 'check-in', (xml) =>
+      annotateElement(xml, 'Task_Verify', { refs: { controlRef: [RECONCILIATION] } }));
+    const { doc } = await buildRepositoryManual(repository, options({ format: 'docx' }));
+    // The chapter comes before the annexes: the first table that starts with the name is its own.
+    const own = tablesOf(doc).find((rows) => rows[0]![0]!.startsWith('\uFF21'))!;
+    expect(own.length).toBeGreaterThan(1);
+    expect(written(own, 0)).toBe(name);
+    // The model, and so the HTML, keeps one row.
+    expect(toHtml(doc)).toContain(`<td>${name}</td>`);
+  });
+
+  test('a linked process name too long for a row of «Calls» goes on the next ones, linked each time', async () => {
+    const name = '\uFF21'.repeat(4000);
+    const repository = await withXml(await manualHotelRepository(), 'billing', (xml) => xml, name);
+    const { doc } = await buildRepositoryManual(repository, options({ format: 'docx' }));
+    const calls = tablesOf(doc).find((rows) => rows[0]![0] === messages('en').cli.manualCalls() && rows[0]![1]!.startsWith('\uFF21'))!;
+    expect(calls.length).toBeGreaterThan(1);
+    expect(written(calls, 1)).toBe(name);
+    const word = strFromU8(unzipSync(toDocx(doc))['word/document.xml']!);
+    const links = [...word.matchAll(/<w:hyperlink w:anchor="(_Toc\d+)"[^>]*>(?:(?!<\/w:hyperlink>).)*\uFF21/g)];
+    expect(links.length).toBeGreaterThanOrEqual(calls.length);
+  });
+
+  test('the risk report continues a long control name', async () => {
+    const name = '\uFF21'.repeat(2000);
+    const repository = withCatalog(await manualHotelRepository(), { 'Daily booking reconciliation': { name } });
+    const { doc } = await buildRiskReport(repository, { date: '2026-12-22' });
+    const rows = tablesOf(doc).find((table) => table[0]!.length === 10)!;
+    const from = rows.findIndex((row) => row[1]!.startsWith('\uFF21'));
+    const next = rows.findIndex((row, at) => at > from && row[0] !== '');
+    const mine = rows.slice(from, next === -1 ? undefined : next);
+    expect(mine.length).toBeGreaterThan(1);
+    expect(written(mine, 1)).toBe(name);
+  });
+
+  // The description column of this annex holds some 40 Latin letters.
+  test.each([
+    ['tabs', 'x\t'.repeat(600), /x/g, 150],
+    ['lone carriage returns', 'x\r'.repeat(600), /x/g, 30],
+    ['decomposed Hangul', 'a' + '\uD55C\uAE00'.normalize('NFD').repeat(1000), /[\u1100-\u115F]/g, 600],
+    ['Thai SARA AM', 'a' + '\u0E01\u0E33'.repeat(2000), /\u0E01/g, 700],
+  ])('%s count in the estimate of a row, and no syllable is cut', async (_, description, letter, most) => {
+    const repository = withCatalog(await manualHotelRepository(), { Receptionist: { description } });
+    const { doc } = await buildRepositoryManual(repository, options());
+    const annexRows = tablesOf(doc).find((rows) => rows[0]![0] === 'Auditor')!;
+    const from = annexRows.findIndex((row) => row[0] === 'Receptionist');
+    const next = annexRows.findIndex((row, at) => at > from && row[0] !== '');
+    const parts = annexRows.slice(from, next === -1 ? undefined : next).map((row) => row[1]!);
+    for (const part of parts) {
+      expect((part.match(letter) ?? []).length).toBeLessThanOrEqual(most);
+      // Never a row that starts with what belongs to the letter before it.
+      expect(part).not.toMatch(/^[\u1160-\u11FF\u0E33]/);
+    }
+    // A carriage return is written as a line break, which a row break stands for at a cut.
+    expect(parts.join('').replace(/[^\S\t]/g, '')).toBe(description.replace(/[^\S\t]/g, ''));
   });
 });

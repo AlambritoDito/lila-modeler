@@ -18,7 +18,7 @@
 import type { ImportedBpmn, Recent, SaveOutcome } from '../../../desktop/src/bridge.js';
 import type { RunResult } from '@lila-modeler/engine';
 import type { Scenario } from '@lila-modeler/engine/schema';
-import type { ProjectDocument } from '@lila-modeler/engine/project';
+import type { AttachmentEntry, AttachmentRef, ProjectDocument } from '@lila-modeler/engine/project';
 
 /** Lo mínimo para listar un proceso sin cargar su XML. */
 export interface ProcessSummary {
@@ -128,4 +128,21 @@ export interface ProjectSessionStore extends ProjectStore {
   missingKeptEntries?(id: string): Promise<{ readonly entries: readonly string[]; readonly objects: number }>;
   /** #819: the user chose to save `id` without them. Only `BrowserStore`. */
   acceptMissingKeptEntries?(id: string): void;
+
+  // Attachments (RM-04 § 5, § 14; #938). All optional: a store has only what it can really do.
+  // `DesktopStore` has `stage` and `presentEntries`; `open`, `export` and `read` arrive with #939,
+  // and the browser's with #940.
+  /**
+   * Asks for a file and stages it for the document `id` of the repository `project`. Resolves to the
+   * `attachment` field to set, or `null` if cancelled; a refusal rejects with an `AttachmentError`.
+   */
+  stage?(project: string, id: string): Promise<AttachmentRef | null>;
+  /** The entries under `attachments/` of the open container as last read, names and sizes. */
+  presentEntries?(): readonly AttachmentEntry[];
+  /** Hands the file of the document `id` to the operating system (§ 6.3). */
+  open?(id: string, sha256: string): Promise<void>;
+  /** Saves a copy of it where the user says; `null` if cancelled. `marked`: as downloaded (§ 16). */
+  export?(id: string, sha256: string): Promise<{ readonly marked: boolean } | null>;
+  /** The verified bytes of a raster image, for its preview. */
+  read?(id: string, sha256: string): Promise<Uint8Array>;
 }

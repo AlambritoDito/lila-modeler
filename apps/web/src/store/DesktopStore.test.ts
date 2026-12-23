@@ -112,6 +112,7 @@ class FakeBridge implements LilaBridge {
   openRecentImpl: ((dir: string, file?: string) => Promise<LilaProjectDocument | null>) | null = null;
   onExternalChange?: (cb: (dir: string) => void) => () => void;
   forgetProject?: () => void;
+  stageAttachment?: NonNullable<LilaBridge['stageAttachment']>;
   private openPathCb: ((path: OpenPathRequest) => void) | null = null;
   pendingOpenPathQueue: (OpenPathRequest | null)[] = [];
 
@@ -949,5 +950,63 @@ describe('DesktopStore.undoOpen (QA of #593)', () => {
     await store.openRecent('/descargas', 'roto.bpmn');
     store.undoOpen();
     expect(olvidos).toBe(1);
+  });
+});
+
+describe('DesktopStore and attachments (#938)', () => {
+  const attachments = [{ file: `attachments/${'a'.repeat(64)}.pdf`, size: 22 }];
+  const reply = (overrides: Partial<LilaProjectDocument> = {}): LilaProjectDocument => ({ ...documentoBase(), problems: [], ...overrides });
+
+  it('keeps `attachments` of a read out of the document and of the next save', async () => {
+    const bridge = new FakeBridge();
+    bridge.queueChooseFolder('/a.lila');
+    bridge.readProjectImpl = async () => reply({ attachments });
+    const store = new DesktopStore(bridge);
+    const document = await store.openProject();
+    expect(document).not.toHaveProperty('attachments');
+    expect(store.presentEntries()).toEqual(attachments);
+    await store.saveProject(document!);
+    expect(JSON.stringify(bridge.writes[0]!.document)).toBe(JSON.stringify({ ...documentoBase(), problems: [] }));
+  });
+
+  it('presentEntries follows the open repository: undoOpen goes back, forget empties it', async () => {
+    const bridge = new FakeBridge();
+    bridge.openRecentImpl = async (dir) => reply(dir === '/a.lila' ? { attachments } : {});
+    const store = new DesktopStore(bridge);
+    await store.openRecent('/a.lila');
+    await store.openRecent('/b.lila');
+    expect(store.presentEntries()).toEqual([]);
+    store.undoOpen();
+    expect(store.presentEntries()).toEqual(attachments);
+    store.forget();
+    expect(store.presentEntries()).toEqual([]);
+  });
+
+  it('stage sends the project, the open container and the document id; dir is null before a save', async () => {
+    const bridge = new FakeBridge();
+    const sent: unknown[] = [];
+    const ref = { file: attachments[0]!.file, name: 'a.pdf', mediaType: 'application/pdf', size: 22, sha256: 'a'.repeat(64) };
+    bridge.stageAttachment = async (request) => (sent.push(request), ref);
+    bridge.openRecentImpl = async () => reply();
+    const store = new DesktopStore(bridge);
+    expect(await store.stage('proyecto-1', 'document-a')).toEqual(ref);
+    await store.openRecent('/a.lila');
+    await store.stage('proyecto-1', 'document-a');
+    await store.stage('otro', 'document-a');
+    expect(sent).toEqual([
+      { project: 'proyecto-1', dir: null, id: 'document-a' },
+      { project: 'proyecto-1', dir: '/a.lila', id: 'document-a' },
+      { project: 'otro', dir: null, id: 'document-a' },
+    ]);
+  });
+
+  it('stage turns a refusal back into an AttachmentError, and passes anything else on', async () => {
+    const bridge = new FakeBridge();
+    const store = new DesktopStore(bridge);
+    const remote = (message: string) => async () => { throw new Error(`Error invoking remote method 'lila:stageAttachment': Error: ${message}`); };
+    bridge.stageAttachment = remote('E-ADJUNTO (too-large 10): The file is too large.');
+    await expect(store.stage('p', 'd')).rejects.toMatchObject({ code: 'LILA-ATTACHMENT', problem: { reason: 'too-large', limit: 10 } });
+    bridge.stageAttachment = remote('ENOSPC: The file could not be copied; nothing was attached.');
+    await expect(store.stage('p', 'd')).rejects.toThrow('ENOSPC');
   });
 });

@@ -20,6 +20,7 @@
 import { lstatSync, readdirSync, watch as fsWatch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
 import path from 'node:path';
+import { isAttachmentEntry } from '@lila-modeler/engine/project';
 
 /** How long the watcher waits for a burst of events (a save writes and renames) to settle. */
 export const RELOAD_DEBOUNCE_MS = 300;
@@ -50,7 +51,8 @@ export interface ProjectWatcher {
  * relative to it: `lila-project.json`, `model.bpmn` and `*.scenario.json` at the top,
  * `model.bpmn` and `*.scenario.json` of `processes/<slug>/`, and the catalog objects
  * `catalog/<type>/<id>.json` of a version 3 repository (RM-01 § 1.1), with its maps and KPI
- * measurement files (`records/kpi-observation/<KPI id>.json`, RM-05 § 2.1). Nothing deeper or elsewhere: a copy
+ * measurement files (`records/kpi-observation/<KPI id>.json`, RM-05 § 2.1) and attached files
+ * (`attachments/<entry name>`, RM-04 § 2.2). Nothing deeper or elsewhere: a copy
  * the user keeps in a subfolder (`copia-vieja/model.bpmn`) is not the project. Also left out:
  * temporary files of an atomic write (`*.tmp-…`), hidden files, exports, and `runs/*.result.json`,
  * which the snapshot bookkeeping does not track and which Lila itself writes on every save.
@@ -62,6 +64,8 @@ export function relevantProjectFile(relative: string): boolean {
   if (name.startsWith('.')) return false;
   const modelOrScenario = name === 'model.bpmn' || name.endsWith('.scenario.json');
   if (parts.length === 1) return modelOrScenario || name === 'lila-project.json';
+  // An attached file (RM-04 § 2.2): the entry grammar only.
+  if (parts.length === 2 && parts[0] === 'attachments') return isAttachmentEntry(parts.join('/'));
   // A map (RM-02 § 1.1): `maps/<id>.json`, one level deep.
   if (parts.length === 2) return parts[0] === 'maps' && name.endsWith('.json') && name.length > '.json'.length;
   if (parts.length !== 3 || parts[1]!.startsWith('.')) return false;
@@ -74,7 +78,7 @@ export function relevantProjectFile(relative: string): boolean {
 function relevantProjectFolder(relative: string): boolean {
   const [top = '', sub, ...rest] = relative.split(/[\\/]/);
   if (rest.length > 0) return false;
-  if (sub === undefined) return ['processes', 'catalog', 'maps', 'records'].includes(top);
+  if (sub === undefined) return ['attachments', 'processes', 'catalog', 'maps', 'records'].includes(top);
   if (top === 'processes') return !sub.startsWith('.');
   if (top === 'catalog') return /^[a-z][a-z0-9-]{0,31}$/.test(sub);
   return top === 'records' && sub === 'kpi-observation';
