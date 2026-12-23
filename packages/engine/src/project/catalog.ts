@@ -61,7 +61,7 @@ export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> 
   control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
   kpi: ['ownerRef', 'unit', 'target', 'tolerance', 'direction', 'frequency', 'source', 'metric', 'scenario'],
   product: ['ownerRef', 'componentRefs'],
-  'data-entity': ['ownerRef', 'dataFields'],
+  'data-entity': ['ownerRef', 'dataFields', 'relatesTo'],
 };
 
 /**
@@ -141,6 +141,15 @@ const DATA_FIELDS: FieldRule = {
   detail: 'must be a list of 1 to 100 { "name", "description" } entries: one line of text each, at most 80 and 240 characters.',
 };
 
+/** `ref` may be any text when read, an id outside the grammar being unresolved (RM-08 § 7). */
+const RELATIONS: FieldRule = {
+  holds: (value) =>
+    Array.isArray(value) &&
+    value.length <= 100 &&
+    value.every((entry) => isPlainObject(entry) && isText(entry.ref) && (entry.label === undefined || isLine(entry.label, 80))),
+  detail: 'must be a list of 1 to 100 { "ref", "label" } entries: an id, and one line of text of at most 80 characters.',
+};
+
 /**
  * The type-field rules of the types whose bad field makes an object read-only rather than excluded
  * (RM-03 § 2.6), by type and then field, in `TYPE_FIELDS` order. A later type adds its entry here.
@@ -193,7 +202,7 @@ const FIELD_RULES: Readonly<Record<string, Readonly<Record<string, FieldRule>>>>
     },
   },
   product: { ownerRef: ref, componentRefs: ID_LIST },
-  'data-entity': { ownerRef: ref, dataFields: DATA_FIELDS },
+  'data-entity': { ownerRef: ref, dataFields: DATA_FIELDS, relatesTo: RELATIONS },
 };
 
 /**

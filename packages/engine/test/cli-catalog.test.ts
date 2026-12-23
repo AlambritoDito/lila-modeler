@@ -32,7 +32,7 @@ import { hotelTables, KEY_ENCODER } from './project/fixtures/hotel-tables.js';
 import { KEPT, keptSix } from './project/fixtures/kept-six.js';
 import { APPLICATIONS_MAP_ID, mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from './project/fixtures/map-kinds-hotel.js';
 import { GUEST_SATISFACTION, KPI_MISSING, kpiHotelLila } from './project/fixtures/kpi-hotel.js';
-import { BOOKING, BREAKFAST, HOTEL_STAY, product, PRODUCT_MANAGER, productsHotelLila, ROOM_NIGHT, WEEKEND_PACKAGE } from './project/fixtures/products-hotel.js';
+import { BOOKING, BREAKFAST, GUEST, HOTEL_STAY, product, PRODUCT_MANAGER, productsHotelLila, RELATED_BOOKING, ROOM_NIGHT, WEEKEND_PACKAGE } from './project/fixtures/products-hotel.js';
 import { encodeLila as encodeLilaV1 } from './project/fixtures/lila-v1.js';
 
 const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29';
@@ -516,6 +516,47 @@ test('lila catalog on a data entity (#1245): data fields as options, never JSON,
   expect(JSON.parse(entry(BOOKING))).toMatchObject({ dataFields: [{ name: '[VIP] flag' }] });
   expect((await lila('catalog', 'update', file, BOOKING, '--base-revision', '2', '--clear-data-fields')).code).toBe(0);
   expect(JSON.parse(entry(BOOKING))).not.toHaveProperty('dataFields');
+});
+
+test('relations between data entities (#1246): written as § 3.1, checked, listed, freed by a delete, and `validate` tells their labels apart', async () => {
+  const file = join(scratch, 'relations.lila');
+  writeFileSync(file, productsHotelLila());
+  const stored = (): unknown => (JSON.parse(strFromU8(unzipSync(readFileSync(file))[`catalog/data-entity/${BOOKING}.json`]!)) as Record<string, unknown>)['relatesTo'];
+  const update = (revision: number, ...argv: string[]) => lila('catalog', 'update', file, BOOKING, '--base-revision', String(revision), ...argv);
+  expect((await update(1, '--relation', `${GUEST}: made by`)).code).toBe(0);
+  expect(stored()).toEqual([{ ref: GUEST, label: 'made by' }]);
+  expect((await lila('catalog', 'usages', file, GUEST)).out).toContain(`data-entity/${BOOKING} relatesTo`);
+
+  const before = identity(file);
+  for (const [text, ...values] of [
+    ['relatesTo lists', GUEST, GUEST],
+    ['matches no data-entity', 'nobody'],
+    ['(a product has that id)', HOTEL_STAY],
+    ['"relatesTo" must be a list of 1 to 100', `${GUEST}: ${'l'.repeat(81)}`],
+    ['--relation is one entry', `${GUEST}: a\nb`],
+  ] as const) {
+    const refused = await update(2, ...values.flatMap((value) => ['--relation', value]));
+    expect([refused.code, refused.err]).toEqual([1, expect.stringContaining(text)]);
+  }
+  expect((await update(2, '--relation', GUEST, '--clear-relations')).code).toBe(1);
+  expect(identity(file)).toEqual(before);
+
+  expect((await update(2, '--relation', `${GUEST}: billing`, '--relation', `${GUEST}: delivery`, '--relation', BOOKING)).code).toBe(0);
+  const warned = async (path: string): Promise<string[]> => {
+    const { out, err } = await lila('validate', path, '--process', 'check-in');
+    expect(err).toBe('');
+    return out.split('\n').filter((line) => line.includes('W-REF-DUPLICADA'));
+  };
+  expect(await warned(file)).toEqual([]);
+  const repeated = join(scratch, 'repeated.lila');
+  writeFileSync(repeated, productsHotelLila({ ...RELATED_BOOKING, relatesTo: [{ ref: GUEST, label: 'a' }, { ref: GUEST, label: 'a' }] }));
+  expect(await warned(repeated)).toEqual([expect.stringContaining(`data-entity/${BOOKING}: relatesTo lists "${GUEST}" more than once`)]);
+  const inUse = await lila('catalog', 'delete', file, GUEST);
+  expect([inUse.code, inUse.err]).toEqual([1, expect.stringContaining(`data-entity/${BOOKING} relatesTo`)]);
+  expect((await lila('catalog', 'delete', file, GUEST, '--remove-references')).code).toBe(0);
+  expect(stored()).toEqual([{ ref: BOOKING }]);
+  expect((await update(4, '--clear-relations')).code).toBe(0);
+  expect(stored()).toBeUndefined();
 });
 
 test('a text such as _x0041_ goes through catalog export and import unchanged (#1071)', async () => {

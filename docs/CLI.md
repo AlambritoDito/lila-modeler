@@ -541,7 +541,8 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 5.1) and `--scenario name.scenario.json`; write a
   negative number as `--target=-1`. For a product: `--owner-ref` (a role) and `--component-ref id`
   (a product it is made of; repeatable, in order). For a data entity: `--owner-ref` and `--data-field "name: description"`
-  (what is known about each one, never a value; repeatable, in order). Each option is one field, cut at its first colon
+  (what is known about each one, never a value; repeatable, in order), and `--relation "id: label"` (an entity it is
+  related to, itself allowed, and the words on the line, which may be left out; repeatable). Each option is one entry, cut at its first colon
   that a space or the end follows, never read as JSON; a line break in it is an error, and a name with a colon and a
   space needs MCP or a sheet ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 4). For a risk scale:
   `--likelihood-level label` and `--impact-level label` (repeatable, lowest first, 2 to 10 of
@@ -554,7 +555,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   `--attribute` replaces the whole list and `--clear-attributes` removes it. So do `--role-ref`,
   `--position-ref` and `--pool-link` with their lists, removed by `--clear-role-refs`,
   `--clear-position-refs` and `--clear-pool-links`; `--depends-on-ref` replaces its list too, removed by `--clear-depends-on-refs`; `--no-head` removes `head` and `--no-external` removes `external`. Likewise
-  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--component-ref`/`--clear-component-refs`, `--data-field`/`--clear-data-fields`, `--band`/`--clear-bands`
+  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--component-ref`/`--clear-component-refs`, `--data-field`/`--clear-data-fields`, `--relation`/`--clear-relations`, `--band`/`--clear-bands`
   and `--no-key`; the two level lists of a scale are required, so clearing them is refused. A revision other than the object's exits `1` with `E-REVISION`: read it again.
   `create` and `update` refuse (exit `1`) a reference they add to an id that names no object of
   the expected type, or a component that would make a product contain itself; ids already stored

@@ -35,7 +35,7 @@
 import { categoryOf, formatIdListCell, parseIdListCell, REF_KINDS, validateAttributeValue, type AttributeDefinition, type AttributeValue, type ElementCategory } from '@lila-modeler/engine/bpmn';
 import {
   applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogColumns, catalogTable, CONTROL_TOKENS, formatCatalogCell, isEditableCatalogObject, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType, isSilentWhenAbsent, KPI_TOKENS,
-  expectedTypeOf, REFERENCE_FIELDS, repositoryElementTable,
+  expectedTypeOf, parseEntryLines, REFERENCE_FIELDS, refOfEntry, repositoryElementTable,
   type CatalogColumn, type CatalogEdit, type ElementRefs, type CatalogEditRefusal, type CatalogEditsResult, type CatalogObject, type CatalogTable, type ElementRow, type KnownCatalogType,
   type PlannedRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
 } from '@lila-modeler/engine/project';
@@ -203,7 +203,7 @@ function etiqueta(S: ReturnType<typeof useStrings>, key: string): string {
 /** The element columns the diagram owns (#807): shown, never edited in the table. */
 const DEL_DIAGRAMA = new Set(['process', 'id', 'type', 'lane', 'subprocess', 'calls', 'next']);
 /** The multi-line columns (#807): edited in a textarea. */
-const MULTILINEA = new Set(['description', 'documentation', 'dataFields']);
+const MULTILINEA = new Set(['description', 'documentation', 'dataFields', 'relatesTo']);
 
 /** Entries a report names before «and N more». */
 const EN_INFORME = 5;
@@ -630,7 +630,7 @@ export function TablesView({
     if (catalogo?.type === 'risk' && EVALUACION.has(key)) return S.tabla.evaluacionEnFormulario;
     if (key === 'poolLinks') return S.tabla.poolsEnFormulario;
     if (catalogo?.type === 'risk-scale' && column.kind === 'json' && key !== 'attributes') return S.tabla.escalaEnFormulario;
-    if (column.kind === 'companion') return editaCatalogo ? null : S.tabla.mostradoDe(key.slice(0, -'.name'.length));
+    if (column.kind === 'companion') return editaCatalogo && !esRelaciones(catalogo?.type ?? '', key.slice(0, -'.name'.length)) ? null : S.tabla.mostradoDe(key.slice(0, -'.name'.length));
     if (column.kind === 'attachmentName' || column.kind === 'attachmentSize') return S.tabla.adjuntoEnPanel;
     if (key === 'attributes') return S.tabla.atributosEnPanel;
     return null;
@@ -727,6 +727,10 @@ export function TablesView({
   /** #881: whether `campo` of the tab's type is a list of ids. */
   const esLista = (tipo: string, campo: string): boolean =>
     Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) && REFERENCE_FIELDS[tipo]![campo]!.many === true;
+  /** Whether `campo` is a list of entries with an id and more (`relatesTo`, RM-08 § 3.3): text of its own cell, never a list of ids. */
+  function esRelaciones(tipo: string, campo: string): boolean {
+    return Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) && REFERENCE_FIELDS[tipo]![campo]!.many === 'entries';
+  }
   /** The type a reference field of `tipo` names (RM-01 § 3.1). */
   const destinoDe = (tipo: string, campo: string): string | undefined =>
     (Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) ? REFERENCE_FIELDS[tipo]![campo]!.type : undefined);
@@ -750,7 +754,8 @@ export function TablesView({
   /** #881: the ids a list holds, each named as its name cell names it, from the object (never from the joined names). */
   const actualesDe = (tipo: string, row: FilaCatalogo, campo: string): { id: string; nombre: string }[] => {
     const objeto = objetosPorClave.get(`${tipo}/${textoDe(row, 'id')}`);
-    const ids = objeto !== undefined && Object.hasOwn(objeto, campo) ? objeto[campo] : undefined;
+    const lista = objeto !== undefined && Object.hasOwn(objeto, campo) ? objeto[campo] : undefined;
+    const ids = Array.isArray(lista) && esRelaciones(tipo, campo) ? lista.map(refOfEntry) : lista;
     // Text entries only: a malformed list (RM-07 § 5) may hold anything, and `String` of an object can throw.
     return Array.isArray(ids) ? ids.filter((x: unknown) => typeof x === 'string').map((x) => ({ id: x, nombre: nombreDeRef(destinoDe(tipo, campo), x) })) : [];
   };
@@ -797,6 +802,15 @@ export function TablesView({
         const antes = objeto !== undefined && Object.hasOwn(objeto, r.key) && Array.isArray(objeto[r.key]) ? objeto[r.key] as unknown[] : [];
         return M.sinReferencia(tipo(destino), leida.ids.filter((id) => !nombresCatalogo.has(`${destino}/${id}`) && !antes.includes(id)).join(', '));
       }
+    }
+    if (destino !== undefined && esRelaciones(r.type, r.key)) {
+      if (r.reason === 'duplicate-reference') return M.relacionRepetida;
+      if (r.reason === 'no-reference') {
+        const antes = new Set(objeto !== undefined && Array.isArray(objeto[r.key]) ? (objeto[r.key] as unknown[]).map(refOfEntry) : []);
+        const refs = (parseEntryLines(texto, 'ref', 'label') as unknown[]).map(refOfEntry);
+        return M.sinReferencia(tipo(destino), [...new Set(refs)].filter((id) => typeof id === 'string' && !nombresCatalogo.has(`${destino}/${id}`) && !antes.has(id)).join(', '));
+      }
+      if (r.reason === 'invalid') return M.otro(r.message);
     }
     if (r.reason === 'cell-type' && (r.key === 'head' || r.key === 'key' || r.key === 'external')) return M.noEsBooleano;
     const opciones = tokensDe(r.type, r.key);
@@ -1081,7 +1095,7 @@ export function TablesView({
             const valor = valorCatalogo(row, column.key);
             if (column.kind !== 'companion' || typeof valor !== 'string') return enPalabras(row, column) ?? (valor === null ? '' : String(valor));
             const campo = column.key.slice(0, -'.name'.length);
-            if (esLista(catalogo.type, campo)) {
+            if (esLista(catalogo.type, campo) || esRelaciones(catalogo.type, campo)) {
               const refs = actualesDe(catalogo.type, row, campo);
               return refs.length === 0 ? valor : nombres(refs.map((r) => r.id), refs.map((r) => r.nombre));
             }
