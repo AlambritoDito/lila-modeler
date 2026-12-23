@@ -258,6 +258,104 @@ describe('catalog panel: safe delete (#675)', () => {
     expect(xmlDe(doc()).join()).not.toContain('role-rec');
   });
 
+  /** The refusal for «Receptionist» on screen, with the replacement picked when there is one. */
+  async function rechazado(reemplazo?: string): Promise<Montado> {
+    const m = montar(V3);
+    await m.indexado();
+    await elegir(m.dialogo(), 'Receptionist');
+    await pulsar(porEtiqueta(m.dialogo(), P.borrarDe('Receptionist')));
+    if (reemplazo !== undefined) {
+      const selector = porEtiqueta<HTMLInputElement>(rechazo(m.dialogo())!, P.reemplazarPor);
+      teclear(selector, reemplazo);
+      await tecla(selector, 'Enter');
+    }
+    return m;
+  }
+  const conCatalogo = (cambiar: (o: CatalogObject) => CatalogObject | null): ProjectDocument => ({ ...V3, catalog: V3.catalog!.flatMap((o) => cambiar(o) ?? []) });
+  const renombrado = (id: string, name: string): ProjectDocument => conCatalogo((o) => (o.id === id ? { ...o, name, revision: o.revision + 1 } : o));
+  const avisado = (d: HTMLElement): string | null | undefined => rechazo(d)!.querySelector('[role="alert"]')?.textContent;
+
+  it('#1045: the object renamed behind the refusal: its name stays as asked, and the new one is asked about before it goes', async () => {
+    const { dialogo, doc, recargar, indexado } = await rechazado();
+    const cambiado = renombrado('role-rec', 'Night manager');
+    recargar(cambiado);
+    await indexado();
+    expect(rechazo(dialogo())!.textContent).toContain(P.enUso('Receptionist', 3));
+    await pulsar(boton(rechazo(dialogo())!, P.quitarYBorrar));
+    expect(doc()).toBe(cambiado);
+    expect(avisado(dialogo())).toBe(T.app.confirmarCambio);
+    expect(rechazo(dialogo())!.textContent).toContain(P.enUso('Night manager', 3));
+    await pulsar(boton(rechazo(dialogo())!, P.quitarYBorrar));
+    expect(nombres(dialogo())).not.toContain('Night manager');
+  });
+
+  it('#1045: no longer used, it goes without asking again; renamed too, it does not', async () => {
+    const sinUsos = (doc: ProjectDocument): ProjectDocument => withProcesses(doc, processesOf(doc).map((p) => ({ ...p, model: { ...p.model, xml: p.model.xml.replaceAll(R, '') } })));
+    const igual = await rechazado();
+    igual.recargar(sinUsos(V3));
+    await igual.indexado();
+    await pulsar(boton(rechazo(igual.dialogo())!, P.quitarYBorrar));
+    expect(nombres(igual.dialogo())).not.toContain('Receptionist');
+
+    const otro = await rechazado();
+    otro.recargar(sinUsos(renombrado('role-rec', 'Night manager')));
+    await otro.indexado();
+    await pulsar(boton(rechazo(otro.dialogo())!, P.quitarYBorrar));
+    expect(avisado(otro.dialogo())).toBe(T.app.confirmarCambio);
+    await pulsar(boton(rechazo(otro.dialogo())!, P.borrarDe('Night manager')));
+    expect(nombres(otro.dialogo())).not.toContain('Night manager');
+  });
+
+  it('#1045: another project with the same ids: the delete says the object is gone and touches nothing', async () => {
+    const { dialogo, doc, recargar, indexado } = await rechazado();
+    const otro = { ...V3, id: 'another-hotel' };
+    recargar(otro);
+    await indexado();
+    await pulsar(boton(rechazo(dialogo())!, P.quitarYBorrar));
+    expect(doc()).toBe(otro);
+    expect(rechazo(dialogo())).toBeNull();
+    expect(dialogo().querySelector('.catalogo-borrador')!.textContent).toBe(T.app.confirmarPerdido('Receptionist'));
+    expect(document.activeElement).toBe(porEtiqueta(dialogo(), P.buscar));
+  });
+
+  it('#1045: the object removed behind the refusal is said, and the focus stays in the panel', async () => {
+    const { dialogo, recargar, indexado } = await rechazado();
+    recargar(conCatalogo((o) => (o.id === 'role-rec' ? null : o)));
+    await indexado();
+    expect(rechazo(dialogo())).toBeNull();
+    expect(dialogo().querySelector('.catalogo-borrador')!.textContent).toBe(T.app.confirmarPerdido('Receptionist'));
+    expect(document.activeElement).toBe(porEtiqueta(dialogo(), P.buscar));
+  });
+
+  it('#1045: the replacement renamed is asked about again, under its new name; removed, another has to be picked', async () => {
+    const m = await rechazado('front');
+    const campo = (): HTMLInputElement => porEtiqueta<HTMLInputElement>(rechazo(m.dialogo())!, P.reemplazarPor);
+    const cambiado = renombrado('role-agent', 'Shredder');
+    m.recargar(cambiado);
+    await m.indexado();
+    await pulsar(boton(rechazo(m.dialogo())!, P.reemplazarYBorrar));
+    expect(m.doc()).toBe(cambiado);
+    expect(avisado(m.dialogo())).toBe(T.app.confirmarCambio);
+    expect(campo().value).toBe('Shredder');
+
+    const sin = conCatalogo((o) => (o.id === 'role-agent' ? null : o));
+    m.recargar(sin);
+    await m.indexado();
+    await pulsar(boton(rechazo(m.dialogo())!, P.reemplazarYBorrar));
+    expect(m.doc()).toBe(sin);
+    expect(avisado(m.dialogo())).toBe(T.app.confirmarCambio);
+    expect(campo().value).toBe('');
+    expect(boton(rechazo(m.dialogo())!, P.reemplazarYBorrar).disabled).toBe(true);
+
+    // Choosing it is the user's own part of the statement: no question follows, also for one made here.
+    teclear(campo(), 'Concierge');
+    await tecla(campo(), 'Enter');
+    await m.indexado();
+    await pulsar(boton(rechazo(m.dialogo())!, P.reemplazarYBorrar));
+    expect(nombres(m.dialogo())).toEqual(expect.arrayContaining(['Concierge']));
+    expect(nombres(m.dialogo())).not.toContain('Receptionist');
+  });
+
   it('Cancel leaves the object and closes the refusal; so does selecting another object', async () => {
     const { dialogo, doc, indexado } = montar(V3);
     await indexado();

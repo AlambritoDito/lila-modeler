@@ -9425,6 +9425,37 @@ it('a KPI is edited from the catalog panel, deleted with its measurements and bo
   expect(con.measurements).toEqual(MEDICIONES_967);
 });
 
+it('#1045: the catalog delete is checked against the project it acts on: new measurements ask again, another project with the same ids is not touched', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  lienzoQueRecuerda();
+  const doc = { ...tresProcesos(), catalog: [RECEPCIONISTA, KPI_967], measurements: MEDICIONES_967 };
+  await abrirRepositorio(doc);
+  const recargar = async (nuevo: ProjectDocument): Promise<void> => {
+    reload.mockResolvedValue(nuevo);
+    const antes = mocks.abrir.mock.calls.length;
+    await avisar();
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+      expect(mocks.abrir.mock.calls.length).toBeGreaterThan(antes);
+      expect(pestanasProceso()[0]!.disabled).toBe(false);
+    });
+  };
+  await abrirCatalogo();
+  await borrarEnCatalogo(KPI_967.name);
+  const mas = [{ ...MEDICIONES_967[0]!, measurements: [...MEDICIONES_967[0]!.measurements, { date: '2026-12-15', value: 9, unit: 'min', source: 'observed' as const }] }];
+  await recargar({ ...doc, measurements: mas });
+  await pulsarPanel967(T.kpi.borrarConMediciones);
+  expect(rechazoCatalogo()!.textContent).toContain(T.app.confirmarCambio);
+  expect(rechazoCatalogo()!.textContent).toContain(T.kpi.confirmarBorrado(KPI_967.name, 3));
+  expect(filasCatalogo().map(([nombre]) => nombre)).toEqual(expect.arrayContaining([KPI_967.name]));
+
+  await recargar({ ...doc, id: 'another-project', measurements: mas });
+  await pulsarPanel967(T.kpi.borrarConMediciones);
+  expect(rechazoCatalogo()).toBeNull();
+  expect(panelCatalogo()!.textContent).toContain(T.app.confirmarPerdido(KPI_967.name));
+  expect(filasCatalogo().map(([nombre]) => nombre)).toEqual(expect.arrayContaining([KPI_967.name]));
+});
+
 it('after a desktop recovery, a KPI whose measurement file cannot be read is not deleted (#967)', async () => {
   const file = `records/kpi-observation/${KPI_967.id}.json`;
   const copia = encodeLila(withCatalog(proyecto('p967', 'Recuperado') as ProjectDocument, [KPI_967]));

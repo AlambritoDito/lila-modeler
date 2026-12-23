@@ -791,7 +791,8 @@ body {
   font-weight: 600;
 }
 
-.boton:disabled {
+.boton:disabled,
+.boton[aria-disabled='true'] {
   color: var(--fg-disabled);
   cursor: not-allowed;
 }

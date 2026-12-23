@@ -8,7 +8,7 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CHECK_IN_COST_SIMULATED, CHECK_IN_TIME, CHECK_IN_TIME_SIMULATED, GUEST_SATISFACTION, kpiHotelRepository } from '../../../packages/engine/test/project/fixtures/kpi-hotel';
 import { measuredHotel } from '../../../packages/engine/test/project/fixtures/measurements-hotel';
-import { boton, control, campoDe, desmontar, detalle, deshacer, doc, elegir, grupo, montar, objeto, pulsar, seleccionar, tecla, teclear } from './CatalogPanel.risk.harness';
+import { boton, control, campoDe, desmontar, detalle, deshacer, doc, elegir, grupo, montar, objeto, pulsar, recargar, seleccionar, tecla, teclear } from './CatalogPanel.risk.harness';
 import { setLocale } from './i18n';
 import { en as T } from './strings.en';
 import { es as ES } from './strings.es';
@@ -170,12 +170,65 @@ describe('KPIs in the catalog panel (#967)', () => {
     expect(doc.measurements!.map((f) => f.id)).toEqual([GUEST_SATISFACTION]);
   });
 
+  /** The measured Hotel with `n` measurements of «Check-in time»; `usado` false takes its uses away. */
+  const con = (n: number, usado = true): ProjectDocument => {
+    const { processes: _p, process: _q, ...uno } = medido;
+    const base = usado ? medido : { ...uno, model: { ...uno.model, xml: '<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="t"><bpmn:process id="P"/></bpmn:definitions>' } };
+    const suya = medido.measurements!.find((f) => f.id === CHECK_IN_TIME)!;
+    const otras = medido.measurements!.filter((f) => f !== suya);
+    return { ...base, measurements: n === 0 ? otras : [{ ...suya, measurements: Array.from({ length: n }, (_, i) => ({ ...suya.measurements[0]!, date: `2026-0${i + 1}-28` })) }, ...otras] };
+  };
+  const grupoDe = (d: HTMLElement): HTMLElement => detalle(d).querySelector<HTMLElement>('.catalogo-en-uso')!;
+  it.each([[0, 3], [3, 7], [3, 0]])('#1045: a KPI in use whose measurements go from %i to %i asks again with the new number; then it goes with them', async (antes, ahora) => {
+    const d = await montar(con(antes));
+    await elegir(d, 'Check-in time');
+    await pulsar(control(detalle(d), P.borrarDe('Check-in time')));
+    const linea = (n: number): void => { for (const k of [3, 7]) expect(grupoDe(d).textContent!.includes(T.kpi.seBorranConElla(k))).toBe(k === n); };
+    linea(antes);
+    await recargar(con(ahora));
+    linea(antes); // What is on screen is what was asked, until it is asked again.
+    await pulsar(boton(grupoDe(d), P.quitarYBorrar));
+    expect(objeto(CHECK_IN_TIME)).toBeDefined();
+    expect(grupoDe(d).querySelector('[role="alert"]')!.textContent).toBe(T.app.confirmarCambio);
+    expect(document.activeElement).toBe(grupoDe(d));
+    linea(ahora);
+    await pulsar(boton(grupoDe(d), P.quitarYBorrar));
+    expect(objeto(CHECK_IN_TIME)).toBeUndefined();
+    expect(doc.measurements!.map((f) => f.id)).toEqual([GUEST_SATISFACTION]);
+  });
+
+  it('#1045: a KPI that lost its uses while its measurements changed is asked about again, also when none is left', async () => {
+    for (const [ahora, texto] of [[7, T.kpi.borrarConMediciones], [0, P.borrarDe('Check-in time')]] as const) {
+      const d = await montar(con(3));
+      await elegir(d, 'Check-in time');
+      await pulsar(control(detalle(d), P.borrarDe('Check-in time')));
+      await recargar(con(ahora, false));
+      await pulsar(boton(grupoDe(d), P.quitarYBorrar));
+      expect(objeto(CHECK_IN_TIME)).toBeDefined();
+      expect(grupoDe(d).textContent).toContain(T.app.confirmarCambio);
+      await pulsar(boton(grupoDe(d), texto));
+      expect(objeto(CHECK_IN_TIME)).toBeUndefined();
+    }
+  });
+
+  it('#1045: a measurement file that stops being readable is said, and nothing is deleted', async () => {
+    const d = await montar(con(3));
+    await elegir(d, 'Check-in time');
+    await pulsar(control(detalle(d), P.borrarDe('Check-in time')));
+    const file = `records/kpi-observation/${CHECK_IN_TIME}.json`;
+    await recargar({ ...con(0), problems: [{ file, message: 'x' }] });
+    await pulsar(boton(grupoDe(d), P.quitarYBorrar));
+    expect(grupoDe(d).textContent).toContain(T.app.confirmarCambio);
+    expect(grupoDe(d).textContent).toContain(T.kpi.ilegible('Check-in time', file));
+    expect([...grupoDe(d).querySelectorAll('button')].map((b) => b.textContent)).toEqual([T.app.cancelar]);
+    expect(objeto(CHECK_IN_TIME)).toBeDefined();
+  });
+
   it('refuses to delete a KPI whose measurement file cannot be read, with the reason', async () => {
     const file = `records/kpi-observation/${CHECK_IN_COST_SIMULATED}.json`;
     const d = await montar({ ...medido, problems: [{ file, message: 'x' }] });
     await elegir(d, 'Cost per check-in, simulated');
     await pulsar(control(detalle(d), P.borrarDe('Cost per check-in, simulated')));
-    await pulsar(boton(d, P.quitarYBorrar));
     expect(detalle(d).textContent).toContain(T.kpi.ilegible('Cost per check-in, simulated', file));
     expect(objeto(CHECK_IN_COST_SIMULATED)).toBeDefined();
     act(() => setLocale('es'));

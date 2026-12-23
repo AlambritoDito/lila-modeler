@@ -22,7 +22,7 @@ import { conIds } from './procesoIds';
 import { adoptReference, applyCatalogBatch, localizedReason, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
-import { attemptDelete, rewrittenProcesses, type DeleteChoice, type DeleteRefusal, type ReferenceChanges } from './catalogDelete';
+import { attemptDelete, rewrittenProcesses, type DeleteChoice, type DeleteStatement, type ReferenceChanges } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
 import { evaluarRiesgo } from './EvaluacionRiesgo';
@@ -4012,7 +4012,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           // #675: from the panel an adopt may rewrite references in every process.
           adoptar: async (tipo, id) => (await cambiarCatalogoEnProcesos(async (doc) => ({ result: await adoptReference(doc, { type: tipo, ref: id }) })))?.result.object ?? null,
         }}
-        eliminar={async (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteRefusal) => {
+        eliminar={async (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteStatement) => {
           const intento = await cambiarCatalogoEnProcesos(async (doc) => {
             const hecho = await attemptDelete(doc, objeto, como, visto);
             return hecho.state === 'deleted' ? { result: hecho.result } : { refused: hecho };
