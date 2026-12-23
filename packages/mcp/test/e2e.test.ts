@@ -74,6 +74,7 @@ test('`lila mcp` sirve sus tools por stdio', async () => {
     'export_kpi_sheet',
     'export_manual',
     'export_map',
+    'export_quality_records',
     'export_results',
     'export_risk_report',
     'export_scenario_template',

@@ -1,9 +1,9 @@
 /**
- * `lila quality list|show` (#1297, `docs/QUALITY_RECORDS.md` §§ 7.4, 7.5, 9.2, 11) through `main()`,
+ * `lila quality list|show|export` (#1297, #1298, `docs/QUALITY_RECORDS.md` §§ 7.4, 7.5, 9.2, 11) through `main()`,
  * on the Hotel of `quality-hotel.ts` written to disk. What the list and the record hold is tested in
  * `project/quality-list.test.ts`; here, what the command adds.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -12,6 +12,7 @@ import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
+import { readWorkbook } from '../src/xlsx-read.js';
 import {
   ACTION_DONE, ACTION_OVERDUE, ACTION_VERIFIED, AUDIT_DONE, AUDIT_PLANNED, BILLING, CHECK_IN, entryOf, fileText, FINDING, FINDING_KEYS,
   PHOTO, QUALITY_FILES, QUALITY_RECORDS, SAVED_VERSION, SWITCH_ENTRY,
@@ -242,4 +243,80 @@ test('usage: an unknown subcommand, a missing file and no paging flags', async (
     const run = await lila('quality', 'list', file, flag);
     expect([run.code, run.out], flag).toEqual([1, '']);
   }
+});
+
+const sheetsOf = (path: string) => readWorkbook(readFileSync(path));
+const cellsOf = (path: string, sheet: string, column: string): unknown[] => {
+  const [head = [], ...rows] = sheetsOf(path).find((s) => s.name === sheet)!.rows;
+  return rows.map((cells) => cells[head.indexOf(column)] ?? null);
+};
+
+test('export: the workbook and the answer of § 7.4; the .lila is not written', async () => {
+  const bytes = readFileSync(file);
+  const out = join(scratch, 'quality.xlsx');
+  const answer = await json('export', file, '--out', out, '--today', TODAY);
+  expect(Object.entries(answer)).toEqual([
+    ['file', out.replaceAll('\\', '/')], ['project', file.replaceAll('\\', '/')], ['today', TODAY], ['rows', 7], ['leftOut', []], ['unreadable', 0],
+  ]);
+  expect(sheetsOf(out).map((s) => s.name)).toEqual(['summary', 'quality-audit', 'quality-finding', 'quality-action']);
+  // #1224: the element of a version is its id, not a missing one.
+  expect(cellsOf(out, 'quality-finding', 'about.name')).toContain('Check-in (1.0) / Task_Verify; Daily booking reconciliation');
+  expect(readFileSync(file).equals(bytes)).toBe(true);
+
+  const again = await lila('quality', 'export', file, '--out', out);
+  expect([again.code, again.out]).toEqual([1, '']);
+  expect(again.err).toContain(out.replaceAll('\\', '/'));
+  const forced = await lila('quality', 'export', file, '--out', out, '--force', '--locale', 'es');
+  expect([forced.code, forced.out]).toEqual([0, `Registros de calidad: ${out.replaceAll('\\', '/')} (7 filas)`]);
+});
+
+test('export never writes over the .lila: same path, hard link, symlink', async () => {
+  const bytes = readFileSync(file);
+  const hard = join(scratch, 'hard.xlsx');
+  const soft = join(scratch, 'soft.xlsx');
+  linkSync(file, hard);
+  symlinkSync(file, soft);
+  for (const out of [file, hard, soft]) {
+    const run = await lila('quality', 'export', file, '--out', out, '--force');
+    expect([run.code, run.out], out).toEqual([1, '']);
+    expect(readFileSync(file).equals(bytes), out).toBe(true);
+  }
+});
+
+test('export: refused while off, with a broken switch and without --out; nothing is written', async () => {
+  const out = join(scratch, 'quality.xlsx');
+  for (const [text, message] of [
+    [fileText({ formatVersion: 1, enabled: false }), 'quality records are turned off for this repository.'],
+    ['{', 'records/quality.json could not be read; fix or remove it by hand first.'],
+  ] as const) {
+    await write({ ...QUALITY_FILES, [SWITCH_ENTRY]: text });
+    const bytes = readFileSync(file);
+    const run = await lila('quality', 'export', file, '--out', out);
+    expect([run.code, run.out, run.err]).toEqual([1, '', `lila quality: E-REGISTRO: ${message}`]);
+    expect(existsSync(out)).toBe(false);
+    expect(readFileSync(file).equals(bytes)).toBe(true);
+  }
+  const bare = await lila('quality', 'export', file);
+  expect([bare.code, bare.err]).toEqual([1, expect.stringContaining('--out <file.xlsx>')]);
+});
+
+test('export: 101 rows too long give 100 in leftOut; excluded files are counted and listed', async () => {
+  const PERSON = 'person-ana';
+  const bad = entryOf('quality-audit', 'bad');
+  const role = `catalog/role/${SHIFT_SUPERVISOR}.json`;
+  const many = Array.from({ length: 101 }, (_, i) => entry({ ...record(ACTION_OVERDUE), id: `a-${String(i).padStart(4, '0')}` }));
+  await write({
+    [SWITCH_ENTRY]: QUALITY_FILES[SWITCH_ENTRY]!,
+    [role]: fileText({ type: 'role', id: SHIFT_SUPERVISOR, name: 'n'.repeat(32_768), revision: 1 }),
+    [bad]: `{"ownerRef": ${PERSON}}`,
+    ...Object.fromEntries(many),
+  });
+  const out = join(scratch, 'quality.xlsx');
+  const answer = await json('export', file, '--out', out);
+  expect([answer.rows, answer.leftOut.length, answer.leftOutNotListed, answer.unreadable]).toEqual([0, 100, 1, 1]);
+  expect(answer.leftOut[0]).toEqual({ type: 'quality-action', id: 'a-0000', field: 'ownerRef.name' });
+  expect(cellsOf(out, 'unreadable', 'file')).toEqual([bad]);
+  expect(String(cellsOf(out, 'unreadable', 'message'))).not.toContain(PERSON);
+  const text = await lila('quality', 'export', file, '--out', out, '--force');
+  expect(text.out.split('\n')).toHaveLength(103);
 });

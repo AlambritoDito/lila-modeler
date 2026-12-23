@@ -10,8 +10,8 @@
  * `get_risk_heatmap`, `get_risk_control_matrix` and `get_process_risks`, and the read-only insights
  * (#927): `get_process_card`, `get_object_card` and `get_repository_summary`, and the KPIs (#965):
  * `get_kpi_status`, `list_kpi_measurements`, `record_kpi_measurements` and `delete_kpi_measurements`,
- * and their sheet (#966): `export_kpi_sheet` and `import_kpi_sheet`, and the read-only quality
- * records (#1297): `list_quality_records` and `get_quality_record`.
+ * and their sheet (#966): `export_kpi_sheet` and `import_kpi_sheet`, and the quality records, which
+ * are only read: `list_quality_records`, `get_quality_record` (#1297) and `export_quality_records` (#1298).
  * Thin layers over
  * `@lila-modeler/engine/project-fs`, like `lila process annotate|raci` and
  * `lila scenario import|template`; registered by `createServer` (`server.ts`).
@@ -65,6 +65,7 @@ import {
   lilaMapList,
   lilaMapShow,
   lilaMapSvg,
+  lilaQualityExport,
   lilaQualityList,
   lilaQualityShow,
   lilaUsages,
@@ -892,6 +893,38 @@ export function registerAgentTools(
         );
       } catch (error) {
         return failure('get_quality_record', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'export_quality_records',
+    {
+      title: 'Export quality records',
+      description:
+        'Writes every quality record of a .lila as a workbook (export only; nothing imports it): sheets `summary`, ' +
+        '`quality-audit`, `quality-finding`, `quality-action` and, with a file that could not be read, `unreadable`. ' +
+        'Never overwrites an existing file unless `overwrite`, and never the .lila itself. Returns `{ file, project, ' +
+        'today, rows, leftOut, unreadable }`: `rows` records written, `leftOut` those with a cell over 32,767 ' +
+        'characters (no row; 100 at most, then `leftOutNotListed`), `unreadable` how many record files were excluded. ' +
+        `Refused while the records are turned off. ${QUALITY_TEXTS} Like \`lila quality export\`.`,
+      inputSchema: z.strictObject({
+        project: z.string().describe('Path of a .lila.'),
+        saveTo: z.string().describe('Path of the .xlsx to write.'),
+        overwrite: z.boolean().optional().describe('Replace an existing file. Default false.'),
+        today: qualityToday,
+        persons: qualityPersons,
+        locale: localeSchema,
+      }),
+    },
+    async ({ project, saveTo, overwrite, today, persons, locale }): Promise<CallToolResult> => {
+      const language = localeOf(locale);
+      try {
+        const { data, file: source, ...answer } = await lilaQualityExport({ file: project, today, persons, locale: language });
+        const file = writeExportFile(saveTo, data, { overwrite, source, locale: language });
+        return textResult({ file, project: source, ...answer });
+      } catch (error) {
+        return failure('export_quality_records', error);
       }
     },
   );

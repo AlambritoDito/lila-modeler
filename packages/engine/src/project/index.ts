@@ -177,6 +177,8 @@ export type { ImpactCycle, ImpactElement, ImpactMap, ImpactObject, ImpactProcess
 export { impactReportCsv, impactReportWorkbook } from './impact-exports.js';
 export { lintCatalog, measurementWarnings, objectWarnings, qualityWarnings } from './catalog-lint.js';
 export { isOverdue, qualityList, qualityShow, recordModels } from './quality-list.js';
+export { qualityWorkbook } from './quality-sheets.js';
+export type { QualityLeftOut, QualityWorkbook, QualityWorkbookOptions } from './quality-sheets.js';
 export type {
   QualityAnswerOptions,
   QualityCounts,

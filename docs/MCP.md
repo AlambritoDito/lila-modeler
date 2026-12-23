@@ -980,7 +980,8 @@ A person's id written where a process, a map or an object is expected reads
 
 Two read-only tools (`readOnlyHint: true`) over the [quality records](QUALITY_RECORDS.md) of a
 `.lila` or a project folder (audits, findings and actions), with the answers of `lila quality list|show --json`
-([`docs/CLI.md`](CLI.md)). No tool writes a record or the switch. `name`, `description` and `cause`
+([`docs/CLI.md`](CLI.md)), and a third that writes them all as a workbook. No tool writes a record or
+the switch. `name`, `description` and `cause`
 are free text, returned as written whatever `persons` says, and reach your model provider. A state is
 what somebody wrote down: it proves nothing, and a record does not show that a standard is met.
 
@@ -996,12 +997,23 @@ what somebody wrote down: it proves nothing, and a record does not show that a s
 
 One answer holds at most 1,000 references; a list that is cut has `<member>NotListed` beside it.
 
+- **`export_quality_records({ project, saveTo, overwrite?, today?, persons?, locale? })`** writes the
+  workbook of `lila quality export` to `saveTo` and returns `{ file, project, today, rows, leftOut,
+  unreadable }`: how many records have a row, those left out because a cell is over 32,767 characters
+  (100 at most, then `leftOutNotListed`) and how many record files were excluded. It takes a `.lila`
+  only, never writes over it, and replaces another file only with `overwrite`. Refused (`E-REGISTRO`)
+  while the records are turned off.
+
 ```json
 { "name": "list_quality_records", "arguments": { "project": "hotel.lila", "state": "pending", "today": "2027-01-05" } }
 ```
 
 ```json
 { "name": "get_quality_record", "arguments": { "project": "hotel.lila", "id": "quality-finding-b7x1n5t9c3ld" } }
+```
+
+```json
+{ "name": "export_quality_records", "arguments": { "project": "hotel.lila", "saveTo": "quality.xlsx" } }
 ```
 
 ## KPIs
@@ -1310,6 +1322,7 @@ answer with a summary unless `detail: "full"`).
 | `export_map` | `lila export map` | `saveTo` is `--out`, `overwrite` is `--force`. |
 | `list_quality_records` | `lila quality list` | `offset` and `limit` page; the CLI gives every row and up to 50,000 references. |
 | `get_quality_record` | `lila quality show` | The CLI gives every `linked` row and up to 50,000 references. |
+| `export_quality_records` | `lila quality export` | `saveTo` is `--out`, `overwrite` is `--force`. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. `deleteMeasurements` is `--delete-measurements`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | The CLI lists all; `limit` is MCP only. |

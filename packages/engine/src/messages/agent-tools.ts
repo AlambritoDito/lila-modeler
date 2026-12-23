@@ -538,6 +538,10 @@ export interface AgentToolMessages {
   qualityCounts: (audits: number, findings: number, actions: number, overdue: number, unreadable: number) => string;
   qualityMatches: (total: number) => string;
   qualityUnreadableFiles: () => string;
+  /** The text of `lila quality export` (#1298). */
+  qualityExported: (file: string, rows: number) => string;
+  qualityRowLeftOut: (record: string, column: string) => string;
+  qualityUnreadableInSheet: (files: number) => string;
   qualityLabels: () => Readonly<Record<QualityLabel, string>>;
 }
 
@@ -1155,6 +1159,9 @@ const en: AgentToolMessages = {
     `audits: ${audits} · findings: ${findings} · actions: ${actions} · overdue: ${overdue} · unreadable files: ${unreadable}`,
   qualityMatches: (total) => `records listed: ${total}`,
   qualityUnreadableFiles: () => 'Files that could not be read:',
+  qualityExported: (file, rows) => `Quality records: ${file} (${rows} rows)`,
+  qualityRowLeftOut: (record, column) => `${record} has no row: "${column}" is over the limit of a cell.`,
+  qualityUnreadableInSheet: (files) => `record files that could not be read: ${files}; see the unreadable sheet.`,
   qualityLabels: () => ({
     about: 'about', through: 'through its findings', via: 'via', audit: 'audit', findings: 'findings', actions: 'actions',
     owner: 'owner', evidence: 'evidence', description: 'description', cause: 'cause', foundOn: 'found', dueOn: 'due',
@@ -1770,6 +1777,9 @@ const es: AgentToolMessages = {
     `auditorías: ${audits} · hallazgos: ${findings} · acciones: ${actions} · vencidos: ${overdue} · archivos ilegibles: ${unreadable}`,
   qualityMatches: (total) => `registros listados: ${total}`,
   qualityUnreadableFiles: () => 'Archivos que no se pudieron leer:',
+  qualityExported: (file, rows) => `Registros de calidad: ${file} (${rows} filas)`,
+  qualityRowLeftOut: (record, column) => `${record} no tiene fila: «${column}» supera el límite de una celda.`,
+  qualityUnreadableInSheet: (files) => `archivos de registros que no se pudieron leer: ${files}; consulta la hoja unreadable.`,
   qualityLabels: () => ({
     about: 'sobre', through: 'por sus hallazgos', via: 'por', audit: 'auditoría', findings: 'hallazgos', actions: 'acciones',
     owner: 'responsable', evidence: 'evidencia', description: 'descripción', cause: 'causa', foundOn: 'hallado', dueOn: 'vence',

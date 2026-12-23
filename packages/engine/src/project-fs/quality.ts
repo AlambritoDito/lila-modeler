@@ -1,7 +1,8 @@
 /**
- * The quality records of a `.lila` or a project folder, read (#1297, RM-10 § 7.4): `lila quality list|show` and the MCP
- * tools `list_quality_records` and `get_quality_record`. Thin layers over `qualityList` and
- * `qualityShow` of `@lila-modeler/engine/project`; nothing here writes. A command names a process by
+ * The quality records of a `.lila` or a project folder, read (#1297, RM-10 § 7.4): `lila quality list|show|export` and the MCP
+ * tools `list_quality_records`, `get_quality_record` and `export_quality_records` (#1298). Thin layers
+ * over `qualityList`, `qualityShow` and `qualityWorkbook` of `@lila-modeler/engine/project`; nothing
+ * here writes. A command names a process by
  * its slug; the records store its id.
  */
 import { agentToolMessages, type Locale } from '../messages/index.js';
@@ -10,13 +11,16 @@ import {
   qualityList,
   qualityShow,
   recordModels,
+  unreadableFiles,
   type QualityList,
   type QualityListOptions,
   type QualityShow,
   type QualityShowOptions,
 } from '../project/quality-list.js';
 import { RecordError, recordProblemText } from '../project/quality-ops.js';
+import { qualityWorkbook, type QualityLeftOut } from '../project/quality-sheets.js';
 import { processesOf } from '../project/repository.js';
+import { workbook } from '../xlsx.js';
 import { today as localToday } from './exports.js';
 import { openReadableProject } from './input.js';
 
@@ -70,4 +74,47 @@ export async function lilaQualityShow(request: LilaQualityShowRequest): Promise<
   const { file, record, today, ...options } = request;
   const read = await open(file, today, locale);
   return inLocale(locale, () => ({ file: read.path, ...qualityShow(read.document, read.models, record, { ...options, today: read.today }) }));
+}
+
+/** The rows of `leftOut` an answer holds (§ 7.5). */
+const MAX_LEFT_OUT = 100;
+
+export interface LilaQualityExportRequest {
+  readonly file: string;
+  readonly today?: string | undefined;
+  readonly persons?: boolean | undefined;
+  readonly locale?: Locale | undefined;
+}
+
+export interface LilaQualityExport {
+  /** The `.lila` that was read. */
+  readonly file: string;
+  readonly today: string;
+  /** The workbook; the caller writes it. */
+  readonly data: Uint8Array;
+  /** The records that have a row. */
+  readonly rows: number;
+  readonly leftOut: readonly QualityLeftOut[];
+  readonly leftOutNotListed?: number;
+  /** How many record files were excluded. */
+  readonly unreadable: number;
+}
+
+/** The workbook of § 7.3 of the quality records of a project. Writes nothing. */
+export async function lilaQualityExport(request: LilaQualityExportRequest): Promise<LilaQualityExport> {
+  const locale = request.locale ?? 'en';
+  const read = await open(request.file, request.today, locale);
+  const { sheets, leftOut } = inLocale(locale, () =>
+    qualityWorkbook(read.document, read.models, { today: read.today, persons: request.persons, locale }),
+  );
+  const rows = sheets.reduce((n, sheet) => (sheet.name.startsWith('quality-') ? n + sheet.rows.length : n), 0);
+  return {
+    file: read.path,
+    today: read.today,
+    data: workbook(sheets),
+    rows,
+    leftOut: leftOut.slice(0, MAX_LEFT_OUT),
+    ...(leftOut.length > MAX_LEFT_OUT ? { leftOutNotListed: leftOut.length - MAX_LEFT_OUT } : {}),
+    unreadable: unreadableFiles(read.document).length,
+  };
 }

@@ -171,4 +171,12 @@ export type {
   RenameLilaScenarioRequest,
   RenameLilaScenarioResult,
 } from './manage.js';
-export { lilaQualityList, lilaQualityShow, type LilaQualityListRequest, type LilaQualityShowRequest } from './quality.js';
+export {
+  lilaQualityExport,
+  lilaQualityList,
+  lilaQualityShow,
+  type LilaQualityExport,
+  type LilaQualityExportRequest,
+  type LilaQualityListRequest,
+  type LilaQualityShowRequest,
+} from './quality.js';

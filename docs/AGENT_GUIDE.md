@@ -75,7 +75,8 @@ scenario, a process another one calls, a scenario others extend. Try them with `
 first (see [Renaming and deleting](MCP.md#renaming-and-deleting)).
 
 When the project keeps quality records (audits, findings and actions), `list_quality_records` and
-`get_quality_record` read them; no tool writes them. Their texts reach your model provider as they are
+`get_quality_record` read them, and `export_quality_records` writes them all as a workbook; no tool
+writes a record. Their texts reach your model provider as they are
 written, a state is only what somebody noted, and none of it shows that a standard is met (see
 [Quality records](MCP.md#quality-records)).
 

@@ -1,9 +1,9 @@
 /**
- * `list_quality_records` and `get_quality_record` (#1297, `docs/QUALITY_RECORDS.md` §§ 7.4, 7.5, 11)
+ * `list_quality_records`, `get_quality_record` and `export_quality_records` (#1297, #1298, `docs/QUALITY_RECORDS.md` §§ 7.4, 7.5, 11)
  * through the official MCP client, against the CLI's `--json` on the same `.lila`. Requires `dist/`.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -142,10 +142,38 @@ test('a project folder with an excluded file, hidden ids and a long message: as 
 test('the descriptions say where the texts go and what a state is worth', async () => {
   const { tools } = await client.listTools();
   const quality = tools.filter((tool) => tool.name.includes('quality'));
-  expect(quality.map((tool) => tool.name).sort()).toEqual(['get_quality_record', 'list_quality_records']);
+  expect(quality.map((tool) => tool.name).sort()).toEqual(['export_quality_records', 'get_quality_record', 'list_quality_records']);
   for (const tool of quality) {
-    expect(tool.annotations?.readOnlyHint).toBe(true);
+    // The export writes the file the caller names.
+    expect(tool.annotations?.readOnlyHint).toBe(tool.name === 'export_quality_records' ? undefined : true);
     expect(tool.description).toContain('reach your model provider');
     expect(tool.description).toContain('it proves nothing');
   }
+});
+
+test('export: the bytes and the answer of the CLI; the .lila is not written', async () => {
+  const bytes = readFileSync(project);
+  const out = join(scratch, 'quality.xlsx');
+  const fromCli = join(scratch, 'cli.xlsx');
+  const exported = await answer('export_quality_records', { saveTo: out, today: TODAY });
+  const { file: _file, ...expected } = cli('export', project, '--out', fromCli, '--today', TODAY);
+  expect(exported).toEqual({ file: out, ...expected });
+  expect(readFileSync(out).equals(readFileSync(fromCli))).toBe(true);
+
+  expect((await call('export_quality_records', { saveTo: out })).isError).toBe(true);
+  expect((await call('export_quality_records', { saveTo: out, overwrite: true })).isError).toBe(false);
+  const link = join(scratch, 'link.xlsx');
+  linkSync(project, link);
+  for (const saveTo of [project, link]) expect((await call('export_quality_records', { saveTo, overwrite: true })).isError, saveTo).toBe(true);
+  expect(readFileSync(project).equals(bytes)).toBe(true);
+});
+
+test('export: refused while off, and nothing is written', async () => {
+  await write({ ...QUALITY_FILES, [SWITCH_ENTRY]: fileText({ formatVersion: 1, enabled: false }) });
+  const out = join(scratch, 'quality.xlsx');
+  expect(await call('export_quality_records', { saveTo: out })).toEqual({
+    isError: true,
+    text: 'export_quality_records: E-REGISTRO: quality records are turned off for this repository.',
+  });
+  expect(existsSync(out)).toBe(false);
 });
