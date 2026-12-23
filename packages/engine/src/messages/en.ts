@@ -118,6 +118,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                        [--process slug] [--run id|latest] [--scenario name] [--force]
        lila export results <project.lila|folder> --out book.xlsx|directory [--format xlsx|csv]
                            [--process slug] [--run id|latest] [--scenario name] [--force]
+       lila export map <project.lila|folder> <map id> [--out file.svg] [--force] [--locale en|es]
        lila export manual <project.lila> --out file.docx|file.html [--format docx|html]
                           [--process slug ...] [--persons] [--force] [--locale en|es]
        lila export risk-report <project.lila> --out file.docx|file.html [--format docx|html]
@@ -208,6 +209,8 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila insights impact <project.lila> --id id [--type type] [--csv out.csv]
                           (every lila insights subcommand also takes [--json] [--xlsx out.xlsx
                           [--force]] [--locale en|es] and, but for impact, [--persons])
+       lila map list <project.lila|folder> [--json] [--locale en|es]
+       lila map show <project.lila|folder> <map id> [--json] [--locale en|es]
        lila kpi status <project.lila> [--process slug] [--today YYYY-MM-DD]
        lila kpi export <project.lila> --out file.xlsx|file.csv [--force]
        lila kpi import <project.lila> <sheet.xlsx|sheet.csv> [--replace] [--dry-run]
@@ -261,6 +264,8 @@ Commands:
              a process) and impact (what a change to an object or a process reaches, step by
              step). Names and ids of persons are left out unless --persons; they are
              personal data, which an agent's model provider receives. See docs/CLI.md.
+  map        Read only: list the maps of a .lila or a project folder, or show one: its nodes,
+             links, relations and warnings. export map draws it as SVG. See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.
 
 A model can be a .bpmn or a .lila project. With a .lila, a scenario is a .json path or, when no
@@ -980,8 +985,8 @@ export const en: Catalog = {
     exportAlreadyWritten: (files) => `Already written: ${files}.`,
     exportTargetExists: (target) => `${target} already exists; nothing was written. Pass --force (\`overwrite\` in MCP) to replace it.`,
     exportNotDirectory: (path) => `cannot write into ${path}: it is a file, not a directory.`,
-    exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc, results, manual or risk-report.`,
-    exportPaths: () => 'diagram|doc|results|manual|risk-report and a <model.bpmn|project.lila>',
+    exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc, results, map, manual or risk-report.`,
+    exportPaths: () => 'diagram|doc|results|map|manual|risk-report and a <model.bpmn|project.lila>',
     exportInvalidFormat: (value, accepted) =>
       value === '' ? `choose a format with --format: ${accepted}.` : `--format only accepts: ${accepted}; got "${value}".`,
     exportOutRequired: (kind) => `lila export ${kind} needs --out <path>.`,
@@ -1125,6 +1130,10 @@ export const en: Catalog = {
       `line ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} writes its list "options" as an XML attribute, which cannot be kept; put one <lila:option value="…"/> element inside it for each option`,
     lossOther: (detail) => `${detail} (the BPMN reader would drop this content; remove or correct it in the file)`,
     prefixInUse: (prefix, iri) => `this file uses the prefix "${prefix}" for ${iri}, so it cannot be written.`,
+    unreadableContentMissing: () => 'the content of this version is not in this copy.',
+    unreadableNotXml: () => 'the diagram is not XML, or is cut short.',
+    unreadableNoDefinitions: () => 'the file is XML but not a BPMN diagram.',
+    unreadableTooDeep: () => 'the diagram has content nested more than 200 levels deep.',
     editUnknownId: (id) => `"${id}" is not the id of an element of the model.`,
     editNotAStep: (id, type) => `"${id}" is a ${type}, not a step (task, gateway, event or sub-process).`,
     editOtherProcess: (id, process) => `"${id}" is not in the process being edited (${process}).`,

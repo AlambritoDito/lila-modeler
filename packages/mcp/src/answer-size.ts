@@ -36,10 +36,12 @@ const NARROWER: ReadonlyMap<string, (args: Args) => string | null> = new Map([
     },
   ],
   ['export_diagram', unless('saveTo')],
+  ['get_map', unless('section')],
+  ['export_map', unless('saveTo')],
 ]);
 
 /** These write only when told where. */
-const WRITES_ON_REQUEST: ReadonlySet<string> = new Set(['run_simulation', 'compare_scenarios', 'export_diagram']);
+const WRITES_ON_REQUEST: ReadonlySet<string> = new Set(['run_simulation', 'compare_scenarios', 'export_diagram', 'export_map']);
 
 export function fits(result: CallToolResult): boolean {
   try {

@@ -145,6 +145,8 @@ usa la app:
   cuando esa nueva corrida no reproduce los KPI guardados (otra versión del motor u otra
   plataforma), quedan fuera y una nota por stderr dice por qué (`docs/es/RESULTS_FORMAT.md` § 12).
 
+`lila export map <proyecto.lila|carpeta> <id de mapa>` dibuja un mapa; ver [`map`](#map-1161).
+
 **Una carpeta de proyecto** (#745, `docs/es/PROJECT_FORMAT.md`) sirve a `diagram`, `doc` y `results` en lugar
 del `.lila`, nombrada por sí misma o por su `lila-project.json`, y da los mismos archivos que el
 `.lila` con ese contenido, incluidas las marcas de orden de bytes (`docs/es/PROJECT_FORMAT.md`). Se rechaza una carpeta sin ese manifiesto, con el manifiesto dañado o a la
@@ -869,6 +871,74 @@ sale con `1`.
 npx lila --lang es insights summary examples/pedido.lila
 ```
 Código de salida: `0`.
+
+## `map` (#1161)
+
+Vistas de solo lectura de los mapas de un `.lila` o de una carpeta de proyecto (nombrada por sí
+misma o por su `lila-project.json`): las mismas respuestas que las tools MCP `list_maps`, `get_map`
+y `export_map` ([MAP_KINDS.md](../MAP_KINDS.md) § 14). Los mapas se crean y se editan en la app.
+Ningún comando escribe el proyecto.
+
+- `lila map list <proyecto.lila> [--json]`: los mapas por nombre y después por id, cada uno con su
+  `id`, `name`, `kind` (ausente en un mapa de procesos), `description`, `revision` y cuántos
+  `nodes`, `links` y `warnings` tiene. Los archivos de mapa que no se cargaron son avisos en stderr,
+  o `problems` con `--json`. Un proyecto sin mapas imprime `No hay mapas.` y sale con `0`.
+- `lila map show <proyecto.lila> <id de mapa> [--json]`: un mapa. `--json` imprime `{ file, map,
+  unreadable, notListed, nodes, links, relations, warnings }`: `nodes` en el orden del archivo, sin
+  geometría, con `name` como lo muestra la caja, `parent`, `target` (`type`, `id`, `slug` si es un
+  proceso, `resolved`) y, en un objeto, `usedBy`, el número de procesos que lo usan; `relations`
+  (`depends-on`, `uses`) se leen del catálogo y de los procesos, nunca del mapa, y nombran ids de
+  nodo. Se listan como máximo 4000; `notListed` cuenta el resto, y el texto dice
+  `N relaciones quedan fuera (límite 4000).` Un proceso que no se puede leer está en `unreadable`, y
+  entonces `usedBy` y `relations` son un mínimo.
+- `lila export map <proyecto.lila> <id de mapa> [--out archivo.svg] [--force]`: el mapa como SVG,
+  con aspecto de papel, con sus relaciones y usos. Sin `--out` imprime el SVG por stdout, sin
+  añadir nada. Con él, un archivo que ya existe no se reemplaza sin `--force`, y uno del proyecto
+  nunca.
+
+Todos aceptan `--locale en|es`, el idioma de los avisos y los textos. Un mapa se nombra por su id,
+nunca por su nombre: un id desconocido sale con `1` y `LILA-NO-MAP`. En una caja, en su destino o
+en un aviso, el id de una persona escrito donde se espera un proceso, un mapa o un objeto se lee
+`una persona (nombre omitido)`; ninguna opción lo imprime.
+
+```bash
+npx lila --lang es map list examples/pedido.lila
+```
+Código de salida: `0`.
+
+El proyecto de ejemplo no tiene mapas, así que estos dos rechazan el id:
+
+```bash
+npx lila --lang es map show examples/pedido.lila map-app1icat10n1
+```
+Código de salida: `1`.
+
+```bash
+npx lila --lang es export map examples/pedido.lila map-app1icat10n1
+```
+Código de salida: `1`.
+
+`lila map show hotel.lila map-app1icat10n1 --json`, abreviado:
+
+```text
+{
+  "file": "/work/hotel.lila",
+  "map": { "id": "map-app1icat10n1", "name": "Applications", "kind": "applications", "revision": 1 },
+  "unreadable": [],
+  "notListed": 0,
+  "nodes": [
+    { "id": "node-pms000000001", "kind": "object", "name": "Property system",
+      "target": { "type": "system", "id": "system-h0pms00000a1", "resolved": true }, "usedBy": 1 },
+    …
+  ],
+  "links": [],
+  "relations": [
+    { "relation": "depends-on", "from": "node-pms000000001", "to": "node-pay000000001", "drawn": true },
+    …
+  ],
+  "warnings": []
+}
+```
 
 ## `kpi` (#965, #966)
 

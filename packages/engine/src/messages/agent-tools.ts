@@ -361,6 +361,19 @@ export interface AgentToolMessages {
   insightObjectUsesSheet: () => string;
   insightMapsSheet: () => string;
   insightGroup: () => string;
+  // `lila map` and the map tools (#1161)
+  /** After the `LILA-NO-MAP` code. */
+  mapUnknown: (id: string) => string;
+  mapNone: () => string;
+  mapRevision: (revision: number) => string;
+  mapCounts: (nodes: number, links: number, warnings: number) => string;
+  mapNodes: () => string;
+  mapLinks: () => string;
+  mapRelationsHeading: () => string;
+  mapWarnings: () => string;
+  mapNodeKind: (kind: 'group' | 'process' | 'object' | 'label') => string;
+  mapNoLine: () => string;
+  mapUnreadable: (processes: number, names: string) => string;
   insightOnMaps: () => string;
   insightUnreadableSheet: () => string;
   insightHoldersSheet: () => string;
@@ -746,6 +759,19 @@ const en: AgentToolMessages = {
   insightObjectUsesSheet: () => 'Used by objects',
   insightMapsSheet: () => 'Maps',
   insightGroup: () => 'Group',
+  mapUnknown: (id) => `no loaded map has the id "${id}". A map is not found by its name: \`lila map list\` (\`list_maps\`) gives the ids.`,
+  mapNone: () => 'No maps.',
+  mapRevision: (revision) => `revision ${revision}`,
+  mapCounts: (nodes, links, warnings) =>
+    `${nodes} ${nodes === 1 ? 'node' : 'nodes'}, ${links} ${links === 1 ? 'link' : 'links'}, ${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`,
+  mapNodes: () => 'Nodes',
+  mapLinks: () => 'Links',
+  mapRelationsHeading: () => 'Relations',
+  mapWarnings: () => 'Warnings',
+  mapNodeKind: (kind) => kind,
+  mapNoLine: () => 'no line drawn',
+  mapUnreadable: (processes, names) =>
+    `${processes === 1 ? '1 process' : `${processes} processes`} cannot be read, so uses and relations are a minimum: ${names}.`,
   insightOnMaps: () => 'On maps',
   insightUnreadableSheet: () => 'Unreadable processes',
   insightHoldersSheet: () => 'Holders',
@@ -1335,6 +1361,19 @@ const es: AgentToolMessages = {
   insightObjectUsesSheet: () => 'Uso en objetos',
   insightMapsSheet: () => 'Mapas',
   insightGroup: () => 'Grupo',
+  mapUnknown: (id) => `ningún mapa cargado tiene el id "${id}". Un mapa no se busca por su nombre: \`lila map list\` (\`list_maps\`) da los ids.`,
+  mapNone: () => 'No hay mapas.',
+  mapRevision: (revision) => `revisión ${revision}`,
+  mapCounts: (nodes, links, warnings) =>
+    `${nodes} ${nodes === 1 ? 'nodo' : 'nodos'}, ${links} ${links === 1 ? 'conexión' : 'conexiones'}, ${warnings} ${warnings === 1 ? 'aviso' : 'avisos'}`,
+  mapNodes: () => 'Nodos',
+  mapLinks: () => 'Conexiones',
+  mapRelationsHeading: () => 'Relaciones',
+  mapWarnings: () => 'Avisos',
+  mapNodeKind: (kind) => ({ group: 'grupo', process: 'proceso', object: 'objeto', label: 'etiqueta' })[kind],
+  mapNoLine: () => 'sin línea dibujada',
+  mapUnreadable: (processes, names) =>
+    `${processes === 1 ? 'No se puede leer 1 proceso' : `No se pueden leer ${processes} procesos`}, así que los usos y las relaciones son un mínimo: ${names}.`,
   insightOnMaps: () => 'En mapas',
   insightUnreadableSheet: () => 'Procesos ilegibles',
   insightHoldersSheet: () => 'Titulares',
