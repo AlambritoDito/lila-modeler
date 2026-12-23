@@ -51,7 +51,7 @@
 .studio [data-side='bottom'] > .dk-drawer { top: auto; inset-inline: 0; flex-direction: row; }
 
 /* 5 px over the 1 px line, seen only when used (4.2). */
-.studio .dk-separator { position: absolute; z-index: 30; touch-action: none; }
+.studio .dk-separator { position: absolute; z-index: 5; touch-action: none; }
 .studio [data-side='left'] > .dk-separator, .studio [data-side='right'] > .dk-separator { top: 0; bottom: 0; width: 5px; cursor: col-resize; }
 .studio [data-side='left'] > .dk-separator { inset-inline-end: -3px; }
 .studio [data-side='right'] > .dk-separator { inset-inline-start: -3px; }

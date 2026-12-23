@@ -275,7 +275,10 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
     const [x0, y0] = [e.clientX, e.clientY];
     const at = (x: number, y: number): Drop | null => {
       const el = root.current!;
-      const groups: GroupBox[] = [...el.querySelectorAll<HTMLElement>('[data-group]')].map((g) => {
+      // A drawer lies over the docks, so its groups go last: the last box under the pointer wins.
+      const drawn = [...el.querySelectorAll<HTMLElement>('[data-group]')]
+        .sort((a, b) => Number(!!a.closest('.dk-drawer')) - Number(!!b.closest('.dk-drawer')));
+      const groups: GroupBox[] = drawn.map((g) => {
         const [side, group] = g.dataset.group!.split('/');
         return { side: side as Side, group: Number(group), box: boxOf(g) };
       });

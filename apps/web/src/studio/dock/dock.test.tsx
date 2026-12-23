@@ -290,6 +290,23 @@ describe('a drag', () => {
     expect(focused()).toBe('rail-navigator');
   });
 
+  it('over a drawer drops into the drawer, not into the dock it covers', async () => {
+    size(800, 900);
+    await mount(after([{ type: 'fold', side: 'bottom', open: true }]));
+    await click(el('rail-navigator'));
+    // jsdom has no layout: the drawer (260 wide) lies over the left part of the bottom dock.
+    const rects = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const [left, top, width, height] = this.matches('[data-group^=left]') ? [31, this.matches('[data-group$="1"]') ? 500 : 44, 260, 400]
+        : this.matches('[data-group^=bottom]') ? [31, 670, 449, 230] : [0, 0, 800, 900];
+      return { left, top, width, height } as DOMRect;
+    });
+    await pointer(el('tab-inspector'), 'pointerdown', 700, 60);
+    await pointer(window, 'pointermove', 100, 720);
+    const drop = container.querySelector<HTMLElement>('.dk-drop')!;
+    expect([drop.textContent, drop.style.width]).toEqual(['Stack here', '260px']);
+    rects.mockRestore();
+  });
+
   it('draws no panel again while it moves', async () => {
     await mount();
     const draw = vi.fn((id: PanelId) => <p>{id}</p>);
