@@ -77,6 +77,16 @@ export function repeatsName(catalog: readonly CatalogObject[], type: string, nam
   return folded !== '' && catalog.some((o) => o.type === type && o.id !== exceptId && fold(o.name) === folded);
 }
 
+/** #1050: `repeatsName` for many names at once: the same folding, one pass over the catalog. */
+export function nameTaken(catalog: readonly CatalogObject[]): (type: string, name: string) => string | undefined {
+  const taken = new Set(catalog.map((o) => `${o.type}/${fold(o.name)}`));
+  // The key, so that a caller can say each name once.
+  return (type, name) => {
+    const key = `${type}/${fold(name)}`;
+    return fold(name) !== '' && taken.has(key) ? key : undefined;
+  };
+}
+
 /**
  * The ids of the units under `id`: every unit whose `parentRef` chain reaches it. None of them may
  * become its parent, or the hierarchy would close into a cycle (RM-01 § 2.2).

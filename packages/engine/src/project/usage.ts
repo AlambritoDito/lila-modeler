@@ -187,6 +187,11 @@ export function isUnknownParty(relation: string): boolean {
   return /^(supplier|customer):/.test(relation) && !/^(supplier|customer):(role|unit)$/.test(relation);
 }
 
+/** @internal #1050: `error` says which process it is about (`processSlug`), for a caller that words the refusal. */
+export function ofProcess(error: unknown, slug: string): unknown {
+  return error instanceof Error ? Object.assign(error, { processSlug: slug }) : error;
+}
+
 /** @internal Why a model could not be read, in the caller's language. */
 export function unreadableReason(error: unknown, locale: Locale = 'en'): string {
   if (!(error instanceof AnnotationContentLossError)) return error instanceof Error ? error.message : String(error);
@@ -256,7 +261,7 @@ async function buildIndex(
       }
       for (const id of new Set(processIds(process.model.xml))) declared.set(id, [...(declared.get(id) ?? []), process.slug]);
     } catch (error) {
-      if (options.unreadable === undefined) throw error;
+      if (options.unreadable === undefined) throw ofProcess(error, process.slug);
       const message = unreadableReason(error, options.locale);
       options.unreadable.push({ slug: process.slug, ...(process.id !== undefined ? { id: process.id } : {}), name: process.name, message });
     }

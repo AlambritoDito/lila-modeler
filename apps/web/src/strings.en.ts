@@ -2361,6 +2361,11 @@ export const en = {
     /** #675: the undo of a change that rewrote processes, one of them edited since and not on the canvas. */
     deshacerEditado: (procesos: string): string =>
       `${procesos} was edited after that catalog change. Open it and undo from there, so that edit is kept.`,
+    /** #1050: a change refused by one process, and why its model cannot be read or written back. */
+    procesoRechazado: (proceso: string, motivo: string): string => `${proceso} cannot be rewritten: ${motivo}`,
+    xmlRoto: 'its BPMN is not valid XML',
+    noEsBpmn: 'it is XML, but not a BPMN model',
+    noSeLee: 'its BPMN has content that Lila does not understand',
     /** The catalog panel (#674): a dialog from the File menu and ⌘K. */
     panel: {
       abrir: 'Catalog…',
@@ -2897,6 +2902,10 @@ export const en = {
     /** #796: under «Used in», the map nodes that show the process (RM-02 § 6: a separate list). */
     enMapas: 'On maps',
     enNingunMapa: 'Not on any map',
+    /** #1050: a process whose model cannot be read is listed with why. */
+    ilegible: (motivo: string): string => `Lila cannot read or rewrite it: ${motivo}`,
+    llamadaIlegible: (proceso: string, motivo: string): string => `Lila cannot read or rewrite ${proceso}: ${motivo}`,
+    ilegibles: (n: number): string => `Lila cannot read or rewrite ${n === 1 ? '1 process' : `${n} processes`}; why is said on each.`,
   },
   /** The organization chart (#790): a dialog from the File menu and ⌘K, derived from the catalog. */
   organigrama: {
@@ -3068,6 +3077,9 @@ export const en = {
         `Sheet ${hoja}, row ${fila}${columna === null ? '' : `, column ${columna}`}: ${texto}`,
       hojasIgnoradas: (hojas: string): string => `Sheets not read: ${hojas}.`,
       columnasIgnoradas: (columnas: string): string => `Columns ignored: ${columnas}.`,
+      /** #1050: rows without id that would create objects whose name one of the repository already has. */
+      repetidos: (n: number, nombres: string): string =>
+        `${n === 1 ? '1 row without an id creates an object with a name that already exists' : `${n} rows without an id create objects with names that already exist`}: ${nombres}. Apply adds ${n === 1 ? 'a second one' : 'them again'}; to update the existing ${n === 1 ? 'one' : 'ones'}, fill in the id column.`,
       companeras: (celdas: string): string => `Changes to the name columns are ignored; edit the id column instead: ${celdas}.`,
       adjuntos: (celdas: string): string => `Changes to the attachment columns are ignored: an import never changes an attachment: ${celdas}.`,
       sinColumnaId: (hojas: readonly string[]): string =>
