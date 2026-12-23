@@ -146,6 +146,18 @@ describe('a model and a scenario that are not UTF-8', () => {
     expect(readFileSync(both).equals(before)).toBe(true);
   });
 
+  test('patch_scenario on a .json that is not UTF-8: dryRun refuses what the real call refuses', async () => {
+    const entries = unzipSync(new Uint8Array(readFileSync(both)));
+    const file = join(dir, 'loose.json');
+    writeFileSync(join(dir, 'model.bpmn'), entries['model.bpmn']!);
+    writeFileSync(file, entries['as-is.scenario.json']!);
+    const args = { scenario: file, patch: [{ op: 'replace', path: '/run/seed', value: 99 }] };
+    const [dry, real] = [await call('patch_scenario', { ...args, dryRun: true }), await call('patch_scenario', args)];
+    expect(dry.isError, dry.texts.join('\n')).toBe(true);
+    expect(dry).toEqual(real);
+    expect(readFileSync(file).equals(entries['as-is.scenario.json']!)).toBe(true);
+  });
+
   test('a warning does not push an answer over the size limit', async () => {
     const big = join(dir, 'big.lila');
     const entries = unzipSync(new Uint8Array(readFileSync(both)));

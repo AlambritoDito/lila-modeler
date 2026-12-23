@@ -24,8 +24,8 @@ Toda tool que abre un proceso de un `.lila` o de una carpeta de proyecto nombra 
 archivos que no es UTF-8, una vez por respuesta y en el idioma de la llamada: en `encodingWarning` de
 la respuesta JSON (una línea por archivo), o en un bloque de texto más cuando la respuesta es un error
 o lleva contenido estructurado. Una respuesta que ya lo dice (las `notes` de `compare_scenarios` o
-`export_document`) no lo repite. Una tool que mira todo el repositorio abre todos sus procesos; leer
-una versión guardada no abre ninguno. Con `dryRun`, un cambio que la llamada real rechazaría por este
+`export_document`) no lo repite. Una tool que mira todo el repositorio abre todos sus procesos; una tool a la que
+se le pasa `version`, para leer o exportar una versión guardada, no abre ninguno. Con `dryRun`, un cambio que la llamada real rechazaría por este
 motivo también se rechaza.
 
 - **`validate_bpmn({ path | xml, process?, locale? })`** — parsea y valida un `.bpmn` y devuelve exactamente el mismo

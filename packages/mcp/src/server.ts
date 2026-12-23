@@ -40,6 +40,7 @@ import {
 } from '@lila-modeler/engine/cli-shared';
 import {
   applyJsonPatch,
+  assertScenarioBytesKept,
   buildPatchDelta,
   createLilaProcess,
   editLilaProcess,
@@ -666,6 +667,12 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
       return textResult({ scenario: outcome.scenario, file: scenarioPath, written: false, dryRun, notes: [M.patchNoChange(), ...outcome.notes] });
     }
     if (dryRun) {
+      // #1311: a dry run refuses what the write would refuse.
+      try {
+        await assertScenarioBytesKept(scenarioPath, withRelativeModel(outcome.scenario, scenarioPath), locale);
+      } catch (error) {
+        return fail(message(error));
+      }
       return textResult({ scenario: outcome.scenario, file: scenarioPath, written: false, dryRun, notes: [agentToolMessages(locale).patchDryRun(scenarioPath), ...outcome.notes] });
     }
     try {
@@ -707,6 +714,11 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
     return textResult({ scenario: outcome.scenario, file: saveToPath, written: false, dryRun, notes: [M.patchSameTarget(saveToPath), ...outcome.notes] });
   }
   if (dryRun) {
+    try {
+      await assertScenarioBytesKept(saveToPath, candidate, locale);
+    } catch (error) {
+      return fail(message(error));
+    }
     return textResult({ scenario: outcome.scenario, file: saveToPath, written: false, dryRun, notes: [agentToolMessages(locale).patchDryRun(saveToPath), ...outcome.notes] });
   }
 
