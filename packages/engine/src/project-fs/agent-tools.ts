@@ -951,7 +951,7 @@ export interface CatalogSheetExport {
     /** Cells whose text lost characters a workbook cannot hold, as `<type>/<id>`. */
     readonly lossy: readonly TableReportEntry[];
     /** Cells over 32,767 characters; their rows are left out. */
-    readonly tooLong: readonly (TableReportEntry & { readonly length?: number })[];
+    readonly tooLong: readonly (TableReportEntry & { readonly length: number })[];
   };
 }
 
@@ -976,13 +976,13 @@ export async function exportLilaCatalogSheet(request: {
   // The engine's report names rows by id only, and ids repeat across types: each entry gets its
   // type from a per-type pass, run only when there is something to report.
   const lossy: TableReportEntry[] = [];
-  const tooLong: (TableReportEntry & { length?: number })[] = [];
+  const tooLong: (TableReportEntry & { length: number })[] = [];
   if (exported.report.lossy.length + exported.report.tooLong.length > 0) {
     for (const type of types) {
       const table = catalogTable(document, type);
       const { report } = request.format === 'csv' ? catalogTableCsv(table) : catalogTableWorkbook([table]);
       lossy.push(...report.lossy.map((entry) => ({ id: `${type}/${entry.id}`, column: entry.column })));
-      tooLong.push(...report.tooLong.map((entry) => ({ ...entry, id: `${type}/${entry.id}` })));
+      tooLong.push(...report.tooLong.map((entry) => ({ id: `${type}/${entry.id}`, column: entry.column, length: entry.length })));
     }
   }
   return {

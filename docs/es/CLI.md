@@ -612,11 +612,9 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
 
 - `lila catalog list <proyecto.lila>` lista los objetos, por tipo y luego por id (`--type t` para un
   solo tipo), con la versión de formato del archivo. `--json` imprime lo de `list_catalog`,
-  `{ file, formatVersion, objects }`; un objeto con un valor anidado demasiado para escribirse se
-  omite y se nombra en `leftOut` (`{ type, id, message }`).
+  `{ file, formatVersion, objects }`.
 - `lila catalog show <proyecto.lila> <id>` imprime un objeto entero, con su revisión (pásala como
-  `--base-revision` a `update`). `--json` imprime lo de `get_catalog_object`, `{ file, object }`. Un valor
-  anidado demasiado para escribirse se muestra como una nota que lo dice; `--json` rechaza ese objeto nombrándolo.
+  `--base-revision` a `update`). `--json` imprime lo de `get_catalog_object`, `{ file, object }`.
 - `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity --name <nombre>` crea un
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
   `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),
@@ -880,7 +878,7 @@ RM-03 § 10), y la tabla de elementos de los procesos — las tools MCP `export_
   `tipos sin hoja` (tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
   catálogo que no se pudieron leer: cuenta archivos), cada celda que perdió caracteres que un libro
   de Excel no admite (`celda con pérdida: <tipo>/<id> <columna>`) y cada fila omitida por una celda
-  de más de 32.767 caracteres o con un valor anidado demasiado para escribirse. Nunca escribe el `.lila`. Un archivo que ya existe no se reemplaza
+  de más de 32.767 caracteres. Nunca escribe el `.lila`. Un archivo que ya existe no se reemplaza
   sin `--force`, y el `.lila` nunca.
 - `lila catalog import <proyecto.lila> <hoja.xlsx|hoja.csv>` lee la hoja y la planifica: una línea
   por fila, `create <tipo>/<id> <campos>`, `update <tipo>/<id> <campos>` o `nothing <tipo>/<id>`

@@ -125,9 +125,7 @@ export {
   createLilaCatalogObject,
   deleteLilaCatalogObject,
   lilaCatalogList,
-  lilaCatalogListJson,
   lilaCatalogObject,
-  lilaCatalogObjectJson,
   lilaUsages,
   updateLilaCatalogObject,
 } from './catalog.js';

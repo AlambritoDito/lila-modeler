@@ -596,12 +596,9 @@ catalog tools ([`docs/MCP.md`](MCP.md#the-catalog)), over the same engine functi
 same rules. Every subcommand takes the `.lila` as its first positional:
 
 - `lila catalog list <project.lila>` lists the objects, by type then id (`--type t` for one type),
-  with the file's format version. `--json` prints `list_catalog`'s `{ file, formatVersion, objects }`;
-  an object with a value nested too deeply to be written is left out and named in `leftOut`
-  (`{ type, id, message }`).
+  with the file's format version. `--json` prints `list_catalog`'s `{ file, formatVersion, objects }`.
 - `lila catalog show <project.lila> <id>` prints one object whole, with its revision (pass it as
-  `--base-revision` to `update`). `--json` prints `get_catalog_object`'s `{ file, object }`. A value
-  nested too deeply to be written shows as a note saying so; `--json` refuses that object by name.
+  `--base-revision` to `update`). `--json` prints `get_catalog_object`'s `{ file, object }`.
 - `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity --name <name>` creates an
   object with a generated id (`<type>-` and 12 characters) and revision 1. `--description text`,
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
@@ -851,7 +848,7 @@ and the element table of the processes — the MCP tools `export_catalog_sheet` 
   one type, so it needs `--type`. It prints the file and the report: `unknown types: 0`, or, when objects are left out,
   `types without a sheet` (types this build does not know, not exported), `excluded files` (catalog files that could not be
   read: a count of files), each cell that lost characters a workbook cannot hold (`lossy cell:
-  <type>/<id> <column>`) and each row left out for a cell over 32,767 characters or holding a value nested too deeply to be written. It never writes
+  <type>/<id> <column>`) and each row left out for a cell over 32,767 characters. It never writes
   the `.lila`. An existing file is not replaced without `--force`, and the `.lila` never is.
 - `lila catalog import <project.lila> <sheet.xlsx|sheet.csv>` reads the sheet and plans it: one line
   per row, `create <type>/<id> <fields>`, `update <type>/<id> <fields>` or `nothing <type>/<id>`

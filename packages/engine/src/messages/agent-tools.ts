@@ -448,12 +448,7 @@ export interface AgentToolMessages {
   catalogExported: (file: string) => string;
   catalogReportCounts: (unknownTypes: number, excluded: number) => string;
   tableReportLossy: (key: string, column: string) => string;
-  /** `length` is left out for a value nested too deeply to be written (#1416). */
-  tableReportTooLong: (key: string, column: string, length?: number) => string;
-  /** What stands for such a value where an object is printed. */
-  valueTooDeep: () => string;
-  /** `fields`: the quoted names of the object's fields that hold one. */
-  catalogTooDeep: (key: string, fields: string) => string;
+  tableReportTooLong: (key: string, column: string, length: number) => string;
   catalogImportNewKey: (type: string, sheet: string, row: number) => string;
   catalogImportRefused: (sheet: string, row: number, column: string | null, reason: string, message: string) => string;
   catalogImportIgnoredColumn: (sheet: string, column: string) => string;
@@ -1332,10 +1327,7 @@ const en: AgentToolMessages = {
   catalogExported: (file) => `Catalog: ${file}`,
   catalogReportCounts: (unknownTypes, excluded) => `${unknownTypes === 0 ? 'unknown types' : 'types without a sheet'}: ${unknownTypes}; excluded files: ${excluded}`,
   tableReportLossy: (key, column) => `lossy cell: ${key} ${column} (characters a workbook cannot hold were dropped)`,
-  tableReportTooLong: (key, column, length) =>
-    `row left out: ${key} ${column} ${length === undefined ? 'is nested too deeply to be written' : `has ${length} characters, over 32,767`}`,
-  valueTooDeep: () => '(nested too deeply to be written)',
-  catalogTooDeep: (key, fields) => `${key} has a value nested too deeply to be written, in ${fields}.`,
+  tableReportTooLong: (key, column, length) => `row left out: ${key} ${column} has ${length} characters, over 32,767`,
   catalogImportNewKey: (type, sheet, row) => `${type} (${sheet} row ${row})`,
   catalogImportRefused: (sheet, row, column, reason, message) => `${sheet} row ${row}${column === null ? '' : ` column ${column}`}: ${reason}: ${message}`,
   catalogImportIgnoredColumn: (sheet, column) => `ignored column: ${sheet} ${column}`,
@@ -2054,10 +2046,7 @@ const es: AgentToolMessages = {
   catalogExported: (file) => `Catálogo: ${file}`,
   catalogReportCounts: (unknownTypes, excluded) => `${unknownTypes === 0 ? 'tipos desconocidos' : 'tipos sin hoja'}: ${unknownTypes}; archivos excluidos: ${excluded}`,
   tableReportLossy: (key, column) => `celda con pérdida: ${key} ${column} (se quitaron caracteres que un libro de Excel no admite)`,
-  tableReportTooLong: (key, column, length) =>
-    `fila omitida: ${key} ${column} ${length === undefined ? 'está anidado demasiado para escribirse' : `tiene ${length} caracteres, más de 32.767`}`,
-  valueTooDeep: () => '(anidado demasiado para escribirse)',
-  catalogTooDeep: (key, fields) => `${key} tiene un valor anidado demasiado para escribirse, en ${fields}.`,
+  tableReportTooLong: (key, column, length) => `fila omitida: ${key} ${column} tiene ${length} caracteres, más de 32.767`,
   catalogImportNewKey: (type, sheet, row) => `${type} (${sheet} fila ${row})`,
   catalogImportRefused: (sheet, row, column, reason, message) => `${sheet} fila ${row}${column === null ? '' : ` columna ${column}`}: ${reason}: ${message}`,
   catalogImportIgnoredColumn: (sheet, column) => `columna ignorada: ${sheet} ${column}`,

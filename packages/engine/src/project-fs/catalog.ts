@@ -207,63 +207,6 @@ export async function lilaCatalogObject(
   });
 }
 
-/**
- * `JSON.stringify` overflows on a value some thousand levels deep, which a file may hold (#1416).
- * Only once it has: the fields nested past `WRITABLE_DEPTH`, far below that, are the ones to blame.
- * Measured, not tried: indented text grows with the square of the depth.
- */
-const WRITABLE_DEPTH = 1000;
-
-/** `true` when `value` holds more than `WRITABLE_DEPTH` arrays or objects inside one another. */
-function nestedTooDeep(value: unknown): boolean {
-  const left: [unknown, number][] = [[value, 1]];
-  for (let next = left.pop(); next !== undefined; next = left.pop()) {
-    const [item, depth] = next;
-    if (typeof item !== 'object' || item === null) continue;
-    if (depth > WRITABLE_DEPTH) return true;
-    for (const child of Object.values(item)) left.push([child, depth + 1]);
-  }
-  return false;
-}
-
-/** What names `object` as one that cannot be written, `null` when none of its fields is too deep. */
-function tooDeepMessage(object: CatalogObject, locale: Locale): string | null {
-  const fields = Object.entries(object).flatMap(([field, value]) => (nestedTooDeep(value) ? [`"${field}"`] : []));
-  return fields.length === 0 ? null : agentToolMessages(locale).catalogTooDeep(`${object.type}/${object.id}`, fields.join(', '));
-}
-
-/**
- * The text of `list_catalog` and `catalog list --json`: the list as JSON. An object with a value that
- * cannot be written is left out and named in `leftOut`, a key present only then.
- */
-export function lilaCatalogListJson(list: LilaCatalogList, locale: Locale = 'en'): string {
-  try {
-    return JSON.stringify(list, null, 2);
-  } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    const objects: CatalogObject[] = [];
-    const leftOut: { type: string; id: string; message: string }[] = [];
-    for (const object of list.objects) {
-      const message = tooDeepMessage(object, locale);
-      if (message === null) objects.push(object);
-      else leftOut.push({ type: object.type, id: object.id, message });
-    }
-    if (leftOut.length === 0) throw error;
-    return JSON.stringify({ ...list, objects, leftOut }, null, 2);
-  }
-}
-
-/** The text of `get_catalog_object` and `catalog show --json`; an object that cannot be written is refused by name. */
-export function lilaCatalogObjectJson(read: Awaited<ReturnType<typeof lilaCatalogObject>>, locale: Locale = 'en'): string {
-  try {
-    return JSON.stringify(read, null, 2);
-  } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    const message = tooDeepMessage(read.object, locale);
-    throw message === null ? error : new Error(message, { cause: error });
-  }
-}
-
 /** The uses of one id: the object's when it is in the catalog, else the unresolved references to it. */
 export interface LilaObjectUsages {
   readonly file: string;

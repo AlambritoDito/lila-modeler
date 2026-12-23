@@ -372,7 +372,7 @@ export interface LilaKpiSheetExport {
     /** Cells whose text lost characters a workbook cannot hold. */
     readonly lossy: readonly { readonly kpi: string; readonly column: string }[];
     /** Cells over 32,767 characters; their rows are left out. */
-    readonly tooLong: readonly { readonly kpi: string; readonly column: string; readonly length?: number }[];
+    readonly tooLong: readonly { readonly kpi: string; readonly column: string; readonly length: number }[];
   };
   /** Processes that could not be read: their links, and so their blank rows, are unknown. */
   readonly unreadable: readonly UnreadableProcess[];
@@ -397,7 +397,7 @@ export async function exportLilaKpiSheet(request: Read & { readonly format: 'xls
     rows: table.rows.length,
     report: {
       lossy: written.report.lossy.map(({ id, column }) => ({ kpi: hide(id, 'kpi'), column })),
-      tooLong: written.report.tooLong.map(({ id, ...entry }) => ({ kpi: hide(id, 'kpi'), ...entry })),
+      tooLong: written.report.tooLong.map(({ id, column, length }) => ({ kpi: hide(id, 'kpi'), column, length })),
     },
     unreadable: unreadable.map((u) => ({ ...u, name: hide(u.name), message: scrub(u.message) })),
     leftOut: (document.problems ?? []).flatMap((p) => {

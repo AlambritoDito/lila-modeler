@@ -14,7 +14,7 @@ import { toCsv } from '../csv.js';
 import { agentToolMessages, type AgentToolMessages, type Locale } from '../messages/index.js';
 import { workbook, type CellValue, type SheetSpec } from '../xlsx.js';
 import { isLevels, type CatalogObject } from './catalog.js';
-import { CATALOG_TABLE_COLUMNS, inspect, leftOut, MAX_CELL, tableOf, tooLongLength, type CatalogTableReport, type TableExportReport } from './catalog-table.js';
+import { CATALOG_TABLE_COLUMNS, inspect, leftOut, MAX_CELL, tableOf, type CatalogTableReport, type TableExportReport } from './catalog-table.js';
 import { processesOf, processIds } from './repository.js';
 import {
   byName,
@@ -84,12 +84,12 @@ export function checkSize(sheets: readonly SheetSpec[], T: AgentToolMessages, le
  * The sheet with its too-long cells replaced, and what was replaced or will lose characters.
  * @internal shared with the workbooks of `insights-cards.ts`.
  */
-export function guarded(sheet: Sheet, xlsx: boolean, report: { lossy: { id: string; column: string }[]; tooLong: { id: string; column: string; length?: number }[] }, T: AgentToolMessages): SheetSpec {
+export function guarded(sheet: Sheet, xlsx: boolean, report: { lossy: { id: string; column: string }[]; tooLong: { id: string; column: string; length: number }[] }, T: AgentToolMessages): SheetSpec {
   const guard = (cell: CellValue, row: number, at: number): CellValue => {
     if (typeof cell !== 'string') return cell;
     const where = (): { id: string; column: string } => ({ id: sheet.idOf?.(row, at) ?? '', column: sheet.columnOf?.(row, at) ?? sheet.headers[at] ?? '' });
     if (cell.length > MAX_CELL) {
-      report.tooLong.push({ ...where(), ...tooLongLength(cell) });
+      report.tooLong.push({ ...where(), length: cell.length });
       return T.riskCellTooLong();
     }
     if (xlsx && REFUSED_BY_XML.test(cell)) report.lossy.push(where());

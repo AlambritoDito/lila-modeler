@@ -56,9 +56,7 @@ import {
   exportLilaCatalogSheet,
   importLilaCatalogSheet,
   lilaCatalogList,
-  lilaCatalogListJson,
   lilaCatalogObject,
-  lilaCatalogObjectJson,
   lilaObjectCard,
   lilaProcessCard,
   lilaProcessSipoc,
@@ -80,13 +78,8 @@ import { z } from 'zod';
 
 import { fits } from './answer-size.js';
 
-/** An answer that is already JSON. */
-function jsonResult(text: string): CallToolResult {
-  return { content: [{ type: 'text', text }], isError: false };
-}
-
 function textResult(payload: unknown): CallToolResult {
-  return jsonResult(JSON.stringify(payload, null, 2));
+  return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }], isError: false };
 }
 
 function failure(tool: string, error: unknown): CallToolResult {
@@ -1485,7 +1478,7 @@ export function registerAgentTools(
     },
     async ({ project, type, locale }): Promise<CallToolResult> => {
       try {
-        return jsonResult(lilaCatalogListJson(await lilaCatalogList({ file: project, type, locale: localeOf(locale) }), localeOf(locale)));
+        return textResult(await lilaCatalogList({ file: project, type, locale: localeOf(locale) }));
       } catch (error) {
         return failure('list_catalog', error);
       }
@@ -1506,7 +1499,7 @@ export function registerAgentTools(
     },
     async ({ project, id, type, locale }): Promise<CallToolResult> => {
       try {
-        return jsonResult(lilaCatalogObjectJson(await lilaCatalogObject({ file: project, id, type, locale: localeOf(locale) }), localeOf(locale)));
+        return textResult(await lilaCatalogObject({ file: project, id, type, locale: localeOf(locale) }));
       } catch (error) {
         return failure('get_catalog_object', error);
       }
