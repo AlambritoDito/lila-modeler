@@ -10,6 +10,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { autoLayout } from '../../../src/bpmn/layout.js';
 import { encodeLila, processesOf, withProcesses, type ProjectDocument, type ScenarioDocument, type VersionCard } from '../../../src/project/index.js';
 import { HOTEL_POOLS_CATALOG, hotelPoolsRepository } from './hotel-pools.js';
+import { agentToolMessages } from '../../../src/messages/agent-tools.js';
 
 export const PROPERTY_SYSTEM = 'system-h0pms00000a1';
 export const RELEASED = 'version-4k9w2m7q1z8c';
@@ -135,4 +136,15 @@ export async function versionsHotelLila(extra: Readonly<Record<string, string | 
     else entries.set(name, typeof bytes === 'string' ? strToU8(bytes) : bytes);
   }
   return zipSync(Object.fromEntries(entries)) as Uint8Array<ArrayBuffer>;
+}
+
+/** The card of the released version with an unknown member over each bound of #1080, and the reason of each. */
+export function overBoundsCards(hotel: VersionsHotel): readonly (readonly [string, string, string])[] {
+  const card = hotel.files[cardEntry(RELEASED)]!;
+  const holding = (member: string): string => card.replace('{', () => `{"later":${member},`);
+  return [
+    ['nested too deep', holding(`${'['.repeat(101)}${']'.repeat(101)}${' '.repeat(1_000_000)}`),
+      agentToolMessages('en').jsonTooDeep(100)],
+    ['too many values', holding(`[${'{},'.repeat(1_100_000)}{}]`), agentToolMessages('en').jsonTooManyValues()],
+  ];
 }

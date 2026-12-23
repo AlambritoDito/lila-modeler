@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { encodeLila, processesOf, withProcesses, type ProjectDocument } from '../../src/project/index.js';
+import { encodeLila, localizedReason, processesOf, withProcesses, type ProjectDocument } from '../../src/project/index.js';
 import { keptFromFolder, keptFromPreserved, preservedFromFolder, readLilaFile, readProjectFolder, writeLilaFile, writeProjectFolder } from '../../src/project-fs/index.js';
-import { ARCHIVED, cardEntry, frozenEntry, GONE, IDS, RELEASED, versionsHotel, versionsHotelLila, type VersionsHotel } from '../project/fixtures/versions-hotel.js';
+import { ARCHIVED, cardEntry, frozenEntry, GONE, IDS, overBoundsCards, RELEASED, versionsHotel, versionsHotelLila, type VersionsHotel } from '../project/fixtures/versions-hotel.js';
 
 const hotel: VersionsHotel = await versionsHotel();
 const archive = await versionsHotelLila();
@@ -116,6 +116,25 @@ it.each(['hotel.lila', 'hotel'])('%s: a changed card saved in place', async (nam
   expect(after[cardEntry(RELEASED)]).toContain('"name": "Version one"');
   const rest = (files: Files): Files => Object.fromEntries(Object.entries(files).filter(([n]) => n !== cardEntry(RELEASED) && n !== 'lila-project.json'));
   expect(rest(after)).toEqual(rest(before));
+});
+
+describe.each(overBoundsCards(hotel))('a card over the bounds of #1080: %s', (_what, content, reason) => {
+  it.each(PATHS)('%s → %s leaves it out, explains it and keeps its bytes', async (from, into) => {
+    const bytes = await versionsHotelLila({ [cardEntry(RELEASED)]: content });
+    const src = from === '.lila' ? await lilaOf(bytes) : await folderOf(bytes);
+    const read = from === '.lila' ? await readLilaFile(src) : await readProjectFolder(src);
+    expect(read.document.versions!.map((v) => v.id)).toEqual(IDS.filter((id) => id !== RELEASED));
+    const problems = 'problems' in read ? read.problems : read.document.problems!;
+    expect(problems).toEqual([{ file: cardEntry(RELEASED), message: `${reason} Not loaded; kept as is.` }]);
+    expect(localizedReason(problems[0]!.message, 'es')).toMatch(/no se analizó\. No se cargó; se conserva tal cual\.$/);
+    const to = join(dir, into === '.lila' ? 'copy.lila' : 'copy');
+    const rename = (document: ProjectDocument): ProjectDocument =>
+      ({ ...document, versions: document.versions!.map((v) => (v.id === ARCHIVED ? { ...v, name: 'x' } : v)) });
+    await save(src, to, rename); // conversion or copy
+    if (from === into) await save(src, src, rename); // and in place
+    // Compared as a boolean: a diff of megabytes says nothing.
+    for (const path of [src, to]) expect((await filesOf(path))[cardEntry(RELEASED)] === content, path).toBe(true);
+  });
 });
 
 it('a card formatted by hand keeps its bytes on disk until it changes', async () => {

@@ -8,6 +8,7 @@
  */
 import { isCatalogId, newCatalogId } from './catalog.js';
 import { isDate } from './catalog-values.js';
+import { parseProjectJson } from './json-bounds.js';
 import { folderNameKey } from './lila.js';
 import { instantOf } from './runs.js';
 
@@ -146,7 +147,7 @@ export function isVersionCard(value: unknown): value is VersionCard {
 export function readVersionCardBytes(name: string, bytes: Uint8Array): { readonly card: VersionCard } | { readonly problem: string } {
   let problem: string | null;
   try {
-    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    const parsed = parseProjectJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     problem = cardProblem(parsed, name);
     if (problem === null) return { card: parsed as VersionCard };
   } catch (error) {

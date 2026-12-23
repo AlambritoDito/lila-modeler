@@ -412,7 +412,7 @@ before inflating anything, with the same code (`reason: 'inflated'` in the engin
 that says that the file is intact, and that it can be unzipped and the folder opened as a project;
 the writer refuses to write one.
 
-A JSON file of a project (manifest, catalog object, scenario, run, measurement file) longer than
+A JSON file of a project (manifest, catalog object, scenario, run, measurement file, version card) longer than
 1,000,000 characters is not parsed when it nests arrays and objects more than 100 levels deep, or
 holds both more than 2,000,000 values and more than one per 8 characters (#1080): a small archive can inflate to such a text, which would
 cost gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any

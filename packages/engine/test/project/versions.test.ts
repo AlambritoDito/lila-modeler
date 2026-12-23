@@ -9,7 +9,7 @@ import {
   decodeLilaArchive, encodeLila, formatVersionOf, isVersionCard, newVersionId, processesOf, readProjectDocument, versionCardText,
   withProcesses, type ProjectDocument, type VersionCard,
 } from '../../src/project/index.js';
-import { ARCHIVED, BILLING_2026, cardEntry, frozenEntry, GONE, IDS, RELEASED, versionsHotel, versionsHotelLila, type VersionsHotel } from './fixtures/versions-hotel.js';
+import { ARCHIVED, BILLING_2026, cardEntry, frozenEntry, GONE, IDS, overBoundsCards, RELEASED, versionsHotel, versionsHotelLila, type VersionsHotel } from './fixtures/versions-hotel.js';
 
 const hotel: VersionsHotel = await versionsHotel();
 const archive = await versionsHotelLila();
@@ -209,6 +209,8 @@ describe('a card with anything invalid is excluded, explained and kept (§ 2.4)'
     ['no name', 'records/process-version/.json', card({}), BAD_NAME],
     ['a bad name and another formatVersion', 'records/process-version/A.json', card({ formatVersion: 2 }), BAD_NAME],
     ...faults.map(([what, fields, text]) => [what, cardEntry(RELEASED), card(fields), text] as const),
+    // Not parsed at all (#1080): without the bounds, a small archive costs gigabytes.
+    ...overBoundsCards(hotel).map(([what, content, reason]) => [what, cardEntry(RELEASED), content, reason] as const),
   ];
 
   it.each(rows)('%s', (_what, entry, content, detail) => {

@@ -433,7 +433,7 @@ motor) y un mensaje que dice que el archivo está intacto y que se puede descomp
 carpeta como proyecto; el escritor se niega a escribir uno.
 
 Un archivo JSON de un proyecto (manifiesto, objeto del catálogo, escenario, corrida, archivo de
-mediciones) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100
+mediciones, ficha de versión) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100
 niveles, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres (#1080): un archivo comprimido pequeño puede inflarse
 hasta un texto así, que costaría gigabytes. Un manifiesto se rechaza con `LILA-MANIFEST`
 (`E-MANIFEST`, también en una carpeta); cualquier otro archivo queda fuera, se explica en `problems`
