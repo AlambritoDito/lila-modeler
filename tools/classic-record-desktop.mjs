@@ -42,7 +42,8 @@ const g = globalThis.__classic = { asked: [], answers: JSON.parse(process.env.CL
 const ask = (kind, a, b) => {
   const o = b ?? a;
   const entry = { kind };
-  for (const k of ['title', 'message', 'detail', 'buttons', 'defaultPath', 'properties', 'filters', 'type']) if (o[k] !== undefined) entry[k] = o[k];
+  // \`defaultId\` and \`cancelId\` are what Enter and Esc answer.
+  for (const k of ['title', 'message', 'detail', 'buttons', 'defaultId', 'cancelId', 'defaultPath', 'properties', 'filters', 'type']) if (o[k] !== undefined) entry[k] = o[k];
   g.asked.push(entry);
   // A notice with nothing to choose takes no answer.
   if (kind === 'message' && !(o.buttons?.length > 1)) return { o };
@@ -163,7 +164,7 @@ class Desk {
 
   main(fn, arg) { return this.app.electron.evaluate(fn, arg); }
 
-  /** Every file of the person's and the three the app keeps in its profile. */
+  /** Every file of the person's, and at the top of the profile what the app keeps or an export could leave. */
   scan() {
     const found = new Map();
     const walk = (dir) => {
@@ -185,7 +186,7 @@ class Desk {
       } catch (e) { if (e.code !== 'ENOENT') throw e; }
     };
     walk(this.files);
-    for (const name of readdirSync(this.data)) if (/^(recovery|estado)/.test(name)) add(join(this.data, name), `data/${name}`);
+    for (const name of readdirSync(this.data)) if (/^(recovery|estado)|\.(svg|png|pdf|docx|html|csv|xlsx|lila|bpmn)$/i.test(name)) add(join(this.data, name), `data/${name}`);
     return found;
   }
 
@@ -263,7 +264,7 @@ class Desk {
     const menu = JSON.stringify(main.menu);
     this.menuNow = menu;
     if (menu === this.menuSeen) delete main.menu;
-    return { ...main, ...focus, dirty, welcome, written, removed, tree: [...found.keys()].sort() };
+    return { ...main, ...focus, ...this.noted, dirty, welcome, written, removed, tree: [...found.keys()].sort() };
   }
 
   /** Every step starts with nothing asked and compares the disk with how the last one left it. */
@@ -302,9 +303,10 @@ class Desk {
  */
 async function step(s, name, action, { answers = [], expect, busy } = {}) {
   const desk = s.desk;
+  desk.noted = {};
   // What the script itself wrote since the last step is not the app's.
   desk.disk = desk.scan();
-  desk.saving = answers.includes('Save');
+  desk.saving = answers.includes('Save') || name.includes('Save and continue');
   await desk.begin(answers);
   const check = (after, before) => {
     if (after.asked.some((a) => a.answered === 'NOTHING WAS PREPARED')) return 'a dialog the step does not expect';
@@ -468,7 +470,7 @@ async function welcomeScreen(desk) {
 
   s = await desk.launch();
   rmSync(desk.path('new-folder'), { recursive: true });
-  await step(s, 'welcome: a recent that is gone', () => s.page.click('.bienvenida-recientes button:has(small:text("new-folder"))'), { expect: all(said('removed from recents'), welcomed, (a) => !a.menu.some((l) => l.includes('new-folder')) || 'still in the menu') });
+  await step(s, 'welcome: a recent that is gone', () => s.page.click('.bienvenida-recientes button:has(small:text("new-folder"))'), { expect: all(said('removed from recents'), welcomed, (a) => a.menu?.some((l) => l.includes('new-folder')) === false || 'still in the menu') });
 }
 
 /** A `.lila`: given by argument; save, "Save as", folder; each closed, failed and answered. */
@@ -497,6 +499,7 @@ async function lilaFile(desk) {
   await rename(s, 'Fourth');
   await step(s, 'Save as folder, closed', saveFolder(s), { answers: [null], expect: all(asked('openDirectory'), nothing, unsaved) });
   await step(s, 'Save as folder, into an occupied one', saveFolder(s), { answers: [desk.path('occupied')], expect: all(nothing, unsaved, (a) => a.status.includes('occupied') || a.live.length > 0 || 'no notice') });
+  await step(s, 'Save after the failed Save as: the open file', save(s), { expect: all(wroteOnly('other.lila'), holds('other.lila', CHECKIN, 'Fourth'), saved, notAsked) });
   mkdirSync(desk.path('folder'));
   await step(s, 'Save as folder', saveFolder(s), { answers: [desk.path('folder')], expect: all(wrote(`folder/${CHECKIN}`, `folder/${MAP}`, 'folder/processes/billing/model.bpmn'), holds(`folder/${CHECKIN}`, null, 'Fourth'), saved) });
   await rename(s, 'Fifth');
@@ -518,10 +521,13 @@ async function lilaFile(desk) {
   await step(s, 'Save: the folder loses the role', save(s), { expect: all(saved, (a) => a.removed.some((f) => f.startsWith('files/folder/catalog/role/')) || 'the file of the role is still there') });
 
   // A file that cannot be written.
-  await step(s, 'open the .lila again (in-window File menu)', () => s.menu('Open project file (.lila)…'), { answers: [desk.path('other.lila')], expect: all(has('Third'), saved) });
+  await step(s, 'open the .lila again (in-window File menu)', () => s.menu('Open project file (.lila)…'), { answers: [desk.path('other.lila')], expect: all(has('Fourth'), saved) });
   chmodSync(desk.path('other.lila'), 0o444);
   await rename(s, 'Refused');
   await step(s, 'save a read-only file', save(s), { expect: all(nothing, unsaved, hasCopy, said('E-SOLO-LECTURA')) });
+  await step(s, 'New with a file that cannot be written: asked', file(s, 'New project'), { expect: question });
+  await step(s, 'Save and continue, and the save fails: nothing is left', button(s, 'Save and continue'), { expect: all(question, has('Refused'), unsaved, nothing, notAsked, hasCopy) });
+  await step(s, 'and Cancel', button(s, 'Cancel'), { expect: all(answered, has('Refused'), unsaved) });
   chmodSync(desk.path('other.lila'), 0o644);
   await step(s, 'save it once it can be written', save(s), { expect: all(wroteOnly('other.lila'), saved) });
 
@@ -547,6 +553,20 @@ async function doors(desk) {
   await rename(s, 'In folder');
   await step(s, 'Save writes the folder in place', save(s), { expect: all(wrote(`folder/${CHECKIN}`), holds(`folder/${CHECKIN}`, null, 'In folder'), saved) });
   await step(s, 'folder changed outside: it reloads', async () => outside(desk.path('folder'), retitle('In folder', 'Folder outside')), { expect: all(has('Folder outside'), saved) });
+
+  await rename(s, 'Mine in folder');
+  await step(s, 'folder changed outside with unsaved work: told', async () => outside(desk.path('folder'), retitle('Folder outside', 'Folder other')), { expect: all(said('changed outside'), has('Mine in folder'), unsaved, notAsked) });
+  await step(s, 'folder: Keep mine', () => s.page.click('footer .cambio-externo button:text-is("Keep mine")'), { expect: all(has('Mine in folder'), unsaved) });
+  await step(s, 'folder: save over the other model, refused', save(s), { expect: all(nothing, unsaved, said('E-CAMBIO-EXTERNO')) });
+  await step(s, 'folder: Reload from the error', () => s.page.click('footer .error button:text-is("Reload")'), { expect: all(has('Folder other'), saved) });
+
+  await rename(s, 'Mine again');
+  await step(s, 'a scenario file of the folder changed outside', async () => {
+    const scenario = desk.path('folder', 'processes', 'check-in', 'as-is.scenario.json');
+    writeFileSync(scenario, readFileSync(scenario, 'utf8').replace('"seed": 42', '"seed": 4242'));
+  }, { expect: all(has('Mine again'), unsaved) });
+  await step(s, 'folder: save over the other scenario, refused', save(s), { expect: all(nothing, unsaved, said('E-CAMBIO-EXTERNO')) });
+  await step(s, 'folder: Reload after the scenario', () => s.page.click('footer button:text-is("Reload") >> nth=0'), { expect: saved });
 
   await rename(s, 'Kept');
   const doorsOf = [
@@ -614,6 +634,11 @@ async function looseDiagrams(desk) {
   await rename(s, 'Loose one', 'Task_Close');
   await step(s, 'save a loose diagram: that file only', save(s), { expect: all(wroteOnly('loose/sales.bpmn'), holds('loose/sales.bpmn', null, 'Loose one'), saved, notAsked) });
   await step(s, 'loose file changed outside: it reloads', async () => writeFileSync(loose, retitle('Loose one', 'Loose outside')(readFileSync(loose, 'utf8'))), { expect: all(has('Loose outside'), saved) });
+  await rename(s, 'Loose mine', 'Task_Close');
+  const elsewhere = (from, to) => async () => writeFileSync(loose, retitle(from, to)(readFileSync(loose, 'utf8')));
+  await step(s, 'loose file changed outside with unsaved work: told', elsewhere('Loose outside', 'Loose other'), { expect: all(said('changed outside'), has('Loose mine'), unsaved, notAsked) });
+  await step(s, 'loose: Reload', () => s.page.click('footer .cambio-externo button:text-is("Reload")'), { expect: all(has('Loose other'), saved) });
+  await step(s, 'loose file changed back', elsewhere('Loose other', 'Loose outside'), { expect: all(has('Loose outside'), saved) });
   await scenarioChange(s);
   await step(s, 'save: the scenario is not written and it stays Unsaved', save(s), { expect: all(wroteOnly('loose/sales.bpmn'), unsaved) });
   await step(s, 'Save as, closed', saveAs(s), { answers: [null], expect: all(nothing, unsaved) });
@@ -626,6 +651,9 @@ async function looseDiagrams(desk) {
   await step(s, 'Import a file that is not BPMN', file(s, 'Import BPMN…'), { answers: [desk.path('not.bpmn')], expect: all(has('Imported'), saved, nothing, (a) => a.status !== '') });
   await step(s, 'Import an .xml', file(s, 'Import BPMN…'), { answers: [desk.path('foreign.xml')], expect: all(nothing, (a) => a.project === 'foreign' || a.project) });
   await rename(s, 'From XML', 'Task_Close');
+  await step(s, 'New with a project never saved: asked', file(s, 'New project'), { expect: question });
+  await step(s, 'Save and continue, the save dialog closed: nothing is left', button(s, 'Save and continue'), { answers: [null], expect: all(question, has('From XML'), unsaved, nothing, hasCopy) });
+  await step(s, 'and Cancel', button(s, 'Cancel'), { expect: all(answered, has('From XML'), unsaved) });
   await step(s, 'save it, closed', save(s), { answers: [null], expect: all(asked('foreign.lila'), nothing, unsaved, hasCopy) });
   mkdirSync(desk.path('xml-folder'));
   await step(s, 'save it as a folder', saveFolder(s), { answers: [desk.path('xml-folder')], expect: all(wrote('xml-folder/model.bpmn'), saved, noCopy) });
@@ -686,14 +714,23 @@ async function recovery(desk, { writer }) {
   await step(s, 'discard it by opening the file', file(s, 'Open project file (.lila)…'), { expect: question });
   await step(s, 'discard it: Discard', button(s, 'Discard'), { answers: [hotel], expect: all(has('Lost last'), saved, noCopy) });
 
-  // The timer by itself: two changes, and the copy it writes holds the second.
+  // The timer by itself under steady editing: a copy is there before the editing stops.
   await s.page.evaluate(() => { window.__realTimers = true; });
-  await step(s, 'edit with the real timer', async () => {
-    await s.select('Task_Greet'); await s.key('F2'); await s.key('Control+a'); await s.type('Early'); await s.key('Enter');
-    await s.select('Task_Greet'); await s.key('F2'); await s.key('Control+a'); await s.type('Later'); await s.key('Enter');
+  await step(s, 'edit every 2 s for 12 s with the real timer', async () => {
+    const start = Date.now();
+    for (let i = 1; i <= 6; i += 1) {
+      await s.select('Task_Greet'); await s.key('F2'); await s.key('Control+a'); await s.type(`Steady ${i}`); await s.key('Enter');
+      if (i < 6) await new Promise((done) => setTimeout(done, start + i * 2000 - Date.now()));
+    }
+    // Kept in the record, so that a timer re-armed on every change also differs by `--compare`.
+    desk.noted = { copiedWhileEditing: existsSync(join(desk.data, 'recovery.lila')) };
+    // Which change the copy held then depends on the clock: the record takes it once it holds the last.
+    const last = () => {
+      try { return strFromU8(unzipSync(readFileSync(join(desk.data, 'recovery.lila')))[CHECKIN]).includes('Steady 6'); } catch { return false; }
+    };
     const until = Date.now() + 20_000;
-    while (!existsSync(join(desk.data, 'recovery.lila')) && Date.now() < until) await new Promise((done) => setTimeout(done, 200));
-  }, { expect: all(hasCopy, copied(CHECKIN, 'Later')) });
+    while (!last() && Date.now() < until) await new Promise((done) => setTimeout(done, 200));
+  }, { expect: all((a) => a.copiedWhileEditing || 'no copy while the editing went on', hasCopy, copied(CHECKIN, 'Steady 6')) });
   await desk.kill();
 
   writeFileSync(join(desk.data, 'recovery.lila'), 'This is not a project.\n');
@@ -875,7 +912,10 @@ async function record({ out, parts, writer }) {
       console.log(`${part}: ${own.count} steps, at ${Math.round((Date.now() - started) / 1000)} s`);
     }
   }
-  rmSync(root, { recursive: true, force: true });
+  // Processes of a killed app may still be writing into its profile: that is not a failed run.
+  try {
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (e) { console.warn(`left ${root} behind: ${e.code}`); }
   return lines;
 }
 
