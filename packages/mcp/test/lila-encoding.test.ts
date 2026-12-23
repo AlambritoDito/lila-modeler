@@ -12,6 +12,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { MAX_ANSWER_BYTES } from '../src/answer-size.js';
 import { createServer } from '../src/server.js';
 
 const EXAMPLE = join(dirname(fileURLToPath(import.meta.url)), '../../../examples/pedido.lila');
@@ -74,3 +75,90 @@ test('run_simulation with saveRun keeps the model’s bytes; edit_process writes
   expect(edited.content[0]!.text).toContain('nothing was written');
   expect(readFileSync(file).equals(before)).toBe(true);
 }, 30_000);
+
+// #1311: every tool passes through one place, which names what it opened.
+describe('a model and a scenario that are not UTF-8', () => {
+  const both = join(dir, 'both.lila');
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
+    return { isError: result.isError === true, texts: result.content.map((c) => c.text) };
+  };
+  const MODEL = 'has bytes that are not valid UTF-8';
+  const count = (texts: string[], part: string): number => texts.join('\n').split(part).length - 1;
+  beforeAll(() => {
+    const entries = unzipSync(new Uint8Array(readFileSync(hand)));
+    const scenario = new TextDecoder().decode(entries['as-is.scenario.json']).replace(/"description": *"/, '"description": "Café ');
+    writeFileSync(both, zipSync({ ...entries, 'as-is.scenario.json': Uint8Array.from(Buffer.from(scenario, 'latin1')) }));
+  });
+
+  test.each([
+    ['get_process_outline', {}],
+    ['get_scenario', { scenario: 'to-be-3-cajeros' }],
+    ['get_project', {}],
+    ['list_catalog', {}],
+    ['get_raci_matrix', {}],
+    ['find_usages', { id: 'role-x' }],
+    ['rename_scenario', { scenario: 'to-be-3-cajeros', name: 'Later', dryRun: true }],
+  ])('%s names both once, in the call’s language, every time', async (name, args) => {
+    for (const locale of ['en', 'en', 'es']) {
+      const { texts } = await call(name, { project: both, locale, ...args });
+      expect(count(texts, locale === 'en' ? MODEL : 'no son UTF-8 válido'), texts.join('\n').slice(0, 500)).toBe(2);
+    }
+    expect(count((await call(name, { project: plain, ...args })).texts, MODEL)).toBe(0);
+  });
+
+  test('the JSON answer still parses, with the warnings in `encodingWarning`', async () => {
+    const { texts } = await call('get_process_bpmn', { project: both });
+    expect(texts).toHaveLength(1);
+    expect((JSON.parse(texts[0]!) as { encodingWarning: string }).encodingWarning.split('\n')).toHaveLength(2);
+  });
+
+  test('structured content is left as it was: the warnings go in text blocks', async () => {
+    const result = (await client.callTool({ name: 'run_simulation', arguments: { model: both, scenario: 'to-be-3-cajeros', replications: 1 } })) as {
+      structuredContent: object;
+      content: { text: string }[];
+    };
+    expect(result.structuredContent).not.toHaveProperty('encodingWarning');
+    expect(JSON.parse(result.content[0]!.text)).toEqual(result.structuredContent);
+    expect(count(result.content.map((c) => c.text), MODEL)).toBe(2);
+  });
+
+  test('calls that run at the same time keep their own warnings and language', async () => {
+    const answers = await Promise.all(
+      Array.from({ length: 12 }, (_, i) => call('get_process_outline', { project: i % 3 === 2 ? plain : both, locale: i % 2 === 0 ? 'en' : 'es' })),
+    );
+    answers.forEach(({ texts }, i) => {
+      expect([count(texts, MODEL), count(texts, 'no son UTF-8 válido')]).toEqual(i % 3 === 2 ? [0, 0] : i % 2 === 0 ? [2, 0] : [0, 2]);
+    });
+  });
+
+  test.each([
+    ['edit_process', { operations: [{ op: 'rename', id: 'Task_Empacar', name: 'Box it' }] }],
+    ['annotate_element', { elementId: 'Task_Empacar', documentation: 'x' }],
+    ['define_attribute', { name: 'SLA', type: 'text', appliesTo: 'task' }],
+    ['rename_scenario', { scenario: 'as-is', name: 'Now' }],
+    ['patch_scenario', { scenario: 'as-is', patch: [{ op: 'replace', path: '/run/seed', value: 99 }] }],
+  ])('%s with dryRun refuses what the real call refuses', async (name, args) => {
+    const before = readFileSync(both);
+    const [dry, real] = [await call(name, { project: both, ...args, dryRun: true }), await call(name, { project: both, ...args })];
+    expect(dry.isError, dry.texts.join('\n')).toBe(true);
+    expect(dry).toEqual(real);
+    expect(readFileSync(both).equals(before)).toBe(true);
+  });
+
+  test('a warning does not push an answer over the size limit', async () => {
+    const big = join(dir, 'big.lila');
+    const entries = unzipSync(new Uint8Array(readFileSync(both)));
+    const padded = (length: number) =>
+      writeFileSync(big, zipSync({ ...entries, 'model.bpmn': Buffer.concat([entries['model.bpmn']!, Buffer.from(`<!--${'a'.repeat(length)}-->`)]) }));
+    const ask = async () => (await client.callTool({ name: 'get_process_bpmn', arguments: { project: big } })) as { isError?: boolean; content: { text: string }[] };
+    padded(0);
+    const small = Buffer.byteLength(JSON.stringify(await ask()));
+    // With the model's warning alone it would fit; the scenario's does not.
+    padded(MAX_ANSWER_BYTES - small + 50);
+    const answer = await ask();
+    expect(Buffer.byteLength(JSON.stringify(answer))).toBeLessThanOrEqual(MAX_ANSWER_BYTES);
+    expect(answer.isError).toBe(true);
+    expect(count(answer.content.map((c) => c.text), MODEL)).toBe(2);
+  }, 30_000);
+});

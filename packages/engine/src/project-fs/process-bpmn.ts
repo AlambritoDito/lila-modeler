@@ -36,7 +36,7 @@ import {
 import { lilaEncodingWarning } from './bpmn-file.js';
 import { assertListsKept, readBpmnArgument, withDiagram } from './agent-tools.js';
 import { pruneScenarios, scenarioErrors, type ScenarioRemoval } from './edit.js';
-import { lilaWritten, openLilaProcess, openVersion, writeLilaProject, type LilaProcess } from './input.js';
+import { assertModelBytesKept, lilaWritten, openLilaProcess, openVersion, writeLilaProject, type LilaProcess } from './input.js';
 import { BASE_SCENARIO, existing } from './outline.js';
 import { isLilaPath } from './paths.js';
 
@@ -278,6 +278,8 @@ export async function putLilaProcessBpmn(request: PutLilaProcessBpmnRequest): Pr
   const landed = current === undefined ? target : processesOf(next)[others.findIndex((p) => p.slug === current.slug)]!;
   let { slug, name } = landed;
   let slugs = processesOf(next).map((p) => p.slug);
+  // #1311: a dry run refuses what the write would refuse.
+  if (dryRun) assertModelBytesKept(opened, next, locale);
   if (!dryRun) {
     const written = await writeLilaProject(opened, next, locale);
     if (current !== undefined) slug = lilaWritten(opened, written).slug;

@@ -20,6 +20,14 @@ bytes mientras no se edite, y ninguna herramienta lo edita (`E-MODELO-NO-UTF8`,
 también en una carpeta de proyecto o escrito por su ruta (`E-ESCENARIO-NO-UTF8`), salvo que se acepta
 un cambio que no deje U+FFFD en él.
 
+Toda tool que abre un proceso de un `.lila` o de una carpeta de proyecto nombra cada uno de esos
+archivos que no es UTF-8, una vez por respuesta y en el idioma de la llamada: en `encodingWarning` de
+la respuesta JSON (una línea por archivo), o en un bloque de texto más cuando la respuesta es un error
+o lleva contenido estructurado. Una respuesta que ya lo dice (las `notes` de `compare_scenarios` o
+`export_document`) no lo repite. Una tool que mira todo el repositorio abre todos sus procesos; leer
+una versión guardada no abre ninguno. Con `dryRun`, un cambio que la llamada real rechazaría por este
+motivo también se rechaza.
+
 - **`validate_bpmn({ path | xml, process?, locale? })`** — parsea y valida un `.bpmn` y devuelve exactamente el mismo
   JSON que `lila validate --json` (el IR, `ignoredProcessIds`, `errors` y `warnings`). Se pasa
   `path` **o** `xml`, nunca los dos: pasar ambos es un error de la tool, no una precedencia

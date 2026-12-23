@@ -615,11 +615,16 @@ export async function writeLilaScenario(
   scenario: ScenarioDocument,
   locale: Locale = 'en',
 ): Promise<ProjectDocument> {
+  return writeLilaProject(input, withLilaScenario(input, entry, scenario, locale), locale);
+}
+
+/** The project `writeLilaScenario` saves, so that a dry run can check it. */
+export function withLilaScenario(input: LilaProcess, entry: string, scenario: ScenarioDocument, locale: Locale = 'en'): ProjectDocument {
   const name = lilaScenarioEntryName(entry, locale);
   const processes = processesOf(input.document).map((p): ProcessDocument => {
     if (p.slug !== input.process.slug) return p;
     const scenarios = { ...p.scenarios, [name]: scenario };
     return { ...p, scenarios, scenarioRevisions: nextScenarioRevisions([name], scenarios, p.scenarioRevisions) };
   });
-  return writeLilaProject(input, withProcesses(input.document, processes), locale);
+  return withProcesses(input.document, processes);
 }
