@@ -162,6 +162,8 @@ export {
   versionFileReader,
   versionsOf,
 } from './versions.js';
+export { createVersion, deleteVersion, updateVersion, versionSize } from './version-ops.js';
+export type { VersionChange, VersionFields } from './version-ops.js';
 export { compareVersions, versionRuns } from './version-compare.js';
 export type { ComparedSide, ScenarioChange, ScenarioResults, VersionComparison } from './version-compare.js';
 export type { ReadVersionFile, VersionCard, VersionContent, VersionErrorReason, VersionFile, VersionIntegrity, VersionRead, VersionState } from './versions.js';
