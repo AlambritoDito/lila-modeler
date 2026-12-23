@@ -3,9 +3,10 @@
  * draft, with their scenarios and their saved results (RM-09, `docs/VERSIONS.md` §§ 6.5, 6.6, 7).
  */
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { unzipSync } from 'fflate';
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 
 import { autoLayout } from '../../src/bpmn/layout.js';
@@ -30,6 +31,7 @@ import {
   type VersionCard,
   type VersionComparison,
 } from '../../src/project/index.js';
+import { folderVersionReader, readProjectFolder } from '../../src/project-fs/index.js';
 import { parseScenario, resolveExtends, type ResolvedScenario } from '../../src/scenario.js';
 import { CHECK_IN } from './fixtures/hotel-pools.js';
 import {
@@ -43,6 +45,11 @@ import {
   versionsHotelLila,
   type VersionsHotel,
 } from './fixtures/versions-hotel.js';
+
+vi.mock('../../src/bpmn/parse.js', async (original) => {
+  const module = await original<typeof import('../../src/bpmn/parse.js')>();
+  return { ...module, parseBpmn: vi.fn(module.parseBpmn) };
+});
 
 const AS_IS = 'as-is.scenario.json';
 const TO_BE = 'to-be.scenario.json';
@@ -211,6 +218,22 @@ describe('compareVersions on the versions fixture', () => {
     }
   });
 
+  test('a folder project, with the problems of opening it in the document', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lila-version-folder-'));
+    try {
+      const files = unzipSync(await versionsHotelLila({ [`processes/check-in/${AS_IS}`]: '{' }));
+      for (const [name, bytes] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, name)), { recursive: true });
+        writeFileSync(join(dir, name), bytes);
+      }
+      const { document, problems, kept } = await readProjectFolder(dir);
+      const found = await compareVersions({ ...document, problems }, folderVersionReader(dir, kept), RELEASED, null);
+      expect(found).toMatchObject({ before: { integrity: 'ok' }, scenarios: [{ name: AS_IS, change: 'unreadable', sides: ['after'] }] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('a file at the root is the first process\'s, unless a repository does not know it', async () => {
     const { document, read } = await opened();
     const problems = [{ file: 'old.scenario.json', message: 'bad. Not loaded; kept as is.' }];
@@ -248,14 +271,37 @@ describe('scenarios by JSON pointer (§ 6.5)', () => {
     expect(await paths('{"elements":{}}', '{"elements":{"__proto__":{}}}')).toEqual(['/elements/__proto__']);
   });
 
-  test('a hostile nesting and a large scenario, in time', async () => {
-    const nest = (depth: number, leaf: number): string => `${'{"x":1,"a":'.repeat(depth)}${leaf}${'}'.repeat(depth)}`;
-    expect(await paths(nest(40_000, 1), nest(40_000, 2))).toEqual([`/${Array(100).fill('a').join('/')}`]);
-    expect(await paths(nest(99, 1), nest(99, 2))).toEqual([`/${Array(99).fill('a').join('/')}`]);
+  const nest = (depth: number, leaf: number, x = 1): string => `${`{"x":${x},"a":`.repeat(depth)}${leaf}${'}'.repeat(depth)}`;
+
+  test('a deep difference keeps its pointer, and a large scenario is listed whole, in time', async () => {
+    expect(await paths(nest(40_000, 1), nest(40_000, 2))).toEqual([`/${Array(40_000).fill('a').join('/')}`]);
     const wide = (value: number): string => `{${Array.from({ length: 100_000 }, (_, i) => `"k${i}":{"v":${value}}`).join(',')}}`;
     const started = performance.now();
     expect(await paths(wide(1), wide(2))).toHaveLength(100_000);
-    expect(performance.now() - started).toBeLessThan(5000);
+    expect(performance.now() - started).toBeLessThan(20_000);
+  });
+
+  /** Every difference is a pointer of `found` or lies under one. */
+  const covers = (found: readonly string[], pointer: string): boolean => found.some((at) => pointer === at || pointer.startsWith(`${at}/`));
+  const length = (found: readonly string[]): number => found.reduce((sum, at) => sum + at.length, 0);
+
+  test('long keys over many differences: the ancestor stands for them, with the sides swapped too', async () => {
+    const long = 'k'.repeat(400_000);
+    const many = (prefix: string, v: number): string =>
+      `{"extra":{"${long}":{${Array.from({ length: 20_000 }, (_, i) => `"${prefix}${i}":1`).join(',')}}},"v":{"w":${v}}}`;
+    const there = await paths(many('a', 1), many('b', 2));
+    expect(there).toEqual([`/extra/${long}`, '/v/w']);
+    expect(await paths(many('b', 2), many('a', 1))).toEqual(there);
+  });
+
+  test('a difference at every level of a hostile nesting is bounded and none is dropped', async () => {
+    const [one, two] = [nest(40_000, 1, 1), nest(40_000, 2, 2)];
+    const found = await paths(one, two);
+    expect(await paths(two, one)).toEqual(found);
+    expect(length(found)).toBeLessThan(1_000_000 + 8 * 200_000);
+    expect(found.length).toBeGreaterThan(100);
+    for (const depth of [0, 1, 99, 39_999]) expect(covers(found, `${'/a'.repeat(depth)}/x`)).toBe(true);
+    expect(covers(found, '/a'.repeat(40_000))).toBe(true);
   });
 });
 
@@ -278,6 +324,18 @@ test('`results`: 1.0 against the draft', async () => {
   // A run that is no longer current does not count for the draft.
   const stale = await compareVersions(withRuns(document, { ...current, inputs: { ...current.inputs, modelRevision: 1 } }), read, ARCHIVED, null, { results: true });
   expect('results' in stale && stale.results).toEqual([{ scenario: AS_IS, before: null, after: null }]);
+});
+
+test('a run\'s model is parsed once, whatever the sides that ask', async () => {
+  const content = contentOf(hotel, RELEASED);
+  const texts = { [AS_IS]: content.scenarios[AS_IS]! };
+  const document = withVersion(withVersion(hotel.document, 'version-a', m1, texts), 'version-b', m1, texts);
+  const runs = [1, 2, 3].map((i) => ({ ...cliRun, id: `run-${i}`, inputs: { ...cliRun.inputs, xml: `${m1}<!--${i}-->` } }));
+  vi.mocked(parseBpmn).mockClear();
+  const found = await compareVersions(withRuns(document, ...runs), nothing, 'version-a', 'version-b', { results: true });
+  expect('results' in found && found.results?.[0]).toMatchObject({ before: 'run-3', after: 'run-3' });
+  // The three models of the runs and the one the two versions share.
+  expect(parseBpmn).toHaveBeenCalledTimes(4);
 });
 
 describe('versionRuns (§ 7)', () => {

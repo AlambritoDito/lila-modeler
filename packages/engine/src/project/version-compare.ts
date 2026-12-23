@@ -11,7 +11,7 @@ import { parseBpmn } from '../bpmn/parse.js';
 import { compare, type CompareResult } from '../core/compare.js';
 import { parseScenario, resolveExtends } from '../scenario.js';
 import { runProblem } from './document.js';
-import { JSON_DEPTH, parseProjectJson } from './json-bounds.js';
+import { parseProjectJson } from './json-bounds.js';
 import { processesOf } from './repository.js';
 import { isCurrentRun, lastSavedRun } from './runs.js';
 import type { ProcessDocument, ProjectDocument, ScenarioDocument, StoredRun } from './types.js';
@@ -104,24 +104,69 @@ function draftSide(document: ProjectDocument, process: ProcessDocument): SideRea
   return { info: { draft: true }, model: process.model.xml, scenarios };
 }
 
+/** What the pointers of one scenario may always take, and what each character of its keys adds. */
+const POINTER_CHARS = 1_000_000;
+const POINTER_CHARS_PER_KEY_CHAR = 8;
+
+/** A place where two scenarios differ: its key, the place above it and the differences under it. */
+interface Branch {
+  readonly key: string;
+  readonly up: Branch | null;
+  readonly below: Branch[];
+}
+
+/** The length of `key` as a token of a JSON pointer, its `/` included. */
+function tokenLength(key: string): number {
+  return 1 + key.length + (key.match(/[~/]/g)?.length ?? 0);
+}
+
+function pointerOf(branch: Branch): string {
+  const tokens: string[] = [];
+  for (let at = branch; at.up !== null; at = at.up) tokens.push(at.key.replaceAll('~', '~0').replaceAll('/', '~1'));
+  return `/${tokens.reverse().join('/')}`;
+}
+
 /**
  * The JSON pointers that differ between two scenarios (§ 6.5): a key on one side only gives its own,
- * a list is one value, and the order of keys does not count. Iterative. A pointer stops at
- * `JSON_DEPTH` keys, under which a value is one: one pointer per level of a hostile nesting would
- * cost the square of its size. No real scenario comes near.
+ * a list is one value, and the order of keys does not count. Iterative.
+ *
+ * Each pointer repeats every key above it, so their total is bounded, in proportion to the keys:
+ * from the top, level by level and by key, an object gives way to what differs under it while the
+ * total stays within the bound, and otherwise its own pointer stands for all of it. No real
+ * scenario comes near. The lengths are added up before any pointer is written.
  */
 function pointers(before: ScenarioDocument, after: ScenarioDocument): string[] {
-  const found: string[] = [];
-  const pending: [string, number, Record<string, unknown>, Record<string, unknown>][] = [['', 1, before, after]];
+  const root: Branch = { key: '', up: null, below: [] };
+  const pending: [Branch, Record<string, unknown>, Record<string, unknown>][] = [[root, before, after]];
+  let keys = 0;
   while (pending.length > 0) {
-    const [at, depth, a, b] = pending.pop()!;
+    const [up, a, b] = pending.pop()!;
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      const pointer = `${at}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`;
+      keys += key.length + 1;
       const x = Object.hasOwn(a, key) ? a[key] : undefined;
       const y = Object.hasOwn(b, key) ? b[key] : undefined;
-      if (depth < JSON_DEPTH && isPlainObject(x) && isPlainObject(y)) pending.push([pointer, depth + 1, x, y]);
-      else if (!sameValue(x, y)) found.push(pointer);
+      if (isPlainObject(x) && isPlainObject(y)) pending.push([{ key, up, below: [] }, x, y]);
+      else if (!sameValue(x, y)) {
+        // Hang the difference, and every place above it that is not hanging yet.
+        let at: Branch = { key, up, below: [] };
+        while (at.up !== null && at.up.below.push(at) === 1) at = at.up;
+      }
     }
+  }
+
+  let left = POINTER_CHARS + POINTER_CHARS_PER_KEY_CHAR * keys;
+  const found: string[] = [];
+  // Breadth first: the array grows while it is walked. The keys at the top are always listed.
+  const listed: [Branch, number][] = [[root, 0]];
+  for (const [branch, length] of listed) {
+    const below = branch.below
+      .sort((a, b) => (a.key < b.key ? -1 : 1))
+      .map((child): [Branch, number] => [child, length + tokenLength(child.key)]);
+    const cost = below.reduce((sum, [, childLength]) => sum + childLength, -length);
+    if (below.length > 0 && (branch === root || cost <= left)) {
+      if (branch !== root) left -= cost;
+      for (const child of below) listed.push(child);
+    } else if (branch !== root) found.push(pointerOf(branch));
   }
   return found.sort();
 }
@@ -163,18 +208,34 @@ function currentRun(process: ProcessDocument, name: string): StoredRun | null {
   );
 }
 
+/** What the engine simulates from a model, as text, and the ids of its nodes; `null` when it cannot be read. */
+type Simulated = Promise<{ ir: string; nodes: string[] } | null>;
+
+/** `parseBpmn` by the element ids its scenarios name, which is all it takes from them, then by text. */
+type ParseCache = Map<string, Map<string, Simulated>>;
+
 /**
  * The run of each scenario of the version `side` (§ 7): the engine simulates the same thing from the
  * run's model and from the version's, its elements are those, and it ran the version's scenario.
  */
-async function runsOfVersion(process: ProcessDocument | undefined, side: SideRead): Promise<Map<string, StoredRun | null>> {
+async function runsOfVersion(
+  process: ProcessDocument | undefined,
+  side: SideRead,
+  cache: ParseCache = new Map(),
+): Promise<Map<string, StoredRun | null>> {
   const found = new Map<string, StoredRun | null>([...side.scenarios.keys()].map((name) => [name, null]));
   const scenarios = [...side.scenarios.values()];
   // With one scenario unread, which process the version simulates is in doubt.
   if (process === undefined || side.model === undefined || scenarios.includes(null)) return found;
 
-  const parsed = new Map<string, Promise<{ ir: string; nodes: string[] } | null>>();
-  const simulated = (xml: string): Promise<{ ir: string; nodes: string[] } | null> => {
+  const named = scenarios.flatMap((scenario) => {
+    const elements = scenario?.['elements'];
+    return typeof elements === 'object' && elements !== null ? Object.keys(elements) : [];
+  });
+  const targets = JSON.stringify([...new Set(named)].sort());
+  const parsed = cache.get(targets) ?? new Map<string, Simulated>();
+  cache.set(targets, parsed);
+  const simulated = (xml: string): Simulated => {
     let result = parsed.get(xml);
     if (result === undefined) {
       result = parseBpmn(xml, { scenarios }).then(
@@ -234,9 +295,10 @@ export async function versionRuns(document: ProjectDocument, read: ReadVersionFi
 
 /** One entry per scenario on both sides, by name. */
 async function scenarioResults(process: ProcessDocument | undefined, before: SideRead, after: SideRead): Promise<ScenarioResults[]> {
+  const cache: ParseCache = new Map();
   const runsOf = async (side: SideRead): Promise<(name: string) => StoredRun | null> => {
     if ('draft' in side.info) return (name) => (side.scenarios.get(name) === null ? null : currentRun(process!, name));
-    const runs = await runsOfVersion(process, side);
+    const runs = await runsOfVersion(process, side, cache);
     return (name) => runs.get(name) ?? null;
   };
   const [was, is] = [await runsOf(before), await runsOf(after)];
@@ -254,7 +316,8 @@ async function scenarioResults(process: ProcessDocument | undefined, before: Sid
 
 /**
  * What changed from `before` to `after`, the ids of two versions of one process; `null` is its
- * working draft. The sides are taken in the order given.
+ * working draft. The sides are taken in the order given. `document.problems` must hold what opening
+ * the project reported (`readProjectFolder` returns it apart): a scenario left out is known by it.
  */
 export async function compareVersions(
   document: ProjectDocument,
