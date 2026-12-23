@@ -100,7 +100,7 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   process of a `.lila`, all or none. Returns `{ file, slug, name, dryRun, summary, changes, removed,
   scenarioRemovals, notes, warnings, outline }`. See [Editing a process](#editing-a-process).
 
-- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`**
+- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, uses?, makes?, dryRun?, locale? })`**
   writes the description, RACI, catalog references and extended attributes of one element of a
   `.lila` process. Returns `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after, removedFromPools? }`.
 - **`define_attribute({ project, process?, id?, name?, type?, appliesTo?, options?, default?, remove?, dryRun?, locale? })`**
@@ -1057,7 +1057,13 @@ written. `dryRun: true` answers what would change and writes nothing.
   [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) replace that list of a process, named by itself
   or by its pool; `[]` clears it. An id the catalog does not have is written, as in `refs`; another
   `type` is refused unless the process already has that entry. Entries written by hand on the pool
-  are removed from it and `removedFromPools` says how many.
+  are removed from it and `removedFromPools` says how many. `uses` and `makes`
+  (`[{ "type": "product"|"data-entity", "ref": "<id>" }]`,
+  [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5) replace that list of the element named, a
+  process or a pool included; `[]` clears it, and `before` and `after` hold the element's `uses`
+  and `makes`. An empty `ref` is refused; an id the catalog does not have is written, as in `refs`;
+  another `type` is refused unless the element already has that entry in that list. As `refs`, they
+  are refused on a process inside a pool: name the pool.
 - **`define_attribute`** declares an extended attribute (#633), so `annotate_element` can fill it
   in: `get_project` lists what a process defines. Pass the whole definition every time: `name`,
   `type` (`text`, `number`, `list`, `date`), `appliesTo` (`task`, `gateway`, `event`,

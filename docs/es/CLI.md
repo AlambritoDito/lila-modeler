@@ -242,6 +242,15 @@ matriz RACI:
   entrada. Las entradas escritas a mano en el pool del proceso se quitan de él, y la respuesta dice
   cuántas (`removedFromPools` en `--json`, donde `before` y `after` listan los proveedores y
   clientes del proceso).
+- `--uses product=<id>|data-entity=<id>` y `--makes …` (repetibles) reemplazan los productos y las
+  entidades de datos que el elemento usa o produce ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md)
+  § 5); `--clear-uses` y `--clear-makes` las vacían. Junto con la opción de la misma lista son un
+  error de uso. Cualquier elemento que admita `--ref` las admite, el proceso y un pool incluidos, y
+  se escriben en el elemento nombrado; sobre un proceso dentro de un pool se rechazan, como `--ref`.
+  El texto se parte en el primer `=`; un id vacío se rechaza, y uno que el catálogo no tiene se
+  escribe (`lila validate` lo avisa). Otro tipo se rechaza salvo que el elemento ya tenga esa entrada
+  en esa lista. La respuesta lista `Usa` y `Produce` solo de las listas que la llamada escribe;
+  `before` y `after` de `--json` traen los `uses` y `makes` del elemento.
 - `lila process raci <proyecto.lila>` imprime la matriz RACI: una fila por elemento con
   responsabilidades, en el orden del documento del proceso (`lila export doc`), una columna por
   rol. `--json` imprime `{ file, process, roles, rows }`; `--csv` imprime `id,name,lane,<roles>`

@@ -140,7 +140,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   setCalledProcess) a un proceso de un `.lila`, todas o ninguna. Devuelve `{ file, slug, name, dryRun, summary, changes, removed,
   scenarioRemovals, notes, warnings, outline }`. Ver [Editar un proceso](#editar-un-proceso).
 
-- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`** —
+- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, uses?, makes?, dryRun?, locale? })`** —
   escribe la descripción, el RACI, las referencias al catálogo y los atributos extendidos de un
   elemento de un proceso de un `.lila`. Devuelve
   `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after, removedFromPools? }`.
@@ -1076,7 +1076,13 @@ cambiaría y no escribe nada.
   [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) reemplazan esa lista de un proceso, nombrado él
   mismo o su pool; `[]` la vacía. Un id que el catálogo no tiene se escribe, como en `refs`; otro
   `type` se rechaza salvo que el proceso ya tenga esa entrada. Las entradas escritas a mano en el
-  pool se quitan de él y `removedFromPools` dice cuántas.
+  pool se quitan de él y `removedFromPools` dice cuántas. `uses` y `makes`
+  (`[{ "type": "product"|"data-entity", "ref": "<id>" }]`,
+  [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5) reemplazan esa lista del elemento nombrado, un
+  proceso o un pool incluidos; `[]` la vacía, y `before` y `after` traen los `uses` y `makes` del
+  elemento. Un `ref` vacío se rechaza; un id que el catálogo no tiene se escribe, como en `refs`;
+  otro `type` se rechaza salvo que el elemento ya tenga esa entrada en esa lista. Como `refs`, se
+  rechazan sobre un proceso dentro de un pool: nombra el pool.
 - **`define_attribute`** declara un atributo extendido (#633) para que `annotate_element` lo
   rellene: `get_project` lista los que define cada proceso. Se pasa siempre la definición entera:
   `name`, `type` (`text`, `number`, `list`, `date`), `appliesTo` (`task`, `gateway`, `event`,
