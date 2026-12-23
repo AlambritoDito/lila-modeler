@@ -263,8 +263,8 @@ export function catalogName(
 }
 
 /**
- * A catalog value Lila has words for, as the manual and the risk report say it (#1082): `say` of one
- * of `tokens`. Anything else is never printed, as it may name a person: it reads as left out when
+ * A catalog value Lila has words for, as the process document, the manual and the risk report say it
+ * (#1082, #1209): `say` of one of `tokens`. Anything else is never printed, as it may name a person: it reads as left out when
  * `withoutPersonValues` put its label there, else as a value Lila does not know. '' when nothing is
  * stored.
  */
@@ -359,15 +359,11 @@ function riskSection(
   const controlRow = (id: string): readonly string[] => {
     const control = controls?.get(id);
     if (control === undefined) return [listed('controlRef', id), '', '', '', ''];
-    const { kind, frequency } = control;
-    // `export doc` prints them as stored; the manual words them (#1082).
-    const said = (value: unknown, tokens: readonly string[], say: (token: string) => string): string =>
-      chapter ? storedValueText(value, tokens, say, locale) : typeof value === 'string' ? say(value) : '';
     return [
       listed('controlRef', id),
       owner(control),
-      said(kind, CONTROL_TOKENS.kind, C.docRiskControlKind),
-      said(frequency, CONTROL_TOKENS.frequency, C.docRiskFrequency),
+      storedValueText(control.kind, CONTROL_TOKENS.kind, C.docRiskControlKind, locale),
+      storedValueText(control.frequency, CONTROL_TOKENS.frequency, C.docRiskFrequency, locale),
       control.key === true ? C.docRiskKey() : '',
     ];
   };
