@@ -26,7 +26,9 @@ bytes mientras no se edite, y ninguna herramienta lo edita (`E-MODELO-NO-UTF8`,
   ids repetidos en un campo de lista y actividades sin rol Responsable
   (`W-REF-SIN-CATALOGO`, `W-REF-DUPLICADA`, `W-ACTIVIDAD-SIN-RESPONSABLE`,
   [SEMANTICS.md § 17](SEMANTICS.md#17-catálogo-de-errores-y-avisos)); lo omite cuando el modelo del
-  proceso no se puede leer sin perder contenido.
+  proceso no se puede leer sin perder contenido. Para las [versiones guardadas](VERSIONS.md) añade además
+  `W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA` y `W-VERSION-LIBERADAS`, como `lila validate`.
+  `patch_scenario` se niega a escribir en la carpeta de una versión guardada (`E-VERSION`).
 - **`describe_process({ path | xml, process?, scenario?, locale? })`** — parsea un `.bpmn` (por ruta o XML inline,
   uno de los dos, con la misma regla que `validate_bpmn`) y devuelve su IR (`ProcessIR`)
   junto con un resumen legible (la clave `resumen`, en el idioma que diga `locale`): conteo de

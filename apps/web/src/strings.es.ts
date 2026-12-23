@@ -2284,6 +2284,11 @@ export const es: Strings = {
     error: (detalle: string): string => `El catálogo no cambió: ${detalle}`,
     deshacerEditado: (procesos: string): string =>
       `${procesos} se editó después de ese cambio del catálogo. Ábrelo y deshaz desde ahí, para conservar esa edición.`,
+    /** #1050: a change refused by one process, and why its model cannot be read or written back. */
+    procesoRechazado: (proceso: string, motivo: string): string => `No se puede reescribir ${proceso}: ${motivo}`,
+    xmlRoto: 'su BPMN no es XML válido',
+    noEsBpmn: 'es XML, pero no es un modelo BPMN',
+    noSeLee: 'su BPMN tiene contenido que Lila no entiende',
     panel: {
       abrir: 'Catálogo…',
       datosPersonales: 'Lo que escribas sobre una persona (nombre, descripción, atributos) viaja con cada copia de este archivo.',
@@ -2798,6 +2803,9 @@ export const es: Strings = {
     rutasTruncadas: 'Solo se muestran las rutas más cortas: hay más.',
     enMapas: 'En mapas',
     enNingunMapa: 'No está en ningún mapa',
+    ilegible: (motivo: string): string => `Lila no puede leerlo o reescribirlo: ${motivo}`,
+    llamadaIlegible: (proceso: string, motivo: string): string => `Lila no puede leer o reescribir ${proceso}: ${motivo}`,
+    ilegibles: (n: number): string => `Lila no puede leer o reescribir ${n === 1 ? '1 proceso' : `${n} procesos`}; en cada uno se dice por qué.`,
   },
   organigrama: {
     abrir: 'Organigrama…',
@@ -2950,6 +2958,8 @@ export const es: Strings = {
         `Hoja ${hoja}, fila ${fila}${columna === null ? '' : `, columna ${columna}`}: ${texto}`,
       hojasIgnoradas: (hojas: string): string => `Hojas que no se leen: ${hojas}.`,
       columnasIgnoradas: (columnas: string): string => `Columnas ignoradas: ${columnas}.`,
+      repetidos: (n: number, nombres: string): string =>
+        `${n === 1 ? '1 fila sin id crea un objeto con un nombre que ya existe' : `${n} filas sin id crean objetos con nombres que ya existen`}: ${nombres}. Aplicar ${n === 1 ? 'agrega un segundo' : 'los agrega otra vez'}; para actualizar ${n === 1 ? 'el que ya tienes' : 'los que ya tienes'}, llena la columna del id.`,
       companeras: (celdas: string): string => `Los cambios en las columnas de nombre se ignoran; edita la columna del id: ${celdas}.`,
       adjuntos: (celdas: string): string => `Los cambios en las columnas del adjunto se ignoran: una importación nunca cambia un adjunto: ${celdas}.`,
       sinColumnaId: (hojas: readonly string[]): string =>

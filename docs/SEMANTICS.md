@@ -1597,6 +1597,12 @@ version 1 or 2 project: a warning never makes validation fail.
   element). The entry is `{ code, file, process?, element?, date?, count, message }`, last of all, by
   file. They look at the whole repository, whichever process is validated; a model that cannot be read
   says nothing about its elements. Every measurement is kept.
+- `W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA` and `W-VERSION-LIBERADAS` (#1224, [versions](VERSIONS.md)
+  § 2.4): a frozen file of a saved version that changed or is missing (one entry per file,
+  `{ code, file, version, message }`, `file` being the card; by version id and then in the order of its
+  `files`), then a process with more than one released version (`{ code, process, versions, message }`,
+  by process id). They come after the measurement warnings and look at the whole repository, whichever
+  process is validated.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task (of any kind), sub-process (event sub-processes,
   transactions and ad hoc ones included) or call activity with no `lila:responsibility type="R"`
   (an uppercase `R`, as written by the app and `annotate_element`), whether or not its role
@@ -1626,6 +1632,9 @@ W-MEDICION-SIN-KPI: <file>: no KPI <id> in the catalog; its <n> measurements are
 W-MEDICION-DUPLICADA: <file>: <n> equal entries for <date>; they count once.
 W-MEDICION-CONFLICTO: <file>: <n> different values for <date>; none is used until one is chosen.
 W-MEDICION-AMBITO: <file>: <n> measurements are of <place>, which is not in the repository; they are kept as they are.
+W-VERSION-CAMBIADA: <file>: <name> changed after the version was created.
+W-VERSION-INCOMPLETA: <file>: <name> is missing; the version cannot be opened.
+W-VERSION-LIBERADAS: <n> versions of <process> are released: <ids>. None counts as the released one until the others are archived.
 ```
 
 ```
