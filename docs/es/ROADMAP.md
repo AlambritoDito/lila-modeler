@@ -27,7 +27,7 @@ Claves de evidencia:
 - **B3:** [identificadores de vistas](../../apps/web/src/ids.ts), [vista de resultados](../../apps/web/src/ResultsView.tsx) y [documento del proceso](../../packages/engine/src/process-document.ts): existen resultados de simulación con gráficas, un documento del proceso Word/HTML (#454) y una matriz RACI por proceso (#99); no hay tabla de modelos ni Insights organizacionales.
 - **B4:** [esquema de escenarios](../../packages/engine/src/scenario.ts) y [pruebas de recursos](../../packages/engine/test/core/resources-sim.test.ts): capacidad, costes y calendarios son de simulación, no un directorio organizacional.
 - **B5:** [interfaces de almacenamiento](../../apps/web/src/store/ProjectStore.ts) y [adaptador del navegador](../../apps/web/src/store/BrowserStore.ts): adaptadores locales que abren y guardan el documento de proyecto completo; la carga diferida por objeto y el almacenamiento remoto están planeados.
-- **B6:** [comparación Bizagi](BIZAGI_PARITY.md), [contrato MCP](MCP.md) y [CLI](CLI.md): bases de simulación y dieciocho tools MCP que crean, editan, anotan, simulan y exportan un proceso de un `.lila` (épica #527, aún abierta), con límites documentados.
+- **B6:** [comparación Bizagi](BIZAGI_PARITY.md), [contrato MCP](MCP.md) y [CLI](CLI.md): bases de simulación y tools MCP que crean, editan, anotan, simulan y exportan un proceso de un `.lila` (épica #527, aún abierta), con límites documentados.
 - **B7:** [ADR-029](DECISIONS.md#adr-029--el-repositorio-un-lila-puede-contener-una-organización-entera) y [backlog](../../BACKLOG.md): dirección aceptada, no evidencia de implementación.
 
 Estados: **Implementado** significa que la base indicada existe en código; **Parcial**, que existe

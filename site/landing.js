@@ -45,7 +45,7 @@
     c1: 'Modelar', c1l: '<li>Editor BPMN sobre bpmn-js</li><li>Compuertas XOR / OR / AND</li><li>Temporizadores, subprocesos, carriles</li><li>Validación sobre el diagrama</li>',
     c2: 'Simular', c2l: '<li>Los cuatro niveles de Bizagi, como pasos</li><li>13 distribuciones BPSim</li><li>Pools de recursos con costos</li><li>Calendarios de turnos semanales</li>',
     c3: 'Analizar', c3l: '<li>Tablas de resultados estilo Bizagi</li><li>Cuellos de botella ordenados</li><li>Reproducción sobre el diagrama</li><li>Exporta a CSV y XLSX</li>',
-    c4: 'Integrar', c4l: '<li>lila run / compare para CI</li><li>Servidor MCP, cinco herramientas</li><li>Proyectos .lila portables</li><li>Escenarios en JSON plano</li>',
+    c4: 'Integrar', c4l: '<li>lila run / compare para CI</li><li>Servidor MCP para agentes</li><li>Proyectos .lila portables</li><li>Escenarios en JSON plano</li>',
     runH: 'No un número de suerte. Treinta replicaciones.', runP: 'Cada corrida lleva semilla y se replica. Cada replicación cae en la distribución y el intervalo de confianza se estrecha — misma semilla, misma respuesta, siempre.',
     levels: '<li><span class="k">L1</span><span><b>Validación</b><span class="d"> — todo camino llega a un fin</span></span></li><li><span class="k">L2</span><span><b>Tiempo</b><span class="d"> — llegadas y tiempos de proceso</span></span></li><li><span class="k">L3</span><span><b>Recursos</b><span class="d"> — pools, capacidad, costo</span></span></li><li><span class="k">L4</span><span><b>Calendarios</b><span class="d"> — turnos semanales</span></span></li>',
     repTitle: 'Tiempo de ciclo · min', repMean: 'media', repCi: 'IC 95%',
@@ -91,7 +91,7 @@
     ],
     mcp: (es) => [
       ['', '$ npx lila mcp'],
-      ['ok', es ? '  servidor MCP en stdio · 5 herramientas' : '  MCP server on stdio · 5 tools'],
+      ['ok', es ? '  servidor MCP en stdio' : '  MCP server on stdio'],
       ['mut', '  › validate_bpmn'],
       ['mut', '  › describe_process'],
       ['mut', '  › run_simulation'],

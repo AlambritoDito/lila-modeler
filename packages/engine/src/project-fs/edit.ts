@@ -20,7 +20,7 @@ import type { ProcessIR } from '../core/ir.js';
 import { messages, type Locale } from '../messages/index.js';
 import { nextScenarioRevisions, processesOf, processIds, withProcesses, type ProcessDocument, type ScenarioDocument } from '../project/index.js';
 import { parseScenario, resolveExtends, validateScenario } from '../scenario.js';
-import { lilaScenarioPath, lilaScenarioReader, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
+import { assertModelBytesKept, lilaScenarioPath, lilaScenarioReader, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { BASE_SCENARIO } from './outline.js';
 
 export interface EditLilaProcessOptions {
@@ -306,6 +306,8 @@ export async function editLilaProcess(file: string, operations: unknown, options
     processesOf(input.document).map((p) => (p.slug === current.slug ? edited : p)),
   );
   const dryRun = options.dryRun === true;
+  // #1311: a dry run refuses what the write would refuse.
+  if (dryRun) assertModelBytesKept(input, next, locale);
   // The slug the process has in the file once written (#613): a one-process version 2 archive is version 1 after it.
   const slug = dryRun ? current.slug : lilaWritten(input, await writeLilaProject(input, next, locale)).slug;
   const count = Array.isArray(operations) ? operations.length : 0;

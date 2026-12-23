@@ -3,7 +3,7 @@
 > Read this in: [Español](es/MCP.md)
 
 `packages/mcp` (`@lila-modeler/mcp`) provides a stdio [MCP](https://modelcontextprotocol.io) server
-backed by `@lila-modeler/engine`. Its sixty tools reuse the CLI validation and simulation pipeline — see
+backed by `@lila-modeler/engine`. Its tools reuse the CLI validation and simulation pipeline — see
 [`docs/CLI.md`](CLI.md) for the same pipeline driven from a terminal instead of an MCP client.
 
 For the whole flow an agent follows — interview, outline, scenario, run, document, and seeing the
@@ -24,6 +24,14 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
 [PROJECT_FORMAT.md](PROJECT_FORMAT.md#layout)). The same holds for a scenario that is not UTF-8, also
 one in a project folder or written by path (`E-ESCENARIO-NO-UTF8`), except that a change leaving no
 U+FFFD in it is accepted.
+
+Every tool that opens a process of a `.lila` or a project folder names each of those files that is not
+UTF-8, once per answer and in the language of the call: in `encodingWarning` of the JSON answer (one
+line per file), or in a further text block when the answer is an error or has structured content. An
+answer that already says it (the `notes` of `compare_scenarios` or `export_document`) does not repeat
+it, and the reader's line for that file is left out of `notes` and of the `problems` block that follows
+an answer (the `problems` of `get_project` are its data and stay). A tool that looks at the whole repository opens all its processes; a tool given `version`, to read or
+export a saved version, opens none. With `dryRun`, a change the real call would refuse for this reason is refused too.
 
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
   as `lila validate --json`: IR, `ignoredProcessIds`, `errors` and `warnings`. Supply exactly
@@ -181,11 +189,12 @@ U+FFFD in it is accepted.
   `ignoredColumns`, `ignoredSheets`, `companionEdits`, `wouldUpgrade`) with `{ file, sheet, format,
   dryRun, written, applied, created, updated, note? }`, also as `structuredContent`.
 
-The three export tools are described in [App-free exports](#app-free-exports); the six after
-them in [Modelling tools for agents](#modelling-tools-for-agents); `get_project` and
+The export tools are described in [App-free exports](#app-free-exports); `annotate_element` to
+`create_project` in [Modelling tools for agents](#modelling-tools-for-agents); `get_project` and
 `get_scenario` in [Reading a project](#reading-a-project); `get_process_bpmn` and
-`put_process_bpmn` in [Raw BPMN of a process](#raw-bpmn-of-a-process); the four after them in
-[Renaming and deleting](#renaming-and-deleting); the last ten in [The catalog](#the-catalog).
+`put_process_bpmn` in [Raw BPMN of a process](#raw-bpmn-of-a-process); the rename and delete tools
+of processes and scenarios in [Renaming and deleting](#renaming-and-deleting); the catalog tools in
+[The catalog](#the-catalog).
 
 Every tool that takes a model also takes a `.lila` project; see [A `.lila` as input](#a-lila-as-input).
 
@@ -481,7 +490,7 @@ The catalog of a repository (`docs/REPOSITORY_CONTRACT.md`, #672) holds the role
 and documents its models refer to, and positions, persons, risk scales, risks, controls, KPIs, products and data entities
 ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md)). Models never hold a name, only an object's id:
 `annotate_element` writes it in `responsibilities[].roleRef` or in `refs`, and it keeps writing ids
-exactly as given, without checking them against the catalog. These eight tools manage the objects:
+exactly as given, without checking them against the catalog. These tools manage the objects:
 
 - **`list_catalog`** and **`get_catalog_object`** read objects whole: `type`, `id`, `name`,
   `revision`, and the fields they have (`description`, `attributes`, and `unitRef` and `poolLinks`
@@ -951,8 +960,8 @@ Three read-only tools (`readOnlyHint: true`) over the views of
 
 ## Insights
 
-Four read-only tools (`readOnlyHint: true`) that answer what
-`lila insights process|object|summary|sipoc --json` prints ([`docs/CLI.md`](CLI.md)): what one process
+Read-only tools (`readOnlyHint: true`) that answer what
+`lila insights process|object|summary|sipoc|impact --json` prints ([`docs/CLI.md`](CLI.md)): what one process
 involves, where an object is used and what is missing. `project` is a `.lila` file; a project folder
 is refused and nothing is written.
 
