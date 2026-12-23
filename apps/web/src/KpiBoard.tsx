@@ -9,14 +9,15 @@
  */
 import { annotatableElements } from '@lila-modeler/engine/bpmn';
 import {
-  kpiReadings, kpiWarnings, measurementWarnings, processesOf, processIds, usageOfReadable,
-  type CatalogObject, type KpiReading, type ProjectDocument, type UsageIndex,
+  kpiReadings, kpiSeriesPlace, kpiWarnings, measurementWarnings, processesOf, processIds, usageOfReadable,
+  type CatalogObject, type KpiPlace, type KpiReading, type ProjectDocument, type UsageIndex,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { OrphanAttempt, OrphanStatement } from './catalogDelete';
 import { AvisoConfirmacion, sinDobleClic, type Aviso } from './confirmacion';
 import { useLocale, useStrings } from './i18n';
+import { numero } from './KpiLine';
 import { KpiStatusMark } from './KpiStatusMark';
 import { BotonMas, devolverFoco, useFocoDentro } from './ProcessCard';
 import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
@@ -28,10 +29,26 @@ export function fechaLocal(instant: Date | string): string {
 }
 
 /** A text of the user's: only an unbroken run longer than any word (an id, a URL) may be cut. */
-const texto = (t: string): React.ReactNode => t.split(/(\S{31,})/).map((s, i) => (i % 2 === 1 ? <span key={i} className="kpi-corrido">{s}</span> : s));
+export const texto = (t: string): React.ReactNode => t.split(/(\S{31,})/).map((s, i) => (i % 2 === 1 ? <span key={i} className="kpi-corrido">{s}</span> : s));
 
-/** A value as stored, to the 12 digits its status is judged on; the decimal separator is `.` as elsewhere. */
-const numero = (value: number): string => String(Number(value.toPrecision(12)));
+/** By process id, the names of the elements of those in `procesos`; no entry when its model cannot be read. */
+export async function nombresDeElementos(documento: ProjectDocument, procesos: ReadonlySet<string>, vigente: () => boolean): Promise<ReadonlyMap<string, ReadonlyMap<string, string>>> {
+  const elementos = new Map<string, ReadonlyMap<string, string>>();
+  for (const p of processesOf(documento)) {
+    if (p.id === undefined || !procesos.has(p.id)) continue;
+    await ceder();
+    if (!vigente()) break;
+    try {
+      const roots = new Set(processIds(p.model.xml));
+      elementos.set(p.id, new Map(Object.entries(await annotatableElements(p.model.xml)).flatMap(([id, e]) => (roots.has(id) ? [] : [[id, e.name] as const]))));
+    } catch { /* Unreadable: the board lists it; whether an element is there is not known. */ }
+  }
+  return elementos;
+}
+
+/** A run that could not be read may have been the newest one (as `lila kpi status`). */
+export const corridaSinLeer = (documento: ProjectDocument, slug: string | undefined): boolean =>
+  slug !== undefined && (documento.problems ?? []).some((p) => /(^|\/)runs\//.test(p.file) && (p.file.startsWith(`processes/${slug}/runs/`) || p.file.startsWith('runs/')));
 
 interface Leido {
   readonly revision: unknown;
@@ -58,8 +75,8 @@ export interface KpiBoardProps {
   mostrarIds: boolean;
   /** Opens the process and selects `element`, or nothing for the process itself; the board has closed. */
   onIr: (destino: { readonly slug: string; readonly element: string; readonly nombre: string }, delProceso: boolean) => void;
-  /** Opens the catalog panel on the KPI; the board has closed. */
-  onAbrirKpi: (id: string) => void;
+  /** Opens the KPI on the series of the row (#969), over the board. */
+  onAbrirKpi: (id: string, lugar: KpiPlace | null) => void;
   /** Deletes the measurements of a KPI that does not exist, if the repository still holds what `visto` shows. */
   onBorrar: (visto: OrphanStatement) => OrphanAttempt;
   onCerrar: () => void;
@@ -117,16 +134,7 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
       try {
         const readings = await kpiReadings(leido.documento, leido.index, { today: leido.today, ...(elegido === '' ? {} : { process: elegido }) });
         const nombrados = new Set(readings.flatMap((r) => [r.place, r.at]).flatMap((p) => (p?.element === undefined ? [] : [p.process])));
-        const elementos = new Map<string, ReadonlyMap<string, string>>();
-        for (const p of processesOf(leido.documento)) {
-          if (p.id === undefined || !nombrados.has(p.id)) continue;
-          await ceder();
-          if (!vigente) return;
-          try {
-            const roots = new Set(processIds(p.model.xml));
-            elementos.set(p.id, new Map(Object.entries(await annotatableElements(p.model.xml)).flatMap(([id, e]) => (roots.has(id) ? [] : [[id, e.name] as const]))));
-          } catch { /* Unreadable: listed above; whether an element is there is not known. */ }
-        }
+        const elementos = await nombresDeElementos(leido.documento, nombrados, () => vigente);
         if (vigente) setCalculadas({ de: leido, proceso: elegido, readings, elementos });
       } catch (e) {
         if (vigente) setError(unaLinea(e));
@@ -162,8 +170,6 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
   // An empty file holds nothing to delete, and the engine does not warn about it either.
   const huerfanas = (documento?.measurements ?? []).filter((file) => !kpis.has(file.id) && file.measurements.length > 0);
   const textos = avisos !== null && avisos.de === actual ? avisos.textos : [];
-  // A run that could not be read may have been the newest one (as `lila kpi status`).
-  const corridasRotas = (documento?.problems ?? []).filter((p) => /(^|\/)runs\//.test(p.file));
 
   // Which KPIs a process that cannot be read links to is not known.
   const sinLeerElegido = elegido !== '' && actual?.unreadable.some((p) => p.id === elegido) === true;
@@ -212,6 +218,11 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
     return entero ? <>{K.completoEn} {boton}</> : boton;
   }
 
+  /** The series a row shows: a row of a process without a value names the place asked about, not the series read. */
+  const serieDe = (r: KpiReading, kpi: CatalogObject): KpiPlace | null => (r.at === undefined || r.value !== null || kpi['source'] === 'simulated'
+    ? r.place
+    : kpiSeriesPlace(documento!, { kpi: r.kpi, ...r.at, today: actual!.today }));
+
   function fila(r: KpiReading, i: number): React.JSX.Element {
     const kpi: CatalogObject = kpis.get(r.kpi)!;
     const { value } = r;
@@ -221,15 +232,14 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
     const porque = r.reason === undefined ? '' : (Object.hasOwn(K.motivos, r.reason) ? K.motivos[r.reason as keyof typeof K.motivos] : r.reason);
     const at = r.at ?? r.place;
     const slug = at === null ? undefined : porId.get(at.process)?.slug;
-    const sinLeer = kpi['source'] === 'simulated' && slug !== undefined
-      && corridasRotas.some((p) => p.file.startsWith(`processes/${slug}/runs/`) || p.file.startsWith('runs/'));
+    const sinLeer = kpi['source'] === 'simulated' && corridaSinLeer(documento!, slug);
     // The colon is in the attribute: the stylesheet holds no text of its own.
     const celda = (clase: string | undefined, columna: keyof typeof K.columnas, contenido: React.ReactNode): React.JSX.Element =>
       <td className={clase} data-columna={`${K.columnas[columna]}: `}>{contenido}</td>;
     return (
       <tr key={`${r.kpi} ${i}`}>
         <th scope="row">
-          <button type="button" className="catalogo-uso" title={K.abrirKpi(kpi.name)} onClick={() => { cerrar(); onAbrirKpi(kpi.id); }}>{conId(kpi.name, kpi.id)}</button>
+          <button type="button" className="catalogo-uso" title={K.abrirKpi(kpi.name)} onClick={() => onAbrirKpi(kpi.id, serieDe(r, kpi))}>{conId(kpi.name, kpi.id)}</button>
         </th>
         {celda(undefined, 'lugar', lugar(r))}
         {celda('kpi-valor', 'valor', <>

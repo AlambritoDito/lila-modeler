@@ -5774,6 +5774,28 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .kpi-huerfanas > li > .boton { margin-left: 8px; }
 .kpi-confirmar p { margin: 4px 0; }
 .kpi-confirmar .boton { margin-right: 8px; }
+/* #969: one KPI. The line's colours are the text's, which every theme reads; the target is dashed too. */
+.detalle-kpi.catalogo { max-width: min(900px, 96vw); width: 96vw; }
+.detalle-kpi h2 { min-width: 0; overflow-wrap: break-word; }
+.detalle-kpi h3 { font-size: 1em; margin: 16px 0 6px; }
+/* Blocks, not columns: `break-word` cuts only a text wider than its line. */
+.registro-cuerpo > .kpi-sin-resolver { margin-top: 4px; overflow-wrap: break-word; }
+.kpi-sin-resolver .no-resuelto { color: var(--status-warning); }
+.kpi-ultimo { display: grid; gap: 4px 12px; grid-template-columns: max-content minmax(0, 1fr); margin: 0; }
+.kpi-ultimo dt { color: var(--fg-muted); }
+.kpi-ultimo dd { margin: 0; overflow-wrap: break-word; }
+.kpi-linea svg { font-size: 11px; }
+.kpi-linea .kpi-reja { stroke: var(--border); }
+.kpi-linea .kpi-eje { fill: var(--fg-muted); }
+.kpi-linea .kpi-meta line { stroke: var(--fg-muted); stroke-dasharray: 6 4; stroke-width: 1.5; }
+.kpi-linea .kpi-meta text { fill: var(--fg-primary); }
+.kpi-linea .kpi-trazo { fill: none; stroke: var(--fg-primary); stroke-linejoin: round; stroke-width: 2; }
+.kpi-linea .kpi-punto { fill: var(--fg-primary); }
+.kpi-fuera { color: var(--fg-muted); margin: 4px 0; padding-left: 18px; }
+.detalle-kpi .kpi-valores { margin-top: 16px; }
+.kpi-junto { white-space: nowrap; }
+.kpi-marca-fila { display: block; }
+.detalle-kpi .catalogo-nota { margin: 12px 0 0; }
 /* Eight columns do not fit a narrow window or 200 % zoom: each row is read as a card, nothing clipped. */
 @media (max-width: 860px) {
   .kpi-tabla, .kpi-tabla caption, .kpi-tabla tbody, .kpi-tabla tbody tr, .kpi-tabla tbody th, .kpi-tabla td { display: block; }

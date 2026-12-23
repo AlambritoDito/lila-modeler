@@ -809,7 +809,11 @@ interface KpiReading {
 function kpiReadings(document, index: UsageIndex, options: { today: string; process?: string; kpi?: string }): Promise<KpiReading[]>;
 function kpiSeries(document, request: { kpi: string; process?: string; element?: string; today: string }):
   { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[];
-    reason?: 'unreadable' }; // el archivo está excluido: listas vacías no significan que no haya valores
+    reason?: 'unreadable';   // el archivo está excluido: listas vacías no significan que no haya valores
+    // cada entrada distinta, de la más antigua a la más nueva, con por qué no está en la línea
+    entries: { measurement: Measurement; leftOut?: 'conflict' | 'other-unit' | 'future' }[] };
+// La serie que muestra un lugar de un proceso (§ 4.5): la suya, o la del indicador completo (null).
+function kpiSeriesPlace(document, request: { kpi: string; process: string; element?: string; today: string }): KpiPlace | null;
 
 // Escrituras: una operación cada una, todo o nada. No reciben el índice de usos: `processIds(model.xml)`,
 // que existe y es síncrona, basta para quitar un `bpmn:process` de `element` (§ 2.3).

@@ -8,6 +8,7 @@ import {
   decodeLilaArchive,
   kpiReadings,
   kpiSeries,
+  kpiSeriesPlace,
   kpiStatus,
   usageIndex,
   type CatalogObject,
@@ -278,6 +279,33 @@ describe('kpiSeries', () => {
     expect(series.future.map((m) => m.value)).toEqual([1, 2]);
     expect(kpiSeries(doc(measurements), { kpi: 'k', today: TODAY, process: 'p' }).points.map((m) => m.value)).toEqual([77]);
     expect(kpiSeries(doc(measurements), { kpi: 'k', today: TODAY, process: 'p', element: 'e' }).points).toEqual([]);
+  });
+
+  it('lists every distinct entry once, with why it is not on the line, as the counts do', () => {
+    const measurements = [
+      at('2026-11-01', 1), at('2026-11-01', 1), at('2026-11-02', 2, { unit: 'h' }), at('2026-11-03', 3), at('2026-11-03', 4, { unit: 'h' }),
+      at('2027-01-01', 5, { unit: 'h' }), at('2027-01-02', 6), at('2027-01-02', 7),
+    ];
+    const series = kpiSeries(doc(measurements), { kpi: 'k', today: TODAY });
+    expect(series.entries.map((e) => [e.measurement.value, e.leftOut])).toEqual([
+      [1, undefined], [2, 'other-unit'], [3, 'conflict'], [4, 'conflict'], [5, 'future'], [6, 'future'], [7, 'future'],
+    ]);
+    expect([series.points.length, series.otherUnit, series.conflicts, series.future.length]).toEqual([1, 1, ['2026-11-03'], 3]);
+    // A unit of the KPI that does not validate is no unit, for the marks as for the line.
+    for (const unit of ['', '   ']) {
+      const blank = kpiSeries(doc([at('2026-11-01', 1, { unit: undefined }), at('2026-11-02', 2)], kpi({ ...plain, unit })), { kpi: 'k', today: TODAY });
+      expect(blank.entries.map((e) => e.leftOut)).toEqual([undefined, 'other-unit']);
+    }
+  });
+
+  it('says which series a place of a process shows, as its reading takes it', () => {
+    const shown = (measurements: Parameters<typeof doc>[0]) => kpiSeriesPlace(doc(measurements), { kpi: 'k', today: TODAY, process: 'p', element: 'e' });
+    const own = { process: 'p', element: 'e' };
+    expect(shown([at(TODAY, 1), at(TODAY, 2, own), at(TODAY, 3, own)])).toEqual(own);
+    expect(shown([at(TODAY, 1), at('2027-01-01', 2, own)])).toBeNull();
+    expect(shown([at(TODAY, 1), at(TODAY, 2, { process: 'p' })])).toBeNull();
+    expect(shown([at('2027-01-01', 1)])).toEqual(own);
+    expect(shown([])).toEqual(own);
   });
 
   it('gives one point for one value, of the whole indicator or of an element', async () => {

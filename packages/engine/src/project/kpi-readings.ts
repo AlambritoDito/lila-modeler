@@ -63,6 +63,11 @@ export interface KpiSeries {
   readonly conflicts: string[];
   /** The entries dated after `today`. */
   readonly future: Measurement[];
+  /**
+   * Every distinct entry of the series, oldest first, with why it is left out of `points`; an entry
+   * without `leftOut` is a point, or one of the `older` ones. A future entry is `future` only.
+   */
+  readonly entries: { readonly measurement: Measurement; readonly leftOut?: 'conflict' | 'other-unit' | 'future' }[];
   /** The measurement file is excluded (RM-05 § 9.1): the lists are empty, which says nothing about it. */
   readonly reason?: 'unreadable';
 }
@@ -238,10 +243,10 @@ export async function kpiReadings(
     /** A series with a value up to today, or in conflict: one with only later values says nothing yet. */
     const dated = (entries: Measurement[] | undefined): Measurement[] | undefined =>
       entries !== undefined && entries[0]!.date <= today ? entries : undefined;
-    const whole = dated(series.get(placeKey()));
-    for (const [asKey, at] of [...asked].sort(([, a], [, b]) => comparePlaces(a, b))) {
+    for (const at of [...asked.values()].sort(comparePlaces)) {
       // Its own series, else the one of the whole indicator; never another place's (§ 4.5).
-      const entries = dated(series.get(asKey)) ?? whole;
+      const shown = shownPlace(at, (p) => dated(series.get(placeKey(p?.process, p?.element))) !== undefined);
+      const entries = dated(series.get(placeKey(shown?.process, shown?.element)));
       const reading = entries === undefined ? none(at, 'no-measurement') : read(entries);
       // Without a value, the place is the one asked about.
       readings.push({ ...reading, ...(reading.value === null ? { place: at } : {}), at });
@@ -250,11 +255,24 @@ export async function kpiReadings(
   return readings;
 }
 
+/** § 4.5: a place shows its own series when it has one, else the one of the whole indicator; with neither, itself. */
+const shownPlace = (at: KpiPlace, has: (place: KpiPlace | null) => boolean): KpiPlace | null => (has(at) ? at : has(null) ? null : at);
+
+/**
+ * The series a reading of `process` or one of its elements was read from, which a reading without a
+ * value does not say (its `place` is the place asked about). For a measured KPI.
+ */
+export function kpiSeriesPlace(document: ProjectDocument, request: KpiSeriesRequest & { readonly process: string }): KpiPlace | null {
+  checkToday(request.today);
+  const list = document.measurements?.find((candidate) => candidate.id === request.kpi)?.measurements ?? [];
+  return shownPlace(placeOf(request)!, (place) => list.some((m) => m.date <= request.today && placeKey(m.process, m.element) === placeKey(place?.process, place?.element)));
+}
+
 /** The values of one series of a KPI, for its line and its table (RM-05 § 6.3): exactly that place. */
 export function kpiSeries(document: ProjectDocument, request: KpiSeriesRequest): KpiSeries {
   const { kpi, process, element, today } = request;
   checkToday(today);
-  const series: KpiSeries = { points: [], older: 0, otherUnit: 0, conflicts: [], future: [] };
+  const series: KpiSeries = { points: [], older: 0, otherUnit: 0, conflicts: [], future: [], entries: [] };
   const file = document.measurements?.find((candidate) => candidate.id === kpi);
   if (file === undefined) return excluded(document).has(measurementPath(kpi)) ? { ...series, reason: 'unreadable' } : series;
   const object = document.catalog?.find((candidate) => candidate.type === 'kpi' && candidate.id === kpi);
@@ -271,9 +289,11 @@ export function kpiSeries(document: ProjectDocument, request: KpiSeriesRequest):
   let otherUnit = 0;
   for (const [date, entries] of dates) {
     const [first] = entries.values() as IterableIterator<Measurement>;
-    if (date > today) for (const entry of entries.values()) series.future.push(entry);
-    else if (entries.size > 1) series.conflicts.push(date);
-    else if (first!.unit?.trim() !== unit) otherUnit++;
+    const leftOut = date > today ? 'future' : entries.size > 1 ? 'conflict' : first!.unit?.trim() !== unit ? 'other-unit' : undefined;
+    for (const measurement of entries.values()) series.entries.push({ measurement, ...(leftOut === undefined ? {} : { leftOut }) });
+    if (leftOut === 'future') for (const entry of entries.values()) series.future.push(entry);
+    else if (leftOut === 'conflict') series.conflicts.push(date);
+    else if (leftOut === 'other-unit') otherUnit++;
     else points.push(first!);
   }
   return { ...series, points: points.slice(-POINTS), older: Math.max(0, points.length - POINTS), otherUnit };

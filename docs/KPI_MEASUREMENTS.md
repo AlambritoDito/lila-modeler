@@ -799,7 +799,11 @@ interface KpiReading {
 function kpiReadings(document, index: UsageIndex, options: { today: string; process?: string; kpi?: string }): Promise<KpiReading[]>;
 function kpiSeries(document, request: { kpi: string; process?: string; element?: string; today: string }):
   { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[];
-    reason?: 'unreadable' }; // the file is excluded: empty lists do not mean there are no values
+    reason?: 'unreadable';   // the file is excluded: empty lists do not mean there are no values
+    // every distinct entry, oldest first, with why it is not on the line
+    entries: { measurement: Measurement; leftOut?: 'conflict' | 'other-unit' | 'future' }[] };
+// The series a place of a process shows (§ 4.5): its own, else the whole indicator's (null).
+function kpiSeriesPlace(document, request: { kpi: string; process: string; element?: string; today: string }): KpiPlace | null;
 
 // Writes: one operation each, all or nothing. They take no usage index: `processIds(model.xml)`, which
 // exists and is synchronous, is enough to drop a `bpmn:process` from `element` (§ 2.3).

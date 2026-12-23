@@ -59,6 +59,7 @@ export {
   KPI_TOKENS,
   newCatalogId,
   newProcessId,
+  readableField,
   readCatalogObject,
   repeatedCatalogIds,
   sameCatalogObject,
@@ -104,7 +105,7 @@ export {
   withMeasurements,
 } from './measurements.js';
 export type { Measurement, MeasurementFile, MeasurementInput, MeasurementKey, MeasurementProblem, MeasurementResult, MeasurementWriteWarning } from './measurements.js';
-export { kpiReadings, kpiSeries, kpiStatus } from './kpi-readings.js';
+export { kpiReadings, kpiSeries, kpiSeriesPlace, kpiStatus } from './kpi-readings.js';
 export { applyMeasurementImport, measurementTable, measurementTableCsv, measurementTableWorkbook, planMeasurementImport } from './measurement-sheets.js';
 export type { MeasurementImportResult, MeasurementPlan, MeasurementTable, PlannedMeasurement, RefusedMeasurement } from './measurement-sheets.js';
 export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';

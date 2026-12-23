@@ -9624,3 +9624,65 @@ it('the KPI board deletes the measurements of a KPI that does not exist as one c
   await click(T.catalogo.deshacer);
   expect((await guardarYLeer()).measurements).toEqual([...HUERFANAS_968, ...MEDICIONES_967]);
 });
+
+// ---------- KPI detail (#969) ----------
+
+const detalle969 = () => container.querySelector<HTMLDialogElement>('dialog.detalle-kpi');
+const boton969 = (raiz: ParentNode, texto: string): HTMLButtonElement =>
+  [...raiz.querySelectorAll('button')].find((b) => b.textContent === texto)!;
+async function esperarDetalle969(): Promise<void> {
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(detalle969()!.textContent).not.toContain(T.tableroKpi.pendiente);
+  });
+}
+const esc969 = async (): Promise<void> => {
+  await act(async () => { detalle969()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+};
+
+it('the KPI detail opens over the board, which comes back with the focus; its «Open in the catalog» leaves both (#969)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio({ ...tresProcesos(), catalog: [RECEPCIONISTA, KPI_967], measurements: MEDICIONES_967 });
+  await abrirTablero968();
+  const nombre = enTablero968(KPI_967.name);
+  nombre.focus();
+  await act(async () => { nombre.click(); });
+  await esperarDetalle969();
+  expect(detalle969()!.open).toBe(true);
+  expect(tablero968()!.open).toBe(false);
+  await esc969();
+  expect(detalle969()).toBeNull();
+  expect(tablero968()!.open).toBe(true);
+  expect(document.activeElement).toBe(nombre);
+
+  await act(async () => { nombre.click(); });
+  await esperarDetalle969();
+  await act(async () => { boton969(detalle969()!, T.detalleKpi.enCatalogo).click(); });
+  expect(detalle969()).toBeNull();
+  expect(tablero968()).toBeNull();
+  expect(container.querySelector('dialog.catalogo[open] [aria-current="true"]')!.textContent).toContain(KPI_967.name);
+});
+
+it('the KPI detail opens over the catalog panel, which keeps what was typed (#969)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio({ ...tresProcesos(), catalog: [RECEPCIONISTA, KPI_967], measurements: MEDICIONES_967 });
+  await click(T.catalogo.panel.abrir);
+  const panel = container.querySelector<HTMLDialogElement>('dialog.catalogo')!;
+  await act(async () => { [...panel.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].find((b) => b.querySelector('.nombre')!.textContent === KPI_967.name)!.click(); });
+  const nuevo = panel.querySelector<HTMLInputElement>(`input[aria-label="${T.catalogo.panel.atributoNuevoNombre}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(nuevo, 'typed');
+    nuevo.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const abrir = boton969(panel, T.detalleKpi.abrir);
+  abrir.focus();
+  await act(async () => { abrir.click(); });
+  await esperarDetalle969();
+  expect(panel.open).toBe(false);
+  expect(boton969(detalle969()!, T.detalleKpi.enCatalogo)).toBeUndefined();
+  await esc969();
+  expect(detalle969()).toBeNull();
+  expect(panel.open).toBe(true);
+  expect(document.activeElement).toBe(abrir);
+  expect(nuevo.value).toBe('typed');
+});
