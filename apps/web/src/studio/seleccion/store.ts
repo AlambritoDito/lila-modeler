@@ -20,6 +20,8 @@ export interface Window {
   readonly open: (address: Address, how?: { readonly beside?: boolean; readonly selection?: Selection }) => void;
   /** The half in use. */
   readonly half: () => 0 | 1;
+  /** A text that names the document in front in `half`: another one for another document or facet. */
+  readonly front: (half: 0 | 1) => string;
   /** False only for what is known not to be there: an element of a diagram nobody has read is there. */
   readonly exists: (ref: Ref) => boolean;
 }
@@ -109,11 +111,21 @@ export function createSelection(window: Window): SelectionStore {
   /** Grows with every change: what was asked before it is checked against it after a call out. */
   let version = 0;
   /**
-   * What was opened to be shown. A UI redraws when it pleases, so the views of the place left may
-   * still be here when the documents return: they are asked, but only a view that was not registered
-   * before the jump ends the wait. So does a selection that moves on.
+   * What was opened to be shown, until it is. Only `jump` starts it, for the views of `half`, once
+   * the documents have opened; each is asked on registering, and all of them then and on `retry`.
+   * It ends for good when
+   * - a view of the document shows it (`retry`), or undo finds it in any open view (`show`);
+   * - the selection is no longer the one opened, its target removed included (`commit`);
+   * - the person chooses on a canvas or a table, even the same thing (`pick`), or opens an address;
+   * - its document is no longer in front: closed, or another one shown (`leave`).
+   * A UI redraws when it pleases, so the views of the place left (`left`) may still be here when the
+   * documents return. They are asked too, once each, but do not end it. Nothing is left when the
+   * document was already in front, unless the wait before it was for that same document.
    */
-  let pending: { readonly selection: Selection; readonly before: WeakSet<Reveal> } | null = null;
+  let pending: {
+    readonly selection: Selection; readonly half: 0 | 1; readonly front: string;
+    readonly left: WeakSet<Reveal>; readonly shown: WeakSet<Reveal>;
+  } | null = null;
   const listeners = new Set<() => void>();
   const views = new Set<View>();
   let telling = false;
@@ -155,30 +167,42 @@ export function createSelection(window: Window): SelectionStore {
     try { return view.reveal(ref) === true; } catch (error) { console.error(error); return false; }
   }
 
-  /** Asks `asked`, those of them in the half in use, for what was opened to be shown. */
-  function retry(asked: readonly View[] = inOrder()): void {
+  /** Ends the wait when the document opened is no longer in front. */
+  function leave(): void {
+    if (pending !== null && window.front(pending.half) !== pending.front) pending = null;
+  }
+
+  /** Asks `asked`, those of them in the half opened, for what was opened to be shown. */
+  function retry(asked: readonly View[] = [...views]): void {
+    leave();
     const waiting = pending;
     const ref = snapshot.selection.primary;
-    if (waiting === null || ref === null || !same(snapshot.selection, waiting.selection)) return;
-    const half = window.half();
+    if (waiting === null || ref === null) return;
     for (const view of asked) {
-      if (view.place !== half) continue;
+      if (view.place !== waiting.half || waiting.shown.has(view.reveal)) continue;
       const shown = ask(view, ref);
       if (pending !== waiting) return;
-      if (shown && !waiting.before.has(view.reveal)) { pending = null; return; }
+      if (!shown) continue;
+      if (!waiting.left.has(view.reveal)) { pending = null; return; }
+      waiting.shown.add(view.reveal);
     }
   }
 
   /** Goes to the document at `address` with `next` selected there. */
   function jump(address: Address, next: Selection, trail: readonly Ref[], beside: boolean): void {
     const before = version;
-    const waiting = { selection: next, before: new WeakSet([...views].map((v) => v.reveal)) };
-    pending = waiting;
+    const earlier = pending;
+    const fronts = [window.front(0), window.front(1)] as const;
+    const registered = [...views].map((v) => v.reveal);
     // The documents first: the selection of the place left stays with it.
     window.open(address, { selection: next, ...(beside ? { beside } : {}) });
     // Unless the selection was moved elsewhere meanwhile; the documents themselves may have set it.
     if (version === before || same(next, snapshot.selection)) {
-      pending = waiting;
+      const half = window.half();
+      const front = window.front(half);
+      const left = front !== fronts[half] ? new WeakSet(registered)
+        : earlier?.half === half && earlier.front === front ? earlier.left : new WeakSet<Reveal>();
+      pending = { selection: next, half, front, left, shown: new WeakSet() };
       commit(next, trail);
       retry();
     }
@@ -189,6 +213,7 @@ export function createSelection(window: Window): SelectionStore {
       if (typeof target !== 'object' || target === null) return;
       const beside = how.beside === true;
       if ('doc' in target) {
+        pending = null;
         window.open(target, beside ? { beside } : {});
         return;
       }
@@ -237,11 +262,13 @@ export function createSelection(window: Window): SelectionStore {
       if (at >= 0 && window.exists(ref)) commit(selectionOf([ref]), snapshot.trail.slice(0, at));
     },
     pick(items) {
+      pending = null;
       // Not asked whether they exist: what a canvas has just created is not known anywhere else yet.
       const next = selectionOf(items);
       if (!sameItems(next, snapshot.selection)) commit(next, []);
     },
     set(selection) {
+      leave();
       // Told back what it already has (the documents echo each change): nothing to ask.
       if (same(selection, snapshot.selection)) return;
       const { items, primary } = selection;
@@ -259,7 +286,7 @@ export function createSelection(window: Window): SelectionStore {
       for (const view of inOrder()) {
         const shown = ask(view, at);
         if (version !== before) return; // the person, or a view, went somewhere else
-        if (shown) { commit(next, trail); return; }
+        if (shown) { pending = null; commit(next, trail); return; }
       }
       jump(addressOf(at), next, trail, false);
     },

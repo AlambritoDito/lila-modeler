@@ -34,7 +34,7 @@ it('the selection, the trail and the canvas agree with the oracle', () => {
     const next = random(seed);
     const gone = new Set<string>();
     let items: string[] = [], primary: string | null = null, trail: string[] = [];
-    const store = createSelection({ open: () => {}, half: () => 0, exists: (r) => !gone.has(text(r)) });
+    const store = createSelection({ open: () => {}, half: () => 0, front: () => '', exists: (r) => !gone.has(text(r)) });
     let drawn: readonly string[] = [];
     let emit: (ids: readonly string[]) => void = () => {};
     const link = linkCanvas(store, { kind: 'process', process: 'e1' }, {

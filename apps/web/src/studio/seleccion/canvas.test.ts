@@ -5,7 +5,7 @@ import { createSelection, type SelectionStore } from './store';
 
 const el = (id: string, process = 'archive'): Ref => ({ kind: 'element', process, id });
 const role: Ref = { kind: 'object', type: 'role', id: 'auditor' };
-const store = (): SelectionStore => createSelection({ open: () => {}, half: () => 0, exists: () => true });
+const store = (): SelectionStore => createSelection({ open: () => {}, half: () => 0, front: () => '', exists: () => true });
 
 /** A canvas that emits on every change of its selection, as diagram-js does, import included. */
 function fake(store: SelectionStore, drawn: string[], drawing: Drawing = { kind: 'process', process: 'archive' }) {
@@ -109,10 +109,13 @@ describe('a canvas and the selection', () => {
     let done = (): void => {};
     let c: ReturnType<typeof fake> | undefined;
     let off = (): void => {};
+    let front = 'raci';
     const s: SelectionStore = createSelection({
       half: () => 0,
+      front: () => front,
       exists: () => true,
       open: () => {
+        front = 'archive';
         queueMicrotask(() => {
           off();
           c = fake(s, ['Task_a']);
@@ -127,6 +130,26 @@ describe('a canvas and the selection', () => {
       done();
       expect(c?.calls.at(-1)).toEqual({ ids: ['Task_a'], scroll: true });
     });
+  });
+
+  it.each([
+    ['drawn when it is jumped to', false],
+    ['still drawing then', true],
+  ])('a canvas already open shows the element once, and no later redraw or registration moves it: %s', (_name, late) => {
+    const s = store();
+    const c = fake(s, ['Task_a']);
+    const off = s.onReveal(0)(c.link.reveal);
+    const scrolls = (): number => c.calls.filter((call) => call.scroll).length;
+    const done = late ? c.link.drawing() : () => {};
+    s.go(el('Task_a'), { open: true });
+    done();
+    expect(c.calls.at(-1)).toEqual({ ids: ['Task_a'], scroll: true });
+    const shown = scrolls();
+    c.link.drawing()();
+    off();
+    s.onReveal(0)(c.link.reveal);
+    expect(scrolls()).toBe(shown);
+    expect(c.selected()).toEqual(['Task_a']);
   });
 
   it('showing one of several selected keeps the others, also for a jump still waiting', () => {

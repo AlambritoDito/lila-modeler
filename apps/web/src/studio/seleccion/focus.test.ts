@@ -4,7 +4,7 @@ import type { Ref } from '../contracts';
 import { createSelection } from './store';
 
 const ref: Ref = { kind: 'element', process: 'constructor', id: '__proto__' };
-const create = () => createSelection({ open: () => {}, half: () => 0, exists: () => true });
+const create = () => createSelection({ open: () => {}, half: () => 0, front: () => '', exists: () => true });
 const byId = (id: string): HTMLElement => document.getElementById(id)!;
 afterEach(() => { document.body.innerHTML = ''; });
 

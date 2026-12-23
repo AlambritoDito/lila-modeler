@@ -11,13 +11,19 @@ function setup(more: Partial<Window> = {}) {
   const gone = new Set<string>();
   const opened: { address: Address; how: { beside?: boolean; selection?: Selection } }[] = [];
   let half: 0 | 1 = 0;
+  const fronts = ['', ''];
   const store = createSelection({
-    open: (address, how = {}) => { opened.push({ address, how }); },
     half: () => half,
+    front: (h) => fronts[h]!,
     exists: (ref) => !gone.has(keyOf(ref)),
     ...more,
+    open: (address, how = {}) => {
+      fronts[half] = JSON.stringify(address);
+      opened.push({ address, how });
+      more.open?.(address, how);
+    },
   });
-  return { store, opened, gone, use: (h: 0 | 1) => { half = h; } };
+  return { store, opened, gone, use: (h: 0 | 1) => { half = h; }, front: (h: 0 | 1, name: string) => { fronts[h] = name; } };
 }
 const primary = (s: SelectionStore): Ref | null => s.get().selection.primary;
 const items = (s: SelectionStore): readonly Ref[] => s.get().selection.items;
@@ -338,17 +344,150 @@ describe('a jump that opens', () => {
     expect(fresh).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['another object', (s: SelectionStore) => { s.go(role('x')); s.go(el('a')); }],
-    ['one more element', (s: SelectionStore) => { s.pick([el('b'), el('a')]); }],
-  ])('stops waiting when the selection moves on: %s', (_name, move) => {
+  it('a view left that has shown it is not asked again, and one that could not is', () => {
     const { store } = setup();
+    let ready = false;
+    const list = vi.fn(() => true);
+    const kept = vi.fn(() => ready);
+    store.onReveal(0)(list);
+    store.onReveal(0)(kept);
     store.go(el('a'), { open: true });
-    move(store);
+    ready = true;
+    store.retry();
+    store.retry();
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(kept).toHaveBeenCalledTimes(2);
+  });
+
+  it('a second jump before the UI redraws still waits for the document', () => {
+    const { store } = setup();
+    const off = store.onReveal(0)(() => true); // the list
+    store.go(el('a'), { open: true });
+    store.go(el('b'), { open: true });
+    off();
     const fresh = vi.fn(() => true);
     store.onReveal(0)(fresh);
-    store.retry();
+    expect(fresh.mock.calls).toEqual([[el('b')]]);
+  });
+
+  it.each<[string, (s: ReturnType<typeof setup>) => void]>([
+    ['in the other half', ({ store, use }) => { use(1); store.go(role('x'), { open: true }); use(0); }],
+    ['for a document since replaced', ({ store, front }) => {
+      store.go(role('x'), { open: true });
+      front(0, JSON.stringify({ doc: 'process', process: 'archive', facet: 'diagram' }));
+    }],
+  ])('a wait %s does not count the views of a document in front as left', (_name, earlier) => {
+    const s = setup();
+    s.front(0, JSON.stringify({ doc: 'process', process: 'archive', facet: 'diagram' }));
+    s.store.onReveal(0)((ref) => ref.kind === 'element');
+    earlier(s);
+    s.store.go(el('a'), { open: true });
+    const fresh = vi.fn(() => true);
+    s.store.onReveal(0)(fresh);
     expect(fresh).not.toHaveBeenCalled();
+  });
+
+  it('ends when a view of a document already in front shows it: no other is asked', () => {
+    const { store, front } = setup();
+    front(0, JSON.stringify({ doc: 'process', process: 'archive', facet: 'diagram' }));
+    const canvas = vi.fn(() => true);
+    store.onReveal(0)(canvas);
+    store.go(el('a'), { open: true });
+    store.retry();
+    const fresh = vi.fn(() => true);
+    store.onReveal(0)(fresh);
+    expect(canvas).toHaveBeenCalledTimes(1);
+    expect(fresh).not.toHaveBeenCalled();
+  });
+
+  it('is shown in the half it opened in, also when the person has gone to the other', () => {
+    const { store, use } = setup();
+    store.go(el('a'), { open: true });
+    use(1);
+    const other = vi.fn(() => true);
+    const fresh = vi.fn(() => true);
+    store.onReveal(1)(other);
+    store.onReveal(0)(fresh);
+    expect(other).not.toHaveBeenCalled();
+    expect(fresh).toHaveBeenCalledTimes(1);
+  });
+
+  type Setup = ReturnType<typeof setup>;
+  const again = ({ store }: Setup): void => store.go(el('a'));
+  it.each<[string, (s: Setup) => void]>([
+    ['another object is selected', (s) => { s.store.go(role('x')); again(s); }],
+    ['one more element is selected', ({ store }) => { store.go(el('b'), { add: true }); store.go(el('a')); }],
+    ['the target is removed', (s) => {
+      s.gone.add(keyOf(el('a')));
+      s.store.prune();
+      s.gone.clear();
+      again(s);
+    }],
+    ['the person chooses the same thing', ({ store }) => { store.pick([el('a')]); }],
+    ['the person opens an address', ({ store }) => { store.go({ doc: 'process', process: 'archive', facet: 'diagram' }); }],
+    ['another document is in front when a view registers', ({ store, front }) => {
+      front(0, 'raci');
+      store.onReveal(0)(() => false);
+      front(0, JSON.stringify({ doc: 'process', process: 'archive', facet: 'diagram' }));
+    }],
+    ['its document is closed, and the documents echo the selection', ({ store, front }) => {
+      front(0, 'home');
+      store.set(store.get().selection);
+      front(0, JSON.stringify({ doc: 'process', process: 'archive', facet: 'diagram' }));
+    }],
+    ['undo finds it in another open view', ({ store }) => {
+      const off = store.onReveal(1)(() => true);
+      store.show(el('a'));
+      off();
+    }],
+  ])('stops waiting when %s', (_name, end) => {
+    const s = setup();
+    s.store.go(el('a'), { open: true });
+    end(s);
+    expect(primary(s.store)).toEqual(el('a'));
+    const fresh = vi.fn(() => true);
+    s.store.onReveal(0)(fresh);
+    s.store.retry();
+    expect(fresh).not.toHaveBeenCalled();
+  });
+
+  it('stops waiting when a listener moves the selection as it is told', () => {
+    const { store } = setup();
+    const off = store.subscribe(() => { off(); store.go(el('b')); });
+    store.go(el('a'), { open: true });
+    expect(primary(store)).toEqual(el('b'));
+    store.go(el('a'));
+    const fresh = vi.fn(() => true);
+    store.onReveal(0)(fresh);
+    expect(fresh).not.toHaveBeenCalled();
+  });
+
+  it('asks no other view when one moves the selection while it is asked', () => {
+    const { store } = setup();
+    store.onReveal(0)(() => { if (keyOf(primary(store)!) === keyOf(el('a'))) store.go(el('b')); return false; });
+    const next = vi.fn(() => true);
+    store.onReveal(0)(next);
+    store.go(el('a'), { open: true });
+    expect(primary(store)).toEqual(el('b'));
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('waits for nothing when the documents fail to open', () => {
+    const { store } = setup({ open: () => { throw new Error('broken'); } });
+    expect(() => store.go(el('a'), { open: true })).toThrow('broken');
+    store.go(el('a'));
+    const fresh = vi.fn(() => true);
+    store.onReveal(0)(fresh);
+    expect(fresh).not.toHaveBeenCalled();
+  });
+
+  it('a view that registers is asked alone', () => {
+    const { store } = setup();
+    store.go(el('a'), { open: true });
+    const drawing = vi.fn(() => false);
+    store.onReveal(0)(drawing);
+    store.onReveal(0)(() => false);
+    expect(drawing).toHaveBeenCalledTimes(1);
   });
 });
 
