@@ -13,6 +13,7 @@ import { buildProcessDocument, pictureScale, toDocx, toHtml } from '../src/proce
 import {
   decodeLilaArchive,
   kpiReadings,
+  measurementPath,
   processesOf,
   usageIndex,
   withProcesses,
@@ -26,10 +27,12 @@ import { BEN_CARTER, DANA_KOWAL } from './project/fixtures/insights-hotel.js';
 import {
   CHECK_IN_TIME,
   CHECK_IN_TIME_SIMULATED,
+  CHECK_IN_COST_SIMULATED,
   CHECK_IN_SCENARIO,
   GUEST_SATISFACTION,
   KPI_CATALOG,
   KPI_OBJECTS,
+  kpiHotelRepository,
   kpiHotelSimulated,
 } from './project/fixtures/kpi-hotel.js';
 import { CHECK_IN, TIME, TIME_ENTRY } from './project/fixtures/measurements-hotel.js';
@@ -700,7 +703,7 @@ describe('KPI values in the manual (#989)', () => {
       const document = await measured();
       const index = await usageIndex(document);
       const { dom } = await html(document, { locale, date });
-      // `constructor` is linked from nowhere in the fixture: the manual leaves it out (#986).
+      // `constructor` has no value and is linked from nowhere in the fixture: the manual leaves it out.
       const all = (await kpiReadings(document, index, { today: date })).filter((r) => r.kpi !== GUEST_SATISFACTION);
       const annexRows = annexValues(dom, date, locale);
       expect(annexRows.length).toBe(all.length);
@@ -722,7 +725,7 @@ describe('KPI values in the manual (#989)', () => {
     const T = agentToolMessages('en');
     const mine = chapterValues(dom, 'Check-in');
     const satisfaction = annexValues(dom, '2026-12-22').find((row) => row.KPI === nameOf(GUEST_SATISFACTION));
-    // Not linked anywhere, so not listed; see the next test for `constructor` linked.
+    // Without a value and not linked anywhere, so not listed.
     expect(satisfaction).toBeUndefined();
     for (const row of mine.filter((r) => r.KPI === nameOf(CHECK_IN_TIME))) {
       expect(row.Value).toBe(T.kpiNoValue(T.kpiReasons()['no-measurement']!));
@@ -745,7 +748,9 @@ describe('KPI values in the manual (#989)', () => {
     expect(chapterValues(dom, 'Billing')).toEqual([expect.objectContaining({ KPI: 'Guest satisfaction', Value: '0 %' })]);
     expect(annexValues(dom, '2026-12-22').map((row) => row.KPI)).toContain('Guest satisfaction');
     const some = await html(linked, { processes: ['billing'] });
-    expect(annexValues(some.dom, '2026-12-22').map((row) => row.KPI)).toEqual(['Guest satisfaction']);
+    // Those with values in Check-in are listed although Billing does not use them (#989).
+    expect(annexValues(some.dom, '2026-12-22').map((row) => row.KPI)).toEqual(
+      [CHECK_IN_TIME, CHECK_IN_TIME_SIMULATED, CHECK_IN_COST_SIMULATED, GUEST_SATISFACTION].map(nameOf));
 
     const elsewhere = await html(await measured([{ process: 'process-gone', date: '2026-12-01', value: 9, unit: 'min', source: 'manual' }]));
     expect(texts(elsewhere.dom, 'p')).toContain(messages('en').cli.manualKpiElsewhere(1));
@@ -770,10 +775,10 @@ describe('KPI values in the manual (#989)', () => {
     const document = await withXml(await measured([{ process: CHECK_IN, date: '2026-12-01', value: 9, unit: 'min', source: 'manual' }]), 'billing', (xml) =>
       annotateElement(xml, /<bpmn:process id="([^"]+)"/.exec(xml)![1]!, { refs: { kpiRef: [CHECK_IN_TIME] } }));
     const { dom } = await html(document, { processes: ['billing'] });
-    expect(annexValues(dom, '2026-12-22')).toEqual([
-      expect.objectContaining({ KPI: nameOf(CHECK_IN_TIME), Value: messages('en').cli.manualKpiOnlyElsewhere() }),
-    ]);
-    expect(texts(dom, 'p')).toContain(messages('en').cli.manualKpiElsewhere(1));
+    // The two simulated ones have values in Check-in, so they are listed too (#989).
+    expect(annexValues(dom, '2026-12-22').map((row) => [row.KPI, row.Value])).toEqual(
+      [CHECK_IN_TIME, CHECK_IN_TIME_SIMULATED, CHECK_IN_COST_SIMULATED].map((id) => [nameOf(id), messages('en').cli.manualKpiOnlyElsewhere()]));
+    expect(texts(dom, 'p')).toContain(messages('en').cli.manualKpiElsewhere(3));
   });
 
   test('persons off: an origin or unit that is a person id is not written; Word has the same table', async () => {
@@ -812,6 +817,55 @@ describe('KPI values in the manual (#989)', () => {
     // Compared as text: a failed `toEqual` would print the nesting.
     expect(toHtml((await buildRepositoryManual(nested, options)).doc) === toHtml((await buildRepositoryManual(document, options)).doc)).toBe(true);
     expect(toHtml((await buildRiskReport(nested, options)).doc) === toHtml((await buildRiskReport(document, options)).doc)).toBe(true);
+  });
+
+  test.each([['en'], ['es']] as const)('%s: a KPI with a value is listed although nothing refers to it, with its owner', async (locale) => {
+    const owner: CatalogObject = { type: 'role', id: 'role-h9only0kp1', name: 'Quality lead', revision: 1 };
+    const catalog = [...KPI_CATALOG.map((o) => (o.id === GUEST_SATISFACTION ? { ...o, ownerRef: owner.id } : o)), owner];
+    const base = await measured(undefined, catalog);
+    const satisfaction = { ...MEASUREMENTS, id: GUEST_SATISFACTION, measurements: [{ date: '2026-12-01', value: 90, unit: '%', source: 'manual' as const }] };
+    const document = { ...base, measurements: [...base.measurements!, satisfaction] };
+    const M = messages(locale).cli;
+    const [reading] = await kpiReadings(document, await usageIndex(document), { today: '2026-12-22', kpi: GUEST_SATISFACTION });
+    for (const processes of [undefined, ['billing']]) {
+      const { dom } = await html(document, { locale, processes });
+      same(annexValues(dom, '2026-12-22', locale).find((row) => row[M.manualObjectType('kpi')] === 'Guest satisfaction')!, reading!, locale);
+      expect(names(dom, M.manualAnnex('kpi'))).toContain('Guest satisfaction');
+      expect(names(dom, M.manualAnnex('role'))).toContain(owner.name);
+      resolves(dom);
+      expect((await docx(document, { locale, processes })).xml).toContain('Guest satisfaction');
+    }
+    // Before it had a value it was one more left out, with its owner.
+    const omitted = async (given: ProjectDocument): Promise<string> =>
+      texts((await html(given, { locale })).dom, 'p').find((p) => p.startsWith(M.manualOmitted('|').split('|')[0]!)) ?? '';
+    expect(await omitted(base)).toContain(M.manualCount('kpi', 1));
+    expect(await omitted(document)).not.toContain('KPI');
+  });
+
+  test('values of processes left out list the KPI; only future ones do not; a conflict or an unreadable file does', async () => {
+    // Measured and simulated, linked from check-in only: a manual of billing lists both.
+    const { dom } = await html(await measured(), { processes: ['billing'] });
+    const listed = names(dom, 'KPIs');
+    expect(listed).toContain(nameOf(CHECK_IN_TIME));
+    expect(listed).toContain(nameOf(CHECK_IN_TIME_SIMULATED));
+    expect(listed).not.toContain('Guest satisfaction');
+    const M = messages('en').cli;
+    expect(annexValues(dom, '2026-12-22').find((row) => row.KPI === nameOf(CHECK_IN_TIME_SIMULATED))!.Value).toBe(M.manualKpiOnlyElsewhere());
+    resolves(dom);
+
+    const document = await kpiHotelRepository();
+    const value = { date: '2027-01-01', value: 90, unit: '%', source: 'manual' as const };
+    const future = { ...document, measurements: [{ ...MEASUREMENTS, id: GUEST_SATISFACTION, measurements: [value] }] };
+    expect(names((await html(future)).dom, 'KPIs')).not.toContain('Guest satisfaction');
+    // Two entries of the newest date that differ are values, although none is the reading's.
+    const two = [{ ...value, date: '2026-12-01' }, { ...value, date: '2026-12-01', value: 80 }];
+    const conflicting = { ...document, measurements: [{ ...MEASUREMENTS, id: GUEST_SATISFACTION, measurements: two }] };
+    expect(annexValues((await html(conflicting)).dom, '2026-12-22').find((row) => row.KPI === 'Guest satisfaction')!.Value)
+      .toBe(agentToolMessages('en').kpiNoValue(agentToolMessages('en').kpiReasons().conflict!));
+    const broken = { ...document, problems: [{ file: measurementPath(GUEST_SATISFACTION), message: 'cut' }] } as ProjectDocument;
+    const T = agentToolMessages('en');
+    expect(annexValues((await html(broken)).dom, '2026-12-22').find((row) => row.KPI === 'Guest satisfaction')!.Value)
+      .toBe(T.kpiNoValue(T.kpiReasons().unreadable!));
   });
 
   test('without KPIs nothing of this is written', async () => {
