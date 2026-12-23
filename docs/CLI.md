@@ -176,8 +176,9 @@ lila export risk-report <repo.lila> --out f.docx|f.html [--format docx|html] [--
 ```
 
 - `manual` writes a chapter per process (diagram, element descriptions, risks and controls) and
-  annexes of the catalog objects they use. `--process`, repeatable, chooses the chapters; they stay
-  in the project's order, and an unknown slug is an error naming it.
+  annexes of the catalog objects they use and of every KPI that has a value, whether or not anything
+  uses it. `--process`, repeatable, chooses the chapters; they stay in the project's order, and an
+  unknown slug is an error naming it.
 - `risk-report` writes the risk register, the risk × control matrix, the controls and what is not
   covered. It needs a version 3 repository.
 - The HTML has the diagrams. The Word file of the manual has **none** (no rasteriser).

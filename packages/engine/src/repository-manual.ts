@@ -1,8 +1,8 @@
 /**
  * The repository manual (#985, epic #914): one document for several processes — cover, contents and
  * a chapter per process with its diagram, its calls and what the process document says about it,
- * and at the end one annex per catalog type with the objects the chosen processes reach (#986), with
- * what each KPI is worth on the manual's date (#989).
+ * and at the end one annex per catalog type with the objects the chosen processes reach (#986) and
+ * every KPI with a value, with what each KPI is worth on the manual's date (#989).
  * The result is a `ProcessDocument`, so `toDocx` and `toHtml` write it.
  *
  * Browser-safe and pure like `process-document.ts`: the diagrams are drawn here (`renderSvg`), the
@@ -378,7 +378,7 @@ const unitText = (unit: string, shown: (text: string) => string): string => (TIM
 
 /**
  * What the listed KPIs are worth on the manual's date. Every value, status, reason and date is that
- * of `kpiReadings`, in the words of `lila kpi status`; nothing is computed here. The annex lists the
+ * of `kpiReadings` (`readings`: those of the whole catalog), in the words of `lila kpi status`; nothing is computed here. The annex lists the
  * KPI as a whole and the places of the chosen processes; a chapter, the places of its process.
  */
 async function kpiTables(
@@ -388,6 +388,7 @@ async function kpiTables(
   labels: ReadonlyMap<string, string>,
   { elements, places }: Named,
   listed: readonly CatalogObject[],
+  readings: readonly KpiReading[],
   referenced: ReadonlyMap<string, readonly CatalogObject[]>,
   linked: (kpi: CatalogObject) => Cell,
   { date: today, locale, persons, pause }: RepositoryManualOptions,
@@ -462,7 +463,8 @@ async function kpiTables(
   /** Per KPI, in the order of the readings: a KPI without a row of its own still gets one. */
   const byKpi = new Map<string, KpiRow[]>();
   let elsewhere = 0;
-  for (const reading of await kpiReadings({ ...document, catalog: listed }, index, { today })) {
+  for (const reading of readings) {
+    if (!kpis.has(reading.kpi)) continue;
     const { place } = reading;
     const slug = place === null ? undefined : slugById.get(place.process);
     let rows = byKpi.get(reading.kpi);
@@ -518,8 +520,9 @@ interface Catalog {
 }
 
 /**
- * The catalog objects the chosen processes reach: those their models reference, then, repeatedly,
- * what the fields of those refer to and the positions that hold a reached role.
+ * The catalog objects the chosen processes reach: those their models reference and every KPI with a
+ * value (#989), then, repeatedly, what the fields of those refer to and the positions that hold a
+ * reached role.
  */
 async function catalogParts(
   document: ProjectDocument,
@@ -573,6 +576,12 @@ async function catalogParts(
       }
     }
   }
+  // A KPI with a value is listed whether or not anything refers to it (#989). An unreadable
+  // measurement file may hold values: its KPI is listed too, and says so.
+  const kpis = of('kpi');
+  const readings = kpis.length === 0 ? [] : await kpiReadings({ ...document, catalog: kpis }, index, { today: options.date });
+  const valued = new Set(readings.flatMap((r) => (r.value !== null || r.reason === 'unreadable' ? [r.kpi] : [])));
+  for (const kpi of kpis) if (valued.has(kpi.id)) reach(kpi);
   // Iterative, and each object once: a cycle of units ends.
   for (let at = 0; at < queue.length; at++) {
     const object = queue[at]!;
@@ -706,7 +715,7 @@ async function catalogParts(
     ...incomplete,
   ];
   const values = await kpiTables(
-    document, index, chosen, labels, names, listed.get('kpi')!, referenced,
+    document, index, chosen, labels, names, listed.get('kpi')!, readings, referenced,
     (kpi) => [{ text: name[2](kpi) as string, anchor: anchors.get(kpi) }],
     options,
   );
