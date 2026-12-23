@@ -501,7 +501,7 @@ export interface AgentToolMessages {
   impactDirect: () => string;
   impactIndirect: () => string;
   impactDistance: (distance: number) => string;
-  impactCycle: (kind: 'call' | 'unit' | 'system') => string;
+  impactCycle: (kind: 'call' | 'unit' | 'system' | 'product') => string;
   impactAmbiguous: () => string;
   impactNothing: (processes: number) => string;
   impactPartial: (processes: number, names: string) => string;
@@ -1471,7 +1471,7 @@ const es: AgentToolMessages = {
   impactDirect: () => 'Directos',
   impactIndirect: () => 'Indirectos',
   impactDistance: (distance) => `distancia ${distance}`,
-  impactCycle: (kind) => ({ call: 'llamada', unit: 'unidad', system: 'sistema' })[kind],
+  impactCycle: (kind) => ({ call: 'llamada', unit: 'unidad', system: 'sistema', product: 'producto' })[kind],
   impactAmbiguous: () => 'ambigua',
   impactNothing: (processes) => `No se encontró nada en ${processes} ${processes === 1 ? 'proceso' : 'procesos'}.`,
   impactPartial: (processes, names) =>
