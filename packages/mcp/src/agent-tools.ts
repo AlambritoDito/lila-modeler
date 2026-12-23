@@ -820,9 +820,10 @@ export function registerAgentTools(
       description:
         'Read-only. One map of a .lila or project folder: `map`, `nodes` (in file order, with `name` ' +
         'as the box shows it, `parent`, `target` and, for an object, `usedBy`, the number of ' +
-        'processes that use it), `links` (drawn by hand), `relations` (`depends-on` and `uses`, ' +
-        'derived from the catalog and the processes; `from` and `to` are node ids), `warnings`, ' +
-        '`unreadable` (processes that could not be read: `usedBy` and `relations` are then a ' +
+        'processes that use it, after `madeBy`, the number that make it, for a product or a data ' +
+        'entity), `links` (drawn by hand), `relations` (`depends-on`, `uses`, `has-component`, ' +
+        '`makes` and `relates-to`, derived from the catalog and the processes; `from` and `to` are node ids), `warnings`, ' +
+        '`unreadable` (processes that could not be read: `madeBy`, `usedBy` and `relations` are then a ' +
         'minimum) and `notListed` (relations over the limit of 4000). The four lists are ' +
         `\`{ total, rows }\` with at most ${MAP_PAGE} rows; \`total\` does not count \`notListed\`. Page ` +
         'with `section` + `offset`; fewer rows come when the page would be too large. No geometry: ' +

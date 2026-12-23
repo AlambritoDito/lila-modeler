@@ -698,6 +698,9 @@ export const en: Catalog = {
     docPersonOmitted: () => 'a person (name left out)',
     mapUsedBy: (count, partial) =>
       partial ? `Used by at least ${n(count, 'process', 'processes')}` : count === 0 ? 'Used by no process' : `Used by ${n(count, 'process', 'processes')}`,
+    mapMadeBy: (count, partial) =>
+      partial ? `Made by at least ${n(count, 'process', 'processes')}` : count === 0 ? 'Made by no process' : `Made by ${n(count, 'process', 'processes')}`,
+    mapMadeAndUsedBy: (made, used, partial) => `Made by: ${made}${partial ? '+' : ''} · Used by: ${used}${partial ? '+' : ''}`,
     mapRelationsLeftOut: (count) => `${n(count, 'relation is', 'relations are')} left out (limit 4,000).`,
     docUnknownValue: () => 'a value Lila does not know',
 

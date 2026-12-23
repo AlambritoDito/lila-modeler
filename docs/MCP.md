@@ -959,7 +959,11 @@ map is never found by name, and an unknown id is `LILA-NO-MAP`.
   revision, nodes, links, warnings }` (the last three are numbers); `problems` lists the map files
   that were not loaded.
 - **`get_map({ project, map, section?, offset?, locale? })`** returns `{ file, map, unreadable,
-  notListed, nodes, links, relations, warnings }`. The four lists are `{ total, rows }` with at most
+  notListed, nodes, links, relations, warnings }`. Each node is `{ id, kind, name, parent?, target?,
+  madeBy?, usedBy? }`: `usedBy`, on an object, is the number of processes that use it, and `madeBy`,
+  on a product or a data entity only, the number that make it, both a minimum when `unreadable` is
+  not empty. A relation is `{ relation, from, to, drawn, labels?, moreLabels? }`, with `relation` one
+  of `depends-on`, `uses`, `has-component`, `makes`, `relates-to`. The four lists are `{ total, rows }` with at most
   500 rows: ask for the next ones with `section` + `offset` (the answer then has only that list).
   Fewer rows come when a page would be too large. `notListed` is the number of relations over the
   limit of 4000, which `total` does not count. Nodes have no geometry; which processes use an
