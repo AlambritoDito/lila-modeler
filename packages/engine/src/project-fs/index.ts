@@ -173,3 +173,13 @@ export type {
   RenameLilaScenarioRequest,
   RenameLilaScenarioResult,
 } from './manage.js';
+export {
+  lilaVersionCreate,
+  lilaVersionDelete,
+  lilaVersionList,
+  lilaVersionRecover,
+  lilaVersionSet,
+  lilaVersionShow,
+  printableVersionText,
+} from './versions.js';
+export type { LilaVersion, LilaVersionTarget } from './versions.js';

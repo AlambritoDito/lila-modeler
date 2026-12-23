@@ -310,6 +310,24 @@ export interface AgentToolMessages {
   measurementCellType: (column: string, cause: 'formula' | 'shown' | 'number' | 'date') => string;
   measurementDuplicateRow: (row: number) => string;
   measurementAlike: () => string;
+  // `lila process version` (RM-09 § 11)
+  versionUpgradeNote: () => string;
+  versionModelNotUtf8: () => string;
+  versionBothValidUntil: () => string;
+  versionBothDraftOptions: () => string;
+  versionListHeader: (file: string, count: number, today: string) => string;
+  versionDeletedProcess: () => string;
+  versionProcessTotal: (process: string, count: number, bytes: number) => string;
+  versionFields: (note: string | undefined, created: string, releasedOn: string | undefined, validUntil: string | undefined) => string[];
+  versionBytes: (bytes: number) => string;
+  versionDryRun: () => string;
+  versionState: (name: string, id: string, state: string, written: boolean) => string;
+  versionArchived: (ids: string) => string;
+  versionDeleted: (name: string, id: string, dryRun: boolean) => string;
+  versionRecovered: (id: string, slug: string, as: string, dryRun: boolean) => string;
+  versionDraftSaved: (name: string, id: string | undefined) => string;
+  versionLeftOut: (files: string) => string;
+  versionDraftLeftOut: (files: string) => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -1054,6 +1072,31 @@ const en: AgentToolMessages = {
   measurementAlike: () => '"element" is not valid: a sheet writes two stored elements the same way, and only a row equal to a stored value of one of them says which is meant.',
   catalogUnreadableMeasurements: (key, file) =>
     `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
+  versionUpgradeNote: () =>
+    'This change saves the file as repository version 3 (it adds a version of a process). Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
+  versionModelNotUtf8: () =>
+    'The model was not UTF-8: the version froze it with replacement characters (U+FFFD), not the original bytes.',
+  versionBothValidUntil: () => 'give a "valid until" date or clear it, not both.',
+  versionBothDraftOptions: () => 'save the current draft as a version or discard it, not both.',
+  versionListHeader: (file, count, today) => `${file}: ${count} ${count === 1 ? 'version' : 'versions'} (today: ${today})${count === 0 ? '.' : ':'}`,
+  versionDeletedProcess: () => 'deleted process',
+  versionProcessTotal: (process, count, bytes) => `${process}: ${count} ${count === 1 ? 'version' : 'versions'}, ${bytes} bytes`,
+  versionFields: (note, created, releasedOn, validUntil) => [
+    `Created: ${created}`,
+    ...(releasedOn === undefined ? [] : [`Released on: ${releasedOn}`]),
+    ...(validUntil === undefined ? [] : [`Valid until: ${validUntil}`]),
+    ...(note === undefined ? [] : [`Note: ${note}`]),
+  ],
+  versionBytes: (bytes) => `${bytes} bytes`,
+  versionDryRun: () => 'Dry run: nothing was written.',
+  versionState: (name, id, state, written) => `Version "${name}" (${id}): ${state}${written ? '.' : ' (nothing written).'}`,
+  versionArchived: (ids) => `Archived: ${ids}.`,
+  versionDeleted: (name, id, dryRun) => `Version "${name}" (${id}) ${dryRun ? 'would be deleted' : 'deleted'}.`,
+  versionRecovered: (id, slug, as, dryRun) =>
+    `${id} ${dryRun ? 'would be recovered' : 'recovered'} as ${as === 'process' ? 'the new process' : 'the working draft of'} ${slug}.`,
+  versionDraftSaved: (name, id) => `Current draft saved as the version "${name}"${id === undefined ? '' : ` (${id})`}.`,
+  versionLeftOut: (files) => `Left out, because they could not be read: ${files}.`,
+  versionDraftLeftOut: (files) => `Left out of the saved draft, because they could not be read: ${files}.`,
   catalogUpgradeNote: () =>
     'This change saves the file as repository version 3 (it adds a catalog). Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
   catalogListHeader: (file, count, version) =>
@@ -1636,6 +1679,31 @@ const es: AgentToolMessages = {
   measurementAlike: () => '"element" no es válido: una hoja escribe igual dos elementos guardados, y solo una fila igual a un valor guardado de uno de ellos dice cuál es.',
   catalogUnreadableMeasurements: (key, file) =>
     `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
+  versionUpgradeNote: () =>
+    'Este cambio guarda el archivo como repositorio versión 3 (agrega una versión de un proceso). Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no lo pueden abrir; la actualización no se puede deshacer.',
+  versionModelNotUtf8: () =>
+    'El modelo no estaba en UTF-8: la versión lo congeló con caracteres de reemplazo (U+FFFD), no con los bytes originales.',
+  versionBothValidUntil: () => 'indica una fecha «válida hasta» o quítala, no las dos cosas.',
+  versionBothDraftOptions: () => 'guarda el borrador actual como versión o descártalo, no las dos cosas.',
+  versionListHeader: (file, count, today) => `${file}: ${count} ${count === 1 ? 'versión' : 'versiones'} (hoy: ${today})${count === 0 ? '.' : ':'}`,
+  versionDeletedProcess: () => 'proceso eliminado',
+  versionProcessTotal: (process, count, bytes) => `${process}: ${count} ${count === 1 ? 'versión' : 'versiones'}, ${bytes} bytes`,
+  versionFields: (note, created, releasedOn, validUntil) => [
+    `Creada: ${created}`,
+    ...(releasedOn === undefined ? [] : [`Liberada el: ${releasedOn}`]),
+    ...(validUntil === undefined ? [] : [`Válida hasta: ${validUntil}`]),
+    ...(note === undefined ? [] : [`Nota: ${note}`]),
+  ],
+  versionBytes: (bytes) => `${bytes} bytes`,
+  versionDryRun: () => 'Simulación: no se escribió nada.',
+  versionState: (name, id, state, written) => `Versión «${name}» (${id}): ${state}${written ? '.' : ' (no se escribió nada).'}`,
+  versionArchived: (ids) => `Archivadas: ${ids}.`,
+  versionDeleted: (name, id, dryRun) => `${dryRun ? 'Se eliminaría' : 'Se eliminó'} la versión «${name}» (${id}).`,
+  versionRecovered: (id, slug, as, dryRun) =>
+    `${dryRun ? 'Se recuperaría' : 'Se recuperó'} ${id} como ${as === 'process' ? 'el proceso nuevo' : 'el borrador de trabajo de'} ${slug}.`,
+  versionDraftSaved: (name, id) => `El borrador actual se guardó como la versión «${name}»${id === undefined ? '' : ` (${id})`}.`,
+  versionLeftOut: (files) => `Se omitieron porque no se pudieron leer: ${files}.`,
+  versionDraftLeftOut: (files) => `El borrador guardado omite, porque no se pudieron leer: ${files}.`,
   catalogUpgradeNote: () =>
     'Este cambio guarda el archivo como repositorio versión 3 (añade un catálogo). Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no pueden abrirlo; la actualización no se puede deshacer.',
   catalogListHeader: (file, count, version) =>

@@ -45,15 +45,16 @@ import {
   type LilaProjectInventory,
   type LilaRaciMatrix,
 } from './project-fs/index.js';
+import { VERSION_VALUE_OPTIONS, versionCommand } from './cli-version.js';
 
 /** The `process` subcommands this file answers. */
-export const PROCESS_TOOL_SUBCOMMANDS = ['annotate', 'raci', 'export-bpmn', 'import', 'attribute', 'rename', 'delete', 'elements'] as const;
+export const PROCESS_TOOL_SUBCOMMANDS = ['annotate', 'raci', 'export-bpmn', 'import', 'attribute', 'rename', 'delete', 'elements', 'version'] as const;
 
 /** Options of `lila process` (any subcommand) that take a value, so their value is not a subcommand. */
 const PROCESS_VALUE_OPTIONS = new Set([
   '--outline', '--project', '-p', '--process', '--name',
   '--documentation', '--responsibility', '--ref', '--attribute', '--supplier', '--customer', '--uses', '--makes', '--bpmn', '--out',
-  '--id', '--type', '--applies-to', '--option', '--default',
+  '--id', '--type', '--applies-to', '--option', '--default', ...VERSION_VALUE_OPTIONS,
 ]);
 
 /** Index of the subcommand in `lila process …` arguments: the first positional, past any option. */
@@ -470,6 +471,7 @@ export async function dispatchProcessTools(argv: readonly string[], locale: Loca
   if (sub === 'attribute') return attributeCommand(rest, locale);
   if (sub === 'rename' || sub === 'delete') return manageProcessCommand(sub, rest, locale);
   if (sub === 'elements') return elementsCommand(rest, locale);
+  if (sub === 'version') return versionCommand(rest, locale);
   return usageError('process', agentToolMessages(locale).processToolUnknown(sub ?? '', PROCESS_TOOL_SUBCOMMANDS.join(', ')), locale);
 }
 
