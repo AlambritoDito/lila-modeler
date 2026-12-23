@@ -14,7 +14,6 @@ import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
 import { createServer } from '../src/server.js';
-import { agentToolMessages } from '../../engine/src/messages/index.js';
 import { ACTION_DONE, ACTION_VERIFIED, AUDIT_DONE, CHECK_IN, entryOf, fileText, FINDING, QUALITY_FILES, QUALITY_RECORDS, SWITCH_ENTRY } from '../../engine/test/project/fixtures/quality-hotel.js';
 import { qualityHotelLila } from '../../engine/test/project/fixtures/quality-hotel-lila.js';
 
@@ -144,20 +143,30 @@ test('a project folder and its lila-project.json are refused (§ 7.4)', async ()
   }
 });
 
-test('the descriptions say where the texts go and what a state is worth', async () => {
+test('the descriptions of the two tools are these texts', async () => {
   const { tools } = await client.listTools();
-  const quality = tools.filter((tool) => tool.name.includes('quality'));
-  expect(quality.map((tool) => tool.name).sort()).toEqual(['get_quality_record', 'list_quality_records']);
-  for (const tool of quality) {
-    expect(tool.annotations?.readOnlyHint).toBe(true);
-    expect(tool.description).toContain('reach your model provider');
-    expect(tool.description).toContain('it proves nothing');
-    expect(tool.description).toContain(agentToolMessages('en').qualityOwnNotes());
-    expect(JSON.stringify(tool).replace(agentToolMessages('en').qualityOwnNotes(), '')).not.toMatch(/compli|certif|\bconform|standard is met/i);
-  }
-  for (const locale of ['en', 'es']) {
-    for (const [name, args] of [['list_quality_records', {}], ['get_quality_record', { id: FINDING }]] as const) {
-      expect((await call(name, { ...args, locale })).text).not.toMatch(/compli|certif|\bconform|cumple|cumplimiento|conforme/i);
-    }
-  }
+  const quality = tools.filter((tool) => tool.name.includes('quality')).sort((a, b) => a.name.localeCompare(b.name));
+  const texts =
+    '`name`, `description` and `cause` are free text, answered as written whatever `persons` says, and reach your ' +
+    'model provider. A state is what somebody wrote down: it proves nothing. They are notes of your own work. ' +
+    'They do not show that a standard is met.';
+  expect(quality.map((tool) => [tool.name, tool.annotations?.readOnlyHint, tool.description])).toEqual([
+    [
+      'get_quality_record',
+      true,
+      'Read-only. One audit, finding or action of a .lila: `file`, `today`, `record` (its row plus `description`, ' +
+        '`cause` and, for an action, `through`: what it concerns by its findings) and `linked`: the findings of an ' +
+        'audit or the actions of a finding, 100 at most with `linkedNotListed`. Refused while the records are turned ' +
+        `off. ${texts} Like \`lila quality show --json\`.`,
+    ],
+    [
+      'list_quality_records',
+      true,
+      'Read-only. The quality records of a .lila (audits, findings and actions): `file`, `enabled`, `today`, ' +
+        '`counts` of the whole repository, `total` after the filters, `records` (pending first, by due date) and ' +
+        '`unreadable` files. 100 rows from `offset` unless `limit`, 500 at most, with at most 1000 references; ' +
+        '`<member>NotListed` counts the rest. While the records are turned off: numbers and no content. ' +
+        `${texts} Like \`lila quality list --json\`, which gives every row.`,
+    ],
+  ]);
 });

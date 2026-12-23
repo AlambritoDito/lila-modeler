@@ -19,7 +19,7 @@ const idList = (ids: readonly string[]): string => (ids.length > 5 ? `${ids.slic
 
 type QualityLabel =
   | 'about' | 'through' | 'via' | 'audit' | 'findings' | 'actions' | 'owner' | 'evidence' | 'description' | 'cause'
-  | 'foundOn' | 'dueOn' | 'overdue' | 'doneOn' | 'closedOn' | 'verifiedOn' | 'effective' | 'notEffective';
+  | 'foundOn' | 'dueOn' | 'overdue' | 'doneOn' | 'closedOn' | 'verifiedOn' | 'effective' | 'notEffective' | 'notRead';
 
 export interface AgentToolMessages {
   unknownElement: (id: string, slug: string, file: string) => string;
@@ -1158,7 +1158,7 @@ const en: AgentToolMessages = {
   qualityLabels: () => ({
     about: 'about', through: 'through its findings', via: 'via', audit: 'audit', findings: 'findings', actions: 'actions',
     owner: 'owner', evidence: 'evidence', description: 'description', cause: 'cause', foundOn: 'found', dueOn: 'due',
-    overdue: 'overdue', doneOn: 'done', closedOn: 'closed', verifiedOn: 'verified', effective: 'effective', notEffective: 'not effective',
+    overdue: 'overdue', doneOn: 'done', closedOn: 'closed', verifiedOn: 'verified', effective: 'effective', notEffective: 'not effective', notRead: 'model not read',
   }),
 };
 
@@ -1773,7 +1773,7 @@ const es: AgentToolMessages = {
   qualityLabels: () => ({
     about: 'sobre', through: 'por sus hallazgos', via: 'por', audit: 'auditoría', findings: 'hallazgos', actions: 'acciones',
     owner: 'responsable', evidence: 'evidencia', description: 'descripción', cause: 'causa', foundOn: 'hallado', dueOn: 'vence',
-    overdue: 'vencido', doneOn: 'hecho', closedOn: 'cerrado', verifiedOn: 'verificado', effective: 'eficaz', notEffective: 'no eficaz',
+    overdue: 'vencido', doneOn: 'hecho', closedOn: 'cerrado', verifiedOn: 'verificado', effective: 'eficaz', notEffective: 'no eficaz', notRead: 'modelo sin leer',
   }),
 };
 
