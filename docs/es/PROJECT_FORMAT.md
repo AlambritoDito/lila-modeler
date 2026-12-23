@@ -38,6 +38,17 @@ construido; el [roadmap organizacional](ROADMAP.md) dice en qué orden está pla
 Las entradas se escriben en un orden canónico —manifiesto, modelo, escenarios por nombre, corridas
 por id— y con una fecha fija, así que guardar dos veces el mismo proyecto produce los mismos bytes.
 
+Un `model.bpmn` es UTF-8. Uno que no lo es (un archivo hecho a mano o por otra herramienta) se abre
+con U+FFFD en lugar de lo que no se puede leer, y cada comando de `lila` que abre su proceso lo dice
+por stderr. Mientras su texto no cambie, una escritura del `.lila` desde la CLI o MCP vuelve a
+escribir los bytes que tenía. Las herramientas de la CLI y de MCP que editarían ese modelo se niegan
+(`E-MODELO-NO-UTF8`): conviértelo a UTF-8 e impórtalo de nuevo (`lila process import --replace`).
+
+La aplicación no los conserva para el diagrama que tiene abierto: vuelve a escribirlo, así que al
+guardar, aunque no hayas editado nada, los bytes se sustituyen por UTF-8 con los caracteres de
+sustitución. Solo los conservan los procesos que no se abrieron. «Guardar como» en una carpeta de
+proyecto también escribe los caracteres de sustitución; el `.lila` de origen no se toca.
+
 ### Cuándo se guardó una corrida
 
 Una corrida puede llevar `savedAt`, el momento en que se guardó, tal como lo escribe
@@ -357,6 +368,12 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   carpeta reemplaza el destino entero, y rechaza los nombres que serían el mismo archivo en muchos
   sistemas (`LILA-NAME-CLASH`, mostrado como `E-NOMBRE-DUPLICADO`) antes de escribir nada. Quien
   llama al motor y escribe un destino nuevo sin pasarlas lo escribe sin ellas.
+- **En Windows, se rechazan los nombres que no puede tener.** Una escritura a una carpeta (una
+  copia, un guardado en el sitio, un escenario que crea `patch_scenario`) que crearía un nombre de
+  dispositivo reservado (`con`, `nul`, `com1`…, también con extensión), un nombre acabado en punto o
+  espacio, o uno con `< > : " | ? *` o un carácter de control, no escribe nada y lista los nombres
+  (`LILA-ENTRY-PATH`, [adjuntos](ATTACHMENTS.md) § 9.1). Guardar como `.lila` funciona. Un nombre que
+  la carpeta ya tiene no se rechaza; macOS y Linux no cambian.
 - **Las entradas conservadas de una carpeta** son los archivos de la disposición que el lector no
   cargó (`listKeptEntries`, `readKeptEntry`): todo archivo bajo `attachments/`,
   `analysis/`, `dashboards/` y `records/`, en `maps/` solo un mapa excluido y cualquier archivo ajeno
@@ -487,6 +504,12 @@ procesos distintos (el escritorio, la CLI, servidores MCP) se turnen; quien no c
 3 segundos rechaza con `E-ARCHIVO-OCUPADO` (no se escribe nada). Quien lo tiene lo toca cada 2
 segundos, así que un bloqueo sin tocar durante 10 segundos se borra como restos de un cierre
 inesperado; nadie borra un bloqueo cuyo token (un id aleatorio escrito dentro) no haya comprobado.
+
+Guardar un `.lila` que es un enlace simbólico escribe el archivo al que apunta, así que el enlace
+sigue siéndolo; el temporal y el bloqueo quedan junto a ese archivo, los mismos para los dos nombres.
+Un enlace que no lleva a ningún archivo se rechaza con `E-ENLACE-ROTO`. Un archivo sin permiso de
+escritura (el atributo de solo lectura en Windows) se rechaza con `E-SOLO-LECTURA`, también si se
+pidió sobrescribir. Ninguno escribe nada.
 
 ### Varios programas escribiendo en una carpeta
 

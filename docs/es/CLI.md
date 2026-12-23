@@ -376,7 +376,8 @@ El lado CLI de las tools MCP `patch_scenario` (para un `.lila`) y `create_projec
   `--scenario nombre=archivo.json` (repetible) añade un escenario que se guarda como
   `nombre.scenario.json`; uno que todavía no puede correr se guarda como borrador y se lista con lo
   que le falta. Un modelo sin diagrama recibe uno. El archivo se escribe entero o nada, y un
-  archivo que ya existe sale con `1` salvo con `--force`. `--json` imprime
+  archivo que ya existe sale con `1` salvo con `--force`. Sobre un enlace simbólico, `--force`
+  escribe el archivo al que apunta el enlace, se llame como se llame. `--json` imprime
   `{ file, name, processId, laidOut, warnings, notes, scenarios }`.
 
 ```bash
@@ -577,11 +578,18 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `E-OBJETO-EN-USO` y la lista de sus usos, salvo con `--replace-with <id>` (otro objeto del mismo
   tipo se queda con cada referencia) o `--remove-references`. Un `kpi` con mediciones necesita además `--delete-measurements`, que borra
   su archivo de mediciones con él. `--base-revision n` se comprueba si se
-  da.
+  da. Un sistema o documento que muestran nodos de mapas también está en uso: el rechazo lista cada
+  uno como `mapa <id de mapa>/<id de nodo>`, después de los demás usos. `--remove-references`
+  convierte esos nodos en marcadores con el nombre del objeto y `--replace-with` hace que muestren el
+  otro objeto (un nombre escrito en un nodo se queda), en la misma escritura; una línea por mapa,
+  `mapa <id>: N nodos pasaron a ser marcadores` o `mapa <id>: N nodos muestran ahora <tipo>/<id>`, y
+  `maps` en `--json`, solo cuando los hay.
 - `lila catalog usages <proyecto.lila> [<id>]` es «dónde se usa» (`find_usages`): los usos de ese
   objeto, cada uno `slug elemento relación` u `objeto campo`, o, si ningún objeto tiene ese id, las
   referencias a él que no se resuelven. Sin `<id>`: los usos de cada objeto, cada referencia sin
-  resolver y los ids de proceso BPMN que declara más de un proceso.
+  resolver y los ids de proceso BPMN que declara más de un proceso. Los nodos de mapas que muestran
+  un objeto van aparte, después de sus usos (`mapUses` en `--json`, solo cuando los hay): un mapa no
+  es un uso en el índice de usos. Con un id que ningún objeto tiene, son los nodos rotos que lo nombran.
 - `lila catalog adopt <proyecto.lila> <ref> --type t` convierte una referencia escrita a mano
   (`roleRef="cajero"`, `systemRef="POS"`) en un objeto (`adopt_reference`): un valor que es un id
   válido pasa a ser el id del objeto; cualquier otro recibe uno generado, y cada referencia a él se
@@ -816,7 +824,13 @@ proyecto se rechaza.
   sea una persona ni una posición, o de un proceso (`--type process`, por su id o slug; cuando el
   slug de un proceso es el id de otro, gana el id). `--type` solo hace falta cuando el id es de
   objetos de dos tipos, procesos incluidos, y el error los nombra. Lista los objetos, elementos,
-  procesos y nodos de mapa alcanzados, directos e indirectos por separado, y luego los ciclos y
+  procesos y nodos de mapa alcanzados, directos e indirectos por separado. Un sistema alcanza a los
+  sistemas que dependen de él (`dependsOnRefs`), nunca a aquellos de los que depende. Un nodo de mapa
+  muestra un proceso alcanzado o un objeto ([MAP_KINDS.md](../MAP_KINDS.md) § 11.3): el sujeto, o un
+  sistema o documento que el informe sigue, no uno que solo se lista porque un rol es su dueño. En
+  `--json` esa fila tiene `object` (`{ type, id }`) en lugar de `process`; en el CSV y en el libro su
+  `process` queda vacío y `through` lleva `<type>/<id>`. Después van los ciclos, de llamadas, unidades
+  o sistemas, y
   cuántos procesos se leyeron, cuántas llamadas no resuelven a ningún proceso y cuántas ambiguas
   podrían alcanzar también el informe. Con un proceso ilegible dice primero que el informe es parcial
   y lo nombra; si no alcanza nada, `No se encontró nada en N procesos.` `--json` imprime el informe,

@@ -1785,6 +1785,12 @@ export const es: Strings = {
     errorArchivoOcupado: (ruta: string): string =>
       `E-ARCHIVO-OCUPADO: otro programa está guardando ${ruta} ahora mismo, así que no se guardó nada. ` +
       'Vuelve a intentarlo en un momento.',
+    /** `E-SOLO-LECTURA` del disco (#1042): el `.lila` no tiene permiso de escritura. */
+    errorSoloLectura: (ruta: string): string =>
+      `E-SOLO-LECTURA: ${ruta} es de solo lectura, así que no se guardó nada. Permite escribir en él, o usa «Guardar como» para dejar lo tuyo en otro archivo.`,
+    /** `E-ENLACE-ROTO` del disco (#1042): el `.lila` es un enlace que no lleva a ningún archivo. */
+    errorEnlaceRoto: (ruta: string): string =>
+      `E-ENLACE-ROTO: ${ruta} es un enlace que no lleva a ningún archivo, así que no se guardó nada. Usa «Guardar como» para dejar lo tuyo en otro archivo.`,
     /** `E-GUARDADO-CORTADO` del disco (#1031): el guardado perdió su bloqueo a la mitad. */
     errorGuardadoCortado: (ruta: string): string =>
       `E-GUARDADO-CORTADO: otro programa tomó el relevo en ${ruta} mientras este guardado estaba detenido, así que se cortó a la mitad y hay archivos nuevos y anteriores. ` +
@@ -2300,6 +2306,7 @@ export const es: Strings = {
       detalle: (nombre: string): string => `Detalle de ${nombre}`,
       nombre: 'Nombre',
       nombreVacio: 'El nombre no puede quedar vacío: se conserva el anterior.',
+      sinGuardar: (campos: string, nombre: string): string => `Tu edición de ${campos} de ${nombre} no está guardada. Cierra otra vez para descartarla.`,
       id: 'Id',
       tipoCampo: 'Tipo',
       descripcion: 'Descripción',
@@ -2341,6 +2348,10 @@ export const es: Strings = {
         juntos: { inherent: 'Aún sin guardar: se guarda con la evaluación inherente; complétala.', residual: 'Aún sin guardar: se guarda con la evaluación residual; complétala.' },
         fecha: 'Evaluado el',
         sinFecha: 'Sin fecha',
+        fechaRetenida: {
+          entera: 'Aún sin guardar: pulsa Enter en este campo para guardarla o para ver qué necesita antes.',
+          aMedias: 'Aún sin guardar: completa la fecha o bórrala y pulsa Enter en este campo.',
+        },
         rechazo: {
           revision: (nombre: string): string => `${nombre} cambió mientras tanto: elige de nuevo.`,
           noExiste: 'Este riesgo ya no está en el catálogo.',
@@ -2426,6 +2437,7 @@ export const es: Strings = {
       elProceso: 'el proceso',
       usoProceso: (proceso: string, elemento: string, relacion: string): string => `${proceso} · ${elemento} · ${relacion}`,
       usoObjeto: (objeto: string, campo: string): string => `${objeto} · ${campo}`,
+      usoMapa: (mapa: string, nodo: string): string => `mapa ${mapa}/${nodo}`,
       irAUso: (texto: string): string => `Ir a ${texto}`,
       relaciones: {
         'responsibility:R': 'Responsable (R)', 'responsibility:A': 'Aprobador (A)', 'responsibility:C': 'Consultado (C)', 'responsibility:I': 'Informado (I)',

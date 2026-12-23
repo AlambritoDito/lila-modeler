@@ -728,7 +728,9 @@ export function registerAgentTools(
         'position) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
         '`find_usages` (one step, ids only) and `get_object_card` (what the object is and where it ' +
         'is used, one step), it follows every step: units to their units and roles, documents to ' +
-        'controls, controls to risks, objects to elements, processes to their callers and map nodes. ' +
+        'controls, controls to risks, systems to the systems that depend on them, objects to elements ' +
+        'and processes to their callers. `maps` lists the nodes that show a reached process (`process`) ' +
+        'or the subject or a followed object (`object`). ' +
         'Answers `subject`, `partial`, `processesRead`, `unresolvedCalls`, `ambiguousCalls` and the lists ' +
         IMPACT_SECTIONS.join(', ') +
         `, each \`{ total, rows }\` with at most ${IMPACT_PAGE} rows (\`distance\` 1 is direct) and ` +
@@ -1301,11 +1303,13 @@ export function registerAgentTools(
       title: 'Delete catalog object',
       description:
         'Deletes a catalog object of a .lila and saves the project atomically. An object in use (in ' +
-        'a model, or in a reference field of another object) is refused with E-OBJETO-EN-USO, ' +
-        'listing its uses, unless you say what happens to the references: `replaceWith` another ' +
+        'a model, or in a reference field of another object, or shown by a node of a map) is refused ' +
+        'with E-OBJETO-EN-USO, listing its uses (a map node as `map <map id>/<node id>`), unless you say what happens to the references: `replaceWith` another ' +
         'object of the same type (every reference is rewritten to it) or `removeReferences: true`. ' +
         'Rewritten models get a new revision, so their saved runs become stale; `processes` lists ' +
-        'them. There is no forced delete that leaves broken references (references held by objects ' +
+        'them. A map node then shows the replacement (keeping a name of its own) or becomes a ' +
+        'placeholder with the object\'s name; `maps` lists the maps rewritten, only when there are ' +
+        'any. There is no forced delete that leaves broken references (references held by objects ' +
         'of types this build does not know are not seen). Returns what ' +
         '`create_catalog_object` returns; `object` is the deleted one.',
       inputSchema: z.strictObject({
@@ -1344,7 +1348,9 @@ export function registerAgentTools(
         'references to it (what `adopt_reference` would adopt). Without `id`: `uses` of every object ' +
         '(by `<type>/<id>`), every `unresolved` reference, `poolLinks` (each role\'s links to scenario ' +
         'resource pools, with `resolved`), and `duplicateProcessIds` (BPMN process ' +
-        'ids declared by more than one process). Derived from the models; read-only.',
+        'ids declared by more than one process). When maps show objects, apart from `uses`: `mapUses`, ' +
+        'with `id` a list of `{ map, node }` (with `resolved: false`, the broken nodes that name the id), ' +
+        'without it by `<type>/<id>`; absent when there are none. Derived from the models and maps; read-only.',
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
         id: z.string().optional().describe('An object id, or a reference value that matches no object.'),

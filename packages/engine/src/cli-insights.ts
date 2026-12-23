@@ -6,6 +6,7 @@
  * Names and ids of persons are left out unless `--persons`; `impact` has no such option.
  */
 import { parse } from './cli-catalog.js';
+import { alreadyWarned } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import {
   lilaObjectCard,
@@ -296,7 +297,7 @@ function impactText(line: Line, report: ImpactReport, locale: Locale): void {
     list(T.impactProcesses(), report.processes, (p) =>
       `${p.name} (${p.slug}${p.id === undefined ? '' : `, ${p.id}`})${p.calls.length === 0 ? '' : ` ← ${p.calls.map((c) =>
         `${elementText(c.element, c.elementName)} → ${c.target}${c.ambiguous === true ? ` (${T.impactAmbiguous()})` : ''}`).join('; ')}`}`);
-    list(T.impactMaps(), report.maps, (m) => `${m.mapName} (${m.map}) · ${elementText(m.node, m.nodeName)} → ${m.process}`);
+    list(T.impactMaps(), report.maps, (m) => `${m.mapName} (${m.map}) · ${elementText(m.node, m.nodeName)} → ${m.process ?? `${m.object!.type}/${m.object!.id}`}`);
   }
   if (report.unreadable.length > 0) block(line, T.insightUnreadableSheet(), report.unreadable.map((p) => `${p.name} (${p.slug}): ${p.message}`), locale);
   impactNotes(line, report, locale);
@@ -319,7 +320,7 @@ async function impactCommand(
       { xlsx, csv }, file, values.force === true, locale,
     )
     : [];
-  for (const problem of problems) console.error(`${messages(locale).cli.warningLabel()} ${problem.file}: ${problem.message}`);
+  for (const { file, message } of problems) if (!alreadyWarned(`${file}: ${message}`)) console.error(`${messages(locale).cli.warningLabel()} ${file}: ${message}`);
   // With `--json`, stdout holds the JSON and nothing else.
   if (values.json === true) console.log(JSON.stringify(report, null, 2));
   else if (!exporting) print(locale, (line) => impactText(line, report, locale));
@@ -348,7 +349,7 @@ async function sipocCommand(
     ? await lilaProcessSipocExports(request, { xlsx: xlsx !== undefined, csv: csv !== undefined })
     : { ...(await lilaProcessSipoc(request)), workbook: undefined, csv: undefined };
   const written = exporting ? writeExports(answer, { xlsx, csv }, answer.file, values.force === true, locale) : [];
-  for (const { file, message } of answer.problems) console.error(`${C.warningLabel()} ${file}: ${message}`);
+  for (const { file, message } of answer.problems) if (!alreadyWarned(`${file}: ${message}`)) console.error(`${C.warningLabel()} ${file}: ${message}`);
   // With `--json`, stdout holds the JSON and nothing else.
   if (values.json === true) console.log(JSON.stringify(answer.sipoc, null, 2));
   else if (!exporting) print(locale, (line) => sipocText(line, answer.sipoc, answer.units, locale));
@@ -390,7 +391,7 @@ async function command(sub: (typeof SUBCOMMANDS)[number], argv: readonly string[
   const ofProcess = { ...request, process: values.process as string | undefined };
   const ofObject = { ...request, id: values.id as string, type: values.type as string | undefined };
   const warn = (problems: readonly { readonly file: string; readonly message: string }[]): void => {
-    for (const { file, message } of problems) console.error(`${C.warningLabel()} ${file}: ${message}`);
+    for (const { file, message } of problems) if (!alreadyWarned(`${file}: ${message}`)) console.error(`${C.warningLabel()} ${file}: ${message}`);
   };
 
   const out = values.xlsx as string | undefined;

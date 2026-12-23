@@ -155,8 +155,9 @@ export interface LilaPreserved {
    */
   readonly entries: Readonly<Record<string, Uint8Array>>;
   /**
-   * The bytes each catalog object, each map (`maps/<id>.json`, RM-02 § 2.5) and each measurement
-   * file (RM-05 § 2.4) was read from, by entry name: an unchanged one is written back with them.
+   * The bytes each catalog object, each map (`maps/<id>.json`, RM-02 § 2.5), each measurement
+   * file (RM-05 § 2.4) and each model that is not UTF-8 (#1147) was read from, by entry name: an
+   * unchanged one is written back with them.
    */
   readonly objects: Readonly<Record<string, Uint8Array>>;
   /**
@@ -341,11 +342,19 @@ function keepUnreadable(name: string, raw: Uint8Array, error: unknown, extras: E
   extras.problems.push({ file: name, message: `${why}${why.endsWith('.') ? '' : '.'} Not loaded; kept as is.` });
 }
 
-/** #726: a `.lila` is UTF-8; a model that is not is read as before, with a problem saying so. */
-function modelText(file: string, raw: Uint8Array, problems: ProjectProblem[]): string {
+function isUtf8(raw: Uint8Array): boolean {
   try {
     new TextDecoder('utf-8', { fatal: true }).decode(raw);
+    return true;
   } catch {
+    return false;
+  }
+}
+
+/** #726: a `.lila` is UTF-8; a model that is not is read as before, with a problem saying so. */
+function modelText(file: string, raw: Uint8Array, { problems, objects }: Extras): string {
+  if (!isUtf8(raw)) {
+    objects[file] = raw; // #1147: its text does not give these bytes back
     const message = 'is not UTF-8, as a .lila requires; unreadable characters were replaced. Check names before saving.';
     problems.push({ file, message, encoding: { kind: 'replaced', readAs: 'UTF-8' } });
   }
@@ -501,8 +510,12 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
     files[name] = [bytes, { mtime: FIXED_MTIME, level }];
   };
   /** One process's version 1 layout under `prefix` (`''` for a version 1 archive). */
-  const putProcess = (prefix: string, process: Pick<ProcessDocument, 'model' | 'scenarios' | 'runs'>): void => {
-    put(`${prefix}${MODEL_FILE}`, strToU8(process.model.xml));
+  const putProcess = (prefix: string, process: Pick<ProcessDocument, 'model' | 'scenarios' | 'runs'>, movedFrom?: string): void => {
+    // #1147: a model that was not UTF-8 and whose text is unchanged keeps its bytes.
+    const original = [`${prefix}${MODEL_FILE}`, movedFrom]
+      .map((name) => (name === undefined ? undefined : preserved?.objects[name]))
+      .find((bytes) => bytes !== undefined && strFromU8(bytes) === process.model.xml);
+    put(`${prefix}${MODEL_FILE}`, original ?? strToU8(process.model.xml));
     for (const name of Object.keys(process.scenarios).sort()) {
       if (!isScenarioEntry(name)) {
         throw new ProjectFormatError(
@@ -521,20 +534,24 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
     }
   };
 
+  /** Where the first process of a version 1 archive was, once it moves to `processes/<slug>/`. */
+  const unfolded = (i: number): string | undefined => (i === 0 && preserved?.slugs.length === 0 ? MODEL_FILE : undefined);
   const version = formatVersionOf(valid);
   let slugs: string[] = [];
   if (version === 1) {
     put(MANIFEST_FILE, json(manifestOf(valid)));
-    putProcess('', valid);
+    // Folded back from a repository (#725), its process was under `processes/<slug>/`.
+    const survivor = preserved === null || preserved.slugs.length === 0 ? undefined : survivorOf(valid, preserved);
+    putProcess('', valid, survivor === undefined ? undefined : `${PROCESSES_DIR}/${survivor}/${MODEL_FILE}`);
   } else if (version === 2) {
     put(MANIFEST_FILE, json({ ...repositoryManifestOf(valid), engine: engineVersion }));
     slugs = processesOf(valid).map((p) => p.slug);
-    for (const process of processesOf(valid)) putProcess(`${PROCESSES_DIR}/${process.slug}/`, process);
+    for (const [i, process] of processesOf(valid).entries()) putProcess(`${PROCESSES_DIR}/${process.slug}/`, process, unfolded(i));
   } else {
     const processes = processesOf(valid).map((p) => (p.id !== undefined ? p : { ...p, id: newProcessId() }));
     slugs = processes.map((p) => p.slug);
     put(MANIFEST_FILE, json({ ...version3ManifestOf(valid, processes), engine: engineVersion }));
-    for (const process of processes) putProcess(`${PROCESSES_DIR}/${process.slug}/`, process);
+    for (const [i, process] of processes.entries()) putProcess(`${PROCESSES_DIR}/${process.slug}/`, process, unfolded(i));
     for (const object of [...(valid.catalog ?? [])].sort(compareCatalogObjects)) {
       const path = catalogObjectPath(object);
       const bytes = json(canonicalCatalogObject(object));
@@ -1094,7 +1111,7 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
   checkAttachments(extras, catalog);
 
   const process = projectModelOf(
-    { model: { id: manifest.model.id, name: manifest.model.name, xml: modelText(MODEL_FILE, modelRaw, problems), revision: manifest.model.revision }, scenarios },
+    { model: { id: manifest.model.id, name: manifest.model.name, xml: modelText(MODEL_FILE, modelRaw, extras), revision: manifest.model.revision }, scenarios },
     (name) => Object.hasOwn(entries, name),
   );
   const document: ProjectDocument = {
@@ -1153,6 +1170,10 @@ export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; rea
   };
   const skipped = (name: string): boolean => name === MANIFEST_FILE || name.endsWith('/') || inLayout(name) === MODEL_FILE;
   const extras = newExtras(manifests);
+  for (const name of Object.keys(entries)) {
+    // #1147: the writer keeps the bytes of an unchanged model that is not UTF-8.
+    if (inLayout(name) === MODEL_FILE && !isUtf8(entries[name]!)) extras.objects[name] = entries[name]!;
+  }
   for (const name of Object.keys(entries).filter((n) => !skipped(n)).sort()) {
     const raw = entries[name] as Uint8Array;
     const rest = inLayout(name);
@@ -1310,7 +1331,7 @@ function decodeRepository(
     ...(manifest.id !== undefined ? { id: manifest.id } : {}),
     slug: manifest.slug,
     name: manifest.name,
-    model: { ...manifest.model, xml: modelText(`${prefix}${MODEL_FILE}`, entries[`${prefix}${MODEL_FILE}`] as Uint8Array, problems) },
+    model: { ...manifest.model, xml: modelText(`${prefix}${MODEL_FILE}`, entries[`${prefix}${MODEL_FILE}`] as Uint8Array, extras) },
     scenarios,
     scenarioRevisions: manifest.scenarioRevisions,
     runs,

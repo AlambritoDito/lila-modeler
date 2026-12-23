@@ -19,6 +19,7 @@ import {
   type ProcessDocument,
   type ProjectDocument,
 } from '../../src/project/index.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM as PMS, REGISTRATION_CARD } from './fixtures/map-kinds-hotel.js';
 import { AUDITOR, FRONT_OFFICE, RECEPTION_DESK, SHIFT_SUPERVISOR } from './fixtures/hotel.js';
 import { BEN_CARTER, DANA_KOWAL, PROPERTY_SYSTEM } from './fixtures/insights-hotel.js';
 import { leakyHotelRepository } from './fixtures/insights-leaky.js';
@@ -57,6 +58,7 @@ function steps(catalog: readonly CatalogObject[]): [string, string, string, bool
     };
     if (object.type === 'unit') by('parentRef', 'unit', true);
     if (object.type === 'role') by('unitRef', 'unit', true);
+    if (object.type === 'system') by('dependsOnRefs', 'system', true);
     if (object.type === 'position') {
       by('unitRef', 'unit', false);
       by('roleRefs', 'role', false);
@@ -174,7 +176,13 @@ async function naive(document: ProjectDocument, type: string, id: string): Promi
 
   const maps = [...(document.maps ?? [])]
     .sort((a, b) => text(a.name, b.name) || text(a.id, b.id))
-    .flatMap((map) => map.nodes.flatMap((node) => {
+    .flatMap((map) => map.nodes.flatMap((node): ImpactReport['maps'][number][] => {
+      if (node.kind === 'object') {
+        const { type, object: target } = node.target as { type: string; object: string };
+        const key = `${type}/${target}`;
+        if ((type !== 'system' && type !== 'document') || !walked.has(key) || !object.has(key)) return [];
+        return [{ map: map.id, mapName: map.name, node: node.id, nodeName: node.name?.trim() ? node.name : object.get(key)!.name, object: { type, id: target }, distance: walked.get(key)! + 1 }];
+      }
       const p = node.kind === 'process' ? processes.find((q) => q.id !== undefined && q.id === (node.target as { process?: string } | undefined)?.process) : undefined;
       if (p === undefined || !reached.has(p.slug)) return [];
       return [{ map: map.id, mapName: map.name, node: node.id, nodeName: node.name?.trim() ? node.name : p.name, process: p.slug, distance: reached.get(p.slug)! + 1 }];
@@ -189,6 +197,17 @@ async function naive(document: ProjectDocument, type: string, id: string): Promi
     for (const parent of unit.type === 'unit' ? parentOf(catalogKey(unit)) : []) {
       if (walked.has(parent) && (parent === catalogKey(unit) || after(parent, parentOf).has(catalogKey(unit)))) {
         cycles.push({ kind: 'unit', from: unit.id, to: object.get(parent)!.id });
+      }
+    }
+  }
+
+  const at = [...object.keys()].reverse();
+  const dependsOn = (key: string): string[] => table.filter(([, to, field]) => to === key && field === 'dependsOnRefs').map(([from]) => from);
+  for (const key of at) {
+    if (!key.startsWith('system/')) continue;
+    for (const on of at.filter((other) => dependsOn(key).includes(other))) {
+      if (walked.has(on) && (on === key || after(on, dependsOn).has(key))) {
+        cycles.push({ kind: 'system', from: object.get(key)!.id, to: object.get(on)!.id });
       }
     }
   }
@@ -246,7 +265,7 @@ function randomRepository(seed: number): ProjectDocument {
   const catalog: CatalogObject[] = TYPES.flatMap((type) => OBJECT_IDS.filter(() => next(3) > 0).map((id): CatalogObject => {
     const fields: Record<string, unknown> = {
       unit: { parentRef: anId() }, role: { unitRef: anId() }, position: { unitRef: anId(), roleRefs: some(anId) }, person: { positionRefs: some(anId) },
-      system: { ownerRef: anId() }, document: { ownerRef: anId() }, kpi: { ownerRef: anId() }, control: { ownerRef: anId(), evidenceRefs: some(anId) },
+      system: { ownerRef: anId(), dependsOnRefs: some(anId, 3) }, document: { ownerRef: anId() }, kpi: { ownerRef: anId() }, control: { ownerRef: anId(), evidenceRefs: some(anId) },
       risk: { ownerRef: anId(), controlRefs: some(anId), scaleRef: anId() }, 'risk-scale': {},
     }[type]!;
     return { type, id, name: pick(NAMES), revision: 1, ...(next(4) === 0 ? {} : fields) };
@@ -288,9 +307,11 @@ ${pool}<bpmn:process id="${bpmnId}" name="Model ${i}" isExecutable="false"><bpmn
     name: pick(NAMES),
     revision: 1,
     nodes: some(() => next(count + 1), 4).map((target, at) => ({
-      id: `node-${at}`, kind: 'process' as const, x: 0, y: 0, width: 160, height: 60,
+      id: `node-${at}`, x: 0, y: 0, width: 160, height: 60,
       ...(next(2) === 0 ? { name: pick(NAMES) } : {}),
-      target: { process: `process-${target}` },
+      ...(next(2) === 0
+        ? { kind: 'process' as const, target: { process: `process-${target}` } }
+        : { kind: 'object' as const, target: { type: pick(['system', 'document']), object: anId() } }),
     })),
     links: [],
   }));
@@ -556,6 +577,79 @@ describe('bounds', () => {
       expect(at.objects.at(-1)!.distance).toBe(4999);
       expect(at.cycles).toHaveLength(root === undefined ? 0 : 5000);
     }
+  });
+});
+
+describe('system dependencies and the maps that show an object (RM-07 § 11.3, #1162)', () => {
+  const report = async (type: string, id: string, document: ProjectDocument = mapKindsHotel()): Promise<ImpactReport> =>
+    impactReport(document, { type, id });
+  const system = (id: string, ...dependsOnRefs: string[]): CatalogObject => ({ type: 'system', id, name: id, revision: 1, dependsOnRefs });
+  /** A repository of one empty process with `catalog`, and one map with a node per id of `shown`. */
+  const systems = (catalog: readonly CatalogObject[], shown: readonly string[] = []): ProjectDocument => ({
+    ...callGraph([['A', []]]),
+    catalog,
+    maps: [{
+      formatVersion: 1, id: 'map-1', name: 'Map', kind: 'applications', revision: 1, links: [],
+      nodes: shown.map((object, at) => ({ id: `node-${at}`, kind: 'object' as const, x: 0, y: 0, width: 160, height: 60, target: { type: 'system', object } })),
+    }],
+  });
+
+  test('a payment gateway: the property system, its task and process, and the three nodes in file order', async () => {
+    const at = await report('system', PAYMENT_GATEWAY);
+    expect(at.objects).toEqual([{ type: 'system', id: PMS, name: 'Property system', distance: 1, through: [{ type: 'system', id: PAYMENT_GATEWAY, fields: ['dependsOnRefs'] }] }]);
+    expect(at.elements).toMatchObject([{ slug: 'check-in', element: 'Task_Verify', distance: 2, through: [{ type: 'system', id: PMS, relations: ['systemRef'] }] }]);
+    expect(at.processes.map((p) => [p.slug, p.distance])).toEqual([['check-in', 2]]);
+    const map = { map: APPLICATIONS_MAP_ID, mapName: 'Applications' };
+    expect(at.maps).toEqual([
+      { ...map, node: 'node-ch3ck1n00001', nodeName: expect.any(String), process: 'check-in', distance: 3 },
+      { ...map, node: 'node-pms000000001', nodeName: expect.any(String), object: { type: 'system', id: PMS }, distance: 2 },
+      { ...map, node: 'node-pay000000001', nodeName: expect.any(String), object: { type: 'system', id: PAYMENT_GATEWAY }, distance: 1 },
+    ]);
+    expect(at.maps.map((m) => Object.hasOwn(m, 'process') !== Object.hasOwn(m, 'object'))).toEqual([true, true, true]);
+    expect(at.cycles).toEqual([]);
+  });
+
+  test('a dependency is not followed back, and a document brings its document map', async () => {
+    const pms = await report('system', PMS);
+    expect(JSON.stringify(pms)).not.toContain(PAYMENT_GATEWAY);
+    const card = await report('document', REGISTRATION_CARD);
+    expect(brief(card).maps).toEqual(['node-ch3ck1n00001 2', 'node-r3g000000001 1']);
+  });
+
+  test('a loop of two: both steps in catalog order, the other system once; a system on itself: one step', async () => {
+    const two = systems([system('a', 'b', 'b'), system('b', 'a')]);
+    for (const [subject, other] of [['a', 'b'], ['b', 'a']] as const) {
+      const at = await report('system', subject, two);
+      expect(at.cycles).toEqual([{ kind: 'system', from: 'a', to: 'b' }, { kind: 'system', from: 'b', to: 'a' }]);
+      expect(at.objects.map((o) => o.id)).toEqual([other]);
+    }
+    const own = await report('system', 'a', systems([system('a', 'a')], ['a']));
+    expect(own.objects).toEqual([]);
+    expect(own.cycles).toEqual([{ kind: 'system', from: 'a', to: 'a' }]);
+    expect(brief(own).maps).toEqual(['node-0 1']);
+    // A bare text is no reference, as in the usage index.
+    const bare = await report('system', 'b', systems([{ ...system('a'), dependsOnRefs: 'b' }, system('b')]));
+    expect([bare.objects, bare.cycles]).toEqual([[], []]);
+  });
+
+  test('an object that is only listed brings no maps', async () => {
+    const owned = systems([{ type: 'role', id: 'r', name: 'R', revision: 1 }, { ...system('a'), ownerRef: 'r' }, system('b', 'a')], ['a', 'b']);
+    const at = await report('role', 'r', owned);
+    expect(brief(at)).toEqual({ objects: ['a 1'], elements: [], processes: [], maps: [] });
+  });
+
+  test('a chain of 700 systems, ids constructor and __proto__, and no deep recursion', async () => {
+    const ids = ['constructor', '__proto__', ...Array.from({ length: 698 }, (_, i) => `s${i}`)];
+    const chain = systems(ids.map((id, i) => system(id, ...(i > 0 ? [ids[i - 1]!] : []))), ids);
+    const at = await report('system', 'constructor', chain);
+    expect(at.objects).toHaveLength(699);
+    expect(at.objects[0]).toMatchObject({ id: '__proto__', distance: 1 });
+    expect(at.objects.at(-1)!.distance).toBe(699);
+    // A target outside the id grammar, as `__proto__`, resolves to nothing: its node shows no object.
+    expect(at.maps).toHaveLength(699);
+    expect(at.maps[0]).toMatchObject({ node: 'node-0', object: { id: 'constructor' }, distance: 1 });
+    expect(at.maps.at(-1)).toMatchObject({ node: 'node-699', distance: 700 });
+    expect(at.cycles).toEqual([]);
   });
 });
 

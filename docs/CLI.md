@@ -366,7 +366,8 @@ The CLI side of the MCP tools `patch_scenario` (for a `.lila`) and `create_proje
   kept as a diagram that does not simulate, its errors printed as notes. `--scenario name=file.json`
   (repeatable) adds a scenario saved as `name.scenario.json`; a scenario that cannot run yet is
   kept as a draft and listed with what it lacks. A model without a diagram gets one. The file is
-  written whole or not at all, and an existing file exits `1` unless `--force`. `--json` prints
+  written whole or not at all, and an existing file exits `1` unless `--force`. Over a
+  symbolic link, `--force` writes the file the link points to, whatever its name. `--json` prints
   `{ file, name, processId, laidOut, warnings, notes, scenarios }`.
 
 ```bash
@@ -562,11 +563,18 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   with `E-OBJETO-EN-USO` and the list of its uses, unless `--replace-with <id>` (another object of
   the same type takes over every reference) or `--remove-references`. `--base-revision n` is
   checked when given. A `kpi` with measurements also needs `--delete-measurements`, which deletes
-  its measurement file with it.
+  its measurement file with it. A system or document that nodes of maps show is in use too: the
+  refusal lists each as `map <map id>/<node id>`, after the other uses. `--remove-references` turns
+  those nodes into placeholders with the object's name and `--replace-with` makes them show the other
+  object (a name typed on a node stays), in the same write; one line per map, `map <id>: N nodes
+  became placeholders` or `map <id>: N nodes now show <type>/<id>`, and `maps` in `--json`, only when
+  there are any.
 - `lila catalog usages <project.lila> [<id>]` is "where used" (`find_usages`): the uses of that
   object, each `slug element relation` or `object field`, or, when no object has that id, the
   references to it that do not resolve. Without `<id>`: the uses of every object, every unresolved
-  reference and the BPMN process ids declared by more than one process.
+  reference and the BPMN process ids declared by more than one process. The nodes of maps that show
+  an object come apart, after its uses (`mapUses` in `--json`, only when there are any): a map is not
+  a use in the usage index. With an id no object has, they are the broken nodes that name it.
 - `lila catalog adopt <project.lila> <ref> --type t` turns a reference typed by hand
   (`roleRef="cajero"`, `systemRef="POS"`) into an object (`adopt_reference`): a value that is a
   valid id becomes the object's id; any other gets a generated one, and every reference to it is
@@ -804,7 +812,12 @@ and a project folder is refused.
   a person or a position, or a process (`--type process`, by its id or slug; when the slug of one
   process is the id of another, the id wins). `--type` is needed only when the id belongs to objects
   of two types, processes included, and the error names them. It lists the objects, elements,
-  processes and map nodes reached, direct and indirect apart, then the loops and how many processes
+  processes and map nodes reached, direct and indirect apart. A system reaches the systems that
+  depend on it (`dependsOnRefs`), never the ones it depends on. A map node shows a reached process or
+  an object ([MAP_KINDS.md](MAP_KINDS.md) § 11.3): the subject, or a system or document the report
+  follows, not one that is only listed because a role owns it. In `--json` such a row has `object`
+  (`{ type, id }`) instead of `process`; in the CSV and the workbook its `process` is empty and
+  `through` holds `<type>/<id>`. Then come the loops, of calls, units or systems, and how many processes
   were read, how many calls resolve to no process and how many ambiguous ones could also reach the
   report. With an unreadable process it says first that the report is partial and names it; with
   nothing reached, `Nothing found in N processes.` `--json` prints the report, which is also what

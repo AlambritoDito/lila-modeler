@@ -29,6 +29,10 @@ import {
   type CatalogAttribute,
   type CatalogObject,
 } from './catalog.js';
+import { mapIndex, type MapUse } from './map-index.js';
+import { rewriteObjectNodes } from './map-ops.js';
+import { MAP_OBJECT_TYPES } from './map-registry.js';
+import { withMaps } from './maps.js';
 import { measurementPath, withMeasurements } from './measurements.js';
 import { isPoolLink, poolLinkKey } from './pool-links.js';
 import { unitsUnder } from './raci-view.js';
@@ -45,7 +49,8 @@ export type CatalogProblem =
   | { readonly reason: 'no-object'; readonly id: string; readonly type?: string }
   | { readonly reason: 'ambiguous-id'; readonly id: string; readonly types: readonly string[] }
   | { readonly reason: 'revision'; readonly id: string; readonly expected: number; readonly actual: number }
-  | { readonly reason: 'in-use'; readonly type: string; readonly id: string; readonly uses: readonly CatalogUse[] }
+  /** `uses`: those of the usage index, then the map nodes that show the object (RM-07 § 10.3). */
+  | { readonly reason: 'in-use'; readonly type: string; readonly id: string; readonly uses: readonly (CatalogUse | MapUse)[] }
   | { readonly reason: 'unknown-type'; readonly type: string }
   | { readonly reason: 'read-only'; readonly type: string; readonly id: string }
   | { readonly reason: 'unknown-field'; readonly type: string; readonly field: string }
@@ -167,6 +172,8 @@ export interface CatalogChange {
   readonly deleted: readonly string[];
   /** The processes whose model was rewritten, with how many references changed in each. */
   readonly processes: readonly { readonly slug: string; readonly process?: string; readonly references: number }[];
+  /** The ids of the maps rewritten (RM-07 § 10.3); only when there are any. */
+  readonly maps?: readonly string[];
   /** `true` when the operation takes a version 1 or 2 document to version 3 (RM-01 § 1.3). */
   readonly wouldUpgrade: boolean;
 }
@@ -178,6 +185,8 @@ export interface CatalogOperationResult {
   readonly object: CatalogObject;
   readonly changed: boolean;
   readonly change: CatalogChange;
+  /** With `change.maps`: how many nodes were rewritten in each of those maps, by map id. */
+  readonly mapNodes?: ReadonlyMap<string, number>;
 }
 
 /**
@@ -568,7 +577,7 @@ function sameContent(a: CatalogObject, b: CatalogObject): boolean {
 export function changeOf(
   before: ProjectDocument,
   after: ProjectDocument,
-  parts: { created?: string[]; updated?: string[]; deleted?: string[]; processes?: ReadonlyMap<string, number> },
+  parts: { created?: string[]; updated?: string[]; deleted?: string[]; processes?: ReadonlyMap<string, number>; maps?: readonly string[] },
 ): CatalogChange {
   const ids = new Map(processesOf(after).map((p) => [p.slug, p.id]));
   return {
@@ -579,6 +588,7 @@ export function changeOf(
       const process = ids.get(slug);
       return { slug, ...(process === undefined ? {} : { process }), references };
     }),
+    ...(parts.maps !== undefined && parts.maps.length > 0 ? { maps: parts.maps } : {}),
     wouldUpgrade: upgradesToVersion3(before, after),
   };
 }
@@ -807,6 +817,11 @@ export function assessRisk(document: ProjectDocument, request: AssessRiskRequest
  * revision one up; other objects whose reference fields change get theirs. `baseRevision`, when
  * given, is checked as on update.
  *
+ * The map nodes that show the object keep it in use too (RM-07 § 10.3): in the same result,
+ * `replaceWith` makes them show the other object and `removeReferences` turns them into
+ * placeholders. A map that would pass a bound refuses the whole operation (`MapError`,
+ * `LILA-MAP-INVALID`).
+ *
  * A KPI that has measurements is refused too (`has-measurements`, RM-05 § 10.4) unless
  * `deleteMeasurements`, and then its file goes with it; one whose file was excluded (`document.problems`
  * names it) is always refused (`unreadable`). Neither `replaceWith` nor `removeReferences` moves them.
@@ -849,8 +864,9 @@ export async function deleteCatalogObject(
   }
   // A unit that is its own parent does not keep itself in use.
   const uses = ((await usageIndex(document)).uses[catalogKey(current)] ?? []).filter((use) => !('object' in use && use.object === catalogKey(current)));
-  if (uses.length > 0 && request.replaceWith === undefined && !remove) {
-    fail({ reason: 'in-use', type: current.type, id: current.id, uses });
+  const shown = Object.hasOwn(MAP_OBJECT_TYPES, current.type) ? (mapIndex(document).objects.get(catalogKey(current)) ?? []) : [];
+  if (uses.length + shown.length > 0 && request.replaceWith === undefined && !remove) {
+    fail({ reason: 'in-use', type: current.type, id: current.id, uses: [...uses, ...shown] });
   }
   const measured = current.type === 'kpi' ? document.measurements?.find((file) => file.id === current.id) : undefined;
   if (measured !== undefined && measured.measurements.length > 0 && request.deleteMeasurements !== true) {
@@ -872,12 +888,16 @@ export async function deleteCatalogObject(
   );
   assertRewritable(document.catalog ?? [], updated);
   const remaining = withCatalog(rewritten, catalog);
-  const after = measured === undefined ? remaining : withMeasurements(remaining, (remaining.measurements ?? []).filter((f) => f !== measured));
+  let after = measured === undefined ? remaining : withMeasurements(remaining, (remaining.measurements ?? []).filter((f) => f !== measured));
+  const mapNodes = new Map<string, number>();
+  for (const use of shown) mapNodes.set(use.map, (mapNodes.get(use.map) ?? 0) + 1);
+  if (shown.length > 0) after = withMaps(after, rewriteObjectNodes(after.maps ?? [], shown, to, current.name));
   return {
     document: after,
     object: current,
     changed: true,
-    change: changeOf(document, after, { deleted: [catalogKey(current)], updated, processes: touched }),
+    change: changeOf(document, after, { deleted: [catalogKey(current)], updated, processes: touched, maps: [...mapNodes.keys()] }),
+    ...(shown.length > 0 ? { mapNodes } : {}),
   };
 }
 

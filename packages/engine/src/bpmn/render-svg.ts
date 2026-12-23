@@ -131,7 +131,8 @@ function charWidth(ch: string): number {
   return 0.53;
 }
 
-function textWidth(text: string, size: number): number {
+/** The estimated width of `text` in one line: no font is measured. */
+export function textWidth(text: string, size: number): number {
   let width = 0;
   for (const ch of text) width += charWidth(ch);
   return width * size;

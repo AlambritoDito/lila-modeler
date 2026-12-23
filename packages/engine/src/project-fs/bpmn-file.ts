@@ -19,5 +19,7 @@ function warningOf(path: string, encoding: EncodingNote, locale: Locale): string
 /** #726: a `.lila` whose model is not the UTF-8 it must be, or a project folder whose model is not UTF-8, says so in the CLI and MCP too. */
 export function lilaEncodingWarning(lila: LilaProcess, locale: Locale): { encodingWarning?: string } {
   const encoding = lila.document.problems?.find((p) => p.encoding !== undefined && lila.modelPath.endsWith(`/${p.file}`))?.encoding;
-  return encoding === undefined ? {} : { encodingWarning: warningOf(lila.file, encoding, locale) };
+  // #1147: in a repository, which model; with one at the root, the file is enough.
+  const path = lila.modelPath === `${lila.file}/model.bpmn` ? lila.file : lila.modelPath;
+  return encoding === undefined ? {} : { encodingWarning: warningOf(path, encoding, locale) };
 }
