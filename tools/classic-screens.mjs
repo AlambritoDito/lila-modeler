@@ -62,7 +62,11 @@ export const SCREENS = [
     await t.page.click(`aside.panel button:text-is("${t.S.atributos.definir}")`);
     await t.page.waitForSelector('dialog[open]');
   }),
-  screen(MODEL, 'model-several', (t) => t.select('Task_Greet', 'Task_Verify', 'Task_Payment')),
+  // Right to left: the context pad opens on the right of the selection and would take the next click.
+  screen(MODEL, 'model-several', async (t) => {
+    await t.select('Task_Payment', 'Task_Verify', 'Task_Greet');
+    await t.page.waitForFunction(() => document.querySelectorAll('.djs-container .djs-element.selected').length === 3);
+  }),
   screen(MODEL, 'model-file-menu', async (t) => { await t.page.click('details.menu-archivo > summary'); await t.page.waitForSelector('details.menu-archivo[open]'); }),
   screen(MODEL, 'model-command-palette', async (t) => { await t.page.keyboard.press('Control+k'); await t.page.waitForSelector('dialog[open]'); }),
   screen(MODEL, 'model-map', (t) => t.map('Hotel')),
