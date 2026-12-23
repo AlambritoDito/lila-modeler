@@ -37,6 +37,21 @@ export const PARTY_LISTS = ['suppliers', 'customers'] as const;
 
 export type PartyList = (typeof PARTY_LISTS)[number];
 
+/** A product or a data entity an element uses or makes (RM-08 § 5): `lilaobjects:uses type="product" ref="product-1"`. */
+export interface ObjectReference {
+  /** Written: one of `OBJECT_TYPES`. Read: the text found, `''` without one. */
+  readonly type: string;
+  readonly ref: string;
+}
+
+/** The catalog types an element may use or make. */
+export const OBJECT_TYPES = ['product', 'data-entity'] as const;
+
+/** The two lists of objects an element has, in the order they are written. */
+export const OBJECT_LISTS = ['uses', 'makes'] as const;
+
+export type ObjectList = (typeof OBJECT_LISTS)[number];
+
 /** Los `lila:*Ref` que son una simple referencia al catálogo, agrupados por tipo. */
 export type Refs = Partial<Record<RefKind, string[]>>;
 
@@ -64,6 +79,9 @@ export interface Annotations {
    */
   suppliers?: Party[];
   customers?: Party[];
+  /** `lilaobjects:uses` and `lilaobjects:makes` (RM-08 § 5), of this element alone, in file order. */
+  uses?: readonly ObjectReference[];
+  makes?: readonly ObjectReference[];
   /** `lila:versionTag`, que cuelga del `bpmn:process`. */
   versionTag?: string;
   /**
@@ -87,6 +105,8 @@ const DEFINITION_TYPE = moddleType('attributeDefinition');
 const VALUE_TYPE = moddleType('attributeValue');
 const PARTY_ELEMENT: Readonly<Record<PartyList, string>> = { suppliers: 'lilasipoc:Supplier', customers: 'lilasipoc:Customer' };
 const partyListOf = (value: ModdleElement): PartyList | undefined => PARTY_LISTS.find((list) => PARTY_ELEMENT[list] === value.$type);
+const OBJECT_ELEMENT: Readonly<Record<ObjectList, string>> = { uses: 'lilaobjects:Uses', makes: 'lilaobjects:Makes' };
+const objectListOf = (value: ModdleElement): ObjectList | undefined => OBJECT_LISTS.find((list) => OBJECT_ELEMENT[list] === value.$type);
 
 function createDefinition(moddle: Moddle, { options, ...definition }: AttributeDefinition): ModdleElement {
   // `default` goes in as text: see `readDefinition`.
@@ -170,7 +190,7 @@ export async function annotatableElements(xml: string): Promise<Record<string, A
 
 const partyOf = (value: ModdleElement): Party => ({ type: value.type ?? '', ref: value.ref ?? '' });
 
-/** What makes two parties of one list the same: the type as found and the ref. */
+/** What makes two parties, or two objects, of one list the same: the type as found and the ref. */
 const partyKey = ({ type, ref }: Party): string => JSON.stringify([type, ref]);
 
 /**
@@ -181,6 +201,17 @@ const partyKey = ({ type, ref }: Party): string => JSON.stringify([type, ref]);
 export interface ProcessParties extends Readonly<Record<PartyList, ReadonlyMap<string, ModdleElement>>> {
   readonly process: ModdleElement;
   readonly pools: readonly ModdleElement[];
+}
+
+/** The elements of type `$type` of `holders`, in order: the first of each `type` and `ref`, without those that have no `ref`. */
+function entriesOf(holders: readonly ModdleElement[], $type: string): Map<string, ModdleElement> {
+  const found = new Map<string, ModdleElement>();
+  for (const value of holders.flatMap((holder) => holder.extensionElements?.values ?? [])) {
+    if (value.$type !== $type || isBlank(value.ref)) continue;
+    const key = partyKey(partyOf(value));
+    if (!found.has(key)) found.set(key, value);
+  }
+  return found;
 }
 
 /** The parties of every process of `root`, by the process and by each pool that has one. */
@@ -194,15 +225,7 @@ export function processParties(root: ModdleElement): ReadonlyMap<ModdleElement, 
   const result = new Map<ModdleElement, ProcessParties>();
   for (const [process, own] of pools) {
     const holders = [process, ...own];
-    const listed = (list: PartyList): Map<string, ModdleElement> => {
-      const found = new Map<string, ModdleElement>();
-      for (const value of holders.flatMap((holder) => holder.extensionElements?.values ?? [])) {
-        if (value.$type !== PARTY_ELEMENT[list] || isBlank(value.ref)) continue;
-        const key = partyKey(partyOf(value));
-        if (!found.has(key)) found.set(key, value);
-      }
-      return found;
-    };
+    const listed = (list: PartyList): Map<string, ModdleElement> => entriesOf(holders, PARTY_ELEMENT[list]);
     const parties: ProcessParties = { process, pools: own, suppliers: listed('suppliers'), customers: listed('customers') };
     for (const holder of holders) result.set(holder, parties);
   }
@@ -263,6 +286,49 @@ export class PartyRefusedError extends Error {
   }
 }
 
+/** Why what an element uses or makes cannot be written; `type`, the one that is neither a product nor a data entity. */
+export type ObjectProblem =
+  | { readonly list: ObjectList; readonly reason: 'empty-ref' }
+  | { readonly list: ObjectList; readonly reason: 'object-type'; readonly type: string };
+
+/**
+ * What is wrong with the objects of `given` for `element` (RM-08 § 5.3). An entry of an unknown type
+ * passes only when that list of the element already has it.
+ */
+export function objectProblems(
+  given: { readonly [list in ObjectList]?: readonly ObjectReference[] | undefined },
+  element: ModdleElement,
+): ObjectProblem[] {
+  const out: ObjectProblem[] = [];
+  for (const list of OBJECT_LISTS) {
+    const entries = given[list];
+    if (entries === undefined) continue;
+    if (entries.some(({ ref }) => isBlank(ref))) out.push({ list, reason: 'empty-ref' });
+    const had = entriesOf([element], OBJECT_ELEMENT[list]);
+    for (const entry of entries) {
+      if ((OBJECT_TYPES as readonly string[]).includes(entry.type) || isBlank(entry.ref) || carried(had, entry) !== undefined) continue;
+      out.push({ list, reason: 'object-type', type: entry.type });
+    }
+  }
+  return out;
+}
+
+/** `problem` in the caller's language. */
+export function objectProblemText(problem: ObjectProblem, locale?: Locale): string {
+  const T = agentToolMessages(locale);
+  return problem.reason === 'object-type' ? T.objectType(problem.type) : T.emptyRef(problem.list);
+}
+
+/** The refusal of `annotateElement` to write what an element uses or makes; nothing was written. */
+export class ObjectRefusedError extends Error {
+  readonly reason: ObjectProblem['reason'];
+  constructor(problem: ObjectProblem, locale?: Locale) {
+    super(objectProblemText(problem, locale));
+    this.name = 'ObjectRefusedError';
+    this.reason = problem.reason;
+  }
+}
+
 /** What a reader is told of an element: its name (`''` when it has none), its BPMN `$type` and, for a flow, the ids of its ends. */
 export interface ElementLabel {
   readonly type: string;
@@ -305,6 +371,7 @@ function readOne(el: ModdleElement): Annotations {
   const refs: Refs = {};
   const definitions: AttributeDefinition[] = [];
   const attributes: AttributeValue[] = [];
+  const objects: { [list in ObjectList]?: ObjectReference[] } = {};
   for (const value of el.extensionElements?.values ?? []) {
     if (value.$type === DEFINITION_TYPE) {
       definitions.push(readDefinition(value));
@@ -327,6 +394,11 @@ function readOne(el: ModdleElement): Annotations {
       (annotations[party] ??= []).push(partyOf(value));
       continue;
     }
+    const list = objectListOf(value);
+    if (list !== undefined) {
+      (objects[list] ??= []).push(partyOf(value));
+      continue;
+    }
     const kind = REF_TYPE_TO_KIND.get(value.$type);
     if (kind !== undefined) (refs[kind] ??= []).push(value.ref ?? '');
   }
@@ -335,7 +407,7 @@ function readOne(el: ModdleElement): Annotations {
   if (definitions.length > 0) annotations.attributeDefinitions = definitions;
   if (attributes.length > 0) annotations.attributes = attributes;
 
-  return annotations;
+  return { ...annotations, ...objects };
 }
 
 /**
@@ -392,7 +464,8 @@ export async function readTextNotes(xml: string): Promise<Record<string, string[
  * conservan siempre: solo se tocan los de Lila y la `bpmn:documentation`.
  *
  * Throws `PrefixInUseError`, before any other refusal, for a file that uses one of Lila's prefixes
- * for another namespace, and `PartyRefusedError` for suppliers or customers that cannot be written.
+ * for another namespace, `PartyRefusedError` for suppliers or customers that cannot be written, and
+ * `ObjectRefusedError` for what the element uses or makes.
  *
  * ponytail: bpmn-moddle reserializa el documento entero, así que el "diff mínimo" que pide
  * LILA-022 es mínimo respecto de otra salida de bpmn-moddle, no respecto del XML escrito a
@@ -423,6 +496,8 @@ export async function annotateElement(
     const parties = PARTY_LISTS.some((list) => annotations[list] !== undefined) ? processParties(read.root).get(target) : undefined;
     const [problem] = partyProblems(annotations, parties);
     if (problem !== undefined) throw new PartyRefusedError(problem, id, locale);
+    const [objectProblem] = objectProblems(annotations, target);
+    if (objectProblem !== undefined) throw new ObjectRefusedError(objectProblem, locale);
     applyAnnotations(read, target, annotations, parties);
     return read.write();
   }, locale);
@@ -432,7 +507,8 @@ export async function annotateElement(
  * What `annotateElement` does to `target`, on a tree already read with `readLossless`, without
  * writing: for `annotateElements` (#804), which edits several elements and writes once. Suppliers
  * and customers need `parties`, the process `target` stands for, as read before any edit, and go on
- * that process, whatever pool `target` is; `partyProblems` checked them.
+ * that process, whatever pool `target` is; `partyProblems` checked them. What an element uses and
+ * makes goes on `target` itself; `objectProblems` checked it.
  */
 export function applyAnnotations(
   read: Pick<LosslessBpmn, 'moddle' | 'holds'>,
@@ -442,6 +518,7 @@ export function applyAnnotations(
 ): void {
   const { moddle } = read;
   const lists = parties === undefined ? [] : PARTY_LISTS.filter((list) => annotations[list] !== undefined);
+  const objects = OBJECT_LISTS.filter((list) => annotations[list] !== undefined);
   if (lists.length > 0 && target !== parties!.process) {
     const { suppliers, customers, ...rest } = annotations;
     applyAnnotations(read, target, rest);
@@ -461,6 +538,7 @@ export function applyAnnotations(
     annotations.responsibilities !== undefined ||
     annotations.refs !== undefined ||
     lists.length > 0 ||
+    objects.length > 0 ||
     annotations.versionTag !== undefined ||
     annotations.attributeDefinitions !== undefined ||
     annotations.attributes !== undefined
@@ -473,6 +551,8 @@ export function applyAnnotations(
       if (value.$type === VALUE_TYPE) return annotations.attributes === undefined;
       const party = partyListOf(value);
       if (party !== undefined) return !lists.includes(party);
+      const list = objectListOf(value);
+      if (list !== undefined) return !objects.includes(list);
       const kind = REF_TYPE_TO_KIND.get(value.$type);
       if (kind === undefined) return true; // extensión ajena: intacta
       return annotations.refs?.[kind] === undefined;
@@ -488,19 +568,21 @@ export function applyAnnotations(
       }
     }
     const here = new Set(existing);
-    for (const list of lists) {
-      const written = new Set<ModdleElement | string>();
-      for (const party of annotations[list]!) {
-        // One the process already had goes as found, with whatever else it says, wherever it was.
-        const found = carried(parties![list], party);
-        const next = { type: party.type, ref: party.ref.trim() };
+    /** The elements of a list given, each `type` and `ref` once; one of `had` goes as found, with whatever else it says. */
+    const written = (given: readonly ObjectReference[], had: ReadonlyMap<string, ModdleElement>, $type: string): ModdleElement[] => {
+      const out = new Map<ModdleElement | string, ModdleElement>();
+      for (const entry of given) {
+        const found = carried(had, entry);
+        const next = { type: entry.type, ref: entry.ref.trim() };
         const same = found ?? partyKey(next);
-        if (written.has(same)) continue;
-        written.add(same);
+        if (out.has(same)) continue;
+        // A party may come from a pool of the process.
         if (found !== undefined && !here.has(found)) keepBindings(found, target);
-        added.push(found ?? moddle.create(PARTY_ELEMENT[list], next));
+        out.set(same, found ?? moddle.create($type, next));
       }
-    }
+      return [...out.values()];
+    };
+    for (const list of lists) added.push(...written(annotations[list]!, parties![list], PARTY_ELEMENT[list]));
     if (annotations.versionTag !== undefined && annotations.versionTag !== '') {
       added.push(moddle.create(VERSION_TAG_TYPE, { value: annotations.versionTag }));
     }
@@ -509,22 +591,37 @@ export function applyAnnotations(
       added.push(moddle.create(VALUE_TYPE, { ...attribute }));
     }
 
-    // One that holds elements set aside (#724) stays the object it is: they go back into it.
-    // So does one a list of parties is written in: its own attributes may bind a prefix an entry uses.
-    if (target.extensionElements !== undefined && (lists.length > 0 || read.holds(target.extensionElements))) target.extensionElements.values = [...kept, ...added];
-    else {
-      target.extensionElements = moddle.create('bpmn:ExtensionElements', {
-        values: [...kept, ...added],
-      });
+    const values = [...kept, ...added];
+    for (const list of objects) {
+      const entries = written(annotations[list]!, entriesOf([target], OBJECT_ELEMENT[list]), OBJECT_ELEMENT[list]);
+      values.splice(placeOfList(values, list), 0, ...entries);
     }
+
+    // One that holds elements set aside (#724) stays the object it is: they go back into it.
+    // So does one such a list is written in: its own attributes may bind a prefix an entry uses.
+    const listed = lists.length > 0 || objects.length > 0;
+    if (target.extensionElements !== undefined && (listed || read.holds(target.extensionElements))) target.extensionElements.values = values;
+    else target.extensionElements = moddle.create('bpmn:ExtensionElements', { values });
+    if (listed) dropEmptyExtensions(target, read.holds);
     if (lists.length > 0) {
-      dropEmptyExtensions(target, read.holds);
       // The list written is the only one of the process: its pools keep none of it.
       const outdated = (value: ModdleElement): boolean => lists.some((list) => value.$type === PARTY_ELEMENT[list]);
       for (const pool of parties!.pools) keepExtensions(pool, (value) => !outdated(value), read.holds);
     }
   }
 
+}
+
+/**
+ * Where the entries of `list` go among `values`, which has none of them (RM-08 § 5.3): after every
+ * reference and party, and before the other list, for `uses`, and what follows them, as late as that leaves.
+ */
+function placeOfList(values: readonly ModdleElement[], list: ObjectList): number {
+  const after = new Set([VERSION_TAG_TYPE, DEFINITION_TYPE, VALUE_TYPE, ...(list === 'uses' ? [OBJECT_ELEMENT.makes] : [])]);
+  let last = -1;
+  values.forEach(({ $type }, at) => { if (KIND_OF.has($type) && !after.has($type)) last = at; });
+  const next = values.findIndex(({ $type }, at) => at > last && after.has($type));
+  return next < 0 ? values.length : next;
 }
 
 /** Declares on `value`, which moves into `target`, the prefixes of its attributes that are not bound the same there. */
@@ -545,18 +642,28 @@ function keepBindings(value: ModdleElement, target: ModdleElement): void {
 /**
  * One catalog reference of an element (RM-01 § 3.1): a `lila:responsibility` (`kind:
  * 'responsibility'`, its RACI `type` and `roleRef` as `ref`) or a `lila:*Ref`/`lila:input`/
- * `lila:output` (`kind` is the `RefKind`), or a `lilasipoc:supplier`/`customer` (RM-06 § 5.1).
+ * `lila:output` (`kind` is the `RefKind`), a `lilasipoc:supplier`/`customer` (RM-06 § 5.1) or a
+ * `lilaobjects:uses`/`makes` (RM-08 § 5).
  */
 export interface CatalogReference {
   readonly elementId: string;
-  readonly kind: 'responsibility' | RefKind | 'supplier' | 'customer';
+  readonly kind: 'responsibility' | RefKind | 'supplier' | 'customer' | ObjectList;
   /**
-   * The RACI type of a responsibility (`R`, `A`, `C`, `I`) or the `type` of a supplier or customer,
-   * as found (`''` without one); absent for the other kinds.
+   * The RACI type of a responsibility (`R`, `A`, `C`, `I`) or the `type` of a supplier, a customer or
+   * an object used or made, as found (`''` without one); absent for the other kinds.
    */
   readonly type?: string;
   readonly ref: string;
 }
+
+/** @internal The kind of reference each element is, by its moddle type. */
+export const KIND_OF: ReadonlyMap<string, CatalogReference['kind']> = new Map<string, CatalogReference['kind']>([
+  [RESPONSIBILITY_TYPE, 'responsibility'],
+  [PARTY_ELEMENT.suppliers, 'supplier'],
+  [PARTY_ELEMENT.customers, 'customer'],
+  ...OBJECT_LISTS.map((list) => [OBJECT_ELEMENT[list], list] as const),
+  ...REF_TYPE_TO_KIND,
+]);
 
 /**
  * Every catalog reference of the diagram (#672), in document order and, inside an element, in file
@@ -608,12 +715,10 @@ async function rewriteReferences(
       JSON.stringify([value.$type, value.type ?? '', (value.$type === RESPONSIBILITY_TYPE ? value.roleRef : value.ref) ?? '']);
     for (const value of values) {
       const responsibility = value.$type === RESPONSIBILITY_TYPE;
-      const list = partyListOf(value);
-      const party = list === undefined ? undefined : list === 'suppliers' ? 'supplier' : 'customer';
-      const kind = responsibility ? 'responsibility' : (party ?? REF_TYPE_TO_KIND.get(value.$type));
+      const kind = KIND_OF.get(value.$type);
       if (kind === undefined) continue;
       const ref: string = (responsibility ? value.roleRef : value.ref) ?? '';
-      const next = rewrite({ elementId: el.id, kind, ...(responsibility || party !== undefined ? { type: value.type ?? '' } : {}), ref });
+      const next = rewrite({ elementId: el.id, kind, ...(REF_TYPE_TO_KIND.has(value.$type) ? {} : { type: value.type ?? '' }), ref });
       if (next === undefined || next === ref) continue;
       changed++;
       if (next === null) removed.add(value);

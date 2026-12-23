@@ -88,6 +88,12 @@ describe('each row of the table of § 6.3', () => {
     });
   });
 
+  test('what it uses and makes is a reference too, by type (#1247)', async () => {
+    const xml = extensions('<lilaobjects:uses type="product" ref="a"/><lilaobjects:makes type="data-entity" ref="b"/>')
+      .replace('<bpmn:definitions', '<bpmn:definitions xmlns:lilaobjects="https://lila-modeler.org/schema/bpmn/objects/1"');
+    expect(await own(xml)).toEqual({ references: ['makes:data-entity b', 'uses:product a'] });
+  });
+
   test('attributes by definition id, values in file order', async () => {
     const xml = extensions('<lila:attributeValue ref="b" value="2"/><lila:attributeValue ref="a" value="1"/><lila:attributeValue ref="b" value="1"/>');
     expect((await itemOf(xml, 'T')).entries.filter((entry) => entry.field === 'attributes')).toEqual([

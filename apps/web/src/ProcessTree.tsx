@@ -14,9 +14,11 @@
  * one opens that map with the node selected (`onMapa`). Neither list feeds the other. Shown only
  * in a repository that has maps.
  */
-import { processesOf, processTree, type MapUse, type ProcessCall, type ProcessTree as Arbol, type ProcessTreeNode, type ProjectDocument } from '@lila-modeler/engine/project';
+import { readCatalogReferences } from '@lila-modeler/engine/bpmn';
+import { processesOf, processIds, processTree, type MapUse, type ProcessCall, type ProcessTree as Arbol, type ProcessTreeNode, type ProjectDocument } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
-import { useStrings } from './i18n';
+import { motivoDelModelo } from './catalogDelete';
+import { useLocale, useStrings } from './i18n';
 import { etiquetasDeUsos, indiceDe } from './mapa/MapNodePanel';
 
 /** A map node that shows a process, with its label (`<map name> › <node shown name>`). */
@@ -55,6 +57,9 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [elegido, setElegido] = useState<string | null>(null);
+  const locale = useLocale();
+  /** #1050: by slug, why the process cannot be read; `id` is the one held for a model that declares none. */
+  const [ilegibles, setIlegibles] = useState<ReadonlyMap<string, { readonly id: string | undefined; readonly motivo: string }>>(new Map());
 
   useEffect(() => {
     if (!dialogo.current?.open) dialogo.current?.showModal();
@@ -74,6 +79,19 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
       }
       setLeido({ arbol: processTree(documento), nombres: new Map(procesos.map((p) => [p.slug, p.name])), enLienzo, ...(enMapas !== undefined ? { enMapas } : {}) });
       setElegido(enLienzo);
+      // #1050: the tree reads the calls with a pattern, which is silent on a broken model: each one is
+      // parsed after the tree is up, yielding between them.
+      void (async () => {
+        const fallan = new Map<string, { id: string | undefined; motivo: string }>();
+        for (const p of procesos) {
+          await new Promise((listo) => setTimeout(listo, 0));
+          if (!vigente) return;
+          try { await readCatalogReferences(p.model.xml); } catch (e) {
+            fallan.set(p.slug, { id: processIds(p.model.xml).length === 0 ? p.model.id : undefined, motivo: motivoDelModelo(e, p.model.xml, locale, S.catalogo) });
+          }
+        }
+        if (vigente && fallan.size > 0) setIlegibles(fallan);
+      })();
     }, (e: unknown) => { if (vigente) setError(e instanceof Error ? e.message : String(e)); });
     return () => { vigente = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -100,6 +118,12 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
   const nombre = (slug: string): string => leido?.nombres.get(slug) ?? slug;
   const llamadas = (slug: string): readonly ProcessCall[] => (leido === null ? [] : de(leido.arbol.calls, slug) ?? []);
   const nombreLlamada = (slug: string, element: string): string => llamadas(slug).find((c) => c.element === element)?.name ?? element;
+  /** A broken model declares no id, so a call to it reads as missing: the id held for it says which it is. */
+  const ilegibleLlamado = (calledElement: string): string | undefined => {
+    const id = calledElement.slice(calledElement.lastIndexOf(':') + 1);
+    const slug = [...ilegibles].find(([, p]) => p.id === id || p.id === calledElement)?.[0];
+    return slug === undefined ? undefined : A.llamadaIlegible(nombre(slug), ilegibles.get(slug)!.motivo);
+  };
 
   /**
    * One node and, below it, its children; `padre` is the caller's slug (none on a root). A plain
@@ -136,6 +160,7 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
               return <button key={element} type="button" className="catalogo-uso" title={A.irA(texto, nombre(padre))} onClick={() => ir(padre, element)}>{texto}</button>;
             })}
           </span>}
+          {ilegibles.has(nodo.slug) && <small className="catalogo-aviso arbol-ilegible">{A.ilegible(ilegibles.get(nodo.slug)!.motivo)}</small>}
         </span>
         {conHijos && <ul role="group">
           {nodo.children.map((hijo, i) => dibujar(hijo, nivel + 1, `${i}:${hijo.slug}`, nodo.slug))}
@@ -160,6 +185,8 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
         <button ref={cerrarBoton} type="button" className="boton" onClick={cerrar}>{A.cerrar}</button>
       </header>
       {error !== null && <p className="catalogo-error" role="alert">{A.error(error)}</p>}
+      {/* Always in the page, so that what is found later is announced. */}
+      <p className="catalogo-borrador" role="status">{ilegibles.size > 0 && A.ilegibles(ilegibles.size)}</p>
       {leido?.arbol.truncated === true && <p className="catalogo-error" role="status">{A.arbolTruncado}</p>}
       {error === null && leido === null && <p className="catalogo-detalle catalogo-vacio" role="status">{A.pendiente}</p>}
       {leido !== null && <div className="catalogo-cuerpo">
@@ -178,7 +205,7 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
                     <button type="button" className="catalogo-uso" title={A.irA(texto, nombre(u.process))} onClick={() => ir(u.process, u.element)}>
                       {nombre(u.process)} › {texto}
                     </button>
-                    <small className="catalogo-aviso">{u.reason === 'empty' ? A.sinDestino : A.noExiste(u.calledElement)}</small>
+                    <small className="catalogo-aviso">{u.reason === 'empty' ? A.sinDestino : ilegibleLlamado(u.calledElement) ?? A.noExiste(u.calledElement)}</small>
                   </li>
                 );
               })}

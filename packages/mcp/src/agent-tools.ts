@@ -240,6 +240,14 @@ export function registerAgentTools(
       }),
     )
     .optional();
+  const objectsSchema = z
+    .array(
+      z.object({
+        type: z.string().describe('product or data-entity.'),
+        ref: z.string().describe('Id of the catalog object.'),
+      }),
+    )
+    .optional();
 
   server.registerTool(
     'annotate_element',
@@ -282,15 +290,17 @@ export function registerAgentTools(
           .describe('Extended attribute values by attribute id or name; "" removes one.'),
         suppliers: partiesSchema.describe('The whole list of who provides what the process needs; [] clears it.'),
         customers: partiesSchema.describe('The whole list of who receives what the process produces; [] clears it.'),
+        uses: objectsSchema.describe('The whole list of products and data entities the element uses; [] clears it.'),
+        makes: objectsSchema.describe('The whole list of products and data entities the element makes; [] clears it.'),
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
     },
-    async ({ project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, dryRun, locale }): Promise<CallToolResult> => {
+    async ({ project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, uses, makes, dryRun, locale }): Promise<CallToolResult> => {
       try {
         return textResult(
           await annotateLilaElement({
-            file: project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, dryRun, locale: localeOf(locale),
+            file: project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, uses, makes, dryRun, locale: localeOf(locale),
           }),
         );
       } catch (error) {
@@ -722,7 +732,9 @@ export function registerAgentTools(
       description:
         'Read-only. The SIPOC table of one process of a .lila: one of `tables` per bpmn:process, with ' +
         '`suppliers`, `inputs`, `tasks` (in reading order), `outputs`, `customers` and `dataObjects` ' +
-        '(how many are drawn and not listed). The columns are not related by row. `outside` counts ' +
+        '(how many are drawn and not listed). The columns are not related by row. `inputs` also has ' +
+        'the products and data entities the process uses, `outputs` those it makes, with a `type` ' +
+        '(a document has none). `outside` counts ' +
         'references on no process, `checked: false` means ids were not looked up, and `unreadable` ' +
         '(instead of `tables`) says why the model cannot be read. `external` on a supplier or customer ' +
         'is the id of the unit marked external. Like `lila insights sipoc --json`.',

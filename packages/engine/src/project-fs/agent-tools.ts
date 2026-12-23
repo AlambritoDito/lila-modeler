@@ -26,9 +26,11 @@ import {
   parseBpmn,
   readAnnotations,
   validateBpmnXml,
+  OBJECT_LISTS,
   PARTY_LISTS,
   type AnnotatableElement,
   type Annotations,
+  type ObjectReference,
   type Party,
   type Responsibility,
   type ValidateBpmnReport,
@@ -208,6 +210,9 @@ export interface AnnotateRequest extends LilaTarget {
    */
   readonly suppliers?: readonly Party[] | undefined;
   readonly customers?: readonly Party[] | undefined;
+  /** Replaces the whole list of products and data entities the element uses (or makes); `[]` clears it. */
+  readonly uses?: readonly ObjectReference[] | undefined;
+  readonly makes?: readonly ObjectReference[] | undefined;
   readonly dryRun?: boolean | undefined;
 }
 
@@ -239,9 +244,10 @@ export interface AnnotateResult {
 export async function annotateLilaElement(request: AnnotateRequest): Promise<AnnotateResult> {
   const locale = request.locale ?? 'en';
   const T = agentToolMessages(locale);
-  const { elementId: id, documentation, responsibilities, refs, attributes, suppliers, customers } = request;
+  const { elementId: id, documentation, responsibilities, refs, attributes, suppliers, customers, uses, makes } = request;
   const lists = PARTY_LISTS.filter((list) => request[list] !== undefined);
-  if (documentation === undefined && responsibilities === undefined && refs === undefined && attributes === undefined && lists.length === 0) {
+  const objects = OBJECT_LISTS.some((list) => request[list] !== undefined);
+  if (documentation === undefined && responsibilities === undefined && refs === undefined && attributes === undefined && lists.length === 0 && !objects) {
     throw new Error(T.nothingToAnnotate());
   }
   // Checked before the file is opened, and with no foreign RACI type carried through: as before #804.
@@ -276,7 +282,7 @@ export async function annotateLilaElement(request: AnnotateRequest): Promise<Ann
 
     let result;
     try {
-      result = await annotateElements(xml, [{ elementId: id, documentation, responsibilities, refs, attributes, suppliers, customers }], { locale });
+      result = await annotateElements(xml, [{ elementId: id, documentation, responsibilities, refs, attributes, suppliers, customers, uses, makes }], { locale });
     } catch (error) {
       if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
       throw error;

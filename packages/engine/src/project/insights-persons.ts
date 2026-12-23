@@ -14,7 +14,7 @@ import type { MapNode } from './maps.js';
 import { processesOf } from './repository.js';
 import type { ProcessSipoc, SipocDocument, SipocParty, SipocTask } from './sipoc.js';
 import type { ProjectDocument } from './types.js';
-import { catalogKey, expectedTypeOf, isUnknownParty, REFERENCE_FIELDS } from './usage.js';
+import { catalogKey, expectedTypeOf, isUnknownTyped, REFERENCE_FIELDS } from './usage.js';
 
 /**
  * Whether `id`, written where a `type` is expected, must not be printed. Without a `type` (a value
@@ -218,6 +218,27 @@ export function processCardWithoutPersons(card: ProcessCard, locale: Locale = 'e
 }
 
 /**
+ * Whether a text has a person's id or name, or `person-`, anywhere in it, in any case. For text of a
+ * file that stands where a token is expected. Each text is compared once.
+ */
+function personMention(document: ProjectDocument | undefined): (text: string) => boolean {
+  let persons: string[] | undefined;
+  const seen = new Map<string, boolean>();
+  return (text) => {
+    let found = seen.get(text);
+    if (found === undefined) {
+      persons ??= [
+        'person-',
+        ...(document?.catalog ?? []).flatMap((o) => (o.type === 'person' ? [o.id, o.name] : [])).filter((t) => t.trim() !== '').map((t) => t.toLowerCase()),
+      ];
+      const lower = text.toLowerCase();
+      seen.set(text, (found = persons.some((person) => lower.includes(person))));
+    }
+    return found;
+  };
+}
+
+/**
  * The SIPOC table without the person ids of the rule (RM-06 § 8); a row that had one says `person`.
  * A supplier or customer of an unknown type never resolves: no object has the type ''.
  */
@@ -231,10 +252,13 @@ export function processSipocWithoutPersons(sipoc: ProcessSipoc, locale: Locale =
     const type = !known && hidden('', p.type) ? label : p.type;
     return !p.resolved && hidden(known ? p.type : '', p.id) ? { ...p, type, id: label, person: true } : { ...p, type };
   };
-  const document = (d: SipocDocument): SipocDocument => ({
-    ...d,
-    ...(!d.resolved && hidden('document', d.id) ? { id: label, person: true as const } : {}),
-  });
+  const mentions = personMention(SOURCES.get(sipoc));
+  /** A document, or a product or data entity (RM-08 § 17), whose unknown type is text of the file. */
+  const document = (d: SipocDocument): SipocDocument => {
+    const expected = d.type === undefined ? 'document' : expectedTypeOf({ kind: 'uses', type: d.type });
+    const typed = expected === undefined && mentions(d.type!) ? { ...d, type: label } : d;
+    return !d.resolved && hidden(expected ?? '', d.id) ? { ...typed, id: label, person: true } : typed;
+  };
   // Element ids are written as they are, as the cards do; only what a call names is a reference.
   const task = (t: SipocTask): SipocTask =>
     t.calls !== undefined && 'calledElement' in t.calls && hidden('process', t.calls.calledElement)
@@ -335,10 +359,12 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
     unresolvedReferences: rows(summary.unresolvedReferences, (row: SummaryReference): SummaryReference => {
       // A flagged row of an element is about a person target; of an object, when `found` says so.
       const person = row.person === true && ('element' in row || row.found === 'person');
-      // A supplier or customer of an unknown type never resolves (RM-06 § 8): no object has the type ''.
-      const type = 'element' in row && isUnknownParty(row.relation) ? '' : row.type;
-      const hide = row.id !== undefined && (person || hidden(type, row.id));
-      if (!('source' in row) || row.source.type !== 'person') return hide ? { ...row, id: label } : row;
+      // One of an unknown type never resolves (RM-06 § 8, RM-08 § 17): no object has the type ''.
+      const unknown = 'element' in row && isUnknownTyped(row.relation);
+      const hide = row.id !== undefined && (person || hidden(unknown ? '' : row.type, row.id));
+      // The type found is text of the file: it may be the id of a person too.
+      const typed = unknown && hidden('', row.type) ? { type: label, relation: `${row.relation.slice(0, row.relation.indexOf(':'))}:${label}` } : {};
+      if (!('source' in row) || row.source.type !== 'person') return hide || unknown ? { ...row, ...typed, ...(hide ? { id: label } : {}) } : row;
       // `id` goes after `source`, where `--json` has always had it for these rows.
       const { id, ...rest } = row;
       return { ...rest, source: { type: 'person' }, ...(id === undefined ? {} : { id: hide ? label : id }) };
@@ -367,21 +393,11 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
  */
 export function impactWithoutPersons(report: ImpactReport, document: ProjectDocument, locale: Locale = 'en'): ImpactReport {
   const label = agentToolMessages(locale).insightPersonHidden();
-  const persons = [
-    'person-',
-    ...(document.catalog ?? []).flatMap((o) => (o.type === 'person' ? [o.id, o.name] : [])).filter((text) => text.trim() !== '').map((text) => text.toLowerCase()),
-  ];
-  /** By type, so that each one is compared with the persons once, however many rows have it. */
-  const types = new Map<string, string>();
+  const mentions = personMention(document);
   const relation = (text: string): string => {
     if (!text.startsWith('responsibility:')) return text;
     const type = text.slice('responsibility:'.length);
-    let shown = types.get(type);
-    if (shown === undefined) {
-      const lower = type.toLowerCase();
-      types.set(type, (shown = !/^[RACI]$/.test(type) && persons.some((person) => lower.includes(person)) ? label : type));
-    }
-    return `responsibility:${shown}`;
+    return `responsibility:${!/^[RACI]$/.test(type) && mentions(type) ? label : type}`;
   };
   const clean = personScrubber(document, locale);
   return {

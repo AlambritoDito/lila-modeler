@@ -5,7 +5,7 @@
  */
 import { AnnotationContentLossError, describeContentLoss, readAnnotations } from '../bpmn/annotate.js';
 import { parseBpmn } from '../bpmn/parse.js';
-import { ELEMENT_TABLE_COLUMNS, elementTable, type ElementCall, type ElementRow, type ElementTable, type UnreadableProcess } from '../element-table.js';
+import { elementTable, elementTableColumns, type ElementCall, type ElementRow, type ElementTable, type UnreadableProcess } from '../element-table.js';
 import { agentToolMessages, messages } from '../messages/index.js';
 import { processTree } from './process-tree.js';
 import { processesOf } from './repository.js';
@@ -64,5 +64,5 @@ export async function repositoryElementTable(
       unreadable.push({ ...head, message });
     }
   }
-  return { columns: ELEMENT_TABLE_COLUMNS, rows, unreadable };
+  return { columns: elementTableColumns(rows), rows, unreadable };
 }

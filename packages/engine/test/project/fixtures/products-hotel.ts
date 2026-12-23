@@ -4,7 +4,7 @@
  * stay, made of Room night and Breakfast, and the data entities Booking and Guest (#1245, § 3).
  * `docs/PRODUCTS_AND_DATA.md` §§ 2, 3 and 9 show them.
  */
-import { compareCatalogObjects, encodeLila, type CatalogObject, type ProjectDocument } from '../../../src/project/index.js';
+import { compareCatalogObjects, encodeLila, processesOf, withProcesses, type CatalogObject, type ProjectDocument } from '../../../src/project/index.js';
 import { HOTEL_CATALOG, hotelRepository } from './hotel.js';
 
 export const PRODUCT_MANAGER = 'role-h0pm0000000x';
@@ -45,3 +45,18 @@ export function productsHotel(...more: readonly CatalogObject[]): ProjectDocumen
 
 /** `productsHotel()` as a `.lila`. */
 export const productsHotelLila = (...more: readonly CatalogObject[]): Uint8Array => encodeLila(productsHotel(...more));
+
+export const OBJECTS_NS = 'https://lila-modeler.org/schema/bpmn/objects/1';
+
+/**
+ * `document` with the BPMN of § 9 (#1247) in Check-in: `Task_Verify` uses and makes Booking, and the
+ * process makes Hotel stay. `task` is written after the two of the task, as a hand would.
+ */
+export function withMakesAndUses(document: ProjectDocument, task = ''): ProjectDocument {
+  const booking = `type="data-entity" ref="${BOOKING}"`;
+  return withProcesses(document, processesOf(document).map((p) => (p.slug !== 'check-in' ? p : { ...p, model: { ...p.model, xml: p.model.xml
+    .replace(' xmlns:lila=', ` xmlns:lilaobjects="${OBJECTS_NS}" xmlns:lila=`)
+    .replace(/<bpmn:process [^>]*>/, `$&<bpmn:extensionElements><lilaobjects:makes type="product" ref="${HOTEL_STAY}" /></bpmn:extensionElements>`)
+    .replace(/(<bpmn:task id="Task_Verify"[\s\S]*?)(<\/bpmn:extensionElements>)/, `$1<lilaobjects:uses ${booking} /><lilaobjects:makes ${booking} />${task}$2`),
+  } })), { repository: true });
+}
