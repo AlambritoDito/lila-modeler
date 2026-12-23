@@ -682,6 +682,9 @@ export const en: Catalog = {
     docNotInCatalog: (id) => `${id} (not in catalog)`,
     docContents: () => 'Contents',
     docPersonOmitted: () => 'a person (name left out)',
+    mapUsedBy: (count, partial) =>
+      partial ? `Used by at least ${n(count, 'process', 'processes')}` : count === 0 ? 'Used by no process' : `Used by ${n(count, 'process', 'processes')}`,
+    mapRelationsLeftOut: (count) => `${n(count, 'relation is', 'relations are')} left out (limit 4,000).`,
     docUnknownValue: () => 'a value Lila does not know',
 
     riskReportTitle: () => 'Risk and control report',

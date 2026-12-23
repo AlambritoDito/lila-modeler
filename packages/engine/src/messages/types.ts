@@ -323,6 +323,10 @@ export interface CliMessages {
   docNotInCatalog: (id: string) => string;
   docContents: () => string;
   docPersonOmitted: () => string;
+  /** RM-07 § 4.4: the processes that use an object; `partial`, some could not be read, so `count` is a minimum. */
+  mapUsedBy: (count: number, partial: boolean) => string;
+  /** RM-07 § 4.5: the relations of a map over the limit. */
+  mapRelationsLeftOut: (count: number) => string;
   docUnknownValue: () => string;
 
   /* --- #987, the risk and control report (`risk-report.ts`) --- */
