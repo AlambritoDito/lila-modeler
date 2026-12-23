@@ -25,7 +25,7 @@ import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js'
 import { DATA_LEAK, NO_SHOW, RECONCILIATION, riskHotelLila, SCALE_5X5, TOKENISATION } from '../../engine/test/project/fixtures/risk-hotel.js';
 import { INSIGHTS_CATALOG, insightsHotelLila } from '../../engine/test/project/fixtures/insights-hotel.js';
 import { kpiHotelLila } from '../../engine/test/project/fixtures/kpi-hotel.js';
-import { BOOKING, HOTEL_STAY, productsHotelLila, ROOM_NIGHT } from '../../engine/test/project/fixtures/products-hotel.js';
+import { BOOKING, GUEST, HOTEL_STAY, productsHotelLila, ROOM_NIGHT } from '../../engine/test/project/fixtures/products-hotel.js';
 import { APPLICATIONS_MAP_ID, mapKindsHotel, mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../engine/test/project/fixtures/map-kinds-hotel.js';
 import { leakyHotelLila } from '../../engine/test/project/fixtures/insights-leaky.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
@@ -659,6 +659,22 @@ test('data entities (#1245): a create writes the bytes of the CLI; other members
   expect([refused.isError, refused.text]).toEqual([true, expect.stringContaining('"dataFields" must be a list of 1 to 100')]);
   expect(await object({ baseRevision: 3, dataFields: [] })).not.toHaveProperty('dataFields');
   expect((await call('get_impact_report', { project: 'entities.lila', id: BOOKING })).isError).toBe(true);
+}, 120_000);
+
+test('relations between data entities (#1246): the bytes of the CLI, listed by find_usages; a repeat is refused', async () => {
+  const [mine, cli] = [join(temp, 'relations.lila'), join(temp, 'relations-cli.lila')];
+  for (const file of [mine, cli]) writeFileSync(file, productsHotelLila());
+  const change = (baseRevision: number, relatesTo: unknown) => call('update_catalog_object', { project: 'relations.lila', id: BOOKING, baseRevision, relatesTo });
+  expect((await change(1, [{ ref: GUEST, label: 'made by' }])).isError).toBe(false);
+  spawnSync(process.execPath, [lilaBin, 'catalog', 'update', cli, BOOKING, '--base-revision', '1', '--relation', `${GUEST}: made by`], { encoding: 'utf8' });
+  const entry = (file: string): string => Buffer.from(unzipSync(readFileSync(file))[`catalog/data-entity/${BOOKING}.json`]!).toString('utf8');
+  expect(entry(mine)).toBe(entry(cli));
+  expect(JSON.parse(entry(mine))).toMatchObject({ revision: 2, relatesTo: [{ ref: GUEST, label: 'made by' }] });
+  const usages = await call('find_usages', { project: 'relations.lila', id: GUEST });
+  expect((JSON.parse(usages.text) as { uses: unknown }).uses).toEqual([{ object: `data-entity/${BOOKING}`, field: 'relatesTo' }]);
+  const refused = await change(2, [{ ref: GUEST, label: 'a' }, { ref: GUEST, label: 'a' }]);
+  expect([refused.isError, refused.text]).toEqual([true, expect.stringContaining('relatesTo lists')]);
+  expect((JSON.parse((await change(2, null)).text) as { object: object }).object).not.toHaveProperty('relatesTo');
 }, 120_000);
 
 test('insights (#993): no tool answers with a person id written where something else is expected', async () => {

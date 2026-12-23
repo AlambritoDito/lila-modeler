@@ -2407,7 +2407,7 @@ export const en = {
       descripcion: 'Description',
       sinFormulario: 'This version lists these objects here but has no form for them yet. Edit them in Tables.',
       soloLectura: (tipo: string): string => `This object is of a type (${tipo}) from a newer version of Lila. It is shown as it is and cannot be edited here.`,
-      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', dependsOnRefs: 'Depends on', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', componentRefs: 'Components', dataFields: 'Data fields', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
+      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', dependsOnRefs: 'Depends on', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', componentRefs: 'Components', dataFields: 'Data fields', relatesTo: 'Relations', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
       /** #773: the fixed tokens of a control (RM-03 § 4.6), shown translated. */
       opciones: {
         kind: { preventive: 'Preventive', detective: 'Detective', corrective: 'Corrective' },
@@ -2983,6 +2983,7 @@ export const en = {
       sinReferenciaOtroTipo: (tipo: string, id: string, otro: string): string => `No ${tipo} has the id ${id}: it is a ${otro}'s.`,
       repetida: (tipo: string, id: string): string => `Repeated ${tipo}: ${id} is listed twice.`,
       listaInvalida: 'Not a list of ids: separate them with «;», or write a JSON array of ids.',
+      relacionRepetida: 'The same relation is there twice: the same entity with the same words.',
       control: (codigo: string): string => `The text has a character a BPMN file cannot hold (${codigo}): remove it.`,
       sinElemento: 'This element is no longer on the diagram: nothing was written.',
       noEsBooleano: 'Write TRUE or FALSE, or leave it empty.',
@@ -3121,7 +3122,7 @@ export const en = {
       poolLinks: 'Resource pools', likelihoodLevels: 'Likelihood levels', impactLevels: 'Impact levels', bands: 'Bands',
       controlRefs: 'Controls (id)', 'controlRefs.name': 'Controls', scaleRef: 'Scale (id)', 'scaleRef.name': 'Scale',
       inherentLikelihood: 'Inherent likelihood', inherentImpact: 'Inherent impact', residualLikelihood: 'Residual likelihood', residualImpact: 'Residual impact',
-      assessedOn: 'Assessed on', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence (id)', 'evidenceRefs.name': 'Evidence', componentRefs: 'Components (id)', 'componentRefs.name': 'Components', dataFields: 'Data fields',
+      assessedOn: 'Assessed on', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence (id)', 'evidenceRefs.name': 'Evidence', componentRefs: 'Components (id)', 'componentRefs.name': 'Components', dataFields: 'Data fields', relatesTo: 'Relations', 'relatesTo.name': 'Related entities',
       unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario',
     },
   },

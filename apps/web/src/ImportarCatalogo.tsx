@@ -14,7 +14,7 @@
  *   listed in a `DataTable`, which draws only those in view.
  */
 import {
-  CATALOG_TABLE_TYPES, isKnownCatalogType, planCatalogImport, processesOf, readCatalogSheets, REFERENCE_FIELDS,
+  CATALOG_TABLE_TYPES, isKnownCatalogType, parseEntryLines, planCatalogImport, processesOf, readCatalogSheets, REFERENCE_FIELDS, refOfEntry,
   type CatalogBatchResult, type CatalogImportPlan, type PlannedRow, type ProjectDocument, type RefusedRow,
 } from '@lila-modeler/engine/project';
 import { parseIdListCell } from '@lila-modeler/engine/bpmn';
@@ -223,6 +223,14 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
       const destinos = Object.hasOwn(REFERENCE_FIELDS, type) ? REFERENCE_FIELDS[type]! : {};
       const destino = Object.hasOwn(destinos, campo) ? destinos[campo]!.type : undefined;
       if (destino !== undefined && typeof v === 'string') return nombreDe(destino, v);
+      // An entry of `relatesTo`: the entity and its words; one that holds anything else, as it is.
+      if (destino !== undefined && destinos[campo]!.many === 'entries' && Array.isArray(v)) {
+        return v.map((e: unknown) => {
+          const { ref, label, ...mas } = (e ?? {}) as { ref?: unknown; label?: unknown };
+          if (typeof ref !== 'string' || (label !== undefined && typeof label !== 'string') || Object.keys(mas).length > 0) return JSON.stringify(e);
+          return label === undefined ? nombreDe(destino, ref) : `${nombreDe(destino, ref)}: ${label}`;
+        }).join('; ');
+      }
       if (destino !== undefined && Array.isArray(v)) return v.map((id) => (typeof id === 'string' ? nombreDe(destino, id) : JSON.stringify(id))).join('; ');
       if (typeof v === 'boolean') return v ? P.si : P.no;
       const opciones = P.opciones as Record<string, Record<string, string>>;
@@ -255,6 +263,10 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
           }
           // #881: of a list, only the ids that name nothing, here or among the rows the plan creates.
           const destinos = Object.hasOwn(REFERENCE_FIELDS, type) ? REFERENCE_FIELDS[type]! : {};
+          if (Object.hasOwn(destinos, campo) && destinos[campo]!.many === 'entries') {
+            const refs = new Set((parseEntryLines(escrito, 'ref', 'label') as unknown[]).map(refOfEntry));
+            return M.sinReferencia(etiquetaCampo(campo), [...refs].filter((id) => typeof id === 'string' && !nombres.has(`${destinos[campo]!.type}/${id}`)).join(', '));
+          }
           const leida = Object.hasOwn(destinos, campo) && destinos[campo]!.many === true ? parseIdListCell(escrito) : null;
           const faltan = leida !== null && 'ids' in leida ? leida.ids.filter((id) => !nombres.has(`${destinos[campo]!.type}/${id}`)) : [];
           return M.sinReferencia(etiquetaCampo(campo), faltan.length > 0 ? faltan.join(', ') : escrito);

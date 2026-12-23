@@ -47,7 +47,7 @@ const EXTRA: CatalogObject[] = [
   { type: 'product', id: 'product-b', name: 'Room night', revision: 1 },
   { type: 'product', id: 'product-c', name: 'Breakfast', revision: 1 },
   { type: 'data-entity', id: 'data-a', name: 'Booking', revision: 1, ownerRef: ROLE, dataFields: [{ name: 'Arrival', description: 'The "first" night' }, { name: '=Nights' }] },
-  { type: 'data-entity', id: 'data-b', name: 'Guest', revision: 1, dataFields: [{ name: 'Address: street', unit: 'n' }] },
+  { type: 'data-entity', id: 'data-b', name: 'Guest', revision: 1, dataFields: [{ name: 'Address: street', unit: 'n' }], relatesTo: [{ ref: 'data-a', label: 'at: desk' }, { ref: 'data-a' }, { ref: 'data-b', n: 1 }] },
   { type: 'data-entity', id: 'data-c', name: 'Odd', revision: 1, dataFields: 'x' },
 ];
 const documento = (): ProjectDocument => ({ ...base, catalog: [...base.catalog!, ...EXTRA] });
