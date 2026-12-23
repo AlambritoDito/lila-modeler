@@ -258,7 +258,12 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   el orden de § 2.2, los desconocidos después, sangría de dos espacios y un salto de línea final. En
   una carpeta un guardado trata el archivo de una ficha como el de mediciones. Los archivos
   congelados, `records/process-version/<id>/`, son entradas conservadas (abajo); una carpeta de ellos
-  cuyo archivo de ficha no existe da una línea en `problems`.
+  cuyo archivo de ficha no existe da una línea en `problems`. Un escritor escribe los archivos de una
+  versión nueva a partir del documento (`versionContents`), tal como los nombra su ficha. Un guardado
+  en el mismo sitio omite (en una carpeta, borra) los archivos que nombra una ficha cuando esa ficha
+  se leyó o se escribió en la sesión y el documento ya no la tiene, y una copia no los lleva. Todo lo
+  demás se queda: un archivo que la ficha no nombra, y todos los de una ficha que la sesión nunca
+  leyó, que también se conserva.
 
 Las entradas se escriben manifiesto, procesos (como en la versión 2), objetos de catálogo ordenados
 por tipo y luego por id, los archivos de mapas y de mediciones, y al final las entradas que se conservan tal como estaban (abajo) ordenadas
