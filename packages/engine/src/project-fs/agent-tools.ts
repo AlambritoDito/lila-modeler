@@ -141,7 +141,7 @@ import {
   writeLilaScenario,
   type LilaProcess,
 } from './input.js';
-import { writeLilaFile } from './lilaFile.js';
+import { NewerLilaError, writeLilaFile } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError } from './projectIO.js';
 import { readFileSync } from './read-file.js';
@@ -1387,6 +1387,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   } catch (error) {
     if (created !== undefined) removeEmptyFolders(dirname(target), created);
     if (error instanceof ProjectIOError && error.code === 'E-ARCHIVO-OCUPADO') throw new Error(messages(locale).cli.lilaBusy(target));
+    if (error instanceof NewerLilaError) throw new Error(`${error.code}: ${messages(locale).cli.lilaNewerVersion(target, error.version)}`);
     if (error instanceof ProjectIOError) throw lilaWriteError(error, target, locale);
     throw error;
   }
