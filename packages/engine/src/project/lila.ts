@@ -44,7 +44,8 @@
  * KPI measurements (RM-05) are `records/kpi-observation/<KPI id>.json`, read and written the same way
  * into `measurements`. The cards of the saved versions (RM-09) are `records/process-version/<id>.json`,
  * read and written the same way into `versions`; their frozen files, `records/process-version/<id>/`,
- * stay kept entries. Every other name under `records/` stays reserved.
+ * stay kept entries, written from `versionContents` while the version is new and left out once its card
+ * is deleted. Every other name under `records/` stays reserved.
  */
 import { deflateSync, strFromU8, strToU8 } from 'fflate';
 import { version as engineVersion } from '../version.js';
@@ -68,9 +69,19 @@ import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMea
 import { isProcessSlug, processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from './types.js';
 import { asVersion3, formatVersionOf } from './upgrade.js';
-import { compareVersionCards, orphanVersionFolders, readVersionCardBytes, versionCardBytes, versionPath, type VersionCard } from './versions.js';
+import {
+  compareVersionCards,
+  deletedVersionFiles,
+  isVersionCardPath,
+  orphanVersionFolders,
+  readVersionCardBytes,
+  versionCardBytes,
+  versionContentFiles,
+  versionPath,
+  type VersionCard,
+} from './versions.js';
 import { crc32 } from './crc32.js';
-import { ARCHIVE_BYTES, readZip } from './zip.js';
+import { ARCHIVE_BYTES, readZip, readZipEntry } from './zip.js';
 
 export { ARCHIVE_BYTES };
 
@@ -182,6 +193,24 @@ export interface LilaPreserved {
 }
 
 export { assertNotSkipped };
+
+/**
+ * `preserved` with each version card whose entry name is not in `seen` moved from `objects` to
+ * `entries`: a card this session never read or wrote (another program's) is written back with its
+ * files and never taken for a deleted one (RM-09 § 3.3).
+ */
+export function keepUnseenVersions(preserved: LilaPreserved, seen: ReadonlySet<string>): LilaPreserved {
+  const unseen = Object.keys(preserved.objects).filter((name) => isVersionCardPath(name) && !seen.has(name));
+  if (unseen.length === 0) return preserved;
+  // Without a prototype, as the decoder's: a kept entry may be called `__proto__`.
+  const entries = Object.assign(Object.create(null), preserved.entries) as Record<string, Uint8Array>;
+  const objects = Object.assign(Object.create(null), preserved.objects) as Record<string, Uint8Array>;
+  for (const name of unseen) {
+    entries[name] = objects[name]!;
+    delete objects[name];
+  }
+  return { ...preserved, entries, objects };
+}
 
 /** Top-level folders RM-01 § 1.1 reserves for later phases (and `attachments/`, not read in A1): kept silently. */
 const RESERVED_DIRS = ['analysis/', 'attachments/', 'dashboards/', 'maps/', 'records/'];
@@ -620,6 +649,9 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
     const path = versionPath(card.id);
     own.set(path, versionCardBytes(card, preserved?.objects[path]));
   }
+  // And the frozen files not saved yet (§ 2.5), which `readProjectDocument` checked.
+  const contents = versionContentFiles(valid)!;
+  for (const [path, text] of contents) own.set(path, strToU8(text));
   const tail: [string, Uint8Array][] = [...own];
   if (preserved !== null) {
     const excluded = excludedMeasurementEntry(valid, (name) => Object.hasOwn(preserved.entries, name));
@@ -635,7 +667,10 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
       throw new ProjectFormatError('LILA-DOCUMENT', `the version file ${card} could not be read; fix it by hand first. Nothing was written.`, card);
     }
     const written = (name: string): boolean => Object.hasOwn(files, name) || own.has(name);
-    const placed = placeKeptEntries(Object.keys(preserved.entries), preserved, { version, slugs, survivor: survivorOf(valid, preserved) }, written);
+    // Not the files of a deleted version (§ 3.3), nor those the document writes itself.
+    const deleted = deletedVersionFiles(valid, Object.entries(preserved.objects));
+    const names = Object.keys(preserved.entries).filter((name) => !deleted.has(name) && !contents.has(name));
+    const placed = placeKeptEntries(names, preserved, { version, slugs, survivor: survivorOf(valid, preserved) }, written);
     for (const [name, source] of placed) tail.push([name, preserved.entries[source] as Uint8Array]);
   }
   for (const [name, bytes] of tail.sort(([a], [b]) => keptOrder(a, b))) {
@@ -1247,6 +1282,25 @@ export function readLilaPreserved(bytes: Uint8Array): {
     readOtherEntry(name, raw, extras);
   }
   return { id: parsed.id, preserved: preservedOf(extras), damaged };
+}
+
+/**
+ * The format version the manifest of `bytes` declares when this build cannot read it — a number
+ * other than 1, 2 and 3, as the folder writer judges it — or `null`. Read from the manifest alone,
+ * whatever else is wrong with the archive: a newer format may lay the rest out in ways this reader
+ * refuses first (#1056). `null` too when the manifest itself cannot be read.
+ */
+export function unsupportedLilaVersion(bytes: Uint8Array): number | null {
+  for (const raw of readZipEntry(bytes, MANIFEST_FILE)) {
+    let parsed: unknown;
+    try {
+      parsed = peekManifest(raw);
+    } catch {
+      continue; // over the JSON bounds (#1080): no version is read from it, as from no other reader
+    }
+    if (isPlainObject(parsed) && typeof parsed.version === 'number' && ![1, 2, 3].includes(parsed.version)) return parsed.version;
+  }
+  return null;
 }
 
 function peekManifest(raw: Uint8Array): unknown {

@@ -15,7 +15,7 @@ import { catalogObjectProblem } from './catalog.js';
 import { isMapDocument } from './maps.js';
 import { isMeasurementFile } from './measurements.js';
 import { isProcessSlug, processesOf } from './repository.js';
-import { isVersionCard } from './versions.js';
+import { isVersionCard, versionContentFiles } from './versions.js';
 import type { ProjectDocument } from './types.js';
 
 /**
@@ -182,7 +182,8 @@ export function readProjectDocument(value: unknown): ProjectDocument {
     !hasValidCatalog(value) ||
     !hasValidMaps(value) ||
     !hasValidMeasurements(value) ||
-    !hasValidVersions(value)
+    !hasValidVersions(value) ||
+    versionContentFiles(value as unknown as ProjectDocument) === null
   ) {
     throw new ProjectFormatError('LILA-DOCUMENT', 'the value is not a Lila project document.');
   }

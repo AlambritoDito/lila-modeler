@@ -1575,6 +1575,10 @@ version 1 or 2 project: a warning never makes validation fail.
   list of text, or lists the system itself; one entry for each. The system stays editable and the value
   is kept. The entry is `{ code, object, field: "dependsOnRefs", message }`, after the reference
   warnings of the same system.
+- `W-PRODUCTO-CICLO` (#1244, [RM-08](PRODUCTS_AND_DATA.md) § 7): a product that contains itself,
+  directly or through its components. One per product of the loop; the product stays editable and the
+  list is kept. The entry is `{ code, object, field: "componentRefs", message }`, after the reference
+  warnings of the same product.
 - `W-ENLACE-POOL`: a `role.poolLinks` link (`docs/CATALOG_TYPES.md` § 7) whose process is not in
   the repository, or whose pool no scenario of that process has once `extends` is resolved, or a
   `poolLinks` value that is not a list of pairs without repeats. It comes after the object warnings,
@@ -1608,6 +1612,7 @@ W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the assessment has values and no scal
 W-UNIDAD-EXTERNA: unit/<id>: "external" is not true or false; it counts as not marked and is kept as it is.
 W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs is not a list of system ids; it is kept as it is.
 W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs lists the system itself; it is kept as it is and not drawn.
+W-PRODUCTO-CICLO: product/<id>: it contains itself, directly or through its components; componentRefs is kept as it is.
 W-ENLACE-POOL: role/<id>: the resource pool link "<pool>" names process <process>, which is not in the repository; it is kept as it is.
 W-ENLACE-POOL: role/<id>: no scenario of process <process> has a resource "<pool>"; the link is kept as it is.
 W-ENLACE-POOL: role/<id>: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.

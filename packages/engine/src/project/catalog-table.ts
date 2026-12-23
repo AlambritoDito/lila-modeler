@@ -12,6 +12,8 @@ import { REFUSED_BY_XML } from '../format.js';
 import { toCsv } from '../csv.js';
 import { workbook, type CellValue } from '../xlsx.js';
 import { formatIdListCell } from '../bpmn/annotate-batch.js';
+import { ENTRY_KEYS } from './catalog-cells.js';
+import { formatEntryLines } from './entry-lines.js';
 import { CATALOG_TYPES, catalogObjectPath, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import { CatalogError, listCatalog } from './catalog-ops.js';
 import type { ProjectDocument } from './types.js';
@@ -30,7 +32,8 @@ export type TableColumnKind =
   | 'boolean'
   | 'number'
   | 'date'
-  | 'enum';
+  | 'enum'
+  | 'entries';
 
 /** One column: its key in row 1, the stored field it reads, and how the cell is written. */
 export interface TableColumn {
@@ -86,6 +89,8 @@ export const CATALOG_TABLE_COLUMNS: Readonly<Record<TableCatalogType, readonly T
     ...['direction', 'frequency', 'source', 'metric'].map((key) => column(key, 'enum')),
     column('scenario', 'text'),
   ],
+  product: [...reference('ownerRef'), ...reference('componentRefs', 'idList')],
+  'data-entity': [...reference('ownerRef'), column('dataFields', 'entries')],
 };
 
 /** A full column list: the envelope, the type columns, then `attributes`. */
@@ -216,8 +221,8 @@ export function tableCell(type: string, column: TableColumn, value: unknown, nam
       const reference = REFERENCE_FIELDS[type]?.[column.field];
       const one = (id: unknown): string => name(reference?.type ?? '', String(id));
       if (reference?.many === true) {
-        // RM-07 § 5: only the text entries of a malformed list are references.
-        const ids = !Array.isArray(value) ? [] : dependencies ? value.filter((id) => typeof id === 'string') : value;
+        // RM-07 § 5: only the text entries of a malformed list are references (and `String` of an object can throw).
+        const ids = !Array.isArray(value) ? [] : dependencies || column.field === 'componentRefs' ? value.filter((id) => typeof id === 'string') : value;
         return ids.length > 0 ? namesOf(ids, one) : null;
       }
       return typeof value === 'string' ? one(value) : null;
@@ -227,6 +232,15 @@ export function tableCell(type: string, column: TableColumn, value: unknown, nam
       // A list holding something that is not text (a read-only object) is its JSON.
       if (!value.every((id) => typeof id === 'string')) return jsonCell(value);
       return value.length === 0 ? null : formatIdListCell(value as string[]);
+    case 'entries': {
+      if (value === undefined) return null;
+      const [head, rest] = ENTRY_KEYS[column.key]!;
+      try {
+        return formatEntryLines(value, head, rest) || null;
+      } catch {
+        return jsonCell(value);
+      }
+    }
     case 'boolean':
       return value === false ? null : plainCell(value);
     case 'attachmentName':
