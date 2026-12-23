@@ -14,6 +14,8 @@ import { CatalogError } from './catalog-ops.js';
 import type { TableExportReport } from './catalog-table.js';
 import { repositoryElementTable } from './element-table.js';
 import { objectCardWithoutPersons, processCardWithoutPersons, withPersonRule } from './insights-persons.js';
+import { mapGeometry, mapOf, shownName } from './map-geometry.js';
+import { byNameThenId, mapIndex } from './map-index.js';
 import { roleHolders } from './org-chart.js';
 import type { PoolLinkUse } from './pool-links.js';
 import { callActivitiesOf, processTree } from './process-tree.js';
@@ -103,6 +105,15 @@ export interface CardReference {
   readonly resolved: boolean;
 }
 
+/** A map node that shows the object; `group` is the name of the group it is in (RM-07 § 11.2). */
+export interface CardMapUse {
+  readonly map: string;
+  readonly mapName: string;
+  readonly node: string;
+  readonly nodeName: string;
+  readonly group?: string;
+}
+
 export interface ObjectCard {
   /** The object as stored. */
   readonly object: CatalogObject;
@@ -115,6 +126,8 @@ export interface ObjectCard {
     readonly uses: readonly { readonly element: string; readonly elementName: string; readonly processLevel: boolean; readonly relation: string }[];
   }[];
   readonly objectUses: readonly { readonly type: string; readonly id: string; readonly name: string; readonly field: string }[];
+  /** By map name, map id and node order; only when a map shows the object. */
+  readonly mapUses?: readonly CardMapUse[];
   /** Processes that could not be read: the object may be used there. */
   readonly unreadable: readonly UnreadableProcess[];
   /** Roles only. */
@@ -271,6 +284,29 @@ export async function processCard(document: ProjectDocument, processId: string):
   }, document);
 }
 
+/** The map nodes that show `object`, as `mapIndex` lists them, their maps by name then id. */
+function cardMapUses(document: ProjectDocument, object: CatalogObject): CardMapUse[] {
+  /** By map id: its drawn nodes and the parents that count. */
+  const drawn = new Map<string, ReturnType<typeof mapGeometry>>();
+  const uses = (mapIndex(document).objects.get(catalogKey(object)) ?? []).map(({ map, node }) => {
+    const of = mapOf(document, map);
+    let geometry = drawn.get(map);
+    if (geometry === undefined) drawn.set(map, (geometry = mapGeometry(of)));
+    const parent = geometry.parents.get(node);
+    const group = parent === undefined ? '' : (geometry.nodes.get(parent)!.name ?? '');
+    const use: CardMapUse = {
+      map,
+      mapName: of.name,
+      node,
+      nodeName: shownName(document, geometry.nodes.get(node)!).name,
+      ...(group.trim() === '' ? {} : { group }),
+    };
+    return { of, use };
+  });
+  // Stable: the nodes of one map stay in node order.
+  return uses.sort((a, b) => byNameThenId(a.of, b.of)).map(({ use }) => use);
+}
+
 /**
  * The card of one `role`, `unit`, `system`, `document`, `risk` or `control`: a `CatalogError`
  * (reason `no-reference`) for another type or an id no object of the type has. `pause` is awaited
@@ -326,11 +362,13 @@ export async function objectCard(
     const found = objects.get(catalogKey({ type: target, id: ref }));
     return { field, type: target, id: ref, ...(found === undefined ? {} : { name: found.name }), resolved: found !== undefined };
   });
+  const mapUses = cardMapUses(document, object);
   return withPersonRule<ObjectCard>({
     object,
     references,
     processUses,
     objectUses,
+    ...(mapUses.length === 0 ? {} : { mapUses }),
     unreadable,
     ...(type === 'role' ? { holders: roleHolders(catalog, id), poolLinks: index.poolLinks.filter((link) => link.role === id) } : {}),
     ...(type === 'risk'
@@ -461,6 +499,11 @@ export function objectCardWorkbook(
       [T.insightType(), T.insightId(), T.insightName(), T.insightField()],
       card.objectUses.map((u) => [u.type, u.id, u.name, u.field]),
     ),
+    ...(card.mapUses === undefined ? [] : [sheetOf(
+      T.insightMapsSheet(),
+      [T.insightMapId(), T.insightMapName(), T.insightNodeId(), T.insightNodeName(), T.insightGroup()],
+      card.mapUses.map((u) => [u.map, u.mapName, u.node, u.nodeName, u.group]),
+    )]),
     sheetOf(
       T.insightUnreadableSheet(),
       [T.insightSlug(), T.insightProcessId(), T.insightProcessName(), T.insightUnreadableMessage()],

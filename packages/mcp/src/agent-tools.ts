@@ -634,7 +634,8 @@ export function registerAgentTools(
       title: 'Get object card',
       description:
         'Read-only. One role, unit, system, document, risk or control of a .lila: the `object`, its ' +
-        '`references`, where it is used (`processUses`, `objectUses`), `unreadable` processes (it ' +
+        '`references`, where it is used (`processUses`, `objectUses` and, when a map shows it, ' +
+        '`mapUses` with the node and its `group`), `unreadable` processes (it ' +
         'may be used there) and, for a role, `holders` (`positions` and `personCount`; `persons` ' +
         'only with `persons: true`) and `poolLinks`; for a risk, `inherent`, `residual` and ' +
         '`controls`. `type` is needed when objects of several types have the id. Like ' +
@@ -668,7 +669,8 @@ export function registerAgentTools(
         '), and the `unreadable` processes. A checked section has `examined`, `total` (its rows) ' +
         `and at most ${SUMMARY_PAGE} \`rows\`; fewer than \`total - offset\` came when the page would be ` +
         'too large. Page with `section` + `offset`. `checked: false` (with `reason`) is not "no ' +
-        'gaps", and `partial: true` means some process could not be read. Like ' +
+        'gaps", and `partial: true` means some process could not be read. A map target that is ' +
+        'a missing object has `missingObject`; an unused object that maps show has `onMaps`. Like ' +
         '`lila insights summary --json`, which has no `total` and every row.',
       inputSchema: z.object({
         project: projectSchema,

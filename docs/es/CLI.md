@@ -803,11 +803,15 @@ proyecto se rechaza.
 - `lila insights object <proyecto.lila> --id id [--type tipo]`: la ficha de un rol, unidad, sistema,
   documento, riesgo o control: sus campos y referencias, los procesos y objetos que lo usan y, en un
   rol, sus titulares y vínculos con pools; en un riesgo, ambas evaluaciones. `--type` hace falta
-  cuando objetos de varios tipos tienen el id.
+  cuando objetos de varios tipos tienen el id. Un objeto que los mapas muestran lista además esos
+  nodos (mapa, nodo, nombre y el grupo en que está), y su libro tiene una hoja `Mapas`.
 - `lila insights summary <proyecto.lila>`: actividades sin responsable, referencias, llamadas,
   vínculos con pools y destinos de mapa sin resolver, objetos sin uso, riesgos sin control o sin
   evaluación y elementos con un riesgo sin control. Cada sección dice cuánto revisó, si no se revisó
-  y por qué, y si es parcial porque un proceso no se pudo leer.
+  y por qué, y si es parcial porque un proceso no se pudo leer. Un nodo de mapa cuyo objeto falta es
+  un destino de mapa con su tipo e id, y un objeto sin uso que los mapas muestran dice en cuántos
+  (`onMaps` en `--json`; la columna `En mapas`, solo cuando alguna fila la tiene). Sin `--persons`, el
+  id de persona que nombre un nodo de mapa se omite, también como nombre de una caja sin nombre propio.
 - `lila insights sipoc <proyecto.lila> [--process slug] [--csv salida.csv]`: la tabla SIPOC de un
   proceso ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): un bloque por cada `bpmn:process` de su
   modelo, con proveedores, entradas, tareas (en orden de lectura), salidas y clientes. Las columnas
