@@ -397,15 +397,6 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   se rechaza con el código de ese fallo y no escribe nada; un «Guardar como» sobre un archivo así lo
   reemplaza (#814), salvo uno de una versión más nueva (#1056). En una carpeta el escritor solo toca los archivos que son suyos, así que se
   quedan en el disco sin tocar y no se avisan (salvo un symlink, o lo que una copia no podría llevar: ver abajo).
-- **También los registros que añadió otro programa.** Un guardado que sobrescribe un `.lila`
-  conserva cada objeto del catálogo, mapa, archivo de mediciones, registro de calidad (y el
-  interruptor) y ficha de versión que la sesión nunca leyó ni escribió, como una carpeta conserva su
-  archivo. El que la sesión leyó o escribió y el documento ya no tiene se borra, también si otro
-  programa lo cambió mientras tanto; el que cambiaron los dos se escribe como lo tiene el documento.
-  Sin «sobrescribir», el archivo cambiado se sigue rechazando con `E-CAMBIO-EXTERNO`. Un registro que
-  otro programa dejó ilegible para esta versión no se borra: es una entrada conservada. Los
-  escenarios, las corridas y los procesos enteros que añadió otro programa no entran: al
-  sobrescribir, el `.lila` los pierde.
 - **Toda copia las lleva, byte a byte, en las dos direcciones**: `.lila` → `.lila`, `.lila` →
   carpeta, carpeta → carpeta y carpeta → `.lila`. Una copia escribe además cada objeto del catálogo
   que no cambió en la sesión con los bytes de los que se leyó. Al motor se le pasan: `preserved`
