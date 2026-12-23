@@ -16,6 +16,7 @@ import {
   mapIndex,
   processesOf,
   processTree,
+  readMap,
   usageIndex,
   withMaps,
   type MapDocument,
@@ -24,6 +25,7 @@ import {
   type ProjectDocument,
 } from '../../src/project/index.js';
 import { hotelRepository } from './fixtures/hotel.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from './fixtures/map-kinds-hotel.js';
 import { hotelWithMaps, type HotelMapsVariant } from './fixtures/maps-hotel.js';
 
 const documentOf = (variant?: HotelMapsVariant): ProjectDocument => decodeLilaArchive(hotelWithMaps(variant)).document;
@@ -194,5 +196,29 @@ describe('outputs that must not change (§ 10)', () => {
     const b = processesOf(without);
     expect(a.map((p) => p.slug)).toEqual(b.map((p) => p.slug));
     for (let i = 0; i < a.length; i++) expect(await raciOf(a[i]!.model.xml)).toEqual(await raciOf(b[i]!.model.xml));
+  });
+});
+
+describe('mapIndex and the objects that maps show (RM-07 § 10.1, #1157)', () => {
+  const node = (id: string, type: string, object: string) => ({ id, kind: 'object', x: 0, y: 0, width: 180, height: 72, target: { type, object } });
+
+  it('lists shown objects by <type>/<id> and the broken object targets; a type without a row is neither', () => {
+    expect(mapIndex(mapKindsHotel()).objects.get(`system/${PROPERTY_SYSTEM}`)).toEqual([{ map: APPLICATIONS_MAP_ID, node: 'node-pms000000001' }]);
+    const nodes = [
+      node('node-a', 'system', PAYMENT_GATEWAY),
+      node('node-b', 'person', 'person-ana'),
+      node('node-c', 'role', 'role-4k9w2m7q1z8c'),
+      node('node-d', 'system', 'system-h0gh0st0000x'),
+      node('node-e', 'constructor', PAYMENT_GATEWAY),
+      node('node-f', 'document', '__proto__'),
+    ];
+    const read = readMap('map-0bj3cts00001', JSON.stringify({ formatVersion: 1, id: 'map-0bj3cts00001', name: 'Objects', revision: 1, nodes, links: [] }));
+    if (!('map' in read)) throw new Error(read.problem);
+    const index = mapIndex(mapKindsHotel([read.map]));
+    expect([...index.objects]).toEqual([[`system/${PAYMENT_GATEWAY}`, [{ map: 'map-0bj3cts00001', node: 'node-a' }]]]);
+    expect(index.unresolved).toEqual([
+      { map: 'map-0bj3cts00001', node: 'node-d', object: { type: 'system', id: 'system-h0gh0st0000x' } },
+      { map: 'map-0bj3cts00001', node: 'node-f', object: { type: 'document', id: '__proto__' } },
+    ]);
   });
 });
