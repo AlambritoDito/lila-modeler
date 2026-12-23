@@ -140,7 +140,20 @@ export function mapRelations(
  * that is no end of that row.
  */
 export function mapUsedBy(result: MapRelations, type: string, id: string): number | undefined {
-  const { source } = MAP_RELATIONS['uses']!;
+  return processCount(result, 'uses', type, id);
+}
+
+/**
+ * The same for the processes that make it, those with a relation of the row `makes` (RM-08 § 8):
+ * only a product and a data entity have the number.
+ */
+export function mapMadeBy(result: MapRelations, type: string, id: string): number | undefined {
+  return processCount(result, 'makes', type, id);
+}
+
+/** The processes of the object with a token of `row`, a row of the registry that reads the usage index. */
+function processCount(result: MapRelations, row: 'uses' | 'makes', type: string, id: string): number | undefined {
+  const { source } = MAP_RELATIONS[row]!;
   const list = result.processes.get(catalogKey({ type, id }));
   if (list === undefined || !('usage' in source) || !Object.hasOwn(source.usage, type)) return undefined;
   const counted = source.usage[type]!;

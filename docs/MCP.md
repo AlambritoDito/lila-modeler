@@ -125,7 +125,8 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
 - **`get_project({ project, locale? })`** lists what a `.lila` holds, writing nothing: its
   processes, their scenarios and their saved runs, current or stale. `project` must be a `.lila`
   file, as in `patch_scenario`. Returns
-  `{ file, name, formatVersion, processes, problems }`.
+  `{ file, name, formatVersion, processes, problems }`, plus `attachments` when the repository has
+  attached files.
 - **`get_scenario({ project, process?, scenario, resolved?, locale? })`** reads one scenario as
   stored, or resolved through `extends`, with the validator's notes, writing nothing. Returns
   `{ file, process, entry, revision, resolved, scenario, runnable, notes }`.
@@ -149,18 +150,21 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
 - **`list_catalog({ project, type?, locale? })`** lists the catalog objects of a `.lila`, writing
   nothing. Returns `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** reads one catalog object, writing
-  nothing. Returns `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+  nothing. Returns `{ file, object }`, plus `attachmentState` for a document with an attached file.
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, attachment?, dryRun?, locale? })`**
   creates a role, unit, system, document, position, person, risk scale, risk, control, KPI, product or data entity. Returns `{ file, dryRun, changed, written, object,
   created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, attachment?, dryRun?, locale? })`**
   renames an object or changes its fields. Returns what `create_catalog_object` returns.
+  `attachment`, in either tool, is declared only to be refused (see
+  [The catalog](#the-catalog)).
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   sets or clears the assessment of a risk. Returns what `create_catalog_object` returns.
 - **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
   deletes an object; one in use only with `replaceWith` or `removeReferences`, and a `kpi` with
   measurements only with `deleteMeasurements`, and then `deletedMeasurements` says how many. Returns what
-  `create_catalog_object` returns, plus `maps`, the ids of the maps rewritten, only when there are any.
+  `create_catalog_object` returns, plus `maps`, the ids of the maps rewritten, only when there are any,
+  and `attachmentsRemoved` for a document with an attached file.
 - **`find_usages({ project, id?, type?, locale? })`** says where objects are used, writing nothing.
   Returns `{ file, type?, id, resolved, uses }` for one id, or `{ file, uses, unresolved,
   poolLinks, duplicateProcessIds }`, plus `mapUses` when maps show the objects.
@@ -474,6 +478,15 @@ exactly as given, without checking them against the catalog. These eight tools m
   show the other object (a name typed on a node stays), in the same write; `maps` lists the maps
   rewritten. A map that would pass 2 MiB refuses the whole delete. Maps this build could not read
   keep nothing in use and are not touched.
+- **Attached files** ([attachments](ATTACHMENTS.md)). No tool takes a path to attach a file or
+  returns its bytes: attaching, detaching and extracting are [CLI commands](CLI.md#attached-files-936).
+  A create or update with an `attachment` member, whatever its value (`null` and the stored field
+  included), is refused with `"attachment" is set with attach and removed with detach; leave it out.`;
+  leave it out when you send back what `get_catalog_object` returned. `get_catalog_object` adds
+  `attachmentState` (`present`, `missing`, `damaged` or `invalid`) and `get_project` adds
+  `attachments: { count, bytes, missing, unreferenced }`. `delete_catalog_object` of a document
+  removes its file in the same write when nothing else refers to it and lists it in
+  `attachmentsRemoved`; a dry run lists what would go.
 - **`find_usages`** with `id` lists the uses of that object, each `{ process, slug, element,
   relation }` (`relation` is `responsibility:R`, `systemRef`, `documentRef`, `input`, `output`…;
   `process` is the process id, absent in a version 1 or 2 file) or `{ object, field }`. When no object has that id it answers `resolved: false` with the unresolved
@@ -887,12 +900,16 @@ is refused and nothing is written.
 - **`get_process_card({ project, process?, persons?, locale? })`** returns `{ id?, slug, name, checked,
   unreadable?, roles, systems, documents, inputs, outputs, risks, controls, calls, calledBy,
   lastRun }`. `process` is a slug, implicit when the project holds one. With `unreadable` the model
-  could not be read and the lists are absent. A figure of `lastRun` with no data is absent, not 0.
+  could not be read and the lists are absent. `uses` and then `makes` (`uses?, makes?`, after
+  `controls`) list the products and data entities it uses and makes, each `{ type, id, name?,
+  resolved, uses }`; each is there only when it has an entry. A figure of `lastRun` with no data is absent, not 0.
 - **`get_object_card({ project, id, type?, persons?, locale? })`** returns the card of a role,
-  unit, system, document, risk or control: `{ object, references, processUses, objectUses,
+  unit, system, document, risk, control, product or data entity: `{ object, references, processUses, objectUses,
   unreadable }`, plus `holders` and `poolLinks` for a role and `inherent`, `residual` and `controls`
   for a risk. `type` is needed when objects of several types have the id (the error names them).
   An object that maps show also has `mapUses`, each `{ map, mapName, node, nodeName, group? }`.
+  A `relatesTo` row of `references` or `objectUses` ends with `labels`, the words of the relation,
+  when there are any.
 - **`get_repository_summary({ project, section?, offset?, persons?, locale? })`** returns
   `unreadable` and nine sections: `activitiesWithoutResponsible`, `unresolvedReferences`,
   `unresolvedCalls`, `unresolvedPoolLinks`, `unresolvedMapTargets`, `unusedObjects`,
@@ -919,11 +936,12 @@ is refused and nothing is written.
 
 - **`get_impact_report({ project, id, type?, section?, offset?, locale? })`** answers "if this
   changes, what does it reach?" ([`docs/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 6) for a
-  catalog object other than a person, a position, a product or a data entity, or a process (`type: "process"`, by its id or
+  catalog object other than a person or a position, or a process (`type: "process"`, by its id or
   slug; the id wins). Unlike `find_usages` (one step, ids only) and `get_object_card` (what the
   object is and where it is used, one step), it follows every step: a system also reaches the systems
-  that depend on it. A row of `maps` has `process` (a node that shows a reached process) or `object`
-  (`{ type, id }`: a node that shows the subject or a followed system or document). `type` is needed only when the
+  that depend on it, and a product the products that contain it; the entities that relate to a data
+  entity, and the products and entities a role owns, are listed and not followed. A row of `maps` has `process` (a node that shows a reached process) or `object`
+  (`{ type, id }`: a node that shows the subject or a followed system, document or product). `type` is needed only when the
   id belongs to objects of two types. Returns `{ subject, partial, processesRead, unresolvedCalls,
   ambiguousCalls }` and six lists, `objects`, `elements`, `processes`, `maps`, `cycles` and
   `unreadable`, each `{ total, rows, nextOffset? }`; the rows are those of
@@ -976,7 +994,11 @@ map is never found by name, and an unknown id is `LILA-NO-MAP`.
   revision, nodes, links, warnings }` (the last three are numbers); `problems` lists the map files
   that were not loaded.
 - **`get_map({ project, map, section?, offset?, locale? })`** returns `{ file, map, unreadable,
-  notListed, nodes, links, relations, warnings }`. The four lists are `{ total, rows }` with at most
+  notListed, nodes, links, relations, warnings }`. Each node is `{ id, kind, name, parent?, target?,
+  madeBy?, usedBy? }`: `usedBy`, on an object, is the number of processes that use it, and `madeBy`,
+  on a product or a data entity only, the number that make it, both a minimum when `unreadable` is
+  not empty. A relation is `{ relation, from, to, drawn, labels?, moreLabels? }`, with `relation` one
+  of `depends-on`, `uses`, `has-component`, `makes`, `relates-to`. The four lists are `{ total, rows }` with at most
   500 rows: ask for the next ones with `section` + `offset` (the answer then has only that list).
   Fewer rows come when a page would be too large. `notListed` is the number of relations over the
   limit of 4000, which `total` does not count. Nodes have no geometry; which processes use an
@@ -1310,6 +1332,7 @@ answer with a summary unless `detail: "full"`).
 | `list_maps` | `lila map list` | `offset` pages, which the CLI does not need. |
 | `get_map` | `lila map show` | `section` and `offset` page, which the CLI does not need. |
 | `export_map` | `lila export map` | `saveTo` is `--out`, `overwrite` is `--force`. |
+| none | `lila catalog attach`, `detach`, `extract`, `attachments` | Attached files: the MCP server takes no path to attach and returns no bytes. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. `deleteMeasurements` is `--delete-measurements`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | The CLI lists all; `limit` is MCP only. |

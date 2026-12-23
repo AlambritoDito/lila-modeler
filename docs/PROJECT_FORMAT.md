@@ -19,10 +19,12 @@ below, unchanged; with two or more, it is a version 2 *repository* where each pr
 same layout under `processes/<slug>/` (see [Version 2](#version-2-the-repository)). A repository
 with catalog objects — roles, units, systems and documents, and those of [the catalog
 types](CATALOG_TYPES.md) contract — is version 3 (see [Version 3](#version-3-the-catalog)), as [the
-repository contract](REPOSITORY_CONTRACT.md) defines it. The rest of ADR-029 — maps, attachments, a
-per-object store — is not part of the format yet: maps are specified in [the map
-format](MAPS_FORMAT.md) (RM-02) and attachments in [attachments](ATTACHMENTS.md) (RM-04), and
-neither is built; the [organizational roadmap](ROADMAP.md) says in what order it is planned.
+repository contract](REPOSITORY_CONTRACT.md) defines it. Maps are specified in [the map
+format](MAPS_FORMAT.md) (RM-02) and attached files in [attachments](ATTACHMENTS.md) (RM-04): a
+`document` object may carry one file, stored under `attachments/`, which `lila catalog
+attach|detach|extract` handle ([CLI](CLI.md#attached-files-936)); the app has no screen for it yet.
+The rest of ADR-029, a per-object store, is not part of the format; the [organizational
+roadmap](ROADMAP.md) says in what order it is planned.
 
 ## Layout
 

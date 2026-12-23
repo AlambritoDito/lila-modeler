@@ -13,6 +13,7 @@ import { basename } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
 import {
   ARCHIVE_BYTES,
+  attachmentIndex,
   AttachmentError,
   catalogTextOf,
   decodeLilaArchive,
@@ -31,7 +32,7 @@ import {
   VERSIONS_DIR,
   withAttachments,
 } from '../project/index.js';
-import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
+import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
@@ -328,6 +329,27 @@ async function assertWritable(target: string): Promise<void> {
   }
 }
 
+/** The kept `catalog/**\/*.json` of an archive, as `attachmentIndex` and `settleAttachments` take them (§ 4.3). */
+function unloadedCatalogOf({ entries }: LilaPreserved, damaged: readonly string[]): UnloadedCatalogFile[] {
+  const untrusted = new Set(damaged);
+  return Object.keys(entries)
+    .filter((name) => name.startsWith('catalog/') && name.toLowerCase().endsWith('.json'))
+    .map((name) => ({ file: name, text: untrusted.has(name) ? null : catalogTextOf(entries[name]!) }));
+}
+
+/** `attachmentIndex` of a decoded archive: the sizes and unloaded catalog files of what it keeps. */
+export function attachmentIndexOf(document: ProjectDocument, preserved: LilaPreserved): AttachmentIndex {
+  const { entries } = preserved;
+  const listed = Object.keys(entries).map((file) => ({ file, size: entries[file]!.length }));
+  return attachmentIndex(document, listed, unloadedCatalogOf(preserved, []));
+}
+
+/** What `writeLilaFile` with `options` would report, writing nothing: a dry run. */
+export async function planLilaWrite(file: string, document: ProjectDocument, options: WriteLilaOptions): Promise<WriteReport> {
+  const there = existingProject(await readLilaBytes(await linkTarget(file)));
+  return (await settleArchive(document, options, there.preserved, there)).report;
+}
+
 /**
  * The attachments of a save (RM-04 § 4.3, § 9.1, § 14.2): `preserved` with the staged entries put
  * in and, in place, the removals taken out, and the report. `there` is what `file` already holds of
@@ -389,11 +411,7 @@ async function settleArchive(
     ];
     // The kept catalog files are read only when something may be removed.
     if (decide([]).length > 0) {
-      const damaged = new Set(there.damaged);
-      const unloaded = Object.keys(entries)
-        .filter((name) => name.startsWith('catalog/') && name.toLowerCase().endsWith('.json'))
-        .map((name) => ({ file: name, text: damaged.has(name) ? null : catalogTextOf(entries[name]!) }));
-      remove = decide(unloaded);
+      remove = decide(unloadedCatalogOf(preserved, there.damaged));
     }
   }
 

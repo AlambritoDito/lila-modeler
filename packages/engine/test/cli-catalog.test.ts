@@ -367,10 +367,10 @@ describe('lila catalog import', () => {
   test('--help lists export and import after the other subcommands, in both languages', async () => {
     const en = await lila('catalog', '--help');
     const lines = en.out.split('\n').filter((line) => /^\s+lila catalog \w+/.test(line)).map((line) => line.trim().split(' ')[2]);
-    expect(lines).toEqual(['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'assess', 'export', 'import']);
+    expect(lines).toEqual(['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'assess', 'export', 'import', 'attach', 'detach', 'extract', 'attachments']);
     expect(en.out).toContain('lila catalog import <project.lila> <sheet.xlsx|sheet.csv> [--type type] [--create-with-ids]');
     expect((await lila('catalog', '--help', '--locale', 'es')).out).toContain('lila catalog export <proyecto.lila> --out archivo.xlsx|archivo.csv');
-    expect((await lila('catalog', 'nope')).err).toContain('use list, show, create, update, delete, usages, adopt, assess, export, import.');
+    expect((await lila('catalog', 'nope')).err).toContain('use list, show, create, update, delete, usages, adopt, assess, export, import, attach, detach, extract, attachments.');
   });
 });
 

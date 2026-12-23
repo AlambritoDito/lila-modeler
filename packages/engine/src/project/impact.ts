@@ -57,10 +57,10 @@ export interface ImpactMap {
   readonly distance: number;
 }
 
-/** A step of a loop: a call (slugs), a unit and its parent, or a system and one it depends on (ids). */
+/** A step of a loop: a call (slugs), a unit and its parent, a system and one it depends on, or a product and a component (ids). */
 export type ImpactCycle =
   | { readonly kind: 'call'; readonly from: string; readonly element: string; readonly to: string }
-  | { readonly kind: 'unit' | 'system'; readonly from: string; readonly to: string };
+  | { readonly kind: 'unit' | 'system' | 'product'; readonly from: string; readonly to: string };
 
 export interface ImpactReport {
   readonly subject: { readonly type: string; readonly id: string; readonly name: string };
@@ -84,6 +84,8 @@ const GOES_ON: ReadonlyMap<string, boolean> = new Map([
   ['unit.parentRef', true],
   ['role.unitRef', true],
   ['system.dependsOnRefs', true],
+  ['product.componentRefs', true],
+  ['data-entity.relatesTo', false],
   ['position.unitRef', false],
   ['position.roleRefs', false],
   ['system.ownerRef', false],
@@ -91,13 +93,15 @@ const GOES_ON: ReadonlyMap<string, boolean> = new Map([
   ['risk.ownerRef', false],
   ['control.ownerRef', false],
   ['kpi.ownerRef', false],
+  ['product.ownerRef', false],
+  ['data-entity.ownerRef', false],
   ['control.evidenceRefs', true],
   ['risk.controlRefs', true],
   ['risk.scaleRef', true],
 ]);
 
-/** No report of these: positions and persons (RM-06 § 6.1), and products and data entities until the walk has their steps (RM-08 § 10, #1252). */
-const NO_REPORT: ReadonlySet<string> = new Set(['person', 'position', 'product', 'data-entity']);
+/** No report of these: positions and persons (RM-06 § 6.1). */
+const NO_REPORT: ReadonlySet<string> = new Set(['person', 'position']);
 
 /** key → the values added to it, each once, in the order they came. */
 type Through = Map<string, Set<string>>;
@@ -307,9 +311,9 @@ export async function impactReport(
       }
     }
   }
-  // Units and then systems, in catalog order: each step `from` → the object it names.
+  // Units, systems and then products, in catalog order: each step `from` → the object it names.
   const position = new Map([...objects.keys()].map((key, at): [string, number] => [key, at]));
-  for (const [kind, field] of [['unit', 'parentRef'], ['system', 'dependsOnRefs']] as const) {
+  for (const [kind, field] of [['unit', 'parentRef'], ['system', 'dependsOnRefs'], ['product', 'componentRefs']] as const) {
     const names = new Map<string, string[]>();
     for (const [key, object] of objects) {
       if (object.type !== kind) continue;
