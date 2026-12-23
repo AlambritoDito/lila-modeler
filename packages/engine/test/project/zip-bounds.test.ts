@@ -110,7 +110,7 @@ const damaged = (bytes: Uint8Array, why: RegExp): void => {
 const inflated = (bytes: Uint8Array): void => {
   const { code, reason, message } = refused(bytes);
   expect([code, reason]).toEqual(['LILA-ARCHIVE-LIMIT', 'inflated']);
-  expect(message).toMatch(/intact.*unzipped.*folder opened/);
+  expect(message).toMatch(/says it would take.*not changed.*unzipped.*folder opened/);
   expect(message).not.toMatch(/nothing was written/i);
 };
 
@@ -432,12 +432,12 @@ test('the refusal of the total, in the CLI and on disk: said in both languages, 
   for (const args of [['project', 'show', file], ['catalog', 'create', file, '--type', 'role', '--name', 'Receptionist']]) {
     const en = await cli(...args);
     expect(en.code, en.text).not.toBe(0);
-    expect(en.text).toMatch(/E-LIMITE-ARCHIVO: the file is intact.*unzipped.*folder opened as a project/);
+    expect(en.text).toMatch(/E-LIMITE-ARCHIVO: the file says it would take.*not changed.*unzipped.*folder opened as a project/);
     expect(en.text).not.toMatch(/nothing was written/i);
     const es = await cli(...args, '--lang', 'es');
-    expect(es.text).toMatch(/E-LIMITE-ARCHIVO: el archivo está intacto.*descomprimir.*abrir la carpeta/);
+    expect(es.text).toMatch(/E-LIMITE-ARCHIVO: el archivo dice que.*No se modificó.*descomprimir.*abrir la carpeta/);
   }
-  const disk = { code: 'E-LIMITE-ARCHIVO', message: expect.stringMatching(/intacto.*descomprimir.*abrir la carpeta/) };
+  const disk = { code: 'E-LIMITE-ARCHIVO', message: expect.stringMatching(/dice que.*No se modificó.*descomprimir.*abrir la carpeta/) };
   await expect(readLilaFile(file)).rejects.toMatchObject(disk);
   await expect(readLilaFile(file)).rejects.not.toThrow(/no se escribió nada/);
   await expect(writeLilaFile(file, hotelRepository(), { overwrite: true })).rejects.toMatchObject(disk);
