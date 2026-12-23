@@ -323,6 +323,10 @@ export interface CliMessages {
   docNotInCatalog: (id: string) => string;
   docContents: () => string;
   docPersonOmitted: () => string;
+  /** RM-07 § 4.4: the processes that use an object; `partial`, some could not be read, so `count` is a minimum. */
+  mapUsedBy: (count: number, partial: boolean) => string;
+  /** RM-07 § 4.5: the relations of a map over the limit. */
+  mapRelationsLeftOut: (count: number) => string;
   docUnknownValue: () => string;
 
   /* --- #987, the risk and control report (`risk-report.ts`) --- */
@@ -511,9 +515,13 @@ export interface CliMessages {
   lilaScenarioUnknown: (name: string, slug: string, file: string, available: string) => string;
   lilaScenarioAmbiguous: (name: string, matches: string) => string;
   lilaScenarioEntryName: (name: string) => string;
+  /** #1147: `entry` (a `model.bpmn` of `file`) is not UTF-8 and the write would change it. */
+  lilaModelNotUtf8: (file: string, entry: string) => string;
   lilaChangedOnDisk: (file: string) => string;
   /** Another writer held the file's lock for too long (the busy code of `project-fs/lilaFile.ts`). */
   lilaBusy: (file: string) => string;
+  lilaReadOnly: (file: string) => string;
+  lilaBrokenLink: (file: string) => string;
 
   /* --- app-free exports (#538): `lila export` and the MCP export tools -- */
   exportNeedsLila: (file: string) => string;
@@ -665,6 +673,8 @@ export interface CliMessages {
   lossPrefixedAttribute: (attribute: string, element: string) => string;
   lossDanglingRef: (property: string, ref: string, element: string) => string;
   lossOther: (detail: string) => string;
+  /** `options="a,b"` on a `lila:attributeDefinition` (#1042); `id` is `''` when it has none. */
+  lossListAttribute: (tag: string, id: string, line: number) => string;
   /** One of Lila's prefixes is bound to another namespace and used (RM-06 § 7). */
   prefixInUse: (prefix: string, iri: string) => string;
   editUnknownId: (id: string) => string;

@@ -18,6 +18,7 @@ import { basename, dirname, resolve } from 'node:path';
 import {
   AnnotationContentLossError,
   describeContentLoss,
+  listAttributeIssues,
   annotatableElements,
   annotateElements,
   elementEditShapeRefusals,
@@ -135,6 +136,7 @@ import {
   lilaWritten,
   openLilaProcess,
   openLilaProject,
+  lilaWriteError,
   writeLilaProject,
   writeLilaScenario,
   type LilaProcess,
@@ -1190,6 +1192,12 @@ function problemText(problem: { code: string; message: string }): string {
   return `${problem.code}: ${problem.message}`;
 }
 
+/** #1042: a `bpmn` argument with a list written as an attribute is refused before anything is written. */
+export function assertListsKept(xml: string, locale: Locale): void {
+  const issues = listAttributeIssues(xml);
+  if (issues.length > 0) throw new Error(agentToolMessages(locale).createModelLossy(describeContentLoss(issues, messages(locale).cli)));
+}
+
 /**
  * #630, #645: `xml` with the process it simulates (`processId`) drawn when it had no diagram for
  * it (`laidOut`), else as given; `note` says why a process without a (full) drawing was left so.
@@ -1312,6 +1320,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
 
   const source = readBpmnArgument(request.bpmn, locale);
   let { xml } = source;
+  assertListsKept(xml, locale);
   let report: ValidateBpmnReport;
   try {
     // #546: validated as the process its scenarios target, the one that will run.
@@ -1364,7 +1373,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   const overwrite = request.overwrite === true;
   const refuseExisting = (): void => {
     if (!existsSync(target)) return;
-    if (lstatSync(target).isDirectory()) throw new Error(T.createDirectory(target));
+    if (statSync(target).isDirectory()) throw new Error(T.createDirectory(target));
     if (!overwrite) throw new Error(T.createExists(target));
   };
   refuseExisting();
@@ -1379,7 +1388,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
     if (created !== undefined) removeEmptyFolders(dirname(target), created);
     if (error instanceof ProjectIOError && error.code === 'E-ARCHIVO-OCUPADO') throw new Error(messages(locale).cli.lilaBusy(target));
     if (error instanceof NewerLilaError) throw new Error(`${error.code}: ${messages(locale).cli.lilaNewerVersion(target, error.version)}`);
-    if (error instanceof ProjectIOError) throw new Error(`${target}: ${error.code}: ${error.message}`);
+    if (error instanceof ProjectIOError) throw lilaWriteError(error, target, locale);
     throw error;
   }
 

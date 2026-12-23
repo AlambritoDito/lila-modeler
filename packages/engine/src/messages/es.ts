@@ -689,6 +689,11 @@ export const es: Catalog = {
     docNotInCatalog: (id) => `${id} (no está en el catálogo)`,
     docContents: () => 'Contenido',
     docPersonOmitted: () => 'una persona (nombre omitido)',
+    mapUsedBy: (count, partial) => {
+      const processes = `${count === 1 ? 'Lo usa' : 'Lo usan'}${partial ? ' al menos' : ''} ${n(count, 'proceso', 'procesos')}`;
+      return count === 0 && !partial ? 'No lo usa ningún proceso' : processes;
+    },
+    mapRelationsLeftOut: (count) => `${n(count, 'relación queda', 'relaciones quedan')} fuera (límite 4000).`,
     docUnknownValue: () => 'un valor que Lila no conoce',
 
     riskReportTitle: () => 'Informe de riesgos y controles',
@@ -940,6 +945,12 @@ export const es: Catalog = {
       `"${name}" no es un nombre de escenario dentro de un .lila: usa un <nombre>.scenario.json plano, sin carpetas.`,
     lilaBusy: (file) =>
       `otro programa está guardando ${file} ahora mismo; no se escribió nada. Vuelve a intentarlo en un momento.`,
+    lilaModelNotUtf8: (file, entry) =>
+      `"${entry}" de ${file} no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Convierte ese modelo a UTF-8 e impórtalo de nuevo con «lila process import --replace», o abre el proyecto en la aplicación, corrige los nombres y guarda.`,
+    lilaReadOnly: (file) =>
+      `${file} es de solo lectura; no se escribió nada. Permite escribir en él, o guarda en otro archivo.`,
+    lilaBrokenLink: (file) =>
+      `${file} es un enlace simbólico que no lleva a ningún archivo; no se escribió nada. Apúntalo a un archivo que exista, o quita el enlace.`,
     lilaChangedOnDisk: (file) =>
       `${file} cambió en disco mientras esta llamada trabajaba con él; no se escribió nada. Vuelve a intentarlo.`,
 
@@ -1123,6 +1134,8 @@ export const es: Catalog = {
       `el atributo ${attribute} de "${element}" no es BPMN y se escribiría sin su prefijo; quítalo, escríbelo sin prefijo o dale un espacio de nombres propio`,
     lossDanglingRef: (property, ref, element) =>
       `"${element}" hace referencia a "${ref}" (${property}), un id que ningún elemento tiene, y lo que este cambio hace de "${element}" no tiene sitio para esa referencia; quita antes la referencia del modelo, o deja "${element}" fuera del cambio`,
+    lossListAttribute: (tag, id, line) =>
+      `línea ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} escribe su lista "options" como atributo XML, que no se puede conservar; pon dentro un elemento <lila:option value="…"/> por cada opción`,
     lossOther: (detail) => `${detail} (el lector BPMN descartaría este contenido; quítalo o corrígelo en el archivo)`,
     prefixInUse: (prefix, iri) => `este archivo usa el prefijo "${prefix}" para ${iri}, así que no se puede escribir.`,
     editUnknownId: (id) => `"${id}" no es el id de un elemento del modelo.`,

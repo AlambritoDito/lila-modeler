@@ -151,10 +151,28 @@ function lilaProcessOf(
   read: { path: string; document: ProjectDocument; snapshot: LilaSnapshot },
   process: ProcessDocument,
   slugs: readonly string[],
+  locale: Locale | undefined,
 ): LilaProcess {
   const { path, document, snapshot } = read;
   const root = isVersion2(document) ? `${path}/processes/${process.slug}/` : `${path}/`;
-  return { file: path, document, process, slugs, root, modelPath: `${root}${MODEL_FILE}`, snapshot };
+  const lila = { file: path, document, process, slugs, root, modelPath: `${root}${MODEL_FILE}`, snapshot };
+  opened?.(lila, locale);
+  return lila;
+}
+
+type Opened = (lila: LilaProcess, locale: Locale | undefined) => void;
+
+let opened: Opened | undefined;
+
+/**
+ * #1147: calls `listener` with every process opened from now on, so `lila` warns about its model in
+ * one place, whatever the command. Returns the function that stops it.
+ */
+export function onLilaProcessOpened(listener: Opened): () => void {
+  opened = listener;
+  return () => {
+    opened = undefined;
+  };
 }
 
 /**
@@ -187,7 +205,7 @@ function selectProcess(
   } else {
     throw new Error(C.lilaProcessRequired(read.path, slugs.join(', ')));
   }
-  return lilaProcessOf(read, selected as ProcessDocument, slugs);
+  return lilaProcessOf(read, selected as ProcessDocument, slugs, options.locale);
 }
 
 /** `process` as an archive holds it: scenarios by name, only the runs it would load, by id. */
@@ -259,7 +277,7 @@ export async function openLilaProject(
     file: read.path,
     document: read.document,
     formatVersion: formatVersionOf(read.document) === 3 ? 3 : isVersion2(read.document) ? 2 : 1,
-    processes: all.map((p) => lilaProcessOf(read, p, slugs)),
+    processes: all.map((p) => lilaProcessOf(read, p, slugs, options.locale)),
   };
 }
 
@@ -370,8 +388,33 @@ async function exclusive<T>(file: string, work: () => Promise<T>): Promise<T> {
  * tell «changed on disk» (`E-CAMBIO-EXTERNO`) and «busy» (`E-ARCHIVO-OCUPADO`) apart without
  * reading the text.
  */
-function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO'): Error & { code: string } {
+function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO'): Error & { code: string } {
   return Object.assign(new Error(message), { code });
+}
+
+/**
+ * #1147: the entry of a model that was not UTF-8 and that `after` changes while replacement
+ * characters are still in it, so its original bytes would be lost for them. A replacement that has
+ * none (a model converted and imported again) and a deleted process are not.
+ */
+function editedUnreadableModel(before: ProjectDocument, after: ProjectDocument): string | undefined {
+  const old = processesOf(before);
+  const next = processesOf(after);
+  return before.problems?.find(({ file, encoding }) => {
+    if (encoding === undefined) return false;
+    const was = file === MODEL_FILE ? old[0] : old.find((p) => file === `processes/${p.slug}/${MODEL_FILE}`);
+    // The only process of a project stays itself even when its slug follows its name.
+    const is = old.length === 1 && next.length === 1 ? next[0] : next.find((p) => p.slug === was?.slug);
+    return was !== undefined && is !== undefined && is.model.xml !== was.model.xml && is.model.xml.includes('\uFFFD');
+  })?.file;
+}
+
+/** A `writeLilaFile` refusal as the CLI and the MCP server say it. */
+export function lilaWriteError(error: ProjectIOError, file: string, locale: Locale): Error {
+  const C = messages(locale).cli;
+  if (error.code === 'E-SOLO-LECTURA') return codedError(C.lilaReadOnly(file), error.code);
+  if (error.code === 'E-ENLACE-ROTO') return codedError(C.lilaBrokenLink(file), error.code);
+  return new Error(`${file}: ${error.code}: ${error.message}`);
 }
 
 export async function writeLilaProject(
@@ -380,6 +423,8 @@ export async function writeLilaProject(
   locale: Locale = 'en',
 ): Promise<ProjectDocument> {
   const { problems: _problems, loose: _loose, ...clean } = document;
+  const entry = editedUnreadableModel(input.document, clean);
+  if (entry !== undefined) throw codedError(messages(locale).cli.lilaModelNotUtf8(input.file, entry), 'E-MODELO-NO-UTF8');
   return exclusive(input.file, async () => {
     try {
       // `overwrite`: the check in `beforeWrite`, against this caller's own snapshot and inside the
@@ -399,7 +444,7 @@ export async function writeLilaProject(
       if (error instanceof ProjectIOError && error.code === 'E-CAMBIO-EXTERNO') {
         throw codedError(messages(locale).cli.lilaChangedOnDisk(input.file), 'E-CAMBIO-EXTERNO');
       }
-      if (error instanceof ProjectIOError) throw new Error(`${input.file}: ${error.code}: ${error.message}`);
+      if (error instanceof ProjectIOError) throw lilaWriteError(error, input.file, locale);
       throw error;
     }
     return clean;

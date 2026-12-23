@@ -125,7 +125,7 @@ export {
   lilaUsages,
   updateLilaCatalogObject,
 } from './catalog.js';
-export type { LilaCatalogList, LilaCatalogTarget, LilaCatalogWrite, LilaObjectUsages } from './catalog.js';
+export type { LilaCatalogList, LilaCatalogTarget, LilaCatalogWrite, LilaObjectUsages, LilaUsageIndex } from './catalog.js';
 export {
   deleteLilaKpiMeasurements,
   exportLilaKpiSheet,
