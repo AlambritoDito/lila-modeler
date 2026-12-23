@@ -86,6 +86,7 @@ export const CATALOG_TABLE_COLUMNS: Readonly<Record<TableCatalogType, readonly T
     ...['direction', 'frequency', 'source', 'metric'].map((key) => column(key, 'enum')),
     column('scenario', 'text'),
   ],
+  product: [...reference('ownerRef'), ...reference('componentRefs', 'idList')],
 };
 
 /** A full column list: the envelope, the type columns, then `attributes`. */
@@ -216,8 +217,8 @@ export function tableCell(type: string, column: TableColumn, value: unknown, nam
       const reference = REFERENCE_FIELDS[type]?.[column.field];
       const one = (id: unknown): string => name(reference?.type ?? '', String(id));
       if (reference?.many === true) {
-        // RM-07 § 5: only the text entries of a malformed list are references.
-        const ids = !Array.isArray(value) ? [] : dependencies ? value.filter((id) => typeof id === 'string') : value;
+        // RM-07 § 5: only the text entries of a malformed list are references (and `String` of an object can throw).
+        const ids = !Array.isArray(value) ? [] : dependencies || column.field === 'componentRefs' ? value.filter((id) => typeof id === 'string') : value;
         return ids.length > 0 ? namesOf(ids, one) : null;
       }
       return typeof value === 'string' ? one(value) : null;

@@ -273,6 +273,8 @@ export interface AgentToolMessages {
   catalogAlreadyResolved: (key: string) => string;
   catalogEmptyRef: () => string;
   catalogParentCycle: (key: string, parentKey: string) => string;
+  /** RM-08 § 7, both texts fixed there. */
+  catalogComponentCycle: (componentKey: string, key: string) => string;
   catalogNoReference: (field: string, id: string, type: string, found?: string) => string;
   catalogDuplicateReference: (field: string, id: string) => string;
   catalogScaleInUse: (key: string, risks: string) => string;
@@ -355,6 +357,22 @@ export interface AgentToolMessages {
   insightReferencesSheet: () => string;
   insightProcessUsesSheet: () => string;
   insightObjectUsesSheet: () => string;
+  insightMapsSheet: () => string;
+  insightGroup: () => string;
+  // `lila map` and the map tools (#1161)
+  /** After the `LILA-NO-MAP` code. */
+  mapUnknown: (id: string) => string;
+  mapNone: () => string;
+  mapRevision: (revision: number) => string;
+  mapCounts: (nodes: number, links: number, warnings: number) => string;
+  mapNodes: () => string;
+  mapLinks: () => string;
+  mapRelationsHeading: () => string;
+  mapWarnings: () => string;
+  mapNodeKind: (kind: 'group' | 'process' | 'object' | 'label') => string;
+  mapNoLine: () => string;
+  mapUnreadable: (processes: number, names: string) => string;
+  insightOnMaps: () => string;
   insightUnreadableSheet: () => string;
   insightHoldersSheet: () => string;
   insightPoolLinksSheet: () => string;
@@ -715,6 +733,22 @@ const en: AgentToolMessages = {
   insightReferencesSheet: () => 'References',
   insightProcessUsesSheet: () => 'Used in processes',
   insightObjectUsesSheet: () => 'Used by objects',
+  insightMapsSheet: () => 'Maps',
+  insightGroup: () => 'Group',
+  mapUnknown: (id) => `no loaded map has the id "${id}". A map is not found by its name: \`lila map list\` (\`list_maps\`) gives the ids.`,
+  mapNone: () => 'No maps.',
+  mapRevision: (revision) => `revision ${revision}`,
+  mapCounts: (nodes, links, warnings) =>
+    `${nodes} ${nodes === 1 ? 'node' : 'nodes'}, ${links} ${links === 1 ? 'link' : 'links'}, ${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`,
+  mapNodes: () => 'Nodes',
+  mapLinks: () => 'Links',
+  mapRelationsHeading: () => 'Relations',
+  mapWarnings: () => 'Warnings',
+  mapNodeKind: (kind) => kind,
+  mapNoLine: () => 'no line drawn',
+  mapUnreadable: (processes, names) =>
+    `${processes === 1 ? '1 process' : `${processes} processes`} cannot be read, so uses and relations are a minimum: ${names}.`,
+  insightOnMaps: () => 'On maps',
   insightUnreadableSheet: () => 'Unreadable processes',
   insightHoldersSheet: () => 'Holders',
   insightPoolLinksSheet: () => 'Pool links',
@@ -967,6 +1001,7 @@ const en: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} is already in the catalog: the reference resolves.`,
   catalogEmptyRef: () => 'the reference to adopt is empty.',
   catalogParentCycle: (key, parentKey) => `${parentKey} is ${key} or a unit under it: as its parent it would close a parentRef cycle.`,
+  catalogComponentCycle: (componentKey, key) => `${componentKey} is ${key} or contains it: as its component it would close a loop of components.`,
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `the ${field} reference "${id}" matches no process of the repository.`
@@ -1275,6 +1310,22 @@ const es: AgentToolMessages = {
   insightReferencesSheet: () => 'Referencias',
   insightProcessUsesSheet: () => 'Uso en procesos',
   insightObjectUsesSheet: () => 'Uso en objetos',
+  insightMapsSheet: () => 'Mapas',
+  insightGroup: () => 'Grupo',
+  mapUnknown: (id) => `ningún mapa cargado tiene el id "${id}". Un mapa no se busca por su nombre: \`lila map list\` (\`list_maps\`) da los ids.`,
+  mapNone: () => 'No hay mapas.',
+  mapRevision: (revision) => `revisión ${revision}`,
+  mapCounts: (nodes, links, warnings) =>
+    `${nodes} ${nodes === 1 ? 'nodo' : 'nodos'}, ${links} ${links === 1 ? 'conexión' : 'conexiones'}, ${warnings} ${warnings === 1 ? 'aviso' : 'avisos'}`,
+  mapNodes: () => 'Nodos',
+  mapLinks: () => 'Conexiones',
+  mapRelationsHeading: () => 'Relaciones',
+  mapWarnings: () => 'Avisos',
+  mapNodeKind: (kind) => ({ group: 'grupo', process: 'proceso', object: 'objeto', label: 'etiqueta' })[kind],
+  mapNoLine: () => 'sin línea dibujada',
+  mapUnreadable: (processes, names) =>
+    `${processes === 1 ? 'No se puede leer 1 proceso' : `No se pueden leer ${processes} procesos`}, así que los usos y las relaciones son un mínimo: ${names}.`,
+  insightOnMaps: () => 'En mapas',
   insightUnreadableSheet: () => 'Procesos ilegibles',
   insightHoldersSheet: () => 'Titulares',
   insightPoolLinksSheet: () => 'Vínculos con pools',
@@ -1528,6 +1579,7 @@ const es: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} ya está en el catálogo: la referencia se resuelve.`,
   catalogEmptyRef: () => 'la referencia que se quiere adoptar está vacía.',
   catalogParentCycle: (key, parentKey) => `${parentKey} es ${key} o una unidad bajo ella: como unidad padre cerraría un ciclo de parentRef.`,
+  catalogComponentCycle: (componentKey, key) => `${componentKey} es ${key} o lo contiene: como componente suyo cerraría un ciclo de componentes.`,
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `la referencia ${field} "${id}" no coincide con ningún proceso del repositorio.`

@@ -19,6 +19,7 @@ import {
   usageIndex,
   usageOfReadable,
   withProcesses,
+  type MapDocument,
   type ProcessDocument,
   type ProjectDocument,
 } from '../../src/project/index.js';
@@ -35,6 +36,7 @@ import {
   SYSTEM_MISSING,
   insightsHotelRepository,
 } from './fixtures/insights-hotel.js';
+import { mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM as PMS } from './fixtures/map-kinds-hotel.js';
 import { ARCHIVE_LOST, CARD_FRAUD, CONTROL_MISSING, DATA_LEAK, DEPOSIT_CHECK, NO_SHOW, OVERBOOKING, RECONCILIATION, TOKENISATION } from './fixtures/risk-hotel.js';
 
 let hotel: ProjectDocument;
@@ -286,5 +288,42 @@ describe('last run and workbooks', () => {
     for (const [type, id] of [['risk', ARCHIVE_LOST], ['risk', CARD_FRAUD], ['unit', OPERATIONS], ['system', PROPERTY_SYSTEM], ['document', REGISTRATION_CARD], ['control', RECONCILIATION], ['role', AUDITOR], ['role', BILLING_CLERK], ['role', SHIFT_SUPERVISOR]] as const) {
       expect(readWorkbook(objectCardWorkbook(await objectCard(hotel, type, id), { locale: 'es' }).bytes).length).toBeGreaterThan(4);
     }
+  });
+});
+
+describe('objectCard with maps (#1158, RM-07 § 11.2)', () => {
+  const node = (id: string, object: string, over: Record<string, unknown> = {}) =>
+    ({ id, kind: 'object' as const, x: 0, y: 0, width: 180, height: 72, target: { type: 'system', object }, ...over });
+  const map = (id: string, name: string, nodes: MapDocument['nodes']): MapDocument =>
+    ({ formatVersion: 1, id, name, kind: 'applications', revision: 1, nodes, links: [] });
+
+  test('the Hotel: where a system is shown, with its group', async () => {
+    const hotel = mapKindsHotel();
+    expect((await objectCard(hotel, 'system', PMS)).mapUses).toEqual([
+      { map: 'map-app1icat10n1', mapName: 'Applications', node: 'node-pms000000001', nodeName: 'Property system', group: 'Front office' },
+    ]);
+    const gateway = (await objectCard(hotel, 'system', PAYMENT_GATEWAY)).mapUses!;
+    expect(gateway).toEqual([{ map: 'map-app1icat10n1', mapName: 'Applications', node: 'node-pay000000001', nodeName: 'Payment gateway' }]);
+    const sheets = readWorkbook(objectCardWorkbook(await objectCard(hotel, 'system', PMS), { locale: 'es' }).bytes);
+    const names = sheets.map((s) => s.name);
+    expect(names.indexOf('Mapas')).toBe(names.indexOf('Uso en objetos') + 1);
+    expect(sheets.find((s) => s.name === 'Mapas')!.rows.at(1)).toEqual(['map-app1icat10n1', 'Applications', 'node-pms000000001', 'Property system', 'Front office']);
+  });
+
+  test('by map name, map id and node order; on no map, no key and no sheet', async () => {
+    const hotel = mapKindsHotel([
+      map('map-a00000000001', 'Zeta', [node('node-z00000000001', PMS)]),
+      map('map-c00000000001', 'Alpha', [node('node-c00000000002', PMS, { name: 'Second' }), node('node-c00000000001', PMS)]),
+      map('map-b00000000001', 'Alpha', [node('node-b00000000001', PMS)]),
+    ]);
+    expect((await objectCard(hotel, 'system', PMS)).mapUses!.map((u) => [u.map, u.node, u.nodeName])).toEqual([
+      ['map-b00000000001', 'node-b00000000001', 'Property system'],
+      ['map-c00000000001', 'node-c00000000002', 'Second'],
+      ['map-c00000000001', 'node-c00000000001', 'Property system'],
+      ['map-a00000000001', 'node-z00000000001', 'Property system'],
+    ]);
+    const none = await objectCard(hotel, 'system', PAYMENT_GATEWAY);
+    expect(none).not.toHaveProperty('mapUses');
+    expect(readWorkbook(objectCardWorkbook(none).bytes).map((s) => s.name)).not.toContain('Maps');
   });
 });

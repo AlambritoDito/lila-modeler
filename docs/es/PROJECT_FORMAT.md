@@ -224,9 +224,18 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
 - **Las versiones anteriores se niegan limpiamente a abrirla**: de la 1.0.0-beta.15 a la 1.0.2 con
   `LILA-MANIFEST` («declara la versión 3»; una carpeta con `E-MANIFEST`), y las que solo leen la
   versión 1 con «falta model.bpmn». Abrir no cambia ningún archivo. Guardar *encima* no es igual de
-  seguro: «Guardar como» sobre un `.lila` versión 3 lo sustituye, como cualquier archivo que la
-  versión no puede leer, y la 1.0.x también guarda encima de la carpeta versión 3 del mismo proyecto
-  si tiene un solo proceso (#1056).
+  seguro: en esas versiones «Guardar como» sobre un `.lila` versión 3 lo sustituye, como cualquier
+  archivo que no pueden leer, y la 1.0.x también guarda encima de la carpeta versión 3 del mismo
+  proyecto si tiene un solo proceso (#1056).
+- **Guardar un proyecto nunca escribe encima de una versión más nueva** (#1056). Ningún guardado,
+  creación ni edición de un proyecto con esta versión reemplaza un `.lila` cuyo manifiesto declara
+  una versión que no sabe leer (un número distinto de 1, 2 y 3): ni «Guardar como», ni
+  «sobrescribir», ni `create_project` / `lila project create --force`. Una ruta que tú indicas para
+  una exportación o un archivo de resultados (`--out`, `--json`, `saveTo`) no se comprueba, y el
+  «Guardar como» de la versión del navegador tampoco comprueba. El rechazo es `E-MANIFEST` y no se escribe nada. Lo decide solo el manifiesto, así que
+  se cumple aunque esta versión rechace antes otra cosa del archivo. Un archivo cuyo manifiesto no
+  se puede leer (no es un ZIP, truncado, dañado, de 2 GiB o más) se trata como cualquier archivo
+  ilegible.
 - **En una carpeta** (#671) la versión 3 son los mismos archivos, descomprimidos; el manifiesto de la
   carpeta no lleva `engine`, como en las versiones 1 y 2. El primer guardado versión 3 de una carpeta
   versión 1 mueve sus archivos a `processes/<slug>/` en el mismo commit de todo o nada que usa la
@@ -243,6 +252,15 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   versión no pudo leer, sea cual sea el guardado (`E-DOCUMENTO` en una carpeta, `LILA-DOCUMENT` en un
   `.lila`, y los dos nombran el archivo). Como en el archivo, un catálogo o una carpeta no vacía de un nombre reservado (`maps/`…)
   que aparece en una carpeta versión 1 o 2 se lee como versión 3, y el siguiente guardado la escribe.
+- Las fichas de las versiones guardadas, `records/process-version/<id>.json`
+  ([versiones](VERSIONS.md) § 2), son parte del documento: un repositorio con una es versión 3. Una
+  ficha con algo inválido se explica en `problems`, se conserva byte a byte y nunca se sobrescribe
+  (`E-DOCUMENTO` en una carpeta, `LILA-DOCUMENT` en un `.lila`, y los dos nombran el archivo). Una
+  ficha sin cambios conserva los bytes con los que se leyó; una cambiada se escribe con sus campos en
+  el orden de § 2.2, los desconocidos después, sangría de dos espacios y un salto de línea final. En
+  una carpeta un guardado trata el archivo de una ficha como el de mediciones. Los archivos
+  congelados, `records/process-version/<id>/`, son entradas conservadas (abajo); una carpeta de ellos
+  cuyo archivo de ficha no existe da una línea en `problems`.
 
 Las entradas se escriben manifiesto, procesos (como en la versión 2), objetos de catálogo ordenados
 por tipo y luego por id, los archivos de mapas y de mediciones, y al final las entradas que se conservan tal como estaban (abajo) ordenadas
@@ -336,8 +354,10 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   a la versión 3. Bajo `attachments/`, un archivo al que ningún documento se refiere, uno cuyo tamaño
   no es el que declara su documento y un nombre que no es el de un adjunto se conservan y se avisan. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
   [adjuntos](ATTACHMENTS.md), `records/kpi-observation/` [las mediciones de
-  KPI](KPI_MEASUREMENTS.md) y los registros de calidad [su contrato](QUALITY_RECORDS.md). Los archivos de mapas y de mediciones que esta versión sabe leer son
-  parte del documento; cualquier otro de esas carpetas, también uno que no se pudo leer, se conserva.
+  KPI](KPI_MEASUREMENTS.md), las fichas de `records/process-version/` [versiones](VERSIONS.md) y los
+  registros de calidad [su contrato](QUALITY_RECORDS.md). Los archivos de mapas y de mediciones y las
+  fichas de versión que esta versión sabe leer son parte del documento; cualquier otro de esas
+  carpetas, también uno que no se pudo leer, se conserva.
 - La basura del sistema operativo (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) y los restos de los propios
   escritores (`*.tmp-*`, `*.prev-*`, `*.lock`) se descartan sin avisar.
 - Un escenario o una corrida ilegible pertenece a su proceso y se mueve con él cuando el proyecto
@@ -360,7 +380,7 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   el sitio y las toma del archivo. Un guardado en el sitio sobre un archivo que no se puede leer (de
   2 GiB o más, que no es un ZIP, truncado, con un manifiesto que esta versión no sabe interpretar)
   se rechaza con el código de ese fallo y no escribe nada; un «Guardar como» sobre un archivo así lo
-  reemplaza (#814). En una carpeta el escritor solo toca los archivos que son suyos, así que se
+  reemplaza (#814), salvo uno de una versión más nueva (#1056). En una carpeta el escritor solo toca los archivos que son suyos, así que se
   quedan en el disco sin tocar y no se avisan (salvo un symlink, o lo que una copia no podría llevar: ver abajo).
 - **Toda copia las lleva, byte a byte, en las dos direcciones**: `.lila` → `.lila`, `.lila` →
   carpeta, carpeta → carpeta y carpeta → `.lila`. Una copia escribe además cada objeto del catálogo
@@ -370,6 +390,12 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   carpeta reemplaza el destino entero, y rechaza los nombres que serían el mismo archivo en muchos
   sistemas (`LILA-NAME-CLASH`, mostrado como `E-NOMBRE-DUPLICADO`) antes de escribir nada. Quien
   llama al motor y escribe un destino nuevo sin pasarlas lo escribe sin ellas.
+- **En Windows, se rechazan los nombres que no puede tener.** Una escritura a una carpeta (una
+  copia, un guardado en el sitio, un escenario que crea `patch_scenario`) que crearía un nombre de
+  dispositivo reservado (`con`, `nul`, `com1`…, también con extensión), un nombre acabado en punto o
+  espacio, o uno con `< > : " | ? *` o un carácter de control, no escribe nada y lista los nombres
+  (`LILA-ENTRY-PATH`, [adjuntos](ATTACHMENTS.md) § 9.1). Guardar como `.lila` funciona. Un nombre que
+  la carpeta ya tiene no se rechaza; macOS y Linux no cambian.
 - **Las entradas conservadas de una carpeta** son los archivos de la disposición que el lector no
   cargó (`listKeptEntries`, `readKeptEntry`): todo archivo bajo `attachments/`,
   `analysis/`, `dashboards/` y `records/`, en `maps/` solo un mapa excluido y cualquier archivo ajeno
@@ -420,11 +446,11 @@ copia cada entrada conservada de archivo a archivo, sea cual sea su tamaño
 Lo que un `.lila` ocupa una vez descomprimido también debe quedar por debajo de 2 GiB (#933): sobre
 todos los registros del directorio, el mayor de su tamaño comprimido y su tamaño sin comprimir. Todo
 lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reason: 'inflated'` en el
-motor) y un mensaje que dice que el archivo está intacto y que se puede descomprimir y abrir la
-carpeta como proyecto; el escritor se niega a escribir uno.
+motor) y un mensaje que dice que el archivo no se modificó, que según él ocuparía tanto y que se
+puede descomprimir y abrir la carpeta como proyecto; el escritor se niega a escribir uno.
 
 Un archivo JSON de un proyecto (manifiesto, objeto del catálogo, escenario, corrida, archivo de
-mediciones) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100
+mediciones, ficha de versión) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100
 niveles, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres (#1080): un archivo comprimido pequeño puede inflarse
 hasta un texto así, que costaría gigabytes. Un manifiesto se rechaza con `LILA-MANIFEST`
 (`E-MANIFEST`, también en una carpeta); cualquier otro archivo queda fuera, se explica en `problems`
@@ -479,6 +505,14 @@ modelo, contenido que todavía se lee, una entrada que esta versión no lee) rec
 nombra la entrada. La basura y las carpetas no se comprueban. Una entrada cuyo nombre solo una de
 sus dos cabeceras marca como UTF-8 se lee como dice el directorio, y un registro de carpeta (un
 nombre que termina en `/`) que contiene bytes se ignora; `problems` nombra ambas.
+
+Para rescatar los archivos de un archivo rechazado, descomprime una copia con una herramienta que
+informe de los archivos dañados, como `unzip` de Info-ZIP (algunas se detienen en el primero, otras
+no dicen nada), quita de la carpeta la entrada que nombra el mensaje y cualquier otra que la
+herramienta marque, y abre la carpeta como proyecto en la app de escritorio. Una carpeta no guarda
+sumas de verificación, así que un archivo dañado que se quede en ella se lee como bueno. Una carpeta
+sin el `model.bpmn` de un proyecto no se abre; en un repositorio, cada carpeta dentro de `processes/`
+todavía se puede abrir por separado.
 
 Los códigos del motor son `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (el contenedor) y `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`, `LILA-RUN-INPUTS`
