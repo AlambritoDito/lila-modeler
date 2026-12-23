@@ -33,7 +33,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
+import { createWriteStream, type BigIntStats, type Dirent, lstatSync } from 'node:fs';
 import { access, constants, copyFile, link, lstat, mkdir, open, rmdir, readdir, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -1325,12 +1325,22 @@ async function isRepositoryProcessFolder(dir: string): Promise<boolean> {
 
 /** `E-SYMLINK` si `path` es un enlace: una carpeta del repositorio no se sigue fuera de la autorizada. */
 async function assertNotSymlink(path: string): Promise<void> {
-  if (await isSymlink(path)) {
-    throw new ProjectIOError(
-      'E-SYMLINK',
-      `"${path}" es un symlink; no se sigue para no salir de la carpeta autorizada.`,
-    );
+  if (await isSymlink(path)) throw symlinkRefused(path);
+}
+
+function symlinkRefused(path: string): ProjectIOError {
+  return new ProjectIOError('E-SYMLINK', `"${path}" es un symlink; no se sigue para no salir de la carpeta autorizada.`);
+}
+
+/** `assertNotSymlink`, for the checks a commit repeats at every step (`assertNoLinks`). */
+function assertNotSymlinkSync(path: string): void {
+  let linked = false;
+  try {
+    linked = lstatSync(path).isSymbolicLink();
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
   }
+  if (linked) throw symlinkRefused(path);
 }
 
 /**
@@ -1480,11 +1490,6 @@ interface PendingWrite {
    * con rollback que las escrituras, así que un fallo a mitad de camino los devuelve a su sitio.
    */
   content: string | Uint8Array | null | { readonly copyFrom: CheckedEntry };
-  /**
-   * Refuses (`E-SYMLINK`) a symlink on the way to `dest`, or `dest` being one: asked again right
-   * before touching it. `folders` leaves `dest` itself out.
-   */
-  readonly guard?: (folders?: boolean) => Promise<void>;
   /** Hashes the content as it is written; with `mustMatch`, other bytes than those refuse the write. */
   readonly measure?: { readonly seen: (found: Measured) => void; readonly mustMatch?: string | undefined };
   /** What a `copyFrom` that cannot be read throws: a staged file is not the source of a copy. */
@@ -1560,16 +1565,13 @@ async function writeTemp(tmp: string, write: PendingWrite): Promise<void> {
  * Phase 1 for every write of a commit: the temporary files, in the order of `writes`. If one fails,
  * those made are removed and nothing has been renamed.
  */
-async function writeTemps(writes: readonly PendingWrite[], fsImpl: WriteProjectFsImpl, held: LockHeld | undefined): Promise<string[]> {
+async function writeTemps(dir: string, writes: readonly PendingWrite[], fsImpl: WriteProjectFsImpl, held: LockHeld | undefined): Promise<string[]> {
   await fsImpl.preflighted?.();
-  // Once per folder, before anything is listed or deleted in it.
-  const checked = new Set<string>();
-  for (const { dest, guard } of writes) {
-    if (guard === undefined || checked.has(dirname(dest))) continue;
-    checked.add(dirname(dest));
-    await guard(true);
-  }
-  await dropLeftoverTemps(writes, held);
+  // Every destination, before anything is listed or deleted beside it.
+  let asked = new Set<string>();
+  for (const { dest } of writes) assertNoLinks(dir, dest, asked);
+  await dropLeftoverTemps(dir, writes, held);
+  asked = new Set();
   const tmpPaths: string[] = [];
   try {
     for (const write of writes) {
@@ -1578,13 +1580,13 @@ async function writeTemps(writes: readonly PendingWrite[], fsImpl: WriteProjectF
         tmpPaths.push('');
         continue;
       }
-      await write.guard?.(true);
+      assertNoLinks(dir, write.dest, asked);
       const tmp = `${write.dest}.tmp-${randomSuffix()}`;
       tmpPaths.push(tmp); // before writing: a temporary file left half-written is removed too
       await writeTemp(tmp, write);
     }
   } catch (error) {
-    await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
+    await dropFiles(dir, tmpPaths);
     throw error;
   }
   return tmpPaths;
@@ -1599,6 +1601,7 @@ const STREAM_FROM = 8n * 1024n * 1024n;
  */
 async function makeFolders(dir: string, folders: Iterable<string>): Promise<string[]> {
   const created: string[] = [];
+  const asked = new Set<string>();
   // Each level is asked for once: a tree of deep folders would otherwise take time in its square.
   const made = new Set<string>();
   try {
@@ -1608,6 +1611,7 @@ async function makeFolders(dir: string, folders: Iterable<string>): Promise<stri
       const missing: string[] = [];
       for (let path = folder; !made.has(path) && relative(dir, path) !== ''; path = dirname(path)) missing.push(path);
       for (const path of missing.reverse()) {
+        assertNoLinks(dir, path, asked);
         await mkdir(path).then(
           () => created.push(path),
           (error: unknown) => {
@@ -1618,7 +1622,7 @@ async function makeFolders(dir: string, folders: Iterable<string>): Promise<stri
       }
     }
   } catch (error) {
-    await removeFolders(created);
+    await removeFolders(dir, created);
     throw error;
   }
   return created;
@@ -1630,8 +1634,65 @@ export async function isGone(dir: string): Promise<boolean> {
 }
 
 /** After a refused write: removes the folders it created, deepest first, when they are still empty. */
-async function removeFolders(created: readonly string[]): Promise<void> {
-  for (const folder of [...created].reverse()) await rmdir(folder).catch(() => {});
+async function removeFolders(dir: string, created: readonly string[]): Promise<void> {
+  const asked = new Set<string>();
+  for (const folder of [...created].reverse()) {
+    // Never through a link: an empty folder of the same name behind it is not this save's.
+    try {
+      assertNoLinks(dir, folder, asked);
+      await rmdir(folder);
+    } catch {
+      // left where it is
+    }
+  }
+}
+
+/**
+ * How many folders below the project are asked every time: the writer's own layout has no more
+ * (`processes/<slug>/runs/`, `records/process-version/<id>/`).
+ */
+const ASKED_ALWAYS = 3;
+
+/**
+ * Refuses (`E-SYMLINK`) a symlink on the way from the project folder `dir` to `path`, or `path`
+ * being one: asked again right before each operation. `dir` and its parents are not asked, a project
+ * reached through a link is legitimate. The first `ASKED_ALWAYS` folders, the parent of `path` and
+ * `path` are asked every time; the folders between once per `asked` set (one phase of a save), or a
+ * name thousands of folders deep would cost its depth at every call. Synchronous: nothing else of
+ * this process runs between the answers, and a save of thousands of files takes no longer.
+ */
+function assertNoLinks(dir: string, path: string, asked: Set<string>): void {
+  const names = relative(dir, path).split(sep);
+  let top = dir;
+  for (const name of names.slice(0, ASKED_ALWAYS)) assertNotSymlinkSync((top = join(top, name)));
+  if (names.length <= ASKED_ALWAYS) return;
+  const parent = dirname(path);
+  const between: string[] = [];
+  for (let folder = dirname(parent), depth = names.length - 2; depth > ASKED_ALWAYS && !asked.has(folder); folder = dirname(folder), depth--) {
+    between.push(folder);
+  }
+  for (const folder of between.reverse()) {
+    assertNotSymlinkSync(folder);
+    asked.add(folder);
+  }
+  if (names.length > ASKED_ALWAYS + 1) assertNotSymlinkSync(parent);
+  assertNotSymlinkSync(path);
+}
+
+/** Removes the temporaries or previous copies `paths` (`''` is none), leaving any behind a symlink. */
+async function dropFiles(dir: string, paths: readonly string[]): Promise<void> {
+  const asked = new Set<string>();
+  await Promise.all(
+    paths.map(async (path) => {
+      if (path === '') return;
+      try {
+        assertNoLinks(dir, path, asked);
+        await unlink(path);
+      } catch {
+        // left where it is
+      }
+    }),
+  );
 }
 
 function randomSuffix(): string {
@@ -1825,21 +1886,8 @@ function stagedWrite(
   return {
     dest: join(dir, ...name.split('/')),
     content: source instanceof Uint8Array ? source : { copyFrom: source },
-    guard: noSymlinks(dir, name),
     measure: { seen: (found) => measured.set(name, found), mustMatch },
     unreadable: () => unreadableAttachment(document, name),
-  };
-}
-
-/**
- * A `guard` for `name` under `dir`: `E-SYMLINK` when `attachments/` or `name` itself is a symlink
- * (with `folders`, only `attachments/` is asked). A name outside the entry grammar can have folders
- * between the two: the preflight asks each once, as asking again at every write is quadratic in depth.
- */
-function noSymlinks(dir: string, name: string): NonNullable<PendingWrite['guard']> {
-  return async (folders = false) => {
-    await assertNotSymlink(join(dir, name.split('/', 1)[0]!));
-    if (!folders) await assertNotSymlink(join(dir, name));
   };
 }
 
@@ -2326,13 +2374,13 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
       continue;
     }
     if (!isAttachmentEntry(entry)) {
-      attachments.push({ ...write, guard: noSymlinks(dir, entry) });
+      attachments.push(write);
       continue;
     }
     wrote.push(entry);
     // Hash-verified on the way (§ 9.1): a mismatch is copied as found and reported.
     const seen = (found: Measured): void => void measured.set(entry, found);
-    attachments.push({ ...write, guard: noSymlinks(dir, entry), ...(referred(entry) ? { measure: { seen } } : {}) });
+    attachments.push({ ...write, ...(referred(entry) ? { measure: { seen } } : {}) });
   }
   // The staged ones: what the copy carries if it matches its name, else the staged bytes if they do,
   // else a right file the destination already has, else what is carried as found, else the staged
@@ -2346,7 +2394,7 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
     const carry = (): void => {
       wrote.push(name);
       const seen = (found: Measured): void => void measured.set(name, found);
-      attachments.push({ dest, content, guard: noSymlinks(dir, name), measure: { seen } });
+      attachments.push({ dest, content, measure: { seen } });
     };
     const stage = (mustMatch?: string): void => {
       wrote.push(name);
@@ -2359,7 +2407,7 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
         continue;
       }
     }
-    await noSymlinks(dir, name)();
+    assertNoLinks(dir, dest, new Set());
     const there = await measureDestination(name, dest);
     if (content === null && there === null) {
       if (!(await isReadable(source))) throw unreadableAttachment(document, name);
@@ -2525,7 +2573,6 @@ async function planAttachments(dir: string, document: ProjectDocument, options: 
       removals.push({
         dest: join(dir, ...name.split('/')),
         content: null,
-        guard: noSymlinks(dir, name),
         // Condition 3: `catalog/` as it is once every other write of this commit is in place.
         stays: async () => {
           if (!(await (fresh ??= freshCatalog(dir).then(decide))).has(name)) return true;
@@ -2683,7 +2730,7 @@ async function copyRemovals(
     const id = await identity(dest);
     if (id === null || written.has(id)) continue;
     const processFile = !name.includes('/') || name.startsWith(`${RUNS_DIR}/`) || name.startsWith(`${PROCESSES_DIR}/`);
-    (processFile ? late : early).push({ dest, content: null, ...(name.startsWith('attachments/') ? { guard: noSymlinks(dir, name) } : {}) });
+    (processFile ? late : early).push({ dest, content: null });
   }
   return { early, late };
 }
@@ -2984,7 +3031,6 @@ interface CommitStep {
   movedToPrev: boolean;
   /** `true` una vez `rename(tmp, dest)` completó con éxito: el contenido nuevo ya está en `dest`. */
   tmpMoved: boolean;
-  readonly guard: PendingWrite['guard'];
 }
 
 /**
@@ -2993,7 +3039,7 @@ interface CommitStep {
  * crashed or was suspended past its lock: without its temporary, a suspended writer that wakes up
  * between its lock check and its rename fails instead of writing over the newer file.
  */
-async function dropLeftoverTemps(writes: readonly PendingWrite[], held: LockHeld | undefined): Promise<void> {
+async function dropLeftoverTemps(dir: string, writes: readonly PendingWrite[], held: LockHeld | undefined): Promise<void> {
   if (held === undefined || !(await held())) return;
   const folders = new Map<string, Set<string>>();
   for (const { dest } of writes) {
@@ -3006,7 +3052,7 @@ async function dropLeftoverTemps(writes: readonly PendingWrite[], held: LockHeld
     for (const { name } of await listDir(folder)) {
       // Only this writer's own names (`randomSuffix`): another program's temporary is left alone.
       const at = name.lastIndexOf('.tmp-');
-      if (at >= 0 && names.has(name.slice(0, at)) && /^\d+-[0-9a-f-]{36}$/.test(name.slice(at + 5))) await unlink(join(folder, name)).catch(() => {});
+      if (at >= 0 && names.has(name.slice(0, at)) && /^\d+-[0-9a-f-]{36}$/.test(name.slice(at + 5))) await dropFiles(dir, [join(folder, name)]);
     }
   }
 }
@@ -3026,10 +3072,21 @@ async function keepCopy(dest: string, prev: string, doLink: NonNullable<WritePro
 }
 
 /** Deshace un único `CommitStep` en el estado en el que haya quedado. `true` si el deshacer funcionó. */
-async function undoCommitStep(step: CommitStep, doRename: NonNullable<WriteProjectFsImpl['rename']>): Promise<boolean> {
+async function undoCommitStep(
+  dir: string,
+  step: CommitStep,
+  doRename: NonNullable<WriteProjectFsImpl['rename']>,
+  asked: Set<string>,
+): Promise<boolean> {
   // A folder on the way became a symlink: nothing is touched through it. A file that was new takes
   // nothing of the previous project with it.
-  if ((step.tmpMoved || step.movedToPrev) && (await step.guard?.().then(() => false, () => true)) === true) return step.prevPath === null;
+  if (step.tmpMoved || step.movedToPrev) {
+    try {
+      assertNoLinks(dir, step.dest, asked);
+    } catch {
+      return step.prevPath === null;
+    }
+  }
   try {
     if (step.tmpMoved && step.prevPath === null) {
       await unlink(step.dest); // it did not exist before
@@ -3050,15 +3107,17 @@ async function undoCommitStep(step: CommitStep, doRename: NonNullable<WriteProje
  * quedaron sin poder restaurar — vacío si el rollback fue completo.
  */
 async function rollbackCommit(
+  dir: string,
   steps: readonly CommitStep[],
   doRename: NonNullable<WriteProjectFsImpl['rename']>,
   assertHeld: () => Promise<void>,
 ): Promise<readonly string[]> {
   const pending: string[] = [];
+  const asked = new Set<string>();
   for (let i = steps.length - 1; i >= 0; i--) {
     const step = steps[i]!;
     await assertHeld(); // lost while undoing: what is there now may be another writer's (#1031)
-    const ok = await undoCommitStep(step, doRename);
+    const ok = await undoCommitStep(dir, step, doRename, asked);
     if (!ok) pending.push(step.prevPath ?? step.dest);
   }
   return pending;
@@ -3097,6 +3156,7 @@ async function commitWithRollback(
   const steps: CommitStep[] = [];
   /** The names each folder listed when its first file was replaced. */
   const listed = new Map<string, Set<string>>();
+  const asked = new Set<string>();
   const lost = new Error('lock lost');
   const assertHeld = async (): Promise<void> => {
     if (held !== undefined && !(await held())) throw lost;
@@ -3104,14 +3164,14 @@ async function commitWithRollback(
 
   try {
     for (let i = 0; i < writes.length; i++) {
-      const { guard, stays } = writes[i]!;
+      const { stays } = writes[i]!;
       if (stays !== undefined && (await stays())) continue;
       await assertHeld();
       const dest = writes[i]!.dest;
       const tmp = tmpPaths[i]!;
       const removal = writes[i]!.content === null;
       // A removal behind a swapped folder would find no file and pass for done.
-      if (removal) await guard?.();
+      if (removal) assertNoLinks(dir, dest, asked);
       const existedBefore = await pathExists(dest);
       const prevPath = existedBefore ? `${dest}.prev-${randomSuffix()}` : null;
       // A name the disk takes for an existing file's but spells otherwise (case, `ß`/`SS`): renaming
@@ -3123,18 +3183,18 @@ async function commitWithRollback(
         if (names === undefined) listed.set(folder, (names = new Set(await readdir(folder))));
         moved = !names.has(basename(dest));
       }
-      const step: CommitStep = { dest, moved, prevPath, movedToPrev: false, tmpMoved: false, guard };
+      const step: CommitStep = { dest, moved, prevPath, movedToPrev: false, tmpMoved: false };
       steps.push(step); // ya en el journal ANTES de intentar nada: si algo de abajo lanza, el rollback lo ve.
 
       if (prevPath !== null) {
         // The instant between this check and the rename stays open: Node has no `renameat` to close it.
-        await guard?.();
+        assertNoLinks(dir, dest, asked);
         await (moved ? doRename(dest, prevPath) : keepCopy(dest, prevPath, fsImpl.link ?? link));
         step.movedToPrev = true;
       }
       // Retirada (#498): apartarlo a `.prev-*` ya es quitarlo, y el éxito borra el `.prev-*`.
       if (removal) continue;
-      await guard?.(); // the same window as above
+      assertNoLinks(dir, dest, asked); // the same window as above
       await doRename(tmp, dest);
       step.tmpMoved = true;
     }
@@ -3143,7 +3203,7 @@ async function commitWithRollback(
   } catch (error) {
     // A temporary removed by the writer that took the lock over fails the rename: the same case.
     const cutShort = async (): Promise<never> => {
-      await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
+      await dropFiles(dir, tmpPaths);
       // No rollback: putting old contents back could undo what the other writer saved. The `.prev-*`
       // copies stay, and the next open reports them (`cutSave`).
       if (steps.some((step) => step.tmpMoved || (step.moved && step.movedToPrev))) {
@@ -3153,19 +3213,19 @@ async function commitWithRollback(
             'archivos nuevos y anteriores. Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*).',
         );
       }
-      await Promise.all(steps.filter((step) => step.movedToPrev).map((step) => unlink(step.prevPath!).catch(() => {})));
+      await dropFiles(dir, steps.filter((step) => step.movedToPrev).map((step) => step.prevPath!));
       throw new ProjectIOError('E-ARCHIVO-OCUPADO', 'Otro programa está guardando este proyecto; no se guardó nada.');
     };
     if (error === lost || (held !== undefined && !(await held()))) return await cutShort();
     let pending: readonly string[];
     try {
-      pending = await rollbackCommit(steps, doRename, assertHeld);
+      pending = await rollbackCommit(dir, steps, doRename, assertHeld);
     } catch {
       return await cutShort(); // only `assertHeld` throws there
     }
     // Limpia cualquier `.tmp-*` que no llegó a moverse (los ya movidos ya no existen en su ruta
     // temporal: `unlink` sobre ellos es un ENOENT silencioso).
-    await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
+    await dropFiles(dir, tmpPaths);
     if (pending.length > 0) {
       await writeRecoveryFile(dir, pending).catch(() => {});
       throw new ProjectIOError(
@@ -3180,9 +3240,7 @@ async function commitWithRollback(
   }
 
   // Éxito: los `.prev-*` ya no hacen falta.
-  await Promise.all(
-    steps.filter((step) => step.movedToPrev).map((step) => unlink(step.prevPath!).catch(() => {})),
-  );
+  await dropFiles(dir, steps.filter((step) => step.movedToPrev).map((step) => step.prevPath!));
 }
 
 /**
@@ -3379,14 +3437,14 @@ async function writeFolder(
   try {
     // Fase 1: todos los temporales. Si alguno falla, se borran los ya creados y no se renombra
     // nada — los destinos anteriores (si existían) quedan exactamente como estaban.
-    const tmpPaths = await writeTemps(writes, fsImpl, held);
+    const tmpPaths = await writeTemps(dir, writes, fsImpl, held);
 
     // Fase 2: commit secuencial con rollback (ver `commitWithRollback`) — ya no es un `Promise.all`
     // de renames independientes: un fallo a mitad de camino deshace lo ya hecho en vez de dejar el
     // guardado a medias.
     await commitWithRollback(dir, writes, tmpPaths, fsImpl, held);
   } catch (error) {
-    await removeFolders(created);
+    await removeFolders(dir, created);
     throw error;
   }
 
@@ -3696,10 +3754,10 @@ async function writeRepositoryFolder(
   }
   const created = await makeFolders(dir, creatable);
   try {
-    const tmpPaths = await writeTemps(writes, fsImpl, held);
+    const tmpPaths = await writeTemps(dir, writes, fsImpl, held);
     await commitWithRollback(dir, writes, tmpPaths, fsImpl, held);
   } catch (error) {
-    await removeFolders(created);
+    await removeFolders(dir, created);
     throw error;
   }
   // The object files now hold exactly the document's objects, written or kept: those are the ones a
@@ -4102,16 +4160,18 @@ export async function commitProjectFiles(
   await assertWindowsHolds(dir, writes.map(({ dest }) => relative(dir, dest).split(sep).join('/')), fsImpl.platform ?? process.platform);
   for (const { dest } of writes) await assertValidDestination(dest, new Set<string>());
   await assertNoExternalChanges(writes, false);
-  await dropLeftoverTemps(writes, held);
+  await dropLeftoverTemps(dir, writes, held);
+  const asked = new Set<string>();
   const tmpPaths: string[] = [];
   try {
     for (const { dest, content } of writes) {
+      assertNoLinks(dir, dest, asked);
       const tmp = `${dest}.tmp-${randomSuffix()}`;
       tmpPaths.push(tmp);
       await writeTemp(tmp, { dest, content });
     }
   } catch (error) {
-    await Promise.all(tmpPaths.map((tmp) => unlink(tmp).catch(() => {})));
+    await dropFiles(dir, tmpPaths);
     throw error;
   }
   // Not recorded as seen: whoever holds the whole document in this process has not read this change,
