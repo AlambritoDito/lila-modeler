@@ -75,6 +75,11 @@ runs. The deletes refuse what would break the project, writing nothing: the last
 scenario, a process another one calls, a scenario others extend. Try them with `dryRun: true`
 first (see [Renaming and deleting](MCP.md#renaming-and-deleting)).
 
+When the project keeps quality records (audits, findings and actions), `list_quality_records` and
+`get_quality_record` read them; no tool writes them. Their texts reach your model provider as they are
+written, a state is only what somebody noted, and none of it shows that a standard is met (see
+[Quality records](MCP.md#quality-records)).
+
 ### 1. From the interview to an outline
 
 Read the transcript and write down: the roles that do the work (lanes), each thing someone does

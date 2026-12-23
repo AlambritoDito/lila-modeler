@@ -1099,6 +1099,49 @@ lila kpi export hotel.lila --out kpi.xlsx
 lila kpi import hotel.lila kpi.xlsx --dry-run
 ```
 
+## `quality` (#1297)
+
+The [quality records](QUALITY_RECORDS.md) of a `.lila` (audits, findings and actions, § 7.4): the
+same answers as the MCP tools `list_quality_records` and `get_quality_record`. Both subcommands only
+read; records and their switch are not written by any command. A project folder or its
+`lila-project.json` is refused. They are notes of your own work and
+do not show that a standard is met.
+
+- `lila quality list <project.lila>`: every record, pending ones first by due date, then the others by
+  their newest date. Filters, which combine: `--type quality-audit|quality-finding|quality-action`,
+  `--kind k`, `--state s` (`pending` is the pending state of each type), `--overdue`,
+  `--process slug` (or the id of a process that is gone), with it `--element id` and `--version id`,
+  `--object type/id` (what concerns a risk or a control, what a role owns, what a document is evidence
+  of), `--audit id` and `--finding id` (an id no record has is refused). `--json` prints
+  `{ file, enabled, today, counts, total, records, unreadable }`, every row.
+- `lila quality show <project.lila> <id>`, or `<type>/<id>` when records of several types have the id:
+  one record with its `description`, `cause` and, for an action, what it concerns through its
+  findings, then `linked`: the findings of an audit or the actions of a finding.
+
+Both take `--today YYYY-MM-DD` (default the local date, which the answer carries), `--persons`,
+`--locale en|es` and `--json`. Without `--persons`, a person's id written where something else is
+expected reads `a person (name left out)`; `name`, `description` and `cause` are printed as written.
+An element of a saved version is named from its frozen model; while a file of the version is missing
+it is not read (`resolved: null`).
+One answer holds at most 50,000 references; a list that is cut says how many are left
+(`aboutNotListed` and the like). Refusals exit `1` with `E-REGISTRO`.
+
+While the records are turned off, `list` gives only numbers (`counts`, `overdue` being `null`),
+prints that the records are hidden and exits `0`; `show` is refused.
+
+The example project has no records and no switch, so the first command prints that line, with 0, and
+the second refuses:
+
+```bash
+npx lila quality list examples/pedido.lila
+```
+Exit code: `0`.
+
+```bash
+npx lila quality show examples/pedido.lila quality-finding-b7x1n5t9c3ld
+```
+Exit code: `1`.
+
 ## `mcp`
 
 Starts the MCP server (`@lila-modeler/mcp`) over stdio, for an MCP client to launch — not something you

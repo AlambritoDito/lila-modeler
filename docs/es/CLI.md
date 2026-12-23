@@ -1130,6 +1130,50 @@ lila kpi export hotel.lila --out kpi.xlsx
 lila kpi import hotel.lila kpi.xlsx --dry-run
 ```
 
+## `quality` (#1297)
+
+Los [registros de calidad](QUALITY_RECORDS.md) de un `.lila` (auditorías, hallazgos y acciones,
+§ 7.4): las mismas respuestas que las herramientas MCP `list_quality_records` y
+`get_quality_record`. Los dos subcomandos solo leen; ningún comando escribe los registros ni su
+interruptor. Una carpeta de proyecto o su `lila-project.json` se
+rechazan. Son notas de tu propio trabajo y no demuestran que se cumpla ninguna norma.
+
+- `lila quality list <proyecto.lila>`: todos los registros, primero los pendientes por fecha de
+  vencimiento y luego los demás por su fecha más reciente. Filtros, que se combinan:
+  `--type quality-audit|quality-finding|quality-action`, `--kind k`, `--state s` (`pending` es el
+  estado pendiente de cada tipo), `--overdue`, `--process slug` (o el id de un proceso que ya no
+  está), con él `--element id` y `--version id`, `--object tipo/id` (lo que trata de un riesgo o un
+  control, lo que un rol tiene a su cargo, aquello de lo que un documento es evidencia), `--audit id`
+  y `--finding id` (un id que ningún registro tiene se rechaza). `--json` imprime
+  `{ file, enabled, today, counts, total, records, unreadable }`, con todas las filas.
+- `lila quality show <proyecto.lila> <id>`, o `<tipo>/<id>` cuando registros de varios tipos tienen
+  el id: un registro con su `description`, `cause` y, en una acción, lo que trata a través de sus
+  hallazgos, y después `linked`: los hallazgos de una auditoría o las acciones de un hallazgo.
+
+Los dos aceptan `--today AAAA-MM-DD` (por omisión la fecha local, que la respuesta lleva),
+`--persons`, `--locale en|es` y `--json`. Sin `--persons`, el id de una persona escrito donde se
+espera otra cosa se lee `una persona (nombre omitido)`; `name`, `description` y `cause` se imprimen
+tal como están escritos. Un elemento de una versión guardada toma su nombre del modelo congelado;
+mientras falte un archivo de la versión no se lee (`resolved: null`). Una respuesta tiene como máximo 50.000 referencias; una lista recortada
+dice cuántas quedan fuera (`aboutNotListed` y similares). Los rechazos terminan con `1` y
+`E-REGISTRO`.
+
+Con los registros desactivados, `list` solo da números (`counts`, con `overdue` en `null`), imprime
+que los registros están ocultos y termina con `0`; `show` se rechaza.
+
+El proyecto de ejemplo no tiene registros ni interruptor, así que el primer comando imprime esa
+línea, con 0, y el segundo rechaza:
+
+```bash
+npx lila quality list examples/pedido.lila
+```
+Código de salida: `0`.
+
+```bash
+npx lila quality show examples/pedido.lila quality-finding-b7x1n5t9c3ld
+```
+Código de salida: `1`.
+
 ## `mcp`
 
 Arranca el servidor MCP (`@lila-modeler/mcp`) por stdio, para que lo lance un cliente MCP, no algo que se

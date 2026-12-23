@@ -1073,6 +1073,35 @@ A person's id written where a process, a map or an object is expected reads
 { "name": "export_map", "arguments": { "project": "hotel.lila", "map": "map-app1icat10n1", "saveTo": "applications.svg" } }
 ```
 
+## Quality records
+
+Two read-only tools (`readOnlyHint: true`) over the [quality records](QUALITY_RECORDS.md) of a
+`.lila` (audits, findings and actions), with the answers of `lila quality list|show --json`
+([`docs/CLI.md`](CLI.md)). No tool writes a record or the switch, and `project` is a `.lila`: a
+project folder or its `lila-project.json` is refused. `name`, `description` and `cause`
+are free text, returned as written whatever `persons` says, and reach your model provider. A state is
+what somebody wrote down: it proves nothing, and a record does not show that a standard is met.
+
+- **`list_quality_records({ project, type?, kind?, state?, overdue?, process?, element?, version?, object?, audit?, finding?, today?, persons?, offset?, limit?, locale? })`**
+  returns `{ file, enabled, today, counts, total, records, unreadable }`: 100 rows from `offset`
+  unless `limit`, 500 at most (a larger `limit` gives 500), `total` counting every row that passes
+  the filters. `process` is a slug, or the id of a process that is gone; `element` and `version` go
+  with it; `object` is `<type>/<id>`. While the records are turned off: `enabled: false`, numbers and
+  no content.
+- **`get_quality_record({ project, id, today?, persons?, locale? })`** returns `{ file, today,
+  record, linked }`; `id` may be `<type>/<id>`. `linked` holds 100 rows at most, and
+  `linkedNotListed` counts the rest. Refused (`E-REGISTRO`) while the records are turned off.
+
+One answer holds at most 1,000 references; a list that is cut has `<member>NotListed` beside it.
+
+```json
+{ "name": "list_quality_records", "arguments": { "project": "hotel.lila", "state": "pending", "today": "2027-01-05" } }
+```
+
+```json
+{ "name": "get_quality_record", "arguments": { "project": "hotel.lila", "id": "quality-finding-b7x1n5t9c3ld" } }
+```
+
 ## KPIs
 
 The KPIs of a `.lila` and their measurements ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). What
@@ -1390,6 +1419,8 @@ answer with a summary unless `detail: "full"`).
 | `list_maps` | `lila map list` | `offset` pages, which the CLI does not need. |
 | `get_map` | `lila map show` | `section` and `offset` page, which the CLI does not need. |
 | `export_map` | `lila export map` | `saveTo` is `--out`, `overwrite` is `--force`. |
+| `list_quality_records` | `lila quality list` | `offset` and `limit` page; the CLI gives every row and up to 50,000 references. |
+| `get_quality_record` | `lila quality show` | The CLI gives every `linked` row and up to 50,000 references. |
 | none | `lila catalog attach`, `detach`, `extract`, `attachments` | Attached files: the MCP server takes no path to attach and returns no bytes. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. `deleteMeasurements` is `--delete-measurements`, `dropEvidence` is `--drop-evidence`. |
 | `get_kpi_status` | `lila kpi status` | |
