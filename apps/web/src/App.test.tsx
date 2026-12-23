@@ -9941,64 +9941,6 @@ it('deleting a process says how many measurements are kept; they stay as unresol
   expect((await guardarYLeer()).measurements).toEqual(MEDICIONES_967);
 });
 
-// ---------- KPI values from a sheet (#971) ----------
-
-const importar971 = () => container.querySelector<HTMLDialogElement>('dialog.importar-kpi');
-async function elegirHoja971(filas: string): Promise<void> {
-  await act(async () => { enTablero968(T.tableroKpi.importar).click(); });
-  const input = importar971()!.querySelector<HTMLInputElement>('input[type="file"]')!;
-  Object.defineProperty(input, 'files', { configurable: true, value: [new File([`kpi,date,value\n${filas}`], 'values.csv')] });
-  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
-  await vi.waitFor(async () => {
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    expect(importar971()!.querySelector('[data-seccion="nuevas"]')).not.toBeNull();
-  });
-}
-
-it('KPI values imported from the board are unsaved, saved, and one catalog undo takes them back (#971)', async () => {
-  lienzoQueRecuerda();
-  await abrirRepositorio(PROCESOS_970());
-  await abrirTablero968();
-  await elegirHoja971(`${KPI_967.id},2026-12-15,3.9\n${KPI_967.id},2026-12-16,4.1\n`);
-  expect(tablero968()!.open).toBe(false);
-  expect(container.textContent).not.toContain(T.app.sinGuardar);
-  await act(async () => { enDialogo(importar971()!, T.importarKpi.aplicar).click(); });
-  expect(importar971()!.textContent).toContain(T.importarKpi.hecho(2, 0, T.catalogo.deshacer));
-  expect(container.textContent).toContain(T.app.sinGuardar);
-  await act(async () => { enDialogo(importar971()!, T.importarKpi.cerrar).click(); });
-  expect(importar971()).toBeNull();
-  expect(tablero968()!.open).toBe(true);
-  await act(async () => { enTablero968(T.tableroKpi.cerrar).click(); });
-  expect((await guardarYLeer()).measurements![0]!.measurements).toHaveLength(MEDICIONES_967[0]!.measurements.length + 2);
-  await click(T.catalogo.deshacer);
-  expect((await guardarYLeer()).measurements).toEqual(MEDICIONES_967);
-});
-
-it('a copy opened under the import closes it, and nothing of the file reaches the copy (#971)', async () => {
-  const { puertas } = await montarPuertas970(PROCESOS_970);
-  await abrirRepositorio(PROCESOS_970());
-  await abrirTablero968();
-  await elegirHoja971(`${KPI_967.id},2026-12-15,3.9\n`);
-  await act(async () => { puertas['recent']!(); });
-  await vi.waitFor(async () => {
-    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
-    expect(importar971()).toBeNull();
-  });
-  expect(tablero968()!.open).toBe(true);
-  expect(container.textContent).not.toContain(T.app.sinGuardar);
-});
-
-it('the KPI board downloads the sheet of the values (#971)', async () => {
-  lienzoQueRecuerda();
-  await abrirRepositorio(PROCESOS_970());
-  await abrirTablero968();
-  await act(async () => { enTablero968(T.tableroKpi.exportar('CSV')).click(); });
-  await vi.waitFor(() => { expect(mocks.descargar).toHaveBeenCalled(); });
-  const [blob, nombre] = mocks.descargar.mock.calls.at(-1)! as [Blob, string];
-  expect(nombre).toMatch(/KPI values\.csv$/);
-  expect(await blob.text()).toContain(`${KPI_967.id},${KPI_967.name}`);
-});
-
 // ---------- KPIs on the card and in Properties (#972) ----------
 
 const kpisDelPanel = () => mocks.kpis as FuenteKpi;

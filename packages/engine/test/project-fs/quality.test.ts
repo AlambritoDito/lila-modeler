@@ -491,6 +491,15 @@ describe('the lila commands', () => {
     const others = report.catalogWarnings.filter((w) => !w.code.startsWith('W-REGISTRO-'));
     expect(report.catalogWarnings).toHaveLength(others.length + 4);
     seen.on![validate] = `0\n${JSON.stringify({ ...report, catalogWarnings: others }, null, 2)}`;
+    // § 10: so may the answer of a delete, by its numbers and their line (§ 5.3), with the switch off too.
+    const deletion = 'process delete check-in --dry-run --json';
+    for (const [kind, answers] of Object.entries(seen)) {
+      // Every kind is written again with `notes` last, so the rest compares as it is.
+      const { qualityUses, notes, ...rest } = JSON.parse(answers[deletion]!.slice(2)) as { qualityUses?: number; notes: string[] };
+      const lines = notes.filter((note) => note !== 'Named by 1 quality record.');
+      expect([qualityUses, notes.length - lines.length], kind).toEqual(kind === 'none' ? [undefined, 0] : [1, 1]);
+      answers[deletion] = `0\n${JSON.stringify({ ...rest, notes: lines }, null, 2)}`;
+    }
     for (const [what, answer] of Object.entries(seen.none!)) {
       expect(seen.on![what] === answer, `${what}, on`).toBe(true);
       expect(seen.off![what] === answer, `${what}, off`).toBe(true);

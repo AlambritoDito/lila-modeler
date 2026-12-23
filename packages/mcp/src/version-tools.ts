@@ -158,7 +158,9 @@ export function registerVersionTools(server: McpServer, localeOf: (locale: Local
       title: 'Delete process version',
       description:
         'Deletes one saved version with its frozen files. It cannot be undone. A released one is refused: ' +
-        `archive it first. ${PROVIDER}Atomic and locked; \`dryRun\` writes nothing. Like \`lila process version delete\`.`,
+        'archive it first. Quality records never refuse it and none changes: `qualityUses` is how many name it and ' +
+        '`unreadableRecords` how many record files could not be read, each only when not 0. ' +
+        `${PROVIDER}Atomic and locked; \`dryRun\` writes nothing. Like \`lila process version delete\`.`,
       inputSchema: z.object({ project, id, dryRun, locale }),
       annotations: { destructiveHint: true },
     },

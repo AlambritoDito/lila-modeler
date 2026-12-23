@@ -1,13 +1,13 @@
 /**
  * The writes of the KPI detail (#970, RM-05 § 4.1, § 4.3, § 4.4): record a value, delete values and
- * relabel a unit; and of the import of a sheet (#971, § 8.2). The rules are the engine's; what is here is the one of every dialog that writes
+ * relabel a unit. The rules are the engine's; what is here is the one of every dialog that writes
  * (#1045): it writes only on what it showed. The project can change behind the dialog, so each
  * attempt compares what is stored with what was seen; if it is not the same, it changes nothing and
  * says what there is now.
  */
 import {
-  applyMeasurementImport, deleteMeasurements, MeasurementError, planMeasurementImport, readableField, recordMeasurements, relabelMeasurements,
-  type KpiPlace, type Measurement, type MeasurementInput, type MeasurementPlan, type MeasurementProblem, type MeasurementResult, type ProjectDocument,
+  deleteMeasurements, MeasurementError, readableField, recordMeasurements, relabelMeasurements,
+  type KpiPlace, type Measurement, type MeasurementInput, type MeasurementProblem, type MeasurementResult, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { mismoContenido } from './confirmacion';
 
@@ -135,34 +135,4 @@ export function attemptRelabel(document: ProjectDocument, opened: number, seen: 
   const to = unitText(kpiUnit(document, seen.kpi));
   if (to !== unitText(seen.to) || !mismoContenido(stored, seen.stored)) return { state: 'asked', says: { ...seen, to, stored } };
   return { state: 'done', document: result.document };
-}
-
-/** #971: an import as its preview shows it. */
-export interface ImportStatement {
-  readonly opened: number;
-  readonly plan: MeasurementPlan;
-}
-export type ImportAttempt =
-  /** `written`: the KPIs whose files changed. */
-  | (Done & { readonly written: readonly string[]; readonly added: number; readonly replaced: number })
-  | { readonly state: 'unchanged' }
-  /** The sheet no longer does what was shown: `says` is what it does now. */
-  | { readonly state: 'asked'; readonly says: ImportStatement }
-  | Gone;
-
-/** What a preview shows of a plan: two that are equal write the same into the two documents. */
-export const samePlan = (a: MeasurementPlan, b: MeasurementPlan): boolean => {
-  const shown = (p: MeasurementPlan): string => JSON.stringify([p.rows, p.refused, p.ignoredColumns, p.warnings]);
-  return shown(a) === shown(b);
-};
-
-/** Imports the rows of `seen`, if the sheet still does to `document` what was shown. */
-export function attemptImport(document: ProjectDocument, opened: number, seen: ImportStatement): ImportAttempt {
-  if (opened !== seen.opened) return { state: 'gone', project: true };
-  const plan = planMeasurementImport(document, seen.plan.sheets, { replace: seen.plan.replace });
-  if (!samePlan(plan, seen.plan)) return { state: 'asked', says: { opened, plan } };
-  const result = applyMeasurementImport(document, plan);
-  if (!result.changed) return { state: 'unchanged' };
-  const written = plan.rows.filter((r) => r.action !== 'unchanged').map((r) => r.kpi);
-  return { state: 'done', document: result.document, written: [...new Set(written)], added: result.added.length, replaced: result.replaced.length };
 }

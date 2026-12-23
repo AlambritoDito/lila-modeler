@@ -27,7 +27,7 @@ import { recortar } from './TablesView';
 import { nameTaken } from './catalogo';
 
 /** The reader's limit (`MAX_UNCOMPRESSED` of the engine's XLSX reader): a CSV has no other, so a larger file is refused before it is read. */
-export const MAX_BYTES = 50 * 1024 * 1024;
+const MAX_BYTES = 50 * 1024 * 1024;
 
 /** What the app answers to Apply: the batch, `'cambiado'` when the catalog changed since the plan, `null` when nothing was applied (an upgrade cancelled). */
 export type ResultadoImportacion = CatalogBatchResult | 'cambiado' | null;
@@ -71,7 +71,7 @@ interface Linea {
 const sinColumnaId = (r: RefusedRow): boolean => r.row === 1 && r.column === 'id' && r.reason === 'invalid';
 
 /** Lets «Reading the file…» paint before the read and the plan, which are one long task. */
-export function unCuadro(): Promise<void> {
+function unCuadro(): Promise<void> {
   return new Promise((listo) => { requestAnimationFrame(() => { setTimeout(listo, 0); }); });
 }
 

@@ -121,6 +121,7 @@ export {
   qualityFileText,
   qualityRecordEntry,
   qualityRecordPath,
+  qualityUses,
   QUALITY_DIRS,
   QUALITY_FILE_BYTES,
   QUALITY_FILE_TOO_LARGE,
@@ -131,7 +132,7 @@ export {
   refusedQualityFile,
   withQualityRecords,
 } from './quality.js';
-export type { QualityFileRead, QualityRecord, QualitySettings, QualityWriteRefusal, RecordTarget, RecordType } from './quality.js';
+export type { DeletedTargets, QualityFileRead, QualityRecord, QualitySettings, QualityWriteRefusal, RecordTarget, RecordType } from './quality.js';
 export {
   createQualityRecord,
   deleteQualityRecord,
@@ -167,6 +168,8 @@ export { createVersion, deleteProcessVersions, deleteVersion, recoverVersion, up
 export type { RecoverOptions, VersionChange, VersionFields } from './version-ops.js';
 export { versionUses } from './version-uses.js';
 export type { VersionUse, VersionUses } from './version-uses.js';
+export { evidenceOf } from './quality-evidence.js';
+export type { Evidence } from './quality-evidence.js';
 export { compareVersions, versionRuns } from './version-compare.js';
 export type { ComparedSide, ScenarioChange, ScenarioResults, VersionComparison } from './version-compare.js';
 export type { ReadVersionFile, VersionCard, VersionContent, VersionErrorReason, VersionFile, VersionIntegrity, VersionRead, VersionState } from './versions.js';

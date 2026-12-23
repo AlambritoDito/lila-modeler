@@ -28,6 +28,7 @@ import {
 } from '../project/versions.js';
 import { today as localToday } from './exports.js';
 import { assertModelBytesKept, openLilaProject, writeLilaProject, type LilaProcess } from './input.js';
+import { deleteQualityNumbers } from './quality.js';
 
 /** `text` as a terminal can take it: a crafted card may hold control characters. */
 export function printableVersionText(text: string): string {
@@ -280,7 +281,8 @@ export async function lilaVersionDelete(request: Writing & { readonly id: string
     const dryRun = request.dryRun === true;
     if (!dryRun) await writeLilaProject(input, next, locale);
     const { name } = versionCardOf(document, request.id);
-    return { file, dryRun, written: !dryRun, id: request.id, name, notice: messages(locale).versions.deleteConfirm() };
+    const quality = deleteQualityNumbers(document, { versions: [request.id] });
+    return { file, dryRun, written: !dryRun, id: request.id, name, ...quality, notice: messages(locale).versions.deleteConfirm() };
   });
 }
 

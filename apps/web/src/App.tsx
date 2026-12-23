@@ -33,8 +33,7 @@ import { devolverFoco, ProcessCard, type DestinoFicha } from './ProcessCard';
 import { RiskRegister } from './RiskRegister';
 import { KpiBoard } from './KpiBoard';
 import { KpiDetail } from './KpiDetail';
-import { KpiImport } from './KpiImport';
-import { attemptDeleteValues, attemptImport, attemptRecord, attemptRelabel, type Busy } from './kpiWrite';
+import { attemptDeleteValues, attemptRecord, attemptRelabel, type Busy } from './kpiWrite';
 import { RiskHeatmap } from './RiskHeatmap';
 import { RiskControlMatrix } from './RiskControlMatrix';
 import { TablesView } from './TablesView';
@@ -702,8 +701,6 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [kpiVisto, setKpiVisto] = useState<{ readonly kpi: string; readonly lugar: KpiPlace | null } | null>(null);
   /** What had the focus when the board was opened. */
   const previoKpis = useRef<HTMLElement | null>(null);
-  /** #971: the import of KPI values, over the board. */
-  const [importandoKpis, setImportandoKpis] = useState(false);
   const [fichaAbierta, setFichaAbierta] = useState(false);
   /** #929: the object card, and whether the catalog panel it asked for is over it. */
   const [fichaObjeto, setFichaObjeto] = useState<ObjetoFicha | null>(null);
@@ -1375,14 +1372,13 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * #970: one write of a KPI's measurements (`kpiWrite.ts`), as any catalog change: unsaved, autosaved
    * and one undo step. Not while a file is read or written: a reload would drop it.
    */
-  function escribirMediciones<R extends { readonly state: string }>(kpi: string | null, operar: (doc: ProjectDocument) => R): R | Busy {
+  function escribirMediciones<R extends { readonly state: string }>(kpi: string, operar: (doc: ProjectDocument) => R): R | Busy {
     if (ioLock.current) return { state: 'busy' };
     const antes = documentoDelCatalogo();
     const hecho = operar(documentoDeMediciones());
     if ('document' in hecho) {
       fijarExtras(extrasDe(hecho.document as ProjectDocument));
-      // #971: an import says which files it wrote.
-      setDeshacerCatalogo(measurementUndo(antes, ...(kpi !== null ? [kpi] : (hecho as unknown as { written: readonly string[] }).written)));
+      setDeshacerCatalogo(measurementUndo(antes, kpi));
     }
     return hecho;
   }
@@ -4205,18 +4201,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onIr={(destino, delProceso) => void irAUsoDeRiesgo(destino, delProceso)}
         onAbrirKpi={(kpi, lugar) => setKpiVisto({ kpi, lugar })}
         onBorrar={borrarMedicionesSinKpi}
-        onImportar={() => setImportandoKpis(true)}
-        onExportar={(tipo, datos) => exportarRaci(tipo, datos, S.tableroKpi.archivo)}
         onCerrar={() => setKpisAbierto(false)}
-      />}
-      {kpisAbierto && importandoKpis && <KpiImport
-        documento={documentoDeMediciones}
-        leer={leerParaRaci}
-        revision={revisionDeKpis}
-        apertura={apertura}
-        mostrarIds={avanzado}
-        onAplicar={(visto) => escribirMediciones(null, (doc) => attemptImport(doc, aperturaActual.current, visto))}
-        onCerrar={() => setImportandoKpis(false)}
       />}
       {kpiVisto !== null && <KpiDetail
         leer={leerParaRaci}

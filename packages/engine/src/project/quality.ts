@@ -86,6 +86,38 @@ export function excludedRecordFiles(document: Pick<ProjectDocument, 'problems' |
   return [...new Set(files)].sort();
 }
 
+/** What a delete removes (§ 5.3): a process, saved versions (with their process too, one question), or a catalog object. */
+export interface DeletedTargets {
+  readonly process?: string | undefined;
+  readonly versions?: readonly string[] | undefined;
+  readonly object?: { readonly type: string; readonly id: string } | undefined;
+}
+
+/**
+ * The numbers of a delete (§ 5.3), of `document` as it is before it. `qualityUses`: the loaded records
+ * that hold a reference to what is deleted, each once. An entry of `about` with a version counts for that
+ * version, when the card says it is of that process, and never for the process; a reference that resolved
+ * to nothing before the delete does not count, an element that was missing apart. `unreadableRecords`: the record files that are excluded.
+ */
+export function qualityUses(
+  document: Pick<ProjectDocument, 'problems' | 'qualityRecords' | 'versions'>,
+  { process, versions, object }: DeletedTargets,
+): { qualityUses: number; unreadableRecords: number } {
+  const cards = new Map((document.versions ?? []).map((card) => [card.id, card.process]));
+  const gone = new Set(versions);
+  const targeted = (target: RecordTarget): boolean => {
+    const { process: of, version, object: named } = target as { process?: string; version?: string; object?: { type: string; id: string } };
+    // Only a risk or a control resolves as an object of `about` (§ 5.1).
+    if (named !== undefined) return (named.type === 'risk' || named.type === 'control') && named.type === object?.type && named.id === object.id;
+    return version === undefined ? of !== undefined && of === process : gone.has(version) && cards.get(version) === of;
+  };
+  const names = (record: QualityRecord): boolean =>
+    record.about?.some(targeted) === true ||
+    (object?.type === 'role' && record.ownerRef === object.id) ||
+    (object?.type === 'document' && record.evidenceRefs?.includes(object.id) === true);
+  return { qualityUses: (document.qualityRecords ?? []).filter(names).length, unreadableRecords: excludedRecordFiles(document).length };
+}
+
 /** A new id, `<type>-<12 of [0-9a-z]>`, not in `taken`: the names of the files of the three folders, loaded or not (§ 2.2). */
 export function newQualityId(type: RecordType, taken: Iterable<string> = []): string {
   const used = new Set(taken);

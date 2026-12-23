@@ -485,6 +485,12 @@ Tidying up a `.lila` — the MCP tools `rename_process`, `delete_process`, `rena
   saved version in the project, the answer has `keptVersions` or `deletedVersions` (ids), and, only when there
   are some, `unreadableVersions`: cards that could not be read, which stay and may be of the process. A refusal
   deletes none.
+- A delete of a process, a saved version or a catalog object, `--dry-run` included, says how many quality
+  records name what goes ([quality records](QUALITY_RECORDS.md) § 5.3): `qualityUses` in `--json`, each
+  record once, and `unreadableRecords`, the record files that could not be read and are not in that number.
+  Each only when it is not 0, also with the records turned off. No name or id of a record is given, and no
+  record changes. For a process, records that name one of its saved versions count only with
+  `--delete-versions`.
 - `lila process delete <project.lila> <slug>` deletes a process with its scenarios and saved runs.
   The last process, or one a call activity of another process names in its `calledElement`, exits
   `1` (the refusal lists those call activities). Down to one process, the project is written as a
@@ -560,7 +566,8 @@ lila process version compare <project.lila> <before|draft> <after|draft> [--visu
 - `set` changes name, note (`--note ""` removes it), state and dates. A state is a label that anyone with
   the file can change; it does not prove an approval (the answer says so in `notice`). One released version
   per process: `--archive-previous` archives the other in the same write.
-- `delete` cannot be undone. A released version is refused: archive it first.
+- `delete` cannot be undone. A released version is refused: archive it first. It answers `qualityUses` and
+  `unreadableRecords` as the other deletes do ([above](#process-renamedelete-and-scenario-renamedelete-634)).
 - `recover --as draft` overwrites the working draft of the process: when no version holds it, say
   `--save-draft-as name` or `--discard-draft`. `--as process` creates a new process. `leftOut` names the
   scenarios that could not be read; `draftLeftOut` those the saved draft lacks.
@@ -660,6 +667,8 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   that could not be read) when the project has a version. It needs an id. A use there never refuses a delete:
   with a saved version, `delete` answers `versionUses`, how many versions use the object (not how many uses),
   and `unreadableVersions`, only when there are some, which are not in that count.
+- `delete` also answers `qualityUses` and `unreadableRecords`, only when not 0: how many quality records name
+  the object and how many record files could not be read ([quality records](QUALITY_RECORDS.md) § 5.3).
 - `lila catalog adopt <project.lila> <ref> --type t` turns a reference typed by hand
   (`roleRef="cajero"`, `systemRef="POS"`) into an object (`adopt_reference`): a value that is a
   valid id becomes the object's id; any other gets a generated one, and every reference to it is
@@ -797,6 +806,20 @@ npx lila catalog attachments hotel.lila --verify
   copied as found and printed. `--json` prints `{ file, attachmentsNotIncluded, attachmentsDamaged }`
   (entry names): the files a document names that the copy does not hold, and those that are not what
   their document says.
+- `--without-records` leaves out the [quality records](QUALITY_RECORDS.md) (§ 8.2) and their switch:
+  every entry under `records/quality-audit/`, `records/quality-finding/` and `records/quality-action/`
+  at any depth, and `records/quality.json`, in any letter case, so the copy has them turned off.
+  Measurements, versions, maps, the catalog, runs and attached files stay. A document that a record
+  names as evidence stays too, unless `--without-evidence` (only with `--without-records`): it leaves
+  out the documents that are only evidence, with the files no other document refers to. A document is
+  only evidence when no process, catalog object, map or saved version holds its id, whatever the
+  member or the element; when one of those, or a file in their places, could not be read, none is
+  left out.
+- With `--without-records` the answer also has `recordsLeftOut` (a count of entries) and, each only
+  when not empty or 0, `evidenceLeftOut` (a count of documents), `evidenceOnly` (ids, left out or
+  not), `evidenceKept` (`[{ id, reason }]`, `used` or `unknown`), `recordsUnreadable` (record files
+  whose evidence is therefore not listed) and `unreferencedAttachments` (how many attached files in
+  the copy no document refers to). No name or text of a record is given.
 - `lila project limits <project.lila>` prints the limits in effect, in bytes: `attachmentBytes` (one
   file, 20 MiB unless set) and `repositoryBytes` (all files, 200 MiB). `--attachment-bytes n` and
   `--repository-bytes n` write them into the manifest; each is a whole number from 1 to 1073741824
