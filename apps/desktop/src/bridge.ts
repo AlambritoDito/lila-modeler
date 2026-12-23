@@ -331,6 +331,8 @@ export type MenuAction =
   | 'mapaRiesgos'
   // #787: the risk–control matrix, enabled as «RACI matrix…».
   | 'matrizRiesgosControles'
+  // #968: the KPI board, enabled as «RACI matrix…».
+  | 'kpis'
   // #824: the tables view, enabled as «RACI matrix…».
   | 'tablas'
   // #826: the textual view, enabled as «Tables…».

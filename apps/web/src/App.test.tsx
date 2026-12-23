@@ -9553,3 +9553,37 @@ it.each(MODELOS_ILEGIBLES)('a delete refused by %s says why in words, in EN and 
   await vi.waitFor(() => { expect(aviso()).toBe(dicho(ES)); });
   act(() => setLocale('en'));
 });
+
+// ---------- KPI board (#968) ----------
+
+const tablero968 = () => container.querySelector<HTMLDialogElement>('dialog.tablero-kpi');
+const enTablero968 = (texto: string): HTMLButtonElement =>
+  [...tablero968()!.querySelectorAll('button')].find((b) => b.textContent === texto || b.getAttribute('aria-label') === texto)!;
+const HUERFANAS_968 = [{ ...MEDICIONES_967[0]!, id: 'kpi-h9gh0st0000x' }];
+async function abrirTablero968(): Promise<void> {
+  await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.tableroKpi.abrir)!.click(); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(tablero968()!.textContent).not.toContain(T.tableroKpi.pendiente);
+  });
+}
+
+it('the KPI board deletes the measurements of a KPI that does not exist as one catalog change: unsaved, and one undo brings them back (#968)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio({ ...tresProcesos(), catalog: [RECEPCIONISTA, KPI_967], measurements: [...HUERFANAS_968, ...MEDICIONES_967] });
+  await abrirTablero968();
+  expect(tablero968()!.textContent).toContain('kpi-h9gh0st0000x — 2 measurements');
+  await act(async () => { enTablero968(T.tableroKpi.borrarDe('kpi-h9gh0st0000x')).click(); });
+  await act(async () => { enTablero968(T.tableroKpi.borrarSi).click(); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(tablero968()!.textContent).not.toContain('kpi-h9gh0st0000x');
+  });
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  await act(async () => { enTablero968(T.tableroKpi.cerrar).click(); });
+  expect(tablero968()).toBeNull();
+  expect((await guardarYLeer()).measurements).toEqual(MEDICIONES_967);
+
+  await click(T.catalogo.deshacer);
+  expect((await guardarYLeer()).measurements).toEqual([...HUERFANAS_968, ...MEDICIONES_967]);
+});

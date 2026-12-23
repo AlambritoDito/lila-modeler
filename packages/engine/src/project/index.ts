@@ -157,7 +157,7 @@ export { externalUnits } from './external-units.js';
 export { impactReport } from './impact.js';
 export type { ImpactCycle, ImpactElement, ImpactMap, ImpactObject, ImpactProcess, ImpactReport } from './impact.js';
 export { impactReportCsv, impactReportWorkbook } from './impact-exports.js';
-export { lintCatalog, measurementWarnings, objectWarnings, versionWarnings } from './catalog-lint.js';
+export { kpiWarnings, lintCatalog, measurementWarnings, objectWarnings, versionWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
 export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning, VersionCatalogWarning } from './catalog-lint.js';
