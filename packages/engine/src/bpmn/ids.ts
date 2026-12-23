@@ -76,6 +76,22 @@ export function sanitizeIds(ids: readonly string[]): Map<string, string> {
   return sanitizedToOriginal;
 }
 
+/** Nothing but XML white space. */
+const BLANK = /^[ \t\r\n]*$/;
+const ID_NAME = /^\sid\s*=/;
+
+/**
+ * The XML white space around a reference id (`<flowNodeRef>\n  Task_1\n</flowNodeRef>`,
+ * `sourceRef=" Start "`) removed, and a run of it inside made one space, as `xsd:IDREF` and
+ * `xsd:QName` collapse it (#1316). Only those four characters: a no-break space stays.
+ */
+export function collapseSpace(text: string): string {
+  if (!/[ \t\r\n]/.test(text)) return text;
+  // No array of the words: an attribute of many megabytes must not cost gigabytes.
+  const single = text.replace(/[ \t\r\n]+/g, ' ');
+  return single.slice(single.startsWith(' ') ? 1 : 0, single.endsWith(' ') ? -1 : undefined);
+}
+
 /** Declaración de id XML con comillas dobles o simples. */
 const ID_ATTR = /\sid\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
@@ -102,6 +118,11 @@ const XML_ATTR = /(\s[A-Za-z_][A-Za-z0-9_.:-]*\s*=\s*)(?:"([^"]*)"|'([^']*)')/g;
  * o como contenido de texto de un elemento (`<bpmn:flowNodeRef>...</bpmn:flowNodeRef>`),
  * junto con el mapa `idSanitizado -> idOriginal` (vacío si no había nada que sanitizar).
  *
+ * A blank id (`id=""`) is rewritten only where it is declared: it is also the value of every other
+ * empty attribute and the text between two tags (#1316). A reference this text pass misses (white
+ * space, a comment or CDATA around the id) is renamed by the reader, `renameReferences`, never here:
+ * the text cannot tell a reference from a note or from another tool's content.
+ *
  * ponytail: reemplazo de texto con regex, no un recorrido XML real. Techo: no reescribe un id
  * dentro de una lista separada por espacios (p. ej. `dataInputRefs="a b c"` con `b` inválido);
  * no aparece en los fixtures de Bizagi conocidos. Camino: si aparece un caso real, tokenizar
@@ -122,6 +143,7 @@ export function sanitizeXmlIds(xml: string): {
   );
   let out = xml.replace(XML_ATTR, (attribute, prefix, doubleQuoted, singleQuoted) => {
     const original = (doubleQuoted ?? singleQuoted) as string;
+    if (BLANK.test(original) && !ID_NAME.test(prefix)) return attribute;
     const sanitized = originalToSanitized.get(original);
     if (sanitized === undefined) return attribute;
 
@@ -135,10 +157,10 @@ export function sanitizeXmlIds(xml: string): {
   };
   if ([...originalToSanitized.keys()].some((original) => /[<>]/.test(original))) {
     // Only an id with `<` or `>` needs a pass of its own, and then the order of the passes counts.
-    for (const [candidate, original] of sanitizedToOriginal) replaceOne(candidate, original);
+    for (const [candidate, original] of sanitizedToOriginal) if (!BLANK.test(original)) replaceOne(candidate, original);
   } else {
     // All text contents in one pass: one pass per id took minutes with thousands of them.
-    out = out.replace(/(?<=>)[^<>]*(?=<)/g, (text) => originalToSanitized.get(text) ?? text);
+    out = out.replace(/(?<=>)[^<>]*(?=<)/g, (text) => (BLANK.test(text) ? text : (originalToSanitized.get(text) ?? text)));
   }
 
   return { xml: out, sanitizedToOriginal };

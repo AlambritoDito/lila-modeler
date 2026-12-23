@@ -15,6 +15,7 @@ import { toCsv } from './csv.js';
 import { build, type ProcessDocumentInput } from './process-document.js';
 import { isSilentWhenAbsent } from './project/catalog.js';
 import type { TableExportReport } from './project/catalog-table.js';
+import { collapseSpace } from './bpmn/ids.js';
 import { attributesOf, markupOf } from './project/process-tree.js';
 import { expectedTypeOf } from './project/usage.js';
 import { workbook, type SheetSpec } from './xlsx.js';
@@ -59,9 +60,11 @@ export function sequenceFlowsOf(xml: string): ReadonlyMap<string, readonly Eleme
   const bySource = new Map<string, ElementNext[]>();
   for (const [tag] of markup.matchAll(/<(?:[\w.-]+:)?sequenceFlow\b(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/g)) {
     const attributes = attributesOf(tag);
-    const source = attributes.get('sourceRef');
-    const target = attributes.get('targetRef') ?? '';
-    if (source === undefined) continue;
+    // A reference may have white space around the id, which the reader collapses too (#1316).
+    const from = attributes.get('sourceRef');
+    if (from === undefined) continue;
+    const source = collapseSpace(from);
+    const target = collapseSpace(attributes.get('targetRef') ?? '');
     const name = attributes.get('name') ?? '';
     const targetName = elements.get(target)?.get('name') ?? '';
     const id = attributes.get('id');
@@ -70,7 +73,7 @@ export function sequenceFlowsOf(xml: string): ReadonlyMap<string, readonly Eleme
       flow: name === '' ? null : name,
       target,
       targetName: !elements.has(target) ? `[${target}]` : targetName === '' ? target : targetName,
-      isDefault: id !== undefined && elements.get(source)?.get('default') === id,
+      isDefault: id !== undefined && collapseSpace(elements.get(source)?.get('default') ?? '') === id,
     });
     bySource.set(source, list);
   }
