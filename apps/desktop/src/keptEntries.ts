@@ -17,7 +17,16 @@
  */
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
-import { ProjectFormatError, readLilaPreserved, type LilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
+import { sep } from 'node:path';
+import {
+  isVersionCardPath,
+  keepUnseenVersions,
+  ProjectFormatError,
+  readLilaPreserved,
+  versionCardPaths,
+  type LilaPreserved,
+  type ProjectDocument,
+} from '@lila-modeler/engine/project';
 import {
   isLilaPath,
   keptFromFolder,
@@ -28,6 +37,7 @@ import {
   adoptDiskState,
   readProjectFolder,
   readQuietly,
+  rememberLilaCards,
   writeLilaFile,
   writeProjectFolder,
   type FolderKept,
@@ -119,8 +129,10 @@ export async function writeProjectKeeping(
     } catch {
       // Unreadable right after the write: forget, and a later copy carries nothing (as before #690).
     }
-    if (written?.id === document.id) registry.set(document.id, { kind: 'lila', path: dir, preserved: written.preserved });
-    else registry.delete(document.id);
+    // A card the file holds and the document does not is another program's: a later copy carries it.
+    if (written?.id === document.id) {
+      registry.set(document.id, { kind: 'lila', path: dir, preserved: keepUnseenVersions(written.preserved, versionCardPaths(document)) });
+    } else registry.delete(document.id);
     return;
   }
   if (options.diagramOnly === true) return;
@@ -226,19 +238,26 @@ export async function restoreSource(
   record: { readonly project: string; readonly source: string | null; readonly files?: DiskState } | null,
 ): Promise<RestoredSource> {
   if (record === null || record.source === null) return { kind: 'none' };
-  let id: string;
+  let recovery: ReturnType<typeof readLilaPreserved>;
   try {
-    id = readLilaPreserved(recoveryBytes).id;
+    recovery = readLilaPreserved(recoveryBytes);
   } catch {
     return { kind: 'none' };
   }
+  const { id } = recovery;
   // A record written beside another copy does not describe this one.
   if (projectHash(id) !== record.project) return { kind: 'none' };
   let path = record.source;
+  // A version card the copy lacks is never taken for a deleted one (RM-09 § 2.5): the source's stays.
+  const held = new Set(Object.keys(recovery.preserved.objects));
+  const files = record.files?.filter(([name]) => {
+    const entry = name.split(sep).join('/');
+    return !isVersionCardPath(entry) || held.has(entry);
+  });
   // A source that cannot be reached or read: what the crashed session saw of it is still adopted, so
   // a later save onto it does not write over what changed or appeared since (#1028).
   const unread = (): RestoredSource => {
-    if (record.files !== undefined) adoptDiskState(path, record.files);
+    if (files !== undefined) adoptDiskState(path, files);
     return { kind: 'gone', path: record.source! };
   };
   try {
@@ -246,14 +265,15 @@ export async function restoreSource(
     if (isLilaPath(path)) {
       const { document, preserved, problems } = await readQuietly(() => readLilaFile(path));
       if (document.id !== id) return { kind: 'gone', path: record.source };
-      adoptDiskState(path, record.files ?? []);
-      registry.set(id, { kind: 'lila', path, preserved });
+      adoptDiskState(path, files ?? []);
+      rememberLilaCards(path, held);
+      registry.set(id, { kind: 'lila', path, preserved: keepUnseenVersions(preserved, held) });
       return { kind: 'registered', path, container: 'lila', problems: ofMeasurements(problems) };
     }
     const { document, kept, loose, problems } = await readQuietly(() => readProjectFolder(path));
     if (loose) return unread();
     if (document.id !== id) return { kind: 'gone', path: record.source };
-    adoptDiskState(path, record.files ?? []);
+    adoptDiskState(path, files ?? []);
     registry.set(id, { kind: 'folder', path, kept });
     return { kind: 'registered', path, container: 'folder', problems: ofMeasurements(problems) };
   } catch {

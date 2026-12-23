@@ -241,7 +241,11 @@ catalog/<type>/<id>.json       one file per catalog object
   one is written with its fields in the order of § 2.2, the unknown ones after them, two-space
   indentation and a final newline. In a folder a save treats a card file as it does a measurement
   file. The frozen files, `records/process-version/<id>/`, are kept entries (below); a folder of
-  them whose card file does not exist gives one line in `problems`.
+  them whose card file does not exist gives one line in `problems`. A writer writes the files of a
+  new version from the document (`versionContents`), as its card names them. A save in place leaves
+  out (in a folder, deletes) the files a card names when that card was read or written in the session
+  and the document no longer has it, and a copy does not carry them. Every other file stays: one the
+  card does not name, and every file of a card the session never read, which is kept too.
 
 Entries are written manifest, processes (as in version 2), catalog objects sorted by type and then
 id, map and measurement files, and last the entries kept as they were (below) sorted by name, with the same fixed timestamp:

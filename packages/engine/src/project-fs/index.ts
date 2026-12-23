@@ -17,6 +17,7 @@ export {
   isRecordableProject,
   keptFromFolder,
   keptFromPreserved,
+  rememberLilaCards,
   listKeptEntries,
   occupiedSlugs,
   preservedFromFolder,

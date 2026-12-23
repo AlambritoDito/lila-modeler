@@ -11,7 +11,16 @@
 import { lstat, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
-import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved, VERSIONS_DIR } from '../project/index.js';
+import {
+  ARCHIVE_BYTES,
+  decodeLilaArchive,
+  encodeLila,
+  keepUnseenVersions,
+  ProjectFormatError,
+  readLilaPreserved,
+  versionCardPaths,
+  VERSIONS_DIR,
+} from '../project/index.js';
 import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem } from '../project/index.js';
 import {
   assertNotAnotherProject,
@@ -20,7 +29,9 @@ import {
   excludedVersion,
   ProjectIOError,
   forgetSnapshots,
+  rememberLilaCards,
   rememberSnapshot,
+  seenLilaCards,
   type WriteProjectOptions,
 } from './projectIO.js';
 
@@ -172,6 +183,7 @@ export async function readLilaFile(
   // A link's target too (#1042): a save through either name sees what changed since this read.
   const target = await linkTarget(file);
   if (target !== file) await rememberSnapshot(target);
+  for (const name of [file, target]) rememberLilaCards(name, versionCardPaths(document));
   return { document, problems: document.problems ?? [], loose: false, preserved };
 }
 
@@ -293,7 +305,12 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   await assertPathsUnchanged(names, options.overwrite === true);
   // Over the same project's archive the save is in place, `saveAs` or not (RM-04 § 9.1): its kept
   // entries are written back. Any other destination is a new copy and starts without them.
-  const preserved = options.preserved !== undefined ? options.preserved : existing?.id === document.id ? existing.preserved : null;
+  let preserved = options.preserved !== undefined ? options.preserved : existing?.id === document.id ? existing.preserved : null;
+  // Read from the disk now, it may hold cards of another program: those stay (RM-09 § 3.3).
+  if (options.preserved === undefined && preserved !== null) {
+    const seen = [...versionCardPaths(document), ...names.flatMap((name) => [...seenLilaCards(name)])];
+    preserved = keepUnseenVersions(preserved, new Set(seen));
+  }
   let bytes: Uint8Array;
   try {
     bytes = encodeLila(document, preserved);
@@ -310,6 +327,9 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
     await unlink(tmp).catch(() => {});
     throw error;
   }
-  for (const name of names) await rememberSnapshot(name);
+  for (const name of names) {
+    await rememberSnapshot(name);
+    rememberLilaCards(name, versionCardPaths(document));
+  }
   if (!(await held())) forgetSnapshots(names);
 }

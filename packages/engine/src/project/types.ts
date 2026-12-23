@@ -14,7 +14,7 @@ import type { RunResult } from '../core/result.js';
 import type { CatalogObject } from './catalog.js';
 import type { MapDocument } from './maps.js';
 import type { MeasurementFile } from './measurements.js';
-import type { VersionCard } from './versions.js';
+import type { VersionCard, VersionContent } from './versions.js';
 
 import type { EncodingNote } from '../bpmn/decode.js';
 
@@ -127,6 +127,12 @@ export interface ProjectDocument {
    * document version 3.
    */
   readonly versions?: readonly VersionCard[];
+  /**
+   * The frozen files of the versions that no save has written yet (RM-09 § 2.5), by version id: every
+   * writer writes them as the files their card names, and the caller drops them after the save
+   * (`withoutSavedVersionContents`). No reader fills it.
+   */
+  readonly versionContents?: Readonly<Record<string, VersionContent>>;
   /** The version 3 manifest's `limits` (RM-01 § 1.2), as found; written back unchanged. */
   readonly limits?: unknown;
   /** Invalid files preserved by the adapter; visible when opening. */

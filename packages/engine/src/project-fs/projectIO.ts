@@ -80,8 +80,13 @@ import {
   sameVersionCardBytes,
   isVersionCard,
   versionCardBytes,
+  versionCardPaths,
   versionPath,
   VERSIONS_DIR,
+  deletedVersionFiles,
+  isVersionCardPath,
+  keepUnseenVersions,
+  versionContentFiles,
   survivorOf,
   version3ManifestOf,
   withProcesses,
@@ -169,6 +174,21 @@ const lastSeen = new Map<string, FileSnapshot>();
  * deletes it.
  */
 const catalogObjectFiles = new Set<string>();
+
+/**
+ * The version cards (entry names) this process last read or wrote in each `.lila`, by path: the only
+ * ones whose frozen files a save in place may leave out (RM-09 § 3.3). A folder has its card files in
+ * `catalogObjectFiles`.
+ */
+const lilaCards = new Map<string, ReadonlySet<string>>();
+
+export function rememberLilaCards(file: string, cards: ReadonlySet<string>): void {
+  if (quiet.getStore() !== true) lilaCards.set(file, cards);
+}
+
+export function seenLilaCards(file: string): ReadonlySet<string> {
+  return lilaCards.get(file) ?? new Set();
+}
 
 /**
  * Set while a folder is only listed (`listKeptEntries`): the reader then records nothing, neither
@@ -921,6 +941,12 @@ async function readVersions(
     .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(JSON_SUFFIX))
     .map((entry) => entry.name)
     .sort();
+  // A card file that is gone is no longer this session's: one that comes back was added by somebody
+  // else, and its files stay (RM-09 § 3.3).
+  if (quiet.getStore() !== true) {
+    const listed = new Set(names);
+    for (const path of catalogObjectFiles) if (dirname(path) === folder && !listed.has(basename(path))) catalogObjectFiles.delete(path);
+  }
   for (const name of names) {
     const file = `${VERSIONS_DIR}/${name}`;
     if (isLitter(file)) continue;
@@ -1351,6 +1377,11 @@ export interface KeptEntries {
   readonly objects: ReadonlyMap<string, Uint8Array>;
   readonly slugs: readonly string[];
   readonly models?: Readonly<Record<string, string>>;
+  /**
+   * The cards of `objects` this session never read or wrote (RM-09 § 3.3): the copy carries each one
+   * the document does not hold, with its files, instead of taking it for a deleted one.
+   */
+  readonly unseen?: ReadonlySet<string>;
 }
 
 /** The kept entries of an archive (`readLilaFile`'s `preserved`), bytes in memory. */
@@ -1385,6 +1416,11 @@ export interface CheckedEntry {
  */
 export async function listKeptEntries(dir: string): Promise<KeptEntry[]> {
   return readQuietly(async () => [...(await readProjectFolder(dir)).kept.entries]);
+}
+
+/** `true` when this process read or wrote entry `name` of the folder `dir` as a card, object or map. */
+function ownsFile(dir: string, name: string): boolean {
+  return catalogObjectFiles.has(join(dir, ...name.split('/')));
 }
 
 /** A plain `Uint8Array` view of `buffer`, as an archive's bytes are, without copying. */
@@ -1554,6 +1590,7 @@ export function keptFromFolder(dir: string, kept: FolderKept): KeptEntries {
     objects: kept.objects,
     slugs: kept.slugs,
     models: kept.models,
+    unseen: new Set([...kept.objects.keys()].filter((name) => isVersionCardPath(name) && !ownsFile(dir, name))),
   };
 }
 
@@ -1591,7 +1628,10 @@ export async function preservedFromFolder(dir: string, kept: FolderKept, documen
   }
   const objects = Object.create(null) as Record<string, Uint8Array>;
   for (const [name, bytes] of kept.objects) objects[name] = bytes;
-  return { entries, objects, slugs: kept.slugs, ...(kept.slugs.length > 0 ? { models: kept.models } : {}) };
+  const preserved = { entries, objects, slugs: kept.slugs, ...(kept.slugs.length > 0 ? { models: kept.models } : {}) };
+  const seen = versionCardPaths(document);
+  for (const name of kept.objects.keys()) if (ownsFile(dir, name)) seen.add(name);
+  return keepUnseenVersions(preserved, seen);
 }
 
 /** Bytes of the longest suffix the writer adds to a file while it commits: `.prev-<pid of up to 7 digits>-<uuid>`. */
@@ -1656,7 +1696,14 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
   const names = documentNames(document, kept.objects);
   const slugs = version === 1 ? [] : processesOf(document).map((p) => p.slug);
   const written = new Set(names);
-  const placed = placeKeptEntries(kept.names, kept, { version, slugs, survivor: survivorOf(document, kept) }, (name) => written.has(name));
+  // A deleted version is not carried (RM-09 § 3.3); a card never seen is, and so are its files.
+  const contents = versionContentFiles(document)!;
+  const held = versionCardPaths(document);
+  const deleted = deletedVersionFiles(document, [...kept.objects].filter(([name]) => !kept.unseen?.has(name)));
+  const carried = [...kept.names, ...[...(kept.unseen ?? [])].filter((name) => !held.has(name))].filter(
+    (name) => !deleted.has(name) && !contents.has(name),
+  );
+  const placed = placeKeptEntries(carried, kept, { version, slugs, survivor: survivorOf(document, kept) }, (name) => written.has(name));
   names.push(...placed.map(([target]) => target));
   const nowhere = placed.find(([target]) => folderEntryPath(target) === '');
   if (nowhere !== undefined) {
@@ -1746,6 +1793,7 @@ function documentNames(document: ProjectDocument, originals: ReadonlyMap<string,
       if (file.measurements.length > 0 || measurementFileBytes(file, originals.get(name)) !== null) names.push(name);
     }
     for (const card of [...(document.versions ?? [])].sort(compareVersionCards)) names.push(versionPath(card.id));
+    names.push(...(versionContentFiles(document)?.keys() ?? []));
   }
   return names;
 }
@@ -2325,6 +2373,9 @@ async function writeFolder(
   held: LockHeld | undefined,
 ): Promise<void> {
   const modelFile = options.modelFile ?? MODEL_FILE;
+  if (versionContentFiles(document) === null) {
+    throw new ProjectIOError('E-DOCUMENTO', '"versionContents" tiene algo que no son los archivos de una versión del proyecto. No se escribió nada.');
+  }
   // A copy (RM-04 § 9.1): placed, checked for clashing names and read before the disk is touched.
   const copy = options.kept === undefined ? null : await planCopy(dir, document, options.kept);
   await assertNotMiscasedInProject(dir, modelFile);
@@ -2666,7 +2717,7 @@ async function writeRepositoryFolder(
     ? await measurementChanges(dir, document.measurements ?? [], creatable, options.overwrite === true, copy?.objects)
     : { writes: [], removals: [], kept: new Set<string>() };
   const versions = version3
-    ? await versionChanges(dir, document.versions ?? [], creatable, options.overwrite === true, copy?.objects)
+    ? await versionChanges(dir, document, creatable, options.overwrite === true, copy?.objects)
     : { writes: [], removals: [], kept: new Set<string>() };
   // Maps are written and removed with the catalog objects (RM-02 § 2.5 "Folder"), and so are the measurement files and the version cards.
   const catalog = {
@@ -2924,13 +2975,15 @@ async function measurementChanges(
 }
 
 /**
- * What saving `cards` changes under `records/process-version/` (RM-09 § 2.2): as
- * `measurementChanges` does, with one card per file. Only a card this process read or wrote is
- * removed, and nothing inside the folder of a version is touched.
+ * What saving the versions of `document` changes under `records/process-version/` (RM-09 §§ 2.2, 3.3):
+ * the cards as `measurementChanges` does, with one card per file, and in their folders only the files
+ * of `versionContents` not on disk yet (a different one there is refused by `assertNothingAppeared`).
+ * Only a card this process read or wrote is removed, its frozen files before it: a crash in between
+ * leaves a version that can still be deleted. A copy removes nothing here (`copyRemovals`).
  */
 async function versionChanges(
   dir: string,
-  cards: readonly VersionCard[],
+  document: ProjectDocument,
   creatable: Set<string>,
   overwrite: boolean,
   originals?: ReadonlyMap<string, Uint8Array>,
@@ -2940,6 +2993,7 @@ async function versionChanges(
   const removals: PendingWrite[] = [];
   const kept = new Set<string>();
   const seen = new Set<string>();
+  const cards = document.versions ?? [];
   if (cards.length > 0) for (const path of [dirname(folder), folder]) await assertDirUsable(path);
   else if ((await isSymlink(dirname(folder))) || (await isSymlink(folder))) return { writes, removals, kept };
   const names = (await listDir(folder)).filter((entry) => entry.isFile() && entry.name.endsWith(JSON_SUFFIX)).map((entry) => entry.name);
@@ -2969,11 +3023,39 @@ async function versionChanges(
     for (const path of [dirname(folder), folder]) creatable.add(path);
     writes.push({ dest, content: versionCardBytes(card, originals?.get(entry)) });
   }
-  for (const name of names) {
-    const path = join(folder, name);
-    if (!seen.has(`${VERSIONS_DIR}/${name}`) && catalogObjectFiles.has(path)) removals.push({ dest: path, content: null });
+  const frozen: PendingWrite[] = [];
+  for (const [entry, text] of versionContentFiles(document)!) {
+    const dest = join(dir, ...entry.split('/'));
+    await assertDirUsable(dirname(dest));
+    if ((await isRegularFile(dest)) && (await readFile(dest)).equals(Buffer.from(text))) continue;
+    for (const path of [dirname(folder), folder, dirname(dest)]) creatable.add(path);
+    frozen.push({ dest, content: text });
   }
-  return { writes, removals, kept };
+  if (originals === undefined) {
+    for (const name of names) {
+      const path = join(folder, name);
+      if (seen.has(`${VERSIONS_DIR}/${name}`) || !catalogObjectFiles.has(path)) continue;
+      // One by one: a card may name more files than a call takes arguments.
+      for (const removal of await frozenRemovals(folder, name.slice(0, -JSON_SUFFIX.length), path)) removals.push(removal);
+      removals.push({ dest: path, content: null });
+    }
+  }
+  // The files before the cards that name them.
+  return { writes: [...frozen, ...writes], removals, kept };
+}
+
+/**
+ * The removals of the frozen files of version `id`, whose card file `card` leaves: the regular files
+ * of its folder that the card names, spelled exactly so. None through a symlink, and none when the
+ * card does not read: a doubt keeps the file.
+ */
+async function frozenRemovals(folder: string, id: string, card: string): Promise<PendingWrite[]> {
+  const bytes = await readFile(card).then(asBytes, () => null);
+  const read = bytes === null ? null : readVersionCardBytes(id, bytes);
+  if (read === null || !('card' in read)) return [];
+  if (!(await listDir(folder)).some((entry) => entry.name === id && entry.isDirectory())) return [];
+  const present = new Set((await listDir(join(folder, id))).filter((entry) => entry.isFile()).map((entry) => entry.name));
+  return read.card.files.filter(({ name }) => present.has(name)).map(({ name }) => ({ dest: join(folder, id, name), content: null }));
 }
 
 /** The text of `E-DOCUMENTO` for a card that would replace the excluded file `entry` (RM-09 § 2.4). */
