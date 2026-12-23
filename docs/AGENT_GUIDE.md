@@ -30,6 +30,7 @@ interview ([`MCP.md`](MCP.md#resources-and-prompt)).
 | 7. Hand over | `export_document`, `export_results`, `export_diagram`, `export_manual`, `export_risk_report` | `lila export doc|results|diagram|manual|risk-report` |
 | 8. Show it | open the `.lila` in the app; it reloads on every later write | `open -a "Lila Modeler" file.lila` (macOS) |
 | Any time: tidy up | `rename_process`, `delete_process`, `rename_scenario`, `delete_scenario` | `lila process rename\|delete`, `lila scenario rename\|delete` |
+| Before editing, and to go back: versions | `list_process_versions`, `get_process_version`, `create_process_version`, `update_process_version`, `delete_process_version`, `recover_process_version`, `compare_process_versions` | `lila process version list\|show\|create\|set\|delete\|recover\|compare` |
 
 Two rules shape the flow:
 
@@ -73,6 +74,12 @@ name), and `delete_process` and `delete_scenario` remove a process or a scenario
 runs. The deletes refuse what would break the project, writing nothing: the last process or
 scenario, a process another one calls, a scenario others extend. Try them with `dryRun: true`
 first (see [Renaming and deleting](MCP.md#renaming-and-deleting)).
+
+When the project keeps quality records (audits, findings and actions), `list_quality_records` and
+`get_quality_record` read them, and `export_quality_records` writes them all as a workbook; no tool
+writes a record. Their texts reach your model provider as they are
+written, a state is only what somebody noted, and none of it shows that a standard is met (see
+[Quality records](MCP.md#quality-records)).
 
 ### 1. From the interview to an outline
 
@@ -144,6 +151,9 @@ Then `annotate_element` fills it in by name, `"attributes": { "Risk level": "Hig
 process document prints it under the element. Calling `define_attribute` again with the same
 definition changes nothing; retyping it or taking options away removes the values that no longer
 fit, and `removedValues` says which.
+
+A `document` that is evidence of a quality record refuses its delete (`delete_catalog_object`) until
+you pass `dropEvidence`. Ask the person first: what the record was based on is lost.
 
 ### 5. The scenario
 

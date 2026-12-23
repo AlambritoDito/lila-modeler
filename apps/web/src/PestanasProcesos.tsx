@@ -12,17 +12,24 @@
  * button, its list and the map tab are `MapsMenu.tsx` (#793), which adds New, Rename and Delete.
  */
 import { useEffect, useRef, useState } from 'react';
+import { AvisoConfirmacion, cerrarDialogo, mismoContenido, sinDobleClic, type Aviso } from './confirmacion';
 import { useStrings } from './i18n';
 import { MapsMenu } from './MapsMenu';
 
 export interface PestanaProceso {
+  /** What tells it from another one that took its slug (version 3 repositories). */
+  readonly id?: string;
   readonly slug: string;
   readonly name: string;
 }
 
-type Peticion = { tipo: 'nuevo' } | { tipo: 'renombrar'; indice: number } | { tipo: 'borrar'; indice: number; usos: readonly string[]; roles: readonly string[] };
+/** #1045: a dialog keeps the process it names, never its position: a reload moves the others under it. */
+type Objetivo = { proyecto: string | undefined; proceso: PestanaProceso };
+type Peticion = { tipo: 'nuevo' } | ({ tipo: 'renombrar' } & Objetivo) | ({ tipo: 'borrar'; usos: readonly string[]; roles: readonly string[]; mediciones: number } & Objetivo);
 
 export function PestanasProcesos(props: {
+  /** #1045: the project's id: a process of another one with the same slug is another process. */
+  proyecto?: string | undefined;
   /** Every process, in order; one entry for a one-process project. */
   procesos: readonly PestanaProceso[];
   activo: number;
@@ -57,10 +64,14 @@ export function PestanasProcesos(props: {
   usosDeProceso?: (indice: number) => readonly string[];
   /** #803: the names of the roles with a pool link to the process at `indice`; the same confirmation names them. */
   rolesDeProceso?: (indice: number) => readonly string[];
+  /** #970: how many KPI measurements the process at `indice` has: they are kept, and the same confirmation says so (RM-05 § 10.4). */
+  medicionesDeProceso?: (indice: number) => number;
 }): React.JSX.Element {
   const S = useStrings();
   const [peticion, setPeticion] = useState<Peticion | null>(null);
   const [nombre, setNombre] = useState('');
+  const [aviso, setAviso] = useState<Aviso | null>(null);
+  const botonNuevo = useRef<HTMLButtonElement>(null);
   const dialogo = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (peticion !== null && !dialogo.current?.open) dialogo.current?.showModal();
@@ -69,26 +80,34 @@ export function PestanasProcesos(props: {
   const mapa = props.mapa ?? null;
   /** The process tab that is the active one: none while a map is on the canvas. */
   const actual = mapa === null ? props.activo : -1;
-  const cerrar = (): void => { dialogo.current?.close(); setPeticion(null); };
+  const cerrar = (): void => { cerrarDialogo(dialogo.current, botonNuevo.current); setPeticion(null); };
   const pedir = (p: Peticion): void => {
-    setNombre(p.tipo === 'nuevo' ? S.procesos.nombrePorDefecto(props.procesos.length + 1) : props.procesos[p.indice]?.name ?? '');
+    setNombre(p.tipo === 'nuevo' ? S.procesos.nombrePorDefecto(props.procesos.length + 1) : p.proceso.name);
+    setAviso(null);
     setPeticion(p);
   };
+  const pedirBorrar = (i: number): void => pedir({ tipo: 'borrar', proyecto: props.proyecto, proceso: props.procesos[i]!, usos: props.usosDeProceso?.(i) ?? [], roles: props.rolesDeProceso?.(i) ?? [], mediciones: props.medicionesDeProceso?.(i) ?? 0 });
   const aceptar = (): void => {
-    if (peticion === null) return;
+    // While a file operation holds the app nothing would be done: the dialog stays.
+    if (peticion === null || props.deshabilitado) return;
     const limpio = nombre.trim();
-    if (peticion.tipo === 'borrar') props.onBorrar(peticion.indice);
-    else if (limpio === '') return;
-    else if (peticion.tipo === 'nuevo') props.onNuevo(limpio);
-    else props.onRenombrar(peticion.indice, limpio);
+    if (peticion.tipo !== 'borrar' && limpio === '') return;
+    if (peticion.tipo === 'nuevo') props.onNuevo(limpio);
+    else {
+      const { proceso } = peticion;
+      const i = props.proyecto !== peticion.proyecto ? -1 : props.procesos.findIndex((p) => (proceso.id === undefined ? p.slug === proceso.slug : p.id === proceso.id));
+      if (i < 0 || !varios) { setAviso({ texto: varios ? S.app.confirmarPerdido(proceso.name) : S.procesos.soloUno, fin: true }); return; }
+      if (peticion.tipo === 'renombrar') props.onRenombrar(i, limpio);
+      else if (props.procesos[i]!.name === proceso.name && mismoContenido(props.usosDeProceso?.(i) ?? [], peticion.usos) && mismoContenido(props.rolesDeProceso?.(i) ?? [], peticion.roles) && (props.medicionesDeProceso?.(i) ?? 0) === peticion.mediciones) props.onBorrar(i);
+      else { pedirBorrar(i); setAviso({ texto: S.app.confirmarCambio, fin: false }); return; }
+    }
     cerrar();
   };
-  const activo = props.procesos[props.activo];
 
   return (
     <nav id={props.idRegion} className="diagramas">
       {props.mapas !== undefined && (
-        <MapsMenu mapas={props.mapas} mapa={mapa} deshabilitado={props.deshabilitado} onMapa={props.onMapa} onAbrirElMapa={props.onAbrirElMapa} pedirMapas={props.pedirMapas}
+        <MapsMenu proyecto={props.proyecto} mapas={props.mapas} mapa={mapa} deshabilitado={props.deshabilitado} onMapa={props.onMapa} onAbrirElMapa={props.onAbrirElMapa} pedirMapas={props.pedirMapas}
           onNuevo={props.onNuevoMapa} onRenombrar={props.onRenombrarMapa} onBorrar={props.onBorrarMapa} usos={props.usosDeMapa} />
       )}
       {props.origen !== null && (
@@ -102,8 +121,8 @@ export function PestanasProcesos(props: {
             {p.name}
           </button>
           {i === actual && <>
-            <button type="button" className="cerrar" aria-label={S.procesos.renombrarProceso(p.name)} title={S.procesos.renombrar} disabled={props.deshabilitado} onClick={() => pedir({ tipo: 'renombrar', indice: i })}>✎</button>
-            <button type="button" className="cerrar" aria-label={S.procesos.borrarProceso(p.name)} title={S.procesos.borrar} disabled={props.deshabilitado} onClick={() => pedir({ tipo: 'borrar', indice: i, usos: props.usosDeProceso?.(i) ?? [], roles: props.rolesDeProceso?.(i) ?? [] })}>✕</button>
+            <button type="button" className="cerrar" aria-label={S.procesos.renombrarProceso(p.name)} title={S.procesos.renombrar} disabled={props.deshabilitado} onClick={() => pedir({ tipo: 'renombrar', proyecto: props.proyecto, proceso: p })}>✎</button>
+            <button type="button" className="cerrar" aria-label={S.procesos.borrarProceso(p.name)} title={S.procesos.borrar} disabled={props.deshabilitado} onClick={() => pedirBorrar(i)}>✕</button>
           </>}
         </span>
       )) : (
@@ -116,17 +135,18 @@ export function PestanasProcesos(props: {
           <button type="button" className="cerrar" aria-label={S.app.cerrarArchivo(props.archivo)} title={S.app.cerrarDiagrama} disabled={props.deshabilitado} onClick={props.onCerrarProyecto}>✕</button>
         </span>
       )}
-      <button type="button" className="boton icono" aria-label={S.procesos.nuevo} title={S.procesos.nuevo} disabled={props.deshabilitado} onClick={() => pedir({ tipo: 'nuevo' })}>+</button>
+      <button ref={botonNuevo} type="button" className="boton icono" aria-label={S.procesos.nuevo} title={S.procesos.nuevo} disabled={props.deshabilitado} onClick={() => pedir({ tipo: 'nuevo' })}>+</button>
 
       {peticion !== null && (
-        <dialog ref={dialogo} className="confirmar-reemplazo dialogo-proceso" aria-labelledby="proceso-titulo" onCancel={(e) => { e.preventDefault(); cerrar(); }}>
+        <dialog ref={dialogo} className="confirmar-reemplazo dialogo-proceso" aria-labelledby="proceso-titulo" onClickCapture={aviso === null ? undefined : sinDobleClic} onCancel={(e) => { e.preventDefault(); cerrar(); }}>
           <form method="dialog" onSubmit={(e) => { e.preventDefault(); aceptar(); }}>
             <h2 id="proceso-titulo">
               {peticion.tipo === 'nuevo' ? S.procesos.tituloNuevo : peticion.tipo === 'renombrar' ? S.procesos.tituloRenombrar : S.procesos.tituloBorrar}
             </h2>
-            {peticion.tipo === 'borrar'
-              ? <>
-                <p>{S.procesos.confirmarBorrar(props.procesos[peticion.indice]?.name ?? activo?.name ?? '')}</p>
+            {aviso !== null && <AvisoConfirmacion aviso={aviso} detalle="proceso-detalle" />}
+            {aviso?.fin === true ? null : peticion.tipo === 'borrar'
+              ? <div id="proceso-detalle">
+                <p>{S.procesos.confirmarBorrar(peticion.proceso.name)}</p>
                 {/* #793: the map nodes that show it become placeholders in the same change (RM-02 § 7.3). */}
                 {peticion.usos.length > 0 && <>
                   <p>{S.procesos.confirmarBorrarEnMapas}</p>
@@ -134,7 +154,8 @@ export function PestanasProcesos(props: {
                 </>}
                 {/* #803: the roles that lose a pool link with it (RM-03 § 7), after the map nodes. */}
                 {peticion.roles.length > 0 && <p>{S.procesos.confirmarBorrarEnRoles(peticion.roles.length, peticion.roles.join(', '))}</p>}
-              </>
+                {peticion.mediciones > 0 && <p>{S.procesos.confirmarBorrarMediciones(peticion.mediciones)}</p>}
+              </div>
               : (
                 <label className="campo-proceso">
                   {S.procesos.nombre}
@@ -142,10 +163,10 @@ export function PestanasProcesos(props: {
                 </label>
               )}
             <div className="acciones">
-              <button type="submit" className="boton primario" disabled={peticion.tipo !== 'borrar' && nombre.trim() === ''}>
+              {aviso?.fin !== true && <button type="submit" className="boton primario" aria-disabled={props.deshabilitado || undefined} disabled={peticion.tipo !== 'borrar' && nombre.trim() === ''}>
                 {peticion.tipo === 'nuevo' ? S.procesos.crear : peticion.tipo === 'renombrar' ? S.procesos.renombrar : S.procesos.borrar}
-              </button>
-              <button type="button" className="boton" onClick={cerrar}>{S.app.cancelar}</button>
+              </button>}
+              <button type="button" className="boton" onClick={cerrar}>{aviso?.fin === true ? S.app.cerrar : S.app.cancelar}</button>
             </div>
           </form>
         </dialog>

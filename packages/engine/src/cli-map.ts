@@ -37,6 +37,7 @@ function mapText(answer: LilaMapShow, locale: Locale): string[] {
     if (target !== undefined) {
       parts.push(`→ ${target.type} ${target.id}${target.slug === undefined ? '' : ` (${target.slug})`}${target.resolved ? '' : ` (${T.insightNotFound()})`}`);
     }
+    if (node.madeBy !== undefined) parts.push(C.mapMadeBy(node.madeBy, answer.unreadable.length > 0));
     if (node.usedBy !== undefined) parts.push(C.mapUsedBy(node.usedBy, answer.unreadable.length > 0));
     return parts.join(' · ');
   }));

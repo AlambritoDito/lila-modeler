@@ -25,7 +25,7 @@ import { byName, riskAssessment, type RiskAssessment } from './risk-views.js';
 import { lastSavedRun } from './runs.js';
 import type { ProcessDocument, ProjectDocument } from './types.js';
 import { formatVersionOf } from './upgrade.js';
-import { catalogKey, expectedTypeOf, referencesOf, usageOfReadable, type Pause } from './usage.js';
+import { catalogKey, expectedTypeOf, referencesOf, refOfEntry, usageOfReadable, type Pause } from './usage.js';
 
 /** One element of a process that refers to an object. */
 export interface CardElementUse {
@@ -76,6 +76,11 @@ export interface CardRun {
 
 type ListName = 'roles' | 'systems' | 'documents' | 'inputs' | 'outputs' | 'risks' | 'controls';
 
+/** A product or data entity a process uses or makes (RM-08 § 10); `type` is the text found when unknown. */
+export interface CardObjectEntry extends CardEntry {
+  readonly type: string;
+}
+
 export interface ProcessCard extends Partial<Readonly<Record<ListName, readonly CardEntry[]>>> {
   /** The process id (RM-01 § 3.2); absent in a version 1 or 2 document. */
   readonly id?: string;
@@ -85,6 +90,9 @@ export interface ProcessCard extends Partial<Readonly<Record<ListName, readonly 
   readonly checked: boolean;
   /** Why the model cannot be read; the reference lists are then absent. */
   readonly unreadable?: string;
+  /** Each only when it has an entry. */
+  readonly uses?: readonly CardObjectEntry[];
+  readonly makes?: readonly CardObjectEntry[];
   readonly calls: readonly {
     readonly element: string;
     readonly elementName: string;
@@ -103,6 +111,8 @@ export interface CardReference {
   readonly id: string;
   readonly name?: string;
   readonly resolved: boolean;
+  /** Last, on a `relatesTo` row whose entries have words: each once, in file order (RM-08 § 10). */
+  readonly labels?: readonly string[];
 }
 
 /** A map node that shows the object; `group` is the name of the group it is in (RM-07 § 11.2). */
@@ -125,7 +135,7 @@ export interface ObjectCard {
     readonly name: string;
     readonly uses: readonly { readonly element: string; readonly elementName: string; readonly processLevel: boolean; readonly relation: string }[];
   }[];
-  readonly objectUses: readonly { readonly type: string; readonly id: string; readonly name: string; readonly field: string }[];
+  readonly objectUses: readonly { readonly type: string; readonly id: string; readonly name: string; readonly field: string; readonly labels?: readonly string[] }[];
   /** By map name, map id and node order; only when a map shows the object. */
   readonly mapUses?: readonly CardMapUse[];
   /** Processes that could not be read: the object may be used there. */
@@ -141,7 +151,7 @@ export interface ObjectCard {
 }
 
 /** The types with an object card. */
-export const OBJECT_CARD_TYPES: ReadonlySet<string> = new Set(['role', 'unit', 'system', 'document', 'risk', 'control']);
+export const OBJECT_CARD_TYPES: ReadonlySet<string> = new Set(['role', 'unit', 'system', 'document', 'risk', 'control', 'product', 'data-entity']);
 
 /** The order of `risk-views.ts`: name, then id; an unresolved entry by its id among the names. */
 const byEntry = (a: CardEntry, b: CardEntry): number =>
@@ -164,24 +174,49 @@ export function byKey(catalog: readonly CatalogObject[]): Map<string, CatalogObj
   return objects;
 }
 
-async function processLists(process: ProcessDocument, catalog: readonly CatalogObject[]): Promise<Record<ListName, CardEntry[]>> {
+/** Where an entry of each type goes among those of one name (RM-08 § 10); any other goes after, by its text. */
+const TYPE_ORDER: readonly string[] = ['product', 'data-entity'];
+const typeRank = (type: string): number => (TYPE_ORDER.indexOf(type) + 1 || TYPE_ORDER.length + 1);
+const byObjectEntry = (a: CardObjectEntry, b: CardObjectEntry): number =>
+  byEntry(a, b) || typeRank(a.type) - typeRank(b.type) || (a.type < b.type ? -1 : a.type > b.type ? 1 : 0);
+
+async function processLists(
+  process: ProcessDocument,
+  catalog: readonly CatalogObject[],
+): Promise<Record<ListName, CardEntry[]> & Pick<ProcessCard, 'uses' | 'makes'>> {
   const objects = byKey(catalog);
   const elements = await annotatableElements(process.model.xml);
+  type Uses = Map<string, { element: string; elementName: string; processLevel: boolean; raci?: Set<string> }>;
   /** Per list: id → element → its use. */
-  const lists = new Map<ListName, Map<string, Map<string, { element: string; elementName: string; processLevel: boolean; raci?: Set<string> }>>>();
+  const lists = new Map<ListName, Map<string, Uses>>();
+  /** What is used or made: one entry per type and id. */
+  const objectLists = { uses: new Map<string, { type: string; id: string; at: Uses }>(), makes: new Map<string, { type: string; id: string; at: Uses }>() };
+  const add = (at: Uses, element: string): { raci?: Set<string> } => {
+    const place = placeOf(elements, element);
+    let use = at.get(place.id);
+    if (use === undefined) at.set(place.id, (use = { element: place.id, elementName: place.name, processLevel: place.processLevel }));
+    return use;
+  };
   const LIST_OF = { responsibility: 'roles', systemRef: 'systems', documentRef: 'documents', input: 'inputs', output: 'outputs', riskRef: 'risks', controlRef: 'controls' } as const;
   for (const reference of await readCatalogReferences(process.model.xml)) {
     // A row added in the panel and not filled in yet holds an empty id: nothing to show.
+    if (reference.ref === '') continue;
+    if (reference.kind === 'uses' || reference.kind === 'makes') {
+      const type = reference.type ?? '';
+      const key = JSON.stringify([type, reference.ref]);
+      let entry = objectLists[reference.kind].get(key);
+      if (entry === undefined) objectLists[reference.kind].set(key, (entry = { type, id: reference.ref, at: new Map() }));
+      add(entry.at, reference.elementId);
+      continue;
+    }
     // KPIs, suppliers and customers have no list.
-    if (reference.ref === '' || reference.kind === 'kpiRef' || reference.kind === 'supplier' || reference.kind === 'customer') continue;
-    const name = LIST_OF[reference.kind];
+    if (!(reference.kind in LIST_OF)) continue;
+    const name = LIST_OF[reference.kind as keyof typeof LIST_OF];
     let ids = lists.get(name);
     if (ids === undefined) lists.set(name, (ids = new Map()));
     let uses = ids.get(reference.ref);
     if (uses === undefined) ids.set(reference.ref, (uses = new Map()));
-    const place = placeOf(elements, reference.elementId);
-    let use = uses.get(place.id);
-    if (use === undefined) uses.set(place.id, (use = { element: place.id, elementName: place.name, processLevel: place.processLevel }));
+    const use = add(uses, reference.elementId);
     if (reference.kind === 'responsibility') (use.raci ??= new Set()).add(reference.type ?? '');
   }
   const rank = (letter: string): number => {
@@ -201,6 +236,15 @@ async function processLists(process: ProcessDocument, catalog: readonly CatalogO
         };
       })
       .sort(byEntry);
+  const objectListOf = (kind: 'uses' | 'makes'): CardObjectEntry[] =>
+    [...objectLists[kind].values()]
+      .map(({ type, id, at }): CardObjectEntry => {
+        const expected = expectedTypeOf({ kind, type });
+        const object = expected === undefined ? undefined : objects.get(catalogKey({ type: expected, id }));
+        return { type, id, ...(object === undefined ? {} : { name: object.name }), resolved: object !== undefined, uses: [...at.values()].map(({ element, elementName, processLevel }) => ({ element, elementName, processLevel })) };
+      })
+      .sort(byObjectEntry);
+  const [used, made] = [objectListOf('uses'), objectListOf('makes')];
   return {
     roles: listOf('roles', 'responsibility'),
     systems: listOf('systems', 'systemRef'),
@@ -209,6 +253,8 @@ async function processLists(process: ProcessDocument, catalog: readonly CatalogO
     outputs: listOf('outputs', 'output'),
     risks: listOf('risks', 'riskRef'),
     controls: listOf('controls', 'controlRef'),
+    ...(used.length === 0 ? {} : { uses: used }),
+    ...(made.length === 0 ? {} : { makes: made }),
   };
 }
 
@@ -307,8 +353,24 @@ function cardMapUses(document: ProjectDocument, object: CatalogObject): CardMapU
   return uses.sort((a, b) => byNameThenId(a.of, b.of)).map(({ use }) => use);
 }
 
+/** `ref` → the words of the relations `object` has to it, each once, in file order. */
+function relationLabels(object: CatalogObject): Map<unknown, Set<string>> {
+  const out = new Map<unknown, Set<string>>();
+  const entries: unknown = object.type === 'data-entity' && Object.hasOwn(object, 'relatesTo') ? object['relatesTo'] : undefined;
+  if (!Array.isArray(entries)) return out;
+  for (const entry of entries) {
+    const ref = refOfEntry(entry);
+    const label: unknown = typeof ref === 'string' && Object.hasOwn(entry as object, 'label') ? (entry as { label: unknown }).label : undefined;
+    if (typeof label !== 'string' || label === '') continue;
+    let labels = out.get(ref);
+    if (labels === undefined) out.set(ref, (labels = new Set()));
+    labels.add(label);
+  }
+  return out;
+}
+
 /**
- * The card of one `role`, `unit`, `system`, `document`, `risk` or `control`: a `CatalogError`
+ * The card of one object of `OBJECT_CARD_TYPES`: a `CatalogError`
  * (reason `no-reference`) for another type or an id no object of the type has. `pause` is awaited
  * between processes.
  */
@@ -336,7 +398,8 @@ export async function objectCard(
       rows.set(`${use.element}\n${use.relation}`, use);
     } else {
       const user = objects.get(use.object)!;
-      objectUses.push({ type: user.type, id: user.id, name: user.name, field: use.field });
+      const labels = use.field === 'relatesTo' ? relationLabels(user).get(object.id) : undefined;
+      objectUses.push({ type: user.type, id: user.id, name: user.name, field: use.field, ...(labels === undefined ? {} : { labels: [...labels] }) });
     }
   }
   const processUses: ObjectCard['processUses'][number][] = [];
@@ -358,9 +421,11 @@ export async function objectCard(
     await options.pause?.();
   }
 
+  const ownLabels = relationLabels(object);
   const references = referencesOf(object).map(({ field, type: target, id: ref }): CardReference => {
     const found = objects.get(catalogKey({ type: target, id: ref }));
-    return { field, type: target, id: ref, ...(found === undefined ? {} : { name: found.name }), resolved: found !== undefined };
+    const labels = field === 'relatesTo' ? ownLabels.get(ref) : undefined;
+    return { field, type: target, id: ref, ...(found === undefined ? {} : { name: found.name }), resolved: found !== undefined, ...(labels === undefined ? {} : { labels: [...labels] }) };
   });
   const mapUses = cardMapUses(document, object);
   return withPersonRule<ObjectCard>({
@@ -418,6 +483,22 @@ export function processCardWorkbook(
     ])));
   };
 
+  /** `Uses` and `Makes`, each only when the card has it (RM-08 § 10). */
+  const objectList = (name: string, entries: readonly CardObjectEntry[] | undefined): Sheet[] =>
+    entries === undefined ? [] : [sheetOf(
+      name,
+      [T.insightType(), T.insightId(), T.insightName(), T.insightInCatalog(), T.insightElementId(), T.insightElementName()],
+      entries.flatMap((entry) => entry.uses.map((use) => [
+        entry.type,
+        entry.id,
+        entry.name,
+        card.checked ? yesNo(T, entry.resolved) : T.insightNotChecked(),
+        use.element,
+        use.processLevel ? T.riskProcessLevel() : use.elementName,
+      ])),
+      1,
+    )];
+
   const run = card.lastRun;
   const currency = run?.currency ?? null;
   const f = run?.figures;
@@ -453,6 +534,8 @@ export function processCardWorkbook(
     list(T.insightOutputsSheet(), card.outputs),
     list(T.insightRisksSheet(), card.risks),
     list(T.insightControlsSheet(), card.controls),
+    ...objectList(T.insightUsesSheet(), card.uses),
+    ...objectList(T.insightMakesSheet(), card.makes),
     sheetOf(
       T.insightCallsSheet(),
       [T.insightElementId(), T.insightElementName(), T.insightCalledElement(), T.insightSlug(), T.insightProcessName()],
@@ -478,26 +561,38 @@ export function objectCardWorkbook(
   const T = agentToolMessages(options.locale ?? 'en');
   const card = options.includePersons === true ? objectCard : objectCardWithoutPersons(objectCard, options.locale);
   const { object } = card;
+  /**
+   * The column `Labels`, only in a sheet where some row has them (RM-08 § 10); there the export
+   * report names a row by its column `id`, the object's.
+   */
+  const labelled = (name: string, headers: string[], rows: readonly { readonly labels?: readonly string[] }[], cells: CellValue[][], id: number): Sheet =>
+    rows.some((row) => row.labels !== undefined)
+      ? sheetOf(name, [...headers, T.insightLabels()], cells.map((row, i) => [...row, rows[i]!.labels?.join('; ')]), id)
+      : sheetOf(name, headers, cells);
   const sheets: Sheet[] = [
     sheetOf(
       T.insightObjectSheet(),
       [T.insightField(), T.insightValue()],
       Object.entries(object).map(([field, value]) => [field, typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : JSON.stringify(value)]),
     ),
-    sheetOf(
+    labelled(
       T.insightReferencesSheet(),
       [T.insightField(), T.insightType(), T.insightId(), T.insightName(), T.insightInCatalog()],
+      card.references,
       card.references.map((r) => [r.field, r.type, r.id, r.name, yesNo(T, r.resolved)]),
+      2,
     ),
     sheetOf(
       T.insightProcessUsesSheet(),
       [T.insightSlug(), T.insightProcessId(), T.insightProcessName(), T.insightElementId(), T.insightElementName(), T.insightRelation(), T.insightProcessLevel()],
       card.processUses.flatMap((p) => p.uses.map((u) => [p.slug, p.process, p.name, u.element, u.elementName, u.relation, yesNo(T, u.processLevel)])),
     ),
-    sheetOf(
+    labelled(
       T.insightObjectUsesSheet(),
       [T.insightType(), T.insightId(), T.insightName(), T.insightField()],
+      card.objectUses,
       card.objectUses.map((u) => [u.type, u.id, u.name, u.field]),
+      1,
     ),
     ...(card.mapUses === undefined ? [] : [sheetOf(
       T.insightMapsSheet(),

@@ -13,11 +13,12 @@ import type { ProjectDocument } from './types.js';
 
 /**
  * The version `document` is written as: 3 when it is or has to be a version 3 repository (marked
- * `formatVersion: 3`, or holding a catalog object, a map, KPI measurements, a saved version or `limits`), 2 with more than one process, 1
+ * `formatVersion: 3`, or holding a catalog object, a map, KPI measurements, a saved version, quality records or their switch, or `limits`), 2 with more than one process, 1
  * otherwise. A version 2 manifest that lists a single process is written as version 1 (#517).
  */
 export function formatVersionOf(document: ProjectDocument): 1 | 2 | 3 {
   if (document.formatVersion === 3 || [document.catalog, document.maps, document.measurements, document.versions].some((list) => (list?.length ?? 0) > 0) || document.limits !== undefined) return 3;
+  if (document.quality !== undefined || (document.qualityRecords?.length ?? 0) > 0) return 3;
   return (document.processes?.length ?? 0) > 0 ? 2 : 1;
 }
 

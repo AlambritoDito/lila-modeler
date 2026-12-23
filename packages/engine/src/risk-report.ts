@@ -10,7 +10,7 @@
  * of a model that cannot be read goes to `notes` only.
  */
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
-import { catalogName, indexCatalog, storedValueText, type DocBlock, type ProcessDocument } from './process-document.js';
+import { catalogName, draftsLine, indexCatalog, storedValueText, type DocBlock, type ProcessDocument } from './process-document.js';
 import type { CatalogObject } from './project/catalog.js';
 import { CONTROL_TOKENS } from './project/catalog-values.js';
 import { repositorySummary, type SummarySection } from './project/insights-summary.js';
@@ -95,6 +95,7 @@ export async function buildRiskReport(given: ProjectDocument, options: RiskRepor
     { kind: 'paragraph', label: C.riskReportRepository(), text: document.name },
     { kind: 'paragraph', text: C.docDate(options.date) },
     { kind: 'paragraph', text: C.docGeneratedBy(ENGINE_VERSION) },
+    ...draftsLine(document.versions, options.locale ?? 'en'),
     ...(withoutPersons ? [{ kind: 'paragraph' as const, text: C.riskReportFreeText() }] : []),
     { kind: 'contents' },
   ];

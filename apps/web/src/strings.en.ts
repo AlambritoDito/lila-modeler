@@ -264,6 +264,9 @@ export const en = {
     cambioExterno: 'The file changed outside Lila',
     recargarCambioExterno: 'Reload',
     mantenerMios: 'Keep mine',
+    /** #1045: a delete dialog whose target changed, or went, behind it. */
+    confirmarCambio: 'The project changed while this was open. This is what will be deleted or changed now: check it and confirm again.',
+    confirmarPerdido: (nombre: string): string => `«${nombre}» is no longer in the project. Nothing was changed.`,
     datosDelPoolPerdidos: 'Deleting the only pool removed the data of its process (name, documentation, references). Undo brings it back.',
     cerrarAvisoPool: 'Close',
     diagramaSuelto: 'Loose diagram: scenarios and runs are not saved until «Save as»',
@@ -281,6 +284,7 @@ export const en = {
     errorModeladorNoListo: 'The modeler is not ready yet.',
     errorModeloCambio: 'The model changed while saving. Save the current revision again.',
     exportacionOcupada: 'Another export, save or process switch is still running. Export again when it finishes.',
+    formularioSinGuardar: 'Saved without what is still typed in the open form, which could not be recorded: it says why. Record it or cancel it there.',
     guardadoOcupado: 'An export, save or process switch is still running. Save again when it finishes.',
     errorProyectoCambio:
       'The project changed while the file was opening. Your changes are kept; open it again.',
@@ -1796,9 +1800,14 @@ export const en = {
       `Delete «${nombre}» with its scenarios and runs? The other processes of the project stay.`,
     /** #793: after `confirmarBorrar` when maps show the process; the nodes follow as a list. */
     confirmarBorrarEnMapas: 'These map nodes show it. They stay on their maps as placeholders, with the name they show now, pointing to nothing:',
+    /** #1045: the others went while a rename or delete dialog was open. */
+    soloUno: 'The project now has only one process, which cannot be renamed or deleted here. Nothing was changed.',
     /** #803: after the map nodes when roles link a resource pool of the process. */
     confirmarBorrarEnRoles: (n: number, roles: string): string =>
       `${n === 1 ? '1 role loses its link' : `${n} roles lose their link`} to this process's resource pools: ${roles}`,
+    /** #970: after the roles when the process has KPI measurements (RM-05 § 10.4). */
+    confirmarBorrarMediciones: (n: number): string =>
+      `${n === 1 ? '1 KPI measurement of this process is kept' : `${n} KPI measurements of this process are kept`}. To delete ${n === 1 ? 'it' : 'them'}, open the KPI from «KPIs» in the File menu.`,
     /** Breadcrumb back from a called process (#461). */
     volverA: (nombre: string): string => `Back to ${nombre}`,
     /** Double-click on a call activity whose `calledElement` is not a process here (#461). */
@@ -1839,8 +1848,8 @@ export const en = {
       `E-ENLACE-ROTO: ${ruta} is a link that leads to no file, so nothing was saved. Use Save As to keep yours in another file.`,
     /** `E-GUARDADO-CORTADO` from the disk (#1031): the save lost its lock halfway. */
     errorGuardadoCortado: (ruta: string): string =>
-      `E-GUARDADO-CORTADO: another program took over ${ruta} while this save was paused, so it stopped halfway and some files are new and some old. ` +
-      'The previous copies are beside them (*.prev-*). Open it again and check, or use Save As to write yours whole elsewhere.',
+      `E-GUARDADO-CORTADO: another program took over ${ruta} while this save was paused, so it stopped halfway and some files may be new and some old. ` +
+      'Each replaced file has its previous copy beside it (*.prev-*). Open it again and check, or use Save As to write yours whole elsewhere.',
     /** `E-CAMBIO-EXTERNO` from the disk (#539): `nombre` changed outside Lila since it was last read. */
     errorCambioExterno: (nombre: string): string =>
       `E-CAMBIO-EXTERNO: ${nombre} changed or was removed outside Lila since Lila last read or saved it, so nothing was saved. ` +
@@ -2090,6 +2099,9 @@ export const en = {
       opciones: (nombre: string): string => `The list ${nombre} needs at least one option.`,
       porDefecto: (nombre: string): string => `The default of ${nombre} does not fit its type.`,
     },
+    /** #1045: the diagram changed, or went, behind the dialog. */
+    cambioLista: 'The project changed while this was open. This is the list now, with your edits: check it and save again.',
+    cerradoSolo: '«Define extended attributes» closed because the project changed behind it. Nothing was changed.',
     confirmarTitulo: 'Existing values',
     confirmarTexto: 'These changes touch attributes that elements already have values for. Choose what to do with them.',
     renombrado: (antes: string, ahora: string): string => `${antes} is renamed to ${ahora}.`,
@@ -2322,7 +2334,7 @@ export const en = {
   /** #93: the catalog pickers of the properties panel, the version 3 confirmation and «Undo last catalog change». */
   catalogo: {
     /** What an empty picker field invites, by the catalog type it expects: short, it shares a row in a narrow panel. */
-    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', risk: 'Pick a risk', 'risk-scale': 'Pick a scale', kpi: 'Pick a KPI', product: 'Pick a product' },
+    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', risk: 'Pick a risk', 'risk-scale': 'Pick a scale', kpi: 'Pick a KPI', product: 'Pick a product', 'data-entity': 'Pick a data entity' },
     /** A value that matches no object of a version 3 repository (RM-01 § 3.4): kept and shown with its id. */
     noEnCatalogo: (id: string): string => `${id} — not in catalog`,
     /** The listbox of a picker, named after its field («Role 1»). */
@@ -2353,6 +2365,11 @@ export const en = {
     /** #675: the undo of a change that rewrote processes, one of them edited since and not on the canvas. */
     deshacerEditado: (procesos: string): string =>
       `${procesos} was edited after that catalog change. Open it and undo from there, so that edit is kept.`,
+    /** #1050: a change refused by one process, and why its model cannot be read or written back. */
+    procesoRechazado: (proceso: string, motivo: string): string => `${proceso} cannot be rewritten: ${motivo}`,
+    xmlRoto: 'its BPMN is not valid XML',
+    noEsBpmn: 'it is XML, but not a BPMN model',
+    noSeLee: 'its BPMN has content that Lila does not understand',
     /** The catalog panel (#674): a dialog from the File menu and ⌘K. */
     panel: {
       abrir: 'Catalog…',
@@ -2364,8 +2381,8 @@ export const en = {
       pistaBuscar: 'Search by name or id',
       objetos: 'Catalog objects',
       /** The heading of each group; a type this build does not know is listed under its token. */
-      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents', position: 'Positions', person: 'Persons', control: 'Controls', 'risk-scale': 'Risk scales', risk: 'Risks', kpi: 'KPIs', product: 'Products' },
-      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document', position: 'Position', person: 'Person', control: 'Control', 'risk-scale': 'Risk scale', risk: 'Risk', kpi: 'KPI', product: 'Product' },
+      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents', position: 'Positions', person: 'Persons', control: 'Controls', 'risk-scale': 'Risk scales', risk: 'Risks', kpi: 'KPIs', product: 'Products', 'data-entity': 'Data entities' },
+      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document', position: 'Position', person: 'Person', control: 'Control', 'risk-scale': 'Risk scale', risk: 'Risk', kpi: 'KPI', product: 'Product', 'data-entity': 'Data entity' },
       vacio: 'None yet',
       sinResultados: 'Nothing in the catalog matches',
       /** The usage count of an object; `pendiente` until the index is built — never «0 uses» before. */
@@ -2392,9 +2409,9 @@ export const en = {
       id: 'Id',
       tipoCampo: 'Type',
       descripcion: 'Description',
-      sinFormulario: 'This version lists products here but has no form for them yet. Edit them in Tables.',
+      sinFormulario: 'This version lists these objects here but has no form for them yet. Edit them in Tables.',
       soloLectura: (tipo: string): string => `This object is of a type (${tipo}) from a newer version of Lila. It is shown as it is and cannot be edited here.`,
-      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', dependsOnRefs: 'Depends on', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', componentRefs: 'Components', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
+      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', dependsOnRefs: 'Depends on', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', componentRefs: 'Components', dataFields: 'Data fields', relatesTo: 'Relations', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
       /** #773: the fixed tokens of a control (RM-03 § 4.6), shown translated. */
       opciones: {
         kind: { preventive: 'Preventive', detective: 'Detective', corrective: 'Corrective' },
@@ -2533,6 +2550,7 @@ export const en = {
         'responsibility:R': 'Responsible (R)', 'responsibility:A': 'Accountable (A)', 'responsibility:C': 'Consulted (C)', 'responsibility:I': 'Informed (I)',
         systemRef: 'System', documentRef: 'Document', input: 'Input', output: 'Output', riskRef: 'Risk', controlRef: 'Control', kpiRef: 'KPI',
         'supplier:role': 'Supplier', 'supplier:unit': 'Supplier', 'customer:role': 'Customer', 'customer:unit': 'Customer',
+        'uses:product': 'Uses', 'uses:data-entity': 'Uses', 'makes:product': 'Makes', 'makes:data-entity': 'Makes',
       },
       sinResolver: 'Unresolved references',
       sinResolverNinguna: 'None: every reference points at a catalog object.',
@@ -2583,6 +2601,177 @@ export const en = {
     informeDe: (rol: string): string => `Role report of ${rol}`,
     informeComo: (formato: string, rol: string): string => `${formato}: role report of ${rol}`,
     formatos: { docx: 'Word', html: 'HTML' },
+  },
+  /** #971: the import of KPI values from a sheet (RM-05 § 8.2). */
+  importarKpi: {
+    titulo: 'Import KPI values',
+    archivo: 'Excel or CSV file',
+    leyendo: 'Reading the file…',
+    error: (detalle: string): string => `The file cannot be imported: ${detalle}`,
+    cuentas: (nuevas: number, sustituidas: number, iguales: number, rechazadas: number): string =>
+      `${nuevas} to add, ${sustituidas} to replace, ${iguales} unchanged, ${rechazadas} refused.`,
+    reemplazar: 'Replace stored values that differ',
+    existentes: (n: number): string =>
+      `${n === 1 ? '1 row has' : `${n} rows have`} another value than the stored one. Tick «Replace stored values that differ» to write ${n === 1 ? 'it' : 'them'}.`,
+    seDescartan: (n: number, ocultas: number): string =>
+      (n === 1 ? '1 stored value will be discarded. It is listed below.'
+        : `${n} stored values will be discarded. They are listed below${ocultas === 0 ? '.' : `; ${ocultas} of them are not shown yet, use «Show more».`}`),
+    futuras: (n: number): string =>
+      (n === 1 ? '1 value is dated after today. It will not be the last value until that day.' : `${n} values are dated after today. They will not be the last value until that day.`),
+    futura: 'future date',
+    columnasIgnoradas: 'Ignored columns',
+    sinComprobar: (n: number): string =>
+      (n === 1 ? '1 element is written without being checked against its diagram.' : `${n} elements are written without being checked against their diagrams.`),
+    secciones: { sustituidas: 'Discarded values (old → new)', rechazadas: 'Refused rows', nuevas: 'New values' },
+    fila: (fila: number): string => `Row ${fila}`,
+    filaColumna: (fila: number, columna: string | null): string => (columna === null ? `Row ${fila}` : `Row ${fila}, column ${columna}`),
+    guardado: 'Stored',
+    enElArchivo: 'In the file',
+    nada: {
+      hoja: 'Nothing to write: the sheet cannot be read as it is.',
+      rechazadas: 'Nothing to write: no row that would change something was accepted.',
+      iguales: 'Nothing to write: the file says what is already stored.',
+      sinFilas: 'Nothing to write: no row has a date and a value.',
+    },
+    cambiado: (antes: string, ahora: string, filas: string, mas: number): string =>
+      `The project changed since this preview, so the file was planned again. Check it before you apply.${
+        filas === '' ? '' : ` Rows that differ: ${filas}${mas === 0 ? '' : ` and ${mas} more`}.`} ${
+        antes === ahora ? `The counts are the same: ${ahora}` : `Before: ${antes} Now: ${ahora}`}`,
+    ocupado: 'Nothing was written: a file is being read or saved. Try again when it finishes.',
+    hecho: (nuevas: number, sustituidas: number, deshacer: string): string =>
+      (nuevas + sustituidas === 0 ? 'Nothing changed.' : `Imported: ${nuevas} added, ${sustituidas} replaced. «${deshacer}» takes it all back.`),
+    seguir: 'Go on with the new plan',
+    aplicar: 'Apply',
+    cancelar: 'Cancel',
+    cerrar: 'Close',
+    /** Why a row is not written, by the engine's reason (RM-05 § 9.3). */
+    motivos: {
+      'no-kpi': 'The catalog has no KPI with this id.',
+      'read-only': 'This version cannot read every field of this KPI.',
+      unreadable: (archivo: string): string => `The measurement file ${archivo} cannot be read and is kept as it is. Repair or remove it first.`,
+      simulated: 'This KPI is simulated: its value is read from a saved run.',
+      noSheet: 'No sheet to read: name one «kpi-observation», or leave only one visible sheet.',
+      missingColumn: (columna: string): string => `The sheet has no «${columna}» column. The first row holds the column names, separated by commas, semicolons or tabs.`,
+      repeatedColumn: (columna: string): string => `The sheet has two «${columna}» columns.`,
+      alike: 'Two stored elements are written the same way in a sheet, so which one this row means is not known.',
+      sameAs: (fila: number): string => `This row and row ${fila} give one measurement two contents.`,
+      invalid: (campo: string): string => (campo === '' ? 'The row is not valid.' : `The «${campo}» of this row is not valid.`),
+      'cell-type': {
+        formula: 'The cell holds a formula without a calculated result.',
+        shown: 'The cell is shown as a percentage, a date or a time, so its stored number is not the one on screen.',
+        number: 'The cell is not a number. Write decimals with a point: 4.6, not 4,6.',
+        date: 'The cell is not a date. Write it as YYYY-MM-DD, or use a date cell.',
+      },
+      'no-source': 'Neither the row nor the KPI says whether the value is manual or observed.',
+      'no-process': (id: string): string => `The process ${id} is not in the repository.`,
+      'unit-mismatch': (de: string | null, ahora: string | null): string =>
+        `The unit of the row, ${de === null ? 'none' : `«${de}»`}, is not the unit of the KPI, ${ahora === null ? 'none' : `«${ahora}»`}.`,
+      exists: 'Another value is stored for this place and date.',
+      'duplicate-row': (fila: number): string => `Row ${fila} has the same KPI, place and date; neither is written.`,
+      'not-found': 'There is no such measurement.',
+      limitKpi: (max: number): string => `A KPI holds at most ${max} values.`,
+      limitRepository: (max: number): string => `A repository holds at most ${max} values.`,
+    },
+  },
+  /** #968: the KPI board. */
+  tableroKpi: {
+    importar: 'Import values…',
+    exportar: (formato: string, filtrado = false): string => `Export ${filtrado ? 'all values' : 'values'} (${formato})`,
+    archivo: 'KPI values',
+    errorExportar: (detalle: string): string => `The values were not exported: ${detalle}`,
+    exportIncompleto: (n: number): string => (n === 1 ? 'The export is not complete: 1 cell lost text or its row was left out.' : `The export is not complete: ${n} cells lost text or their rows were left out.`),
+    exportSinArchivo: (ids: string): string => `Not in the export, because their measurement files cannot be read: ${ids}.`,
+    abrir: 'KPIs',
+    titulo: 'KPIs',
+    proceso: 'Process',
+    todos: 'All processes',
+    cerrar: 'Close',
+    pendiente: 'Reading the KPIs…',
+    error: (detalle: string): string => `The KPIs cannot be shown: ${detalle}`,
+    vacio: 'The catalog has no KPIs yet.',
+    vacioProceso: 'No KPI applies to this process.',
+    procesoSinLeer: 'This process could not be read, so which KPIs apply to it is not known.',
+    columnas: { kpi: 'KPI', lugar: 'Place', valor: 'Value', meta: 'Target', estado: 'Status', origen: 'Source', fecha: 'Date', responsable: 'Owner' },
+    estado: { met: 'Met', near: 'Near', missed: 'Missed' },
+    sinEstado: 'No status',
+    sinValor: 'No value',
+    antiguo: {
+      age: (fecha: string): string => `old (${fecha})`,
+      'model-changed': (): string => 'old: the model changed since the run',
+      'scenario-changed': (): string => 'old: the scenario changed since the run',
+    },
+    cuentas: 'Count by status',
+    antiguos: 'Old',
+    completo: 'Whole indicator',
+    completoEn: 'Whole indicator, shown for',
+    procesoAusente: (id: string): string => `${id} (process not in the repository)`,
+    elementoAusente: (lugar: string): string => `${lugar} (not in the diagram)`,
+    irA: (lugar: string): string => `Open ${lugar}`,
+    abrirKpi: (nombre: string): string => `Show the values of ${nombre}`,
+    fuentes: { manual: 'Manual', observed: 'Observed', simulated: 'Simulated' },
+    sinFecha: 'date not recorded',
+    corridaSinLeer: 'A saved run of this process could not be read, so this may not be the newest.',
+    /** RM-05 § 6.4, by the reason code of the engine. */
+    motivos: {
+      unreadable: 'The measurement file cannot be read',
+      'no-measurement': 'No measurement',
+      conflict: 'The last date holds values that differ',
+      'no-metric': 'The KPI has no metric',
+      'process-unreadable': 'No link was read, and a process could not be read',
+      'not-linked': 'No process or element has this KPI',
+      'wrong-level': 'The metric does not apply to where the KPI is linked',
+      'no-scenario': 'The process has no such scenario',
+      'scenario-not-chosen': 'The process has several scenarios and the KPI names none',
+      'no-run': 'No saved run',
+      'not-in-run': 'The run has no such figure for this element',
+      'no-cost': 'The scenario of the run has no costs',
+      'not-entered': 'The scenario lacks what the metric measures',
+      'no-observation': 'No case observed it',
+      'unit-mismatch': 'The unit does not fit the metric',
+      'other-unit': 'The last value is in another unit',
+      'no-target': 'The KPI has no target',
+      'no-direction': 'The KPI has no direction',
+      'no-tolerance': 'The KPI has no tolerance',
+    },
+    mas: (vistos: number, total: number): string => `Show more (${vistos} of ${total})`,
+    ilegibles: (n: number, nombres: string): string => `${n === 1 ? '1 process' : `${n} processes`} could not be read: ${nombres}`,
+    sinKpi: 'Measurements without a KPI',
+    mediciones: (n: number): string => (n === 1 ? '1 measurement' : `${n} measurements`),
+    borrar: 'Delete…',
+    borrarDe: (id: string): string => `Delete the measurements of ${id}…`,
+    confirmar: (n: number, id: string, deshacer: string): string =>
+      `Delete ${n === 1 ? 'the 1 measurement' : `the ${n} measurements`} of ${id}? «${deshacer}» brings ${n === 1 ? 'it' : 'them'} back.`,
+    borrarSi: 'Delete measurements',
+    cambiado: 'The measurements changed. Check them and confirm again.',
+    yaNoEsta: 'Nothing was deleted: the project changed and there are no such measurements without a KPI any more.',
+    avisos: (n: number): string => `Warnings (${n})`,
+  },
+  /** One KPI (#969): a series, its last value, its line and its values. */
+  detalleKpi: {
+    abrir: 'Values and history…',
+    enCatalogo: 'Open in the catalog',
+    serie: 'Series',
+    ultimo: 'Last value',
+    linea: 'Line',
+    tituloLinea: (kpi: string, serie: string): string => `${kpi}, ${serie}: values over time`,
+    descripcion: (n: number, desde: string, ultimo: string, fecha: string, meta: string | null): string =>
+      `${n === 1 ? `1 value, of ${fecha}` : `${n} values, from ${desde} to ${fecha}`}. Last value on the line: ${ultimo}, ${fecha}. ${meta === null ? 'No target.' : `Target: ${meta}.`}`,
+    meta: (meta: string): string => `Target ${meta}`,
+    sinPuntos: 'There is no value to draw.',
+    simuladoSinLinea: 'A simulated value has no history and no line.',
+    fueraConflictos: (n: number): string => (n === 1 ? '1 date whose values differ is not on the line.' : `${n} dates whose values differ are not on the line.`),
+    fueraUnidad: (n: number): string => (n === 1 ? '1 value in another unit is not on the line.' : `${n} values in another unit are not on the line.`),
+    fueraFuturos: (n: number): string => (n === 1 ? '1 value dated in the future is not on the line.' : `${n} values dated in the future are not on the line.`),
+    anteriores: (n: number): string => (n === 1 ? '1 older value is not on the line.' : `${n} older values are not on the line.`),
+    valores: 'Values, newest first',
+    pasados: 'Past values',
+    sinMediciones: 'This series has no measurements.',
+    columnas: { fecha: 'Date', valor: 'Value', fuente: 'Source', origen: 'Origin', notas: 'Notes' },
+    marcas: { pasado: 'Past value: the KPI is simulated now', conflicto: 'Conflict: the values of this date differ', otraUnidad: 'In another unit', futuro: 'Future date' },
+    copias: 'Values live in this file: two copies edited apart are not brought together on their own.',
+    yaNoEsta: 'This KPI is not in the catalog any more.',
+    otroProyecto: 'Another project was opened. Close this window.',
+    sinResolver: 'Not found: this place is not in the diagram or the repository.',
   },
   /** The risk register (#782): a dialog from the File menu and ⌘K, all risks or those of the process on the canvas. */
   registroRiesgos: {
@@ -2889,6 +3078,10 @@ export const en = {
     /** #796: under «Used in», the map nodes that show the process (RM-02 § 6: a separate list). */
     enMapas: 'On maps',
     enNingunMapa: 'Not on any map',
+    /** #1050: a process whose model cannot be read is listed with why. */
+    ilegible: (motivo: string): string => `Lila cannot read or rewrite it: ${motivo}`,
+    llamadaIlegible: (proceso: string, motivo: string): string => `Lila cannot read or rewrite ${proceso}: ${motivo}`,
+    ilegibles: (n: number): string => `Lila cannot read or rewrite ${n === 1 ? '1 process' : `${n} processes`}; why is said on each.`,
   },
   /** The organization chart (#790): a dialog from the File menu and ⌘K, derived from the catalog. */
   organigrama: {
@@ -2950,7 +3143,7 @@ export const en = {
     nadaQueDeshacerLienzo: 'There is nothing to undo on the diagram.',
     nadaQueRehacerLienzo: 'There is nothing to redo on the diagram.',
     /** #809: why a catalog cell was not written, per refusal reason (RM-03 § 10). `tipos` names a type inside a sentence. */
-    tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document', position: 'position', person: 'person', 'risk-scale': 'risk scale', risk: 'risk', control: 'control', kpi: 'KPI', product: 'product' } as Record<string, string>,
+    tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document', position: 'position', person: 'person', 'risk-scale': 'risk scale', risk: 'risk', control: 'control', kpi: 'KPI', product: 'product', 'data-entity': 'data entity' } as Record<string, string>,
     motivo: {
       revision: (nombre: string, esperada: number, actual: number): string =>
         `${nombre} changed since you started editing (revision ${esperada} → ${actual}). Your text is kept: Enter applies it to the current version, Esc discards it.`,
@@ -2966,6 +3159,7 @@ export const en = {
       sinReferenciaOtroTipo: (tipo: string, id: string, otro: string): string => `No ${tipo} has the id ${id}: it is a ${otro}'s.`,
       repetida: (tipo: string, id: string): string => `Repeated ${tipo}: ${id} is listed twice.`,
       listaInvalida: 'Not a list of ids: separate them with «;», or write a JSON array of ids.',
+      relacionRepetida: 'The same relation is there twice: the same entity with the same words.',
       control: (codigo: string): string => `The text has a character a BPMN file cannot hold (${codigo}): remove it.`,
       sinElemento: 'This element is no longer on the diagram: nothing was written.',
       noEsBooleano: 'Write TRUE or FALSE, or leave it empty.',
@@ -3059,6 +3253,9 @@ export const en = {
         `Sheet ${hoja}, row ${fila}${columna === null ? '' : `, column ${columna}`}: ${texto}`,
       hojasIgnoradas: (hojas: string): string => `Sheets not read: ${hojas}.`,
       columnasIgnoradas: (columnas: string): string => `Columns ignored: ${columnas}.`,
+      /** #1050: rows without id that would create objects whose name one of the repository already has. */
+      repetidos: (n: number, nombres: string): string =>
+        `${n === 1 ? '1 row without an id creates an object with a name that already exists' : `${n} rows without an id create objects with names that already exist`}: ${nombres}. Apply adds ${n === 1 ? 'a second one' : 'them again'}; to update the existing ${n === 1 ? 'one' : 'ones'}, fill in the id column.`,
       companeras: (celdas: string): string => `Changes to the name columns are ignored; edit the id column instead: ${celdas}.`,
       adjuntos: (celdas: string): string => `Changes to the attachment columns are ignored: an import never changes an attachment: ${celdas}.`,
       sinColumnaId: (hojas: readonly string[]): string =>
@@ -3096,13 +3293,95 @@ export const en = {
       systemRef: 'Systems (id)', 'systemRef.name': 'Systems', documentRef: 'Documents (id)', 'documentRef.name': 'Documents',
       riskRef: 'Risks (id)', 'riskRef.name': 'Risks', controlRef: 'Controls (id)', 'controlRef.name': 'Controls',
       kpiRef: 'KPIs (id)', 'kpiRef.name': 'KPIs', input: 'Inputs (id)', 'input.name': 'Inputs', output: 'Outputs (id)', 'output.name': 'Outputs',
+      uses: 'Uses (id)', 'uses.name': 'Uses', makes: 'Makes (id)', 'makes.name': 'Makes',
       calls: 'Calls', next: 'Next',
       roleRefs: 'Roles performed (id)', 'roleRefs.name': 'Roles performed', head: 'Heads its unit', positionRefs: 'Positions held (id)', 'positionRefs.name': 'Positions held',
       poolLinks: 'Resource pools', likelihoodLevels: 'Likelihood levels', impactLevels: 'Impact levels', bands: 'Bands',
       controlRefs: 'Controls (id)', 'controlRefs.name': 'Controls', scaleRef: 'Scale (id)', 'scaleRef.name': 'Scale',
       inherentLikelihood: 'Inherent likelihood', inherentImpact: 'Inherent impact', residualLikelihood: 'Residual likelihood', residualImpact: 'Residual impact',
-      assessedOn: 'Assessed on', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence (id)', 'evidenceRefs.name': 'Evidence', componentRefs: 'Components (id)', 'componentRefs.name': 'Components',
+      assessedOn: 'Assessed on', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence (id)', 'evidenceRefs.name': 'Evidence', componentRefs: 'Components (id)', 'componentRefs.name': 'Components', dataFields: 'Data fields', relatesTo: 'Relations', 'relatesTo.name': 'Related entities',
       unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario',
+    },
+  },
+  /** #970: entering, correcting, deleting and relabelling the values of a KPI (RM-05 § 4). */
+  valoresKpi: {
+    titulo: 'Record, delete and relabel values',
+    agregar: 'Add a value…',
+    nuevo: 'New value',
+    corregir: 'Correct a value',
+    acciones: 'Actions',
+    corregirFila: 'Correct…',
+    corregirDe: (valor: string): string => `Correct the value of ${valor}…`,
+    eliminarFila: 'Delete…',
+    eliminarDe: (valor: string): string => `Delete the value of ${valor}…`,
+    fecha: 'Date',
+    valor: 'Value',
+    lugar: 'Place',
+    otroLugar: 'Another process or element…',
+    proceso: 'Process',
+    elemento: 'Element',
+    procesoCompleto: 'The whole process',
+    elegir: 'Choose…',
+    sinElementos: 'The diagram of this process cannot be read, so its elements are not listed.',
+    fuente: 'Source',
+    fuentes: { manual: 'Manual: assessed by a person', observed: 'Observed: measured in operation' },
+    origen: 'Origin (optional)',
+    origenNota: 'Where the number comes from: a report, a system, a survey. It travels with every copy of the file, so it is not the place for a person’s name.',
+    futura: 'This date is after today. It will not be the last value, nor on the line, until that day.',
+    guardado: (n: number): string => (n === 1 ? 'Stored now, replaced when you save' : `Stored now for this date: ${n} values that differ, all replaced when you save`),
+    /** #970: the value corrected was in another unit than the KPI's. */
+    cambiaUnidad: (de: string | null, a: string | null): string =>
+      `This value is stored ${de === null ? 'without a unit' : `in «${de}»`}. Saving the correction also ${a === null ? 'removes its unit' : `changes its unit to «${a}»`}; the number is not converted.`,
+    registrar: 'Record',
+    guardar: 'Save the correction',
+    fechaInvalida: 'Not recorded: write a full date that exists.',
+    valorInvalido: 'Not recorded: write a number, with a point for decimals.',
+    lugarSinElegir: 'Not recorded: choose the process it measures.',
+    origenLargo: (n: number): string => `Not recorded: the origin has ${n} characters and holds at most 200.`,
+    reemplazar: (fecha: string, n: number): string =>
+      (n === 1 ? `There is already another value for ${fecha}. Replace it?` : `There are already ${n} other values for ${fecha}. Replace them all with one?`),
+    yaNoEsta: 'The value you were correcting is not stored any more. Record this one as new?',
+    seDescarta: 'Discarded',
+    queda: 'Stays',
+    reemplazarSi: 'Replace',
+    conservar: 'Do not replace',
+    cambiado: 'What is stored changed. Check it and confirm again.',
+    registrado: (fecha: string, valor: string): string => `Recorded: ${valor}, ${fecha}.`,
+    sinCambio: 'That value was already recorded. Nothing changed.',
+    ocupado: 'Nothing was written: a file is being read or saved. Try again when it finishes.',
+    sinRegistrar: 'What you typed is not recorded. Record it, or do the same again to discard it.',
+    sinRegistrarCerrar: 'What you typed is not recorded. Record it, or close again to discard it.',
+    eliminarTodos: (n: number): string => `Delete every value of the KPI (${n})…`,
+    confirmarEliminar: (n: number, fecha: string, lugar: string): string =>
+      (n === 1 ? `Delete the value of ${fecha}? ${lugar}.` : `Delete the ${n} values of ${fecha}? ${lugar}.`),
+    confirmarTodos: (n: number): string => (n === 1 ? 'Delete the only value of this KPI?' : `Delete the ${n} values of this KPI, those of every series?`),
+    eliminarSi: (n: number): string => (n === 1 ? 'Delete the value' : `Delete ${n} values`),
+    eliminados: (n: number, deshacer: string): string => `${n === 1 ? '1 value deleted' : `${n} values deleted`}. «${deshacer}» brings ${n === 1 ? 'it' : 'them'} back.`,
+    nadaCambio: 'Nothing was changed: those values are not there any more.',
+    reetiquetar: (n: number, de: string | null, a: string | null): string =>
+      `${n === 1 ? '1 value' : `${n} values`} ${de === null ? 'without a unit' : `in «${de}»`}: ${a === null ? 'remove the unit' : `change the unit to «${a}»`}…`,
+    confirmarReetiquetar: (n: number, de: string | null, a: string | null): string =>
+      `${a === null ? 'Remove the unit' : 'Change the text of the unit'} ${de === null ? '(none)' : `«${de}»`}${a === null ? '' : ` to «${a}»`} in ${n === 1 ? '1 value' : `${n} values`}? The numbers are not converted: they stay as they are.`,
+    reetiquetarSi: 'Change the unit only',
+    reetiquetados: (n: number, deshacer: string): string => `Unit changed in ${n === 1 ? '1 value' : `${n} values`}; no number changed. «${deshacer}» puts the old unit back.`,
+    /** Why no value is recorded, by the engine's reason. */
+    rechazo: {
+      /** By what was being done; `any`: before trying. */
+      inicio: { add: 'Not recorded', correct: 'Not corrected', delete: 'Nothing was deleted', relabel: 'No unit was changed', any: 'No value can be recorded' },
+      motivo: {
+        'no-kpi': 'this KPI is not in the catalog any more.',
+        'read-only': 'this version cannot read every field of this KPI.',
+        simulated: 'this KPI is simulated, and its value is read from a saved run.',
+        'no-source': 'choose whether the value is manual or observed.',
+        unreadable: (archivo: string): string => `the measurement file ${archivo} cannot be read and is kept as it is. Repair or remove it first.`,
+        invalid: (accion: string): string => (accion === 'relabel' ? 'the unit is not valid.' : accion === 'delete' ? 'the date or the place is not valid.' : 'the value is not valid.'),
+        'no-process': (id: string, accion: string): string =>
+          `the process ${id} is not in the repository any more${accion === 'correct' ? ', and neither is the value you were correcting. To keep the number, cancel and add it in another place.' : '. Choose another place.'}`,
+        'unit-mismatch': (de: string | null, ahora: string | null, accion: string): string =>
+          `the unit of the KPI changed from ${de === null ? 'none' : `«${de}»`} to ${ahora === null ? 'none' : `«${ahora}»`} while you were typing. Check the number and ${accion === 'correct' ? 'save the correction' : 'record it'} again.`,
+        limitKpi: (max: number): string => `a KPI holds at most ${max} values.`,
+        limitRepository: (max: number): string => `a repository holds at most ${max} values.`,
+      },
     },
   },
   /** #967: the KPI form of the catalog panel, its delete and the import notice. */

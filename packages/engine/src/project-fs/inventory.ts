@@ -18,7 +18,10 @@ import type { ProjectProblem, ScenarioDocument } from '../project/index.js';
 import { scrubbedMessages } from '../project/insights-persons.js';
 import { checkScenario, type LilaTarget } from './agent-tools.js';
 import { attributeDefinitionsOf } from './attributes.js';
+import { hasVersions } from '../project/version-uses.js';
+import { versionsOf } from '../project/versions.js';
 import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openLilaProcess, openLilaProject, type LilaProcess } from './input.js';
+import { attachmentSummaryOf, type LilaAttachmentSummary } from './attachments.js';
 import { readFileSync } from './read-file.js';
 
 export interface LilaScenarioSummary {
@@ -62,6 +65,8 @@ export interface LilaProcessSummary {
    * `null` when the model cannot be read back whole (some Bizagi exports).
    */
   readonly attributes: readonly AttributeDefinition[] | null;
+  /** How many saved versions the process has; only when the project has a version. */
+  readonly versions?: number;
 }
 
 export interface LilaProjectInventory {
@@ -75,6 +80,8 @@ export interface LilaProjectInventory {
    * entry outside the layout. None of them is in `processes`, and every write keeps them as they are.
    */
   readonly problems: readonly ProjectProblem[];
+  /** Only when the repository has an `attachment` field or a name under `attachments/` (RM-04 § 13). */
+  readonly attachments?: LilaAttachmentSummary;
 }
 
 function runSummary(lila: LilaProcess, run: StoredRun): LilaRunSummary {
@@ -100,11 +107,22 @@ async function elementCount(lila: LilaProcess): Promise<number | null> {
 }
 
 /** The inventory of a `.lila` (#628): its processes, their scenarios and their stored runs. */
+const OF_DELETED = new WeakMap<LilaProjectInventory, number>();
+
+/** The versions of processes the repository no longer has: in no `versions`, and said by the CLI in text. */
+export function versionsOfDeletedProcesses(inventory: LilaProjectInventory): number {
+  return OF_DELETED.get(inventory) ?? 0;
+}
+
 export async function lilaProjectInventory(target: Omit<LilaTarget, 'process'>): Promise<LilaProjectInventory> {
   const project = await openLilaProject(target.file, { locale: target.locale });
   const processes: LilaProcessSummary[] = [];
+  const versioned = hasVersions(project.document);
+  let ofProcesses = 0;
   for (const lila of project.processes) {
     const { process } = lila;
+    const versions = process.id === undefined ? 0 : versionsOf(project.document, process.id).length;
+    ofProcesses += versions;
     processes.push({
       slug: process.slug,
       name: process.name,
@@ -122,16 +140,21 @@ export async function lilaProjectInventory(target: Omit<LilaTarget, 'process'>):
       }),
       runs: process.runs.map((run) => runSummary(lila, run)),
       attributes: await attributeDefinitionsOf(process.model.xml),
+      ...(versioned ? { versions } : {}),
     });
   }
-  return {
+  const attachments = attachmentSummaryOf(project.document, project.preserved);
+  const inventory: LilaProjectInventory = {
     file: project.file,
     name: project.document.name,
     formatVersion: project.formatVersion,
     processes,
     // No `persons` option here: a reason never quotes a person id (#1061).
     problems: scrubbedMessages(project.document.problems ?? [], project.document, false, target.locale),
+    ...(attachments === undefined ? {} : { attachments }),
   };
+  OF_DELETED.set(inventory, (project.document.versions?.length ?? 0) - ofProcesses);
+  return inventory;
 }
 
 export interface LilaScenarioView {

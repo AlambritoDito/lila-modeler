@@ -65,10 +65,12 @@ function hotelNaming(xml: string, maps?: readonly MapDocument[]): ProjectDocumen
 }
 
 describe('the rows (§ 7.1)', () => {
-  it('two, in the order of § 4.1, looked up as own keys', () => {
-    expect(Object.keys(MAP_RELATIONS)).toEqual(['depends-on', 'uses']);
+  it('in the order of RM-07 § 4.1 and RM-08 § 8, looked up as own keys', () => {
+    expect(Object.keys(MAP_RELATIONS)).toEqual(['depends-on', 'uses', 'has-component', 'makes', 'relates-to']);
     expect(MAP_RELATIONS['constructor']).toBeUndefined();
-    expect(MAP_RELATIONS['uses']!.source).toEqual({ usage: { system: ['systemRef'], document: ['documentRef', 'input', 'output'] } });
+    expect(MAP_RELATIONS['uses']!.source).toEqual({
+      usage: { system: ['systemRef'], document: ['documentRef', 'input', 'output'], product: ['uses:product'], 'data-entity': ['uses:data-entity'] },
+    });
   });
 });
 
@@ -271,13 +273,13 @@ describe('against a naive enumeration', () => {
             const slug = slugOf(from);
             const tokens = target.type === 'system' ? ['systemRef'] : ['documentRef', 'input', 'output'];
             if ((index.uses[`${target.type}/${target.id}`] ?? []).some((u) => 'slug' in u && u.slug === slug && tokens.includes(u.relation))) labels = [undefined];
-          } else {
+          } else if (relation === 'depends-on' || relation === 'links') {
             const source = objectOf(from);
             if (source?.type !== 'system' || target.type !== 'system') continue;
             if (source === target && (relation === 'depends-on' || from !== to)) continue;
             if (relation === 'depends-on') labels = (source['dependsOnRefs'] as string[]).includes(target.id) ? [undefined] : [];
             else labels = (source['facts'] as MapRelationFact[]).filter((f) => f.id === target.id).map((f) => f.label);
-          }
+          } // The rows of RM-08 join products and data entities, which these documents have none of.
           if (labels.length === 0) continue;
           const distinct = [...new Set(labels.filter((l) => l !== undefined))];
           out.push({

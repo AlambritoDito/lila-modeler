@@ -14,6 +14,7 @@ import { AUDITOR, FRONT_OFFICE, RECEPTION_DESK, RECEPTIONIST, SHIFT_SUPERVISOR }
 import { BEN_CARTER, DANA_KOWAL, PROPERTY_SYSTEM as INSIGHTS_SYSTEM } from './fixtures/insights-hotel.js';
 import { leakyHotelRepository } from './fixtures/insights-leaky.js';
 import { mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM as PMS } from './fixtures/map-kinds-hotel.js';
+import { BREAKFAST, product, productsHotel } from './fixtures/products-hotel.js';
 import { PERSON_SUPPLIER, SIPOC_CATALOG, sipocHotelRepository } from './fixtures/sipoc-hotel.js';
 
 const ARCHIVE = 'process-h4arch1v8f9g';
@@ -56,6 +57,13 @@ async function leakyWithMaps(): Promise<ProjectDocument> {
 }
 
 describe('impact report exports', () => {
+  test('a loop of products fills the sheet cycles; no new column (#1252)', async () => {
+    const report = await reportOf('product', BREAKFAST, productsHotel(product(BREAKFAST, 'Breakfast', [BREAKFAST])));
+    const sheets = sheetsOf(report);
+    expect(sheets.get('impact')![0]).toEqual(COLUMNS);
+    expect(sheets.get('cycles')!.slice(1)).toEqual([['product', BREAKFAST, expect.toBeOneOf(['', null, undefined]), BREAKFAST]]);
+  });
+
   test('Front office: the table, in the sheet and in the CSV, and the 16 keys of summary', async () => {
     const report = await reportOf('unit', FRONT_OFFICE);
     const sheets = sheetsOf(report);

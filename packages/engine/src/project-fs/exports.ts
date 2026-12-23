@@ -37,8 +37,9 @@ import { RESOURCE_WAIT, elementSampler } from '../element-percentiles.js';
 import { formatDuration, SECONDS_PER_UNIT, type BaseTimeUnit } from '../format.js';
 import { comparablePath } from '../cli-shared.js';
 import { messages, type Locale } from '../messages/index.js';
-import { buildProcessDocument, toDocx, toHtml } from '../process-document.js';
+import { buildProcessDocument, draftOriginLines, toDocx, toHtml, versionOriginLines } from '../process-document.js';
 import { personScrubber } from '../project/insights-persons.js';
+import { parseProjectJson } from '../project/json-bounds.js';
 import { formatVersionOf, isCurrentRun, lastSavedRun, type StoredRun } from '../project/index.js';
 import { parseScenario, resolveExtends, schemaIssueLines, type ResolvedScenario } from '../scenario.js';
 import { buildRepositoryManual } from '../repository-manual.js';
@@ -46,7 +47,7 @@ import { buildRiskReport } from '../risk-report.js';
 import { percentilesSheet, resourceNamesOf, scenarioSheets } from '../xlsx-report.js';
 import { workbook } from '../xlsx.js';
 import { lilaEncodingWarning, readBpmnFile } from './bpmn-file.js';
-import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openExportSource, openLilaProject, type LilaProcess } from './input.js';
+import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openExportSource, openLilaProject, openVersion, type LilaProcess, type LilaVersion } from './input.js';
 import { isLilaPath } from './paths.js';
 import { readFileSync } from './read-file.js';
 
@@ -109,14 +110,25 @@ async function diagramSvg(xml: string, options: { readonly tint?: Record<string,
  * as the Results heat map does, with the cut marked. The run is drawn on the model it ran on.
  */
 export async function exportDiagram(
-  source: ExportSource & RunSelection & { readonly overlay?: DiagramOverlay | undefined },
-): Promise<{ svg: string; file: string; process?: string; run?: ExportedRun; encodingWarning?: string }> {
+  source: ExportSource & RunSelection & { readonly overlay?: DiagramOverlay | undefined; readonly version?: string | undefined },
+): Promise<{ svg: string; file: string; process?: string; run?: ExportedRun; encodingWarning?: string; notes?: string[] }> {
   const locale = source.locale ?? 'en';
   const C = messages(locale).cli;
   if (source.overlay !== undefined && !DIAGRAM_OVERLAYS.includes(source.overlay)) throw new Error(C.exportInvalidOverlay(String(source.overlay)));
+  assertNoRunOfVersion(source, source.overlay, locale);
   if (source.overlay === undefined && (source.run !== undefined || source.scenario !== undefined)) throw new Error(C.exportRunNeedsOverlay());
   // #1070: a project folder, by itself or by its manifest, as the other exports take it.
   const folder = basename(source.file) === 'lila-project.json' || statSync(source.file, { throwIfNoEntry: false })?.isDirectory() === true;
+  if (source.version !== undefined) {
+    if (!folder && !isLilaPath(source.file)) throw new Error(C.exportVersionNeedsProject());
+    const saved = await openVersion(source.file, { version: source.version, process: source.process, locale, folders: true });
+    return {
+      svg: await diagramSvg(saved.content.model, {}, locale),
+      file: saved.file,
+      ...(saved.process === undefined ? {} : { process: saved.process.slug }),
+      ...(saved.integrity === 'ok' ? {} : { notes: [messages(locale).versions.changed()] }),
+    };
+  }
   if (folder || isLilaPath(source.file)) {
     const lila = await openExportSource(source.file, { process: source.process, locale });
     if (source.overlay === undefined) {
@@ -244,11 +256,30 @@ function scenarioOfRun(lila: LilaProcess, run: StoredRun, locale: Locale): Resol
   return parsed.data as ResolvedScenario;
 }
 
+/** A version holds no run (RM-09 § 11): with one, `--run`, `--scenario` and `--overlay` are invalid use. */
+function assertNoRunOfVersion(source: RunSelection & { readonly version?: string | undefined }, overlay: unknown, locale: Locale): void {
+  if (source.version === undefined || (source.run === undefined && source.scenario === undefined && overlay === undefined)) return;
+  throw new Error(messages(locale).cli.exportVersionWithRun());
+}
+
+/** The frozen scenarios of a version, which only say which pool of the model is documented (#546). */
+function frozenScenarios(saved: LilaVersion): Record<string, unknown>[] {
+  return Object.values(saved.content.scenarios).flatMap((text) => {
+    try {
+      const value = parseProjectJson(text) as unknown;
+      return typeof value === 'object' && value !== null ? [value as Record<string, unknown>] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 export interface DocumentExport {
   readonly format: 'docx' | 'html';
   readonly data: Uint8Array | string;
   readonly file: string;
-  readonly process: string;
+  /** Slug of the process; `null` for a version of a process the project no longer has. */
+  readonly process: string | null;
   readonly run: ExportedRun | null;
   /** What the document leaves out, in `locale`. */
   readonly notes: readonly string[];
@@ -262,26 +293,35 @@ export function today(): string {
 
 /**
  * The process document of one process of a `.lila` or a project folder, like the app's «Export document»: diagram,
- * descriptions, the scenario and the results of the current run when there is one.
+ * descriptions, the scenario and the results of the current run when there is one. With `version`,
+ * of a saved version: what it froze, with the catalog of today, and no results (RM-09 §§ 3.2, 8).
  */
 export async function exportDocument(
-  source: ExportSource & RunSelection & { readonly format: 'docx' | 'html'; readonly date?: string | undefined },
+  source: ExportSource &
+    RunSelection & { readonly format: 'docx' | 'html'; readonly date?: string | undefined; readonly version?: string | undefined },
 ): Promise<DocumentExport> {
   const locale = source.locale ?? 'en';
   const C = messages(locale).cli;
-  const lila = await openExportSource(source.file, source);
-  const run = selectRun(lila, source, true, locale);
-  if (run !== undefined && !isCurrent(lila, run)) throw new Error(C.exportRunStale(run.id, lila.process.slug, lila.file));
-  const xml = lila.process.model.xml;
+  assertNoRunOfVersion(source, undefined, locale);
+  const saved = source.version === undefined
+    ? undefined
+    : await openVersion(source.file, { version: source.version, process: source.process, locale, folders: true });
+  const lila = saved === undefined ? await openExportSource(source.file, source) : undefined;
+  const run = lila === undefined ? undefined : selectRun(lila, source, true, locale);
+  if (run !== undefined && !isCurrent(lila!, run)) throw new Error(C.exportRunStale(run.id, lila!.process.slug, lila!.file));
+  const { file, document, slugs } = (saved ?? lila)!;
+  const process = saved === undefined ? lila!.process : saved.process;
+  const xml = saved === undefined ? lila!.process.model.xml : saved.content.model;
   // #546: the process the run and the process's scenarios target, the one the app simulates.
   const { ir, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types } = await parseBpmn(xml, {
-    scenarios: [run?.inputs.scenario, ...Object.values(lila.process.scenarios)],
+    scenarios: saved === undefined ? [run?.inputs.scenario, ...Object.values(lila!.process.scenarios)] : frozenScenarios(saved),
   });
   // A model bpmn-moddle cannot rewrite still gets its document, without the descriptions (as in the app).
   const annotations = await readAnnotations(xml).catch(() => ({}));
   const textNotes = await readTextNotes(xml).catch(() => ({}));
-  const { encodingWarning } = lilaEncodingWarning(lila, locale);
+  const { encodingWarning } = lila === undefined ? {} : lilaEncodingWarning(lila, locale);
   const notes: string[] = encodingWarning === undefined ? [] : [encodingWarning];
+  if (saved?.integrity === 'changed') notes.push(messages(locale).versions.changed());
   let svg: string | undefined;
   try {
     svg = await renderSvg(xml);
@@ -291,26 +331,31 @@ export async function exportDocument(
   if (svg !== undefined && source.format === 'docx') notes.push(C.exportDocxNoDiagram());
   const results = run === undefined
     ? {}
-    : { scenario: scenarioOfRun(lila, run, locale), result: run.result as RunResult };
+    : { scenario: scenarioOfRun(lila!, run, locale), result: run.result as RunResult };
   if (run === undefined) notes.push(C.exportDocumentNoRun());
   else notes.push(source.format === 'docx' ? C.exportDocxNoCharts() : C.exportNoHistogram());
   // Word skips SVG-only charts, so only the HTML draws them.
   const charts = results.result === undefined || source.format === 'docx'
     ? []
     : chartsSvg({ ir, scenario: results.scenario, result: results.result, locale });
-  const title = lila.slugs.length > 1 ? lila.process.name : lila.document.name;
+  // A process that is gone is called as the card remembers it.
+  const title = process === undefined ? saved!.card.processName || document.name : slugs.length > 1 ? process.name : document.name;
+  const date = source.date ?? today();
+  const origin = saved === undefined
+    ? draftOriginLines(document.versions, lila!.process.id, date, locale)
+    : versionOriginLines(saved.card, saved.integrity, date, locale);
   const doc = buildProcessDocument({
     ir, annotations, textNotes, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types,
-    title, date: source.date ?? today(), locale, ...(svg === undefined ? {} : { svg }), ...results,
+    title, date, origin, locale, ...(svg === undefined ? {} : { svg }), ...results,
     ...(charts.length === 0 ? {} : { charts }),
     // #733: catalog names, for a version 3 repository only (the ids of a v1/v2 project are not marked).
-    ...(formatVersionOf(lila.document) === 3 ? { catalog: lila.document.catalog ?? [] } : {}),
+    ...(formatVersionOf(document) === 3 ? { catalog: document.catalog ?? [] } : {}),
   });
   return {
     format: source.format,
     data: source.format === 'docx' ? toDocx(doc) : toHtml(doc),
-    file: lila.file,
-    process: lila.process.slug,
+    file,
+    process: process?.slug ?? null,
     run: run === undefined ? null : { id: run.id, scenario: run.scenarioName, current: true },
     notes,
   };
@@ -568,6 +613,11 @@ export interface WriteExportOptions {
   /** The file the export was read from: never written over, `overwrite` or not. */
   readonly source?: string | undefined;
   readonly locale?: Locale | undefined;
+}
+
+/** The refusals of `writeExportFile` about what is at `target` now, writing nothing. */
+export function assertExportTarget(target: string, options: WriteExportOptions): void {
+  assertWritable(target, options, options.locale ?? 'en');
 }
 
 function assertWritable(target: string, options: WriteExportOptions, locale: Locale): void {

@@ -77,6 +77,7 @@ import { dispatchCatalogTools } from './cli-catalog.js';
 import { dispatchInsightsTools } from './cli-insights.js';
 import { dispatchKpiTools } from './cli-kpi.js';
 import { dispatchMapExport, dispatchMapTools } from './cli-map.js';
+import { dispatchQualityTools } from './cli-quality.js';
 import { dispatchReportExport } from './cli-report.js';
 import { dispatchRiskTools } from './cli-risk.js';
 
@@ -965,7 +966,7 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
   const text = { type: 'string' } as const;
   const kindOnly = parseArgs({
     args: [...argv],
-    options: { process: text, out: text, format: text, run: text, scenario: text, overlay: text, locale: text, help: { type: 'boolean', short: 'h' } },
+    options: { process: text, out: text, format: text, run: text, scenario: text, overlay: text, version: text, locale: text, help: { type: 'boolean', short: 'h' } },
     allowPositionals: true,
     strict: false,
   });
@@ -989,6 +990,7 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
       run: { type: 'string' },
       scenario: { type: 'string' },
       overlay: { type: 'string' },
+      version: { type: 'string' },
       force: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -1004,7 +1006,7 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
     return 1;
   }
   const [kind, file] = positionals as [string, string];
-  const source = { file, process: values.process, locale };
+  const source = { file, process: values.process, version: values.version, locale };
   const write = { overwrite: values.force === true, locale };
   if (kind === 'diagram') {
     const overlay = values.overlay as DiagramOverlay | undefined;
@@ -1012,15 +1014,20 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
       console.error(C.commandError('export', C.exportInvalidOverlay(overlay)));
       return 1;
     }
-    const { svg, file: from, encodingWarning } = await exportDiagram({ ...source, run: values.run, scenario: values.scenario, overlay });
+    const { svg, file: from, encodingWarning, notes = [] } = await exportDiagram({ ...source, run: values.run, scenario: values.scenario, overlay });
     // A `.lila` or a project folder has already warned on opening.
     if (encodingWarning !== undefined && !alreadyWarned(encodingWarning)) console.error(encodingWarning);
     if (values.out === undefined) process.stdout.write(`${svg}\n`);
     else console.log(`SVG: ${writeExportFile(values.out, svg, { ...write, source: from })}`);
+    for (const note of notes) console.error(note);
     return 0;
   }
   if (kind !== 'doc' && kind !== 'results') {
     console.error(C.commandError('export', C.exportUnknownKind(kind)));
+    return 1;
+  }
+  if (kind === 'results' && values.version !== undefined) {
+    console.error(C.commandError('export', C.exportVersionNeedsKind()));
     return 1;
   }
   if (values.out === undefined) {
@@ -1029,6 +1036,11 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
   }
   const selection = { run: values.run, scenario: values.scenario };
   if (kind === 'doc') {
+    // A document takes no overlay and ignores one; beside a version it is invalid use (RM-09 § 11).
+    if (values.version !== undefined && values.overlay !== undefined) {
+      console.error(C.commandError('export', C.exportVersionWithRun()));
+      return 1;
+    }
     const format = exportFormat('doc', values.format, values.out, locale);
     const doc = await exportDocument({ ...source, ...selection, format });
     console.log(`${format.toUpperCase()}: ${writeExportFile(values.out, doc.data, { ...write, source: doc.file })}`);
@@ -1288,6 +1300,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     if (command === 'insights') return await dispatchInsightsTools(args, locale);
     if (command === 'kpi') return await dispatchKpiTools(args, locale);
     if (command === 'map') return await dispatchMapTools(args, locale);
+    if (command === 'quality') return await dispatchQualityTools(args, locale);
     if (command === 'mcp') return await dispatchMcp(args, locale);
     if (command === 'process') return await dispatchProcess(args, locale);
     console.error(C.unknownCommand(command));

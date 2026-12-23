@@ -83,6 +83,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 
 import { registerAgentTools } from './agent-tools.js';
+import { registerVersionTools } from './version-tools.js';
 import { resolveScenarioInput, type ScenarioInput } from './scenario-input.js';
 import { compareDetailSchema, detailSchema, runSummarySchema, summarizeComparison, summarizeRun, type Detail } from './result-summary.js';
 import { boundAnswers } from './answer-size.js';
@@ -741,7 +742,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
         'errors/warnings, plus `catalogWarnings` for a .lila repository with a catalog (version 3): ' +
         'references that match no catalog object (W-REF-SIN-CATALOGO, in the model or in a field ' +
         'of a catalog object), ids a list field of an object repeats (W-REF-DUPLICADA) and ' +
-        'activities without a Responsible role (W-ACTIVIDAD-SIN-RESPONSABLE). ' +
+        'activities without a Responsible role (W-ACTIVIDAD-SIN-RESPONSABLE). For saved versions of ' +
+        'a process it adds frozen files that changed or are missing (W-VERSION-CAMBIADA, ' +
+        'W-VERSION-INCOMPLETA) and processes with two released versions (W-VERSION-LIBERADAS). ' +
         'A model with a non-empty `errors` cannot be simulated, but that is a ' +
         'valid result of the tool: isError only marks that the tool failed (bad arguments, ' +
         'unreadable file, impenetrable XML).',
@@ -1007,6 +1010,13 @@ export function createServer(options: ServerOptions = {}): McpServer {
     .string()
     .optional()
     .describe('With "latest", the run of this scenario (needed when several scenarios have one).');
+  const versionSchema = z
+    .string()
+    .optional()
+    .describe(
+      'Id of a saved version: export what it froze instead of the working draft. Without `run`, `scenario` or `overlay`; ' +
+        '`process` is not needed, and one that is not the version\'s own is refused.',
+    );
   const overwriteSchema = z.boolean().optional().describe('Replace an existing file. Default false: existing files are never overwritten.');
 
   server.registerTool(
@@ -1020,7 +1030,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         '`export_document`) on the app\'s scale: "bottlenecks" tints the canvas\'s bottleneck cut, ' +
         '"heatmap" every measured task as the Results heat map does; `run` in the answer says which. ' +
         'Without `saveTo` the SVG comes back in `svg`; with it, it is written atomically and `file` ' +
-        'is the absolute path. Like `lila export diagram`.',
+        'is the absolute path. With `version`, the diagram of that saved version. Like `lila export diagram`.',
       inputSchema: z.object({
         project: z.string().optional().describe('Path to a .lila or project folder, relative to the cwd of the server process.'),
         path: z.string().optional().describe('Path to a .bpmn (or .lila or project folder), instead of `project`.'),
@@ -1031,21 +1041,23 @@ export function createServer(options: ServerOptions = {}): McpServer {
           .describe('Colour the diagram with a stored run (needs a .lila or project folder with one): the bottleneck cut or the heat map.'),
         run: runSchema,
         scenario: scenarioSchema,
+        version: versionSchema,
         saveTo: z.string().optional().describe('Path of the .svg to write.'),
         overwrite: overwriteSchema,
         locale: localeSchema,
       }),
     },
-    async ({ project, path, process, overlay, run, scenario, saveTo, overwrite, locale }): Promise<CallToolResult> => {
+    async ({ project, path, process, overlay, run, scenario, version, saveTo, overwrite, locale }): Promise<CallToolResult> => {
       const language = localeOf(locale);
       const M = messages(language).mcp;
       if (project !== undefined && path !== undefined) return errorResult(toolMessage('export_diagram', M.bothProjectAndPath()));
       const file = project ?? path;
       if (file === undefined) return errorResult(toolMessage('export_diagram', M.projectOrPath()));
       try {
-        const exported = await exportDiagram({ file, process, overlay, run, scenario, locale: language });
+        const exported = await exportDiagram({ file, process, overlay, run, scenario, version, locale: language });
         const { svg, process: slug, file: source, encodingWarning } = exported;
-        const warned = encodingWarning === undefined ? {} : { encodingWarning };
+        // `notes` only for a version whose content changed.
+        const warned = { ...(encodingWarning === undefined ? {} : { encodingWarning }), ...(exported.notes === undefined ? {} : { notes: exported.notes }) };
         // `run` only with an overlay, so the answer without one is as before.
         const used = exported.run === undefined ? {} : { run: exported.run };
         if (saveTo === undefined) return textResult({ process: slug ?? null, ...used, ...warned, svg });
@@ -1129,22 +1141,24 @@ export function createServer(options: ServerOptions = {}): McpServer {
         'goes without results when there is none; an older run is refused. `format` docx or html; ' +
         'the HTML embeds the SVG diagram and the run\'s charts as SVG (no cycle time histogram: a ' +
         'stored run keeps no per-case times); the Word file has neither (no rasteriser). `notes` says ' +
-        'what was left out. Like `lila export doc`.',
+        'what was left out. With `version`, the document of that saved version: what it froze, with the names ' +
+        'of today\'s catalog, no results, and lines that say which version and state it is. Like `lila export doc`.',
       inputSchema: z.object({
         project: z.string().describe('Path to the .lila, or to a project folder or its lila-project.json, relative to the cwd of the server process.'),
         process: processSchema,
         run: runSchema,
         scenario: scenarioSchema,
+        version: versionSchema,
         format: z.enum(['docx', 'html']),
         saveTo: z.string().describe('Path of the .docx or .html to write.'),
         overwrite: overwriteSchema,
         locale: localeSchema,
       }),
     },
-    async ({ project, process, run, scenario, format, saveTo, overwrite, locale }): Promise<CallToolResult> => {
+    async ({ project, process, run, scenario, version, format, saveTo, overwrite, locale }): Promise<CallToolResult> => {
       const language = localeOf(locale);
       try {
-        const doc = await exportDocument({ file: project, process, run, scenario, format, locale: language });
+        const doc = await exportDocument({ file: project, process, run, scenario, version, format, locale: language });
         const file = writeExportFile(saveTo, doc.data, { overwrite, source: doc.file, locale: language });
         return textResult({ file, format, project: doc.file, process: doc.process, run: doc.run, notes: doc.notes });
       } catch (error) {
@@ -1291,6 +1305,8 @@ export function createServer(options: ServerOptions = {}): McpServer {
   );
   // Annotate, RACI, scenario sheets and project creation (#99, #403, #514).
   registerAgentTools(server, localeOf);
+  // The saved versions of a process (#1231).
+  registerVersionTools(server, localeOf);
 
   server.registerTool(
     'edit_process',

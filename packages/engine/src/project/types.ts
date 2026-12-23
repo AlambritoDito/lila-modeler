@@ -14,7 +14,8 @@ import type { RunResult } from '../core/result.js';
 import type { CatalogObject } from './catalog.js';
 import type { MapDocument } from './maps.js';
 import type { MeasurementFile } from './measurements.js';
-import type { VersionCard } from './versions.js';
+import type { QualityRecord, QualitySettings } from './quality.js';
+import type { VersionCard, VersionContent } from './versions.js';
 
 import type { EncodingNote } from '../bpmn/decode.js';
 
@@ -121,12 +122,29 @@ export interface ProjectDocument {
    */
   readonly measurements?: readonly MeasurementFile[];
   /**
+   * The switch of the quality records (RM-10 § 3.1), `records/quality.json`; absent when there is no
+   * such file or it was excluded (`qualityEnabled`). Its presence makes the document version 3.
+   */
+  readonly quality?: QualitySettings;
+  /**
+   * The quality records (RM-10 § 2), one per `records/quality-<audit|finding|action>/<id>.json`, sorted
+   * by type and then id; absent when there are none. An excluded one is not here: it stays a kept entry
+   * beside the document, named in `problems`. A non-empty list makes the document version 3.
+   */
+  readonly qualityRecords?: readonly QualityRecord[];
+  /**
    * The cards of the saved versions (RM-09 § 2.2), one per `records/process-version/<id>.json`, sorted
    * by id; absent when there are none. Their frozen files are not here: they stay kept entries beside
    * the document (§ 2.5), as an excluded card does, named in `problems`. A non-empty list makes the
    * document version 3.
    */
   readonly versions?: readonly VersionCard[];
+  /**
+   * The frozen files of the versions that no save has written yet (RM-09 § 2.5), by version id: every
+   * writer writes them as the files their card names, and the caller drops them after the save
+   * (`withoutSavedVersionContents`). No reader fills it.
+   */
+  readonly versionContents?: Readonly<Record<string, VersionContent>>;
   /** The version 3 manifest's `limits` (RM-01 § 1.2), as found; written back unchanged. */
   readonly limits?: unknown;
   /** Invalid files preserved by the adapter; visible when opening. */

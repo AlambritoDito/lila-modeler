@@ -4,7 +4,7 @@
  * runs current (#627), and `get_project`/`get_scenario` read the inventory and a scenario with no
  * write at all (#628). Requires `dist/` (the root `pretest` and the CI build first).
  */
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,8 @@ import { readLilaFile, writeLilaFile } from '@lila-modeler/engine/project-fs';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+
+import { RELEASED, versionsHotelLila } from '../../engine/test/project/fixtures/versions-hotel.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const lilaBin = join(repo, 'packages/engine/bin/lila.js');
@@ -119,6 +121,7 @@ test('#645: the tools that only read declare readOnlyHint, and the rest do not',
   const { tools } = await client.listTools();
   const readOnly = tools.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name).sort();
   expect(readOnly).toEqual([
+    'compare_process_versions',
     'describe_process',
     'export_map',
     'find_usages',
@@ -132,7 +135,9 @@ test('#645: the tools that only read declare readOnlyHint, and the rest do not',
     'get_process_outline',
     'get_process_risks',
     'get_process_sipoc',
+    'get_process_version',
     'get_project',
+    'get_quality_record',
     'get_raci_matrix',
     'get_repository_summary',
     'get_risk_control_matrix',
@@ -141,6 +146,8 @@ test('#645: the tools that only read declare readOnlyHint, and the rest do not',
     'list_catalog',
     'list_kpi_measurements',
     'list_maps',
+    'list_process_versions',
+    'list_quality_records',
     'validate_bpmn',
   ]);
   // #645: compare_scenarios describes its own summary, not run_simulation's.
@@ -181,3 +188,15 @@ test('#645: get_scenario of a process whose model.bpmn does not parse is runnabl
   }
   expect(readFileSync(broken).equals(bytes)).toBe(true);
 }, 120_000);
+
+test('#1231: the two version reads leave the file untouched', async () => {
+  const file = join(cwd, 'versions.lila');
+  writeFileSync(file, await versionsHotelLila());
+  const bytes = readFileSync(file);
+  const { mtimeMs } = statSync(file);
+  await answer('list_process_versions', { project: file, check: true });
+  await answer('get_process_version', { project: file, id: RELEASED });
+  await answer('compare_process_versions', { project: file, before: RELEASED, after: 'draft', results: true });
+  expect(readFileSync(file).equals(bytes)).toBe(true);
+  expect(statSync(file).mtimeMs).toBe(mtimeMs);
+}, 60_000);

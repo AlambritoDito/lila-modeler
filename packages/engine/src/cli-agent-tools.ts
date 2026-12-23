@@ -14,12 +14,14 @@ import { existsSync, lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { PARTY_LISTS, type Annotations, type AttributeDefinition, type Party, type PartyList, type Responsibility } from './bpmn/index.js';
+import { type Annotations, type AttributeDefinition, type ObjectList, type Party, type PartyList, type Responsibility } from './bpmn/index.js';
 import { readJsonFile } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
-import { elementTableCsv, elementTableWorkbook } from './project/index.js';
+import { printable } from './format.js';
+import { elementTableCsv, elementTableWorkbook, MAX_LIMIT } from './project/index.js';
 import {
   annotateLilaElement,
+  copyLilaProject,
   createLilaProject,
   defineLilaAttribute,
   deleteLilaProcess,
@@ -29,6 +31,8 @@ import {
   lilaAttributeList,
   lilaElementTable,
   lilaProjectInventory,
+  lilaProjectLimits,
+  versionsOfDeletedProcesses,
   lilaRaciMatrix,
   lilaScenarioTemplate,
   lilaScenarioView,
@@ -45,15 +49,16 @@ import {
   type LilaProjectInventory,
   type LilaRaciMatrix,
 } from './project-fs/index.js';
+import { VERSION_VALUE_OPTIONS, versionCommand } from './cli-version.js';
 
 /** The `process` subcommands this file answers. */
-export const PROCESS_TOOL_SUBCOMMANDS = ['annotate', 'raci', 'export-bpmn', 'import', 'attribute', 'rename', 'delete', 'elements'] as const;
+export const PROCESS_TOOL_SUBCOMMANDS = ['annotate', 'raci', 'export-bpmn', 'import', 'attribute', 'rename', 'delete', 'elements', 'version'] as const;
 
 /** Options of `lila process` (any subcommand) that take a value, so their value is not a subcommand. */
 const PROCESS_VALUE_OPTIONS = new Set([
   '--outline', '--project', '-p', '--process', '--name',
-  '--documentation', '--responsibility', '--ref', '--attribute', '--supplier', '--customer', '--bpmn', '--out',
-  '--id', '--type', '--applies-to', '--option', '--default',
+  '--documentation', '--responsibility', '--ref', '--attribute', '--supplier', '--customer', '--uses', '--makes', '--bpmn', '--out',
+  '--id', '--type', '--applies-to', '--option', '--default', ...VERSION_VALUE_OPTIONS,
 ]);
 
 /** Index of the subcommand in `lila process …` arguments: the first positional, past any option. */
@@ -141,6 +146,10 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
       'clear-suppliers': { type: 'boolean' },
       customer: { type: 'string', multiple: true },
       'clear-customers': { type: 'boolean' },
+      uses: { type: 'string', multiple: true },
+      'clear-uses': { type: 'boolean' },
+      makes: { type: 'string', multiple: true },
+      'clear-makes': { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       json: { type: 'boolean' },
     },
@@ -163,16 +172,16 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
   const attributes = values.attribute === undefined
     ? undefined
     : Object.fromEntries(values.attribute.map((value) => pairOf('--attribute', value, locale)));
-  const parties: Partial<Record<PartyList, Party[]>> = {};
-  for (const list of PARTY_LISTS) {
-    const option = list === 'suppliers' ? 'supplier' : 'customer';
+  /** The lists this call writes, each with the option that names its entries. */
+  const lists: Partial<Record<PartyList | ObjectList, Party[]>> = {};
+  for (const [list, option] of [['suppliers', 'supplier'], ['customers', 'customer'], ['uses', 'uses'], ['makes', 'makes']] as const) {
     const given = values[option];
     if (values[`clear-${list}`] === true) {
       if (given !== undefined) return usageError('process annotate', T.partyAndClear(`--${option}`, `--clear-${list}`), locale);
-      parties[list] = [];
+      lists[list] = [];
     } else if (given !== undefined) {
       // `type=id`, split at the first `=`: an id may hold one.
-      parties[list] = given.map((value) => {
+      lists[list] = given.map((value) => {
         const [type, ref] = pairOf(`--${option}`, value, locale);
         return { type, ref };
       });
@@ -186,7 +195,7 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
     responsibilities,
     refs,
     attributes,
-    ...parties,
+    ...lists,
     dryRun: values['dry-run'] === true,
     locale,
   });
@@ -195,12 +204,16 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
     return 0;
   }
   console.log(!result.changed ? T.noChange() : result.dryRun ? T.annotateDryRun(elementId) : T.annotated(elementId, result.file));
-  // Suppliers and customers only when this call writes them: the rest of the answer stays as it was.
-  const { suppliers, customers, ...after } = result.after;
+  // These lists only when this call writes them: the rest of the answer stays as it was.
+  const { suppliers, customers, uses, makes, ...after } = result.after;
   printAnnotations(after, locale);
-  for (const [label, list, of] of [[T.sipocSuppliers(), 'suppliers', suppliers], [T.sipocCustomers(), 'customers', customers]] as const) {
+  const written = [
+    [T.sipocSuppliers(), 'suppliers', suppliers], [T.sipocCustomers(), 'customers', customers],
+    [T.usesList(), 'uses', uses], [T.makesList(), 'makes', makes],
+  ] as const;
+  for (const [label, list, of] of written) {
     // A list this call cleared is absent from `after`: it still gets its line.
-    if (parties[list] !== undefined) console.log(`  ${label}: ${of?.map((p) => `${p.type}=${p.ref}`).join(', ') || T.riskNone()}`);
+    if (lists[list] !== undefined) console.log(`  ${label}: ${of?.map((p) => `${p.type}=${p.ref}`).join(', ') || T.riskNone()}`);
   }
   if (result.removedFromPools) console.log(T.partiesRemovedFromPools(result.removedFromPools, result.dryRun));
   return 0;
@@ -246,13 +259,20 @@ async function exportBpmnCommand(argv: readonly string[], locale: Locale): Promi
   const C = messages(locale).cli;
   const { values, positionals } = parseArgs({
     args: [...argv],
-    options: { project: { type: 'string', short: 'p' }, process: { type: 'string' }, out: { type: 'string' }, force: { type: 'boolean' } },
+    options: {
+      project: { type: 'string', short: 'p' },
+      process: { type: 'string' },
+      version: { type: 'string' },
+      out: { type: 'string' },
+      force: { type: 'boolean' },
+    },
     allowPositionals: true,
   });
   const project = positionals.length > 1 ? null : projectOf(values.project, positionals[0]);
   if (project === null) return usageError('process export-bpmn', C.expectedPositionals('<project.lila>'), locale);
   if (project === undefined) return usageError('process export-bpmn', C.processMissingOption('-p/--project <file.lila>'), locale);
-  const read = await readLilaProcessBpmn(project, { process: values.process, locale });
+  const read = await readLilaProcessBpmn(project, { process: values.process, version: values.version, locale });
+  for (const note of 'notes' in read ? (read.notes ?? []) : []) console.error(note);
   if (values.out === undefined) process.stdout.write(read.xml);
   else console.log(T.bpmnWritten(writeExportFile(values.out, read.xml, { overwrite: values.force === true, source: read.file, locale })));
   return 0;
@@ -384,15 +404,17 @@ async function manageProcessCommand(sub: 'rename' | 'delete', argv: readonly str
   const C = messages(locale).cli;
   const { values: parsed, positionals } = parseArgs({
     args: [...argv],
-    // `--name` only for a rename, `--remove-references` only for a delete.
+    // `--name` only for a rename, `--remove-references` and `--delete-versions` only for a delete.
     options: {
-      ...(sub === 'rename' ? { name: { type: 'string' as const } } : { 'remove-references': { type: 'boolean' as const } }),
+      ...(sub === 'rename'
+        ? { name: { type: 'string' as const } }
+        : { 'remove-references': { type: 'boolean' as const }, 'delete-versions': { type: 'boolean' as const } }),
       'dry-run': { type: 'boolean' },
       json: { type: 'boolean' },
     },
     allowPositionals: true,
   });
-  const values = parsed as { name?: string; 'remove-references'?: boolean; 'dry-run'?: boolean; json?: boolean };
+  const values = parsed as { name?: string; 'delete-versions'?: boolean; 'remove-references'?: boolean; 'dry-run'?: boolean; json?: boolean };
   if (positionals.length !== 2) return usageError(`process ${sub}`, C.expectedPositionals('<project.lila> <slug>'), locale);
   const [file, slug] = positionals as [string, string];
   const dryRun = values['dry-run'] === true;
@@ -402,7 +424,14 @@ async function manageProcessCommand(sub: 'rename' | 'delete', argv: readonly str
     result = await renameLilaProcess({ file, process: slug, name: values.name, dryRun, locale });
   } else {
     try {
-      result = await deleteLilaProcess({ file, process: slug, removeReferences: values['remove-references'] === true, dryRun, locale });
+      result = await deleteLilaProcess({
+        file,
+        process: slug,
+        removeReferences: values['remove-references'] === true,
+        deleteVersions: values['delete-versions'] === true,
+        dryRun,
+        locale,
+      });
     } catch (error) {
       // RM-02 § 7.3: the refusal names MCP's argument; say what it is on the command line.
       if ((error as { code?: unknown }).code !== MAP_CODES['LILA-PROCESS-IN-USE']) throw error;
@@ -462,6 +491,7 @@ export async function dispatchProcessTools(argv: readonly string[], locale: Loca
   if (sub === 'attribute') return attributeCommand(rest, locale);
   if (sub === 'rename' || sub === 'delete') return manageProcessCommand(sub, rest, locale);
   if (sub === 'elements') return elementsCommand(rest, locale);
+  if (sub === 'version') return versionCommand(rest, locale);
   return usageError('process', agentToolMessages(locale).processToolUnknown(sub ?? '', PROCESS_TOOL_SUBCOMMANDS.join(', ')), locale);
 }
 
@@ -651,6 +681,13 @@ function printInventory(inventory: LilaProjectInventory, locale: Locale): void {
     for (const run of process.runs) console.log(`    ${run.id}  ${run.scenario}  ${T.projectShowRun(run.replications, run.start, run.current)}`);
     console.log(T.projectShowAttributes(process.attributes === null ? null : process.attributes.length));
     printDefinitions(process.attributes ?? [], '    ', locale);
+    if (process.versions !== undefined) console.log(T.projectShowVersions(process.versions));
+  }
+  const ofDeleted = versionsOfDeletedProcesses(inventory);
+  if (ofDeleted > 0) console.log(T.projectShowDeletedVersions(ofDeleted));
+  if (inventory.attachments !== undefined) {
+    const { count, bytes, missing, unreferenced } = inventory.attachments;
+    console.log(T.projectShowAttachments(count, bytes, missing, unreferenced));
   }
   if (inventory.problems.length > 0) {
     console.log(T.projectShowProblems(inventory.problems.length));
@@ -711,13 +748,94 @@ async function projectCreateCommand(argv: readonly string[], locale: Locale): Pr
   return 0;
 }
 
-/** `lila project show` (#628): what a `.lila` holds, writing nothing; `lila project create` (#635). */
+/** `lila project copy` (#937). */
+async function projectCopyCommand(argv: readonly string[], locale: Locale): Promise<number> {
+  const T = agentToolMessages(locale);
+  const C = messages(locale).cli;
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    options: {
+      out: { type: 'string' },
+      'without-attachments': { type: 'boolean' },
+      'without-records': { type: 'boolean' },
+      'without-evidence': { type: 'boolean' },
+      force: { type: 'boolean' },
+      json: { type: 'boolean' },
+    },
+    allowPositionals: true,
+  });
+  if (positionals.length !== 1) return usageError('project copy', C.expectedPositionals('<project.lila>'), locale);
+  if (values.out === undefined) return usageError('project copy', C.processMissingOption('--out <file.lila>'), locale);
+  const withoutRecords = values['without-records'] === true;
+  const withoutEvidence = values['without-evidence'] === true;
+  if (withoutEvidence && !withoutRecords) return usageError('project copy', T.evidenceNeedsNoRecords(), locale);
+  const result = await copyLilaProject({
+    file: positionals[0]!,
+    out: values.out,
+    withoutAttachments: values['without-attachments'] === true,
+    withoutRecords,
+    withoutEvidence,
+    overwrite: values.force === true,
+    locale,
+  });
+  if (values.json === true) {
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+  console.log(T.projectCopied(result.file));
+  for (const entry of result.attachmentsNotIncluded) console.log(T.projectCopyNotIncluded(entry));
+  for (const entry of result.attachmentsDamaged) console.log(T.projectCopyDamaged(entry));
+  const { recordsLeftOut, evidenceLeftOut, evidenceOnly, evidenceKept, recordsUnreadable, unreferencedAttachments } = result;
+  if (recordsLeftOut !== undefined) console.log(T.projectCopyRecordsLeftOut(recordsLeftOut));
+  if (evidenceLeftOut !== undefined) console.log(T.projectCopyEvidenceLeftOut(evidenceLeftOut));
+  if (evidenceOnly !== undefined) console.log(T.projectCopyEvidenceOnly(evidenceOnly.join(', ')));
+  for (const { id, reason } of evidenceKept ?? []) console.log(T.projectCopyEvidenceKept(id, reason));
+  if (recordsUnreadable !== undefined) console.log(T.projectCopyRecordsUnread(recordsUnreadable.map(printable).join(', ')));
+  if (unreferencedAttachments !== undefined) console.log(T.projectCopyUnreferenced(unreferencedAttachments));
+  return 0;
+}
+
+/** A `--attachment-bytes`/`--repository-bytes` value: digits only, 1 to `MAX_LIMIT` (RM-04 § 2.5). */
+function limitOf(option: string, value: string | undefined, locale: Locale): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^[1-9][0-9]*$/.test(value) || Number(value) > MAX_LIMIT) throw new Error(agentToolMessages(locale).badLimit(option, value, MAX_LIMIT));
+  return Number(value);
+}
+
+/** `lila project limits` (#937). */
+async function projectLimitsCommand(argv: readonly string[], locale: Locale): Promise<number> {
+  const T = agentToolMessages(locale);
+  const C = messages(locale).cli;
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    options: { 'attachment-bytes': { type: 'string' }, 'repository-bytes': { type: 'string' }, 'dry-run': { type: 'boolean' }, json: { type: 'boolean' } },
+    allowPositionals: true,
+  });
+  if (positionals.length !== 1) return usageError('project limits', C.expectedPositionals('<project.lila>'), locale);
+  const attachmentBytes = limitOf('--attachment-bytes', values['attachment-bytes'], locale);
+  const repositoryBytes = limitOf('--repository-bytes', values['repository-bytes'], locale);
+  const result = await lilaProjectLimits({ file: positionals[0]!, attachmentBytes, repositoryBytes, dryRun: values['dry-run'] === true, locale });
+  if (values.json === true) {
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+  if (attachmentBytes !== undefined || repositoryBytes !== undefined) {
+    console.log(!result.changed ? T.limitsNoChange() : result.dryRun ? T.limitsDryRun(result.file) : T.limitsSaved(result.file));
+  }
+  console.log(T.limits(result.limits.attachmentBytes, result.limits.repositoryBytes));
+  if (result.wouldUpgrade) console.log(T.limitsUpgradeNote());
+  return 0;
+}
+
+/** `lila project show` (#628): what a `.lila` holds, writing nothing; `create` (#635), `copy` and `limits` (#937). */
 export async function dispatchProjectTools(argv: readonly string[], locale: Locale): Promise<number> {
   if (wantsHelp(argv)) return help(locale);
   const C = messages(locale).cli;
   const [sub, ...rest] = argv;
   if (sub === 'create') return projectCreateCommand(rest, locale);
-  if (sub !== 'show') return usageError('project', agentToolMessages(locale).processToolUnknown(sub ?? '', 'show, create'), locale);
+  if (sub === 'copy') return projectCopyCommand(rest, locale);
+  if (sub === 'limits') return projectLimitsCommand(rest, locale);
+  if (sub !== 'show') return usageError('project', agentToolMessages(locale).processToolUnknown(sub ?? '', 'show, create, copy, limits'), locale);
   const { values, positionals } = parseArgs({ args: rest, options: { json: { type: 'boolean' } }, allowPositionals: true });
   if (positionals.length !== 1) return usageError('project show', C.expectedPositionals('<project.lila>'), locale);
   const inventory = await lilaProjectInventory({ file: positionals[0]!, locale });

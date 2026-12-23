@@ -107,7 +107,7 @@ describe('the list of screens and the table of 4.8', () => {
     const open = windows();
     for (const [what, sizes, look] of table) {
       // Items are separated by “;” or “,”; three of them have a comma of their own.
-      const ids = others[what]?.() ?? what.split(/;\s*|,\s*(?!six steps|four tabs|the nine views)(?![^(]*\))/).flatMap((item) => {
+      const ids = others[what]?.() ?? what.split(/;\s*|(?<!Simulate|Results|Catalog),\s*(?![^(]*\))/).flatMap((item) => {
         if (items[item] === undefined) throw new Error(`no screen for “${item}” of the table`);
         return items[item];
       });
