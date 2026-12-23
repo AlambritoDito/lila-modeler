@@ -147,6 +147,19 @@ function jsonCell(value: unknown): string {
   }
 }
 
+/**
+ * `value` as text, handed to `word`. One with no text form (an object with its own `toString`, a list
+ * nested past the stack) is `[its JSON]` (#1274): only `String` throws, `word` does not.
+ * @internal
+ */
+export function textForm(value: unknown, word: (text: string) => string = (text) => text): string {
+  try {
+    return word(String(value));
+  } catch {
+    return `[${jsonCell(value)}]`;
+  }
+}
+
 /** A stored value as a cell: text and numbers as they are, anything else as compact JSON. */
 function plainCell(value: unknown): CellValue {
   if (value === undefined || value === null) return null;
@@ -219,15 +232,8 @@ export function tableCell(type: string, column: TableColumn, value: unknown, nam
   switch (column.kind) {
     case 'companion': {
       const reference = REFERENCE_FIELDS[type]?.[column.field];
-      // An entry with no text form (an object with its own `toString`, a list nested past the stack)
-      // names nothing, so it is `[its JSON]` (#1274): only `String` throws, `name` does not.
-      const one = (id: unknown): string => {
-        try {
-          return name(reference?.type ?? '', String(id));
-        } catch {
-          return `[${jsonCell(id)}]`;
-        }
-      };
+      // An entry with no text form names nothing.
+      const one = (id: unknown): string => textForm(id, (text) => name(reference?.type ?? '', text));
       if (reference?.many === 'entries') {
         const refs = Array.isArray(value) ? value.map(refOfEntry).filter((id) => typeof id === 'string') : [];
         return refs.length > 0 ? namesOf(refs, one) : null;

@@ -39,6 +39,7 @@ import {
 } from './project-fs/index.js';
 import { deleteQualityLines } from './project-fs/quality.js';
 import { ENTRY_KEYS } from './project/catalog-cells.js';
+import { textForm } from './project/catalog-table.js';
 import { CATALOG_TYPES, parseEntryLine, REFERENCE_FIELDS, type CatalogObject, type CatalogUse } from './project/index.js';
 
 /** The subcommands of `lila catalog`, in the order the help lists them. */
@@ -190,7 +191,7 @@ function listLines(object: CatalogObject, field: string, value: readonly unknown
       return name === undefined ? messages(locale).cli.docNotInCatalog(entry) : `${entry}  ${name}`;
     }
     const band = entry as { name?: unknown; from?: unknown } | null;
-    if (field === 'bands' && typeof band?.name === 'string') return `${band.name} ≥ ${String(band.from)}`;
+    if (field === 'bands' && typeof band?.name === 'string') return `${band.name} ≥ ${textForm(band.from)}`;
     return typeof entry === 'string' ? entry : JSON.stringify(entry);
   });
 }
