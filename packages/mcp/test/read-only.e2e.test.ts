@@ -120,10 +120,12 @@ test('#645: the tools that only read declare readOnlyHint, and the rest do not',
   const readOnly = tools.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name).sort();
   expect(readOnly).toEqual([
     'describe_process',
+    'export_map',
     'find_usages',
     'get_catalog_object',
     'get_impact_report',
     'get_kpi_status',
+    'get_map',
     'get_object_card',
     'get_process_bpmn',
     'get_process_card',
@@ -138,6 +140,7 @@ test('#645: the tools that only read declare readOnlyHint, and the rest do not',
     'get_scenario',
     'list_catalog',
     'list_kpi_measurements',
+    'list_maps',
     'validate_bpmn',
   ]);
   // #645: compare_scenarios describes its own summary, not run_simulation's.
