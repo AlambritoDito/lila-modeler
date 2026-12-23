@@ -455,7 +455,7 @@ document says its groups. The workbook then has a sheet `Maps` / `Mapas` after t
 card of a system lists its dependencies among its references and the systems that need it among its
 object uses, with nothing new. The app's card opens the map with the node selected.
 
-### 11.3 Impact report (RM-06 § 6; contract, not built)
+### 11.3 Impact report (RM-06 § 6; built, #1162)
 
 | From | To | By | Goes on from there |
 | --- | --- | --- | --- |
