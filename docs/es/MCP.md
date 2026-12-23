@@ -178,7 +178,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`rename_process({ project, process, name, dryRun?, locale? })`** (#634) — renombra un proceso de
   un `.lila`; su slug no cambia. Devuelve `{ file, dryRun, written, process, before, after,
   summary, notes }`.
-- **`delete_process({ project, process, removeReferences?, dryRun?, locale? })`** (#634) — borra un
+- **`delete_process({ project, process, removeReferences?, deleteVersions?, dryRun?, locale? })`** (#634) — borra un
   proceso con sus escenarios y sus corridas guardadas. Devuelve `{ file, dryRun, written, process,
   name, removedScenarios, removedRuns, slugs, detached, updatedRoles?, summary, notes }`.
 - **`rename_scenario({ project, process?, scenario, name, dryRun?, locale? })`** (#634) — renombra un
@@ -207,7 +207,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   mediciones, solo con `deleteMeasurements`, y entonces `deletedMeasurements` dice cuántas. Devuelve lo
   mismo que `create_catalog_object`, más `maps`, los ids de los mapas reescritos, solo cuando los hay,
   y `attachmentsRemoved` en un documento con archivo adjunto.
-- **`find_usages({ project, id?, type?, locale? })`** (#672) — dice dónde se usan los objetos, sin
+- **`find_usages({ project, id?, type?, versions?, locale? })`** (#672) — dice dónde se usan los objetos, sin
   escribir nada. Devuelve `{ file, type?, id, resolved, uses }` para un id, o `{ file, uses,
   unresolved, poolLinks, duplicateProcessIds }`, más `mapUses` cuando los mapas muestran objetos.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** (#672) — convierte una
@@ -450,7 +450,8 @@ Siete tools (#1231, #1232) sobre las versiones guardadas de un proceso ([`docs/e
 
 El estado es una etiqueta que cualquiera con el archivo puede cambiar; no prueba una aprobación. No pongas nombres de personas en `name` ni en `note`: viajan con cada copia del archivo.
 Con una versión guardada en el proyecto, `get_project` da además `versions` por proceso; `delete_process`
-acepta `deleteVersions` y responde `keptVersions` o `deletedVersions`; `delete_catalog_object` responde
+acepta `deleteVersions` y responde `keptVersions` o `deletedVersions` (y, solo cuando las hay,
+`unreadableVersions`, que pueden ser del proceso y se quedan); `delete_catalog_object` responde
 `versionUses` (un número de versiones, no de usos) y, solo cuando las hay, `unreadableVersions`; y
 `find_usages` con `versions` (y un `id`) añade `versions`: los `uses` en versiones guardadas y las
 `unreadable`.

@@ -482,7 +482,9 @@ Tidying up a `.lila` — the MCP tools `rename_process`, `delete_process`, `rena
 - `lila process rename <project.lila> <slug> --name <name>` renames a process; its slug stays. A
   project with a single process (named after the project) exits `1`.
 - The versions of a deleted process stay; `--delete-versions` deletes them too, released ones included. With a
-  saved version in the project, the answer has `keptVersions` or `deletedVersions` (ids). A refusal deletes none.
+  saved version in the project, the answer has `keptVersions` or `deletedVersions` (ids), and, only when there
+  are some, `unreadableVersions`: cards that could not be read, which stay and may be of the process. A refusal
+  deletes none.
 - `lila process delete <project.lila> <slug>` deletes a process with its scenarios and saved runs.
   The last process, or one a call activity of another process names in its `calledElement`, exits
   `1` (the refusal lists those call activities). Down to one process, the project is written as a

@@ -56,6 +56,7 @@ test('`lila mcp` sirve sus tools por stdio', async () => {
     'adopt_reference',
     'annotate_element',
     'assess_risk',
+    'compare_process_versions',
     'compare_scenarios',
     'create_catalog_object',
     'create_process',

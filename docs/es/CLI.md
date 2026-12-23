@@ -493,7 +493,8 @@ Ordenar un `.lila` — las tools MCP `rename_process`, `delete_process`, `rename
   cambia. Un proyecto con un solo proceso (que se llama como el proyecto) sale con `1`.
 - Las versiones de un proceso borrado se quedan; `--delete-versions` las borra también, las liberadas
   incluidas. Con una versión guardada en el proyecto, la respuesta trae `keptVersions` o `deletedVersions`
-  (ids). Un rechazo no borra ninguna.
+  (ids), y, solo cuando las hay, `unreadableVersions`: fichas que no se pudieron leer, que se quedan y pueden
+  ser del proceso. Un rechazo no borra ninguna.
 - `lila process delete <proyecto.lila> <slug>` borra un proceso con sus escenarios y sus corridas
   guardadas. El último proceso, o uno que una actividad de llamada de otro proceso nombra en su
   `calledElement`, sale con `1` (el rechazo lista esas actividades). Si queda un solo proceso, el

@@ -35,7 +35,8 @@ import { mapUseKeys, processMapUses } from '../project/map-ops.js';
 import { callActivitiesOf, detachProcess, MapError, nextScenarioRevisions, processesOf, processIds, withoutPoolLinksTo, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
 import { resolveScenarioPath } from '../scenario.js';
 import { deleteProcessVersions } from '../project/version-ops.js';
-import { hasVersions } from '../project/version-uses.js';
+import { hasVersions, unreadCards } from '../project/version-uses.js';
+import { printableVersionText } from './versions.js';
 import { findLilaScenario, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { MAP_CODES } from './lilaFile.js';
 import { BASE_SCENARIO } from './outline.js';
@@ -101,6 +102,8 @@ export interface DeleteLilaProcessResult extends ManageResult {
   /** The versions of the process, by id: kept, or with `deleteVersions` deleted. Only when the project has a version. */
   readonly keptVersions?: readonly string[];
   readonly deletedVersions?: readonly string[];
+  /** Cards that could not be read, which stay: nothing says of which process they are. Only when there are some. */
+  readonly unreadableVersions?: readonly string[];
 }
 
 export interface RenameLilaScenarioRequest extends ManageTarget {
@@ -243,6 +246,7 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
   // After every refusal: a refusal deletes no version.
   const versions = deleted.id === undefined || !hasVersions(input.document) ? undefined : deleteProcessVersions(cleaned, deleted.id);
   const without = request.deleteVersions === true && versions !== undefined ? versions.document : cleaned;
+  const unread = versions === undefined ? [] : unreadCards(input.document);
   const next = withProcesses(without, rest);
   // Written with the survivor's slug (`repository`; the bytes are the same version 1 archive), so
   // the entries it kept as is move to the root with it (#725, `encodeLila`).
@@ -263,6 +267,7 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
     detached,
     ...(updatedRoles.length > 0 ? { updatedRoles } : {}),
     ...(versions === undefined ? {} : request.deleteVersions === true ? { deletedVersions: versions.deleted } : { keptVersions: versions.deleted }),
+    ...(unread.length > 0 ? { unreadableVersions: unread } : {}),
     summary: T.processDeleted(dryRun, deleted.slug, deleted.name, input.file, removedScenarios.length, removedRuns.length),
     notes: [
       ...(detached.length > 0 ? [T.manageDetachedNodes(dryRun, detached.length)] : []),
@@ -270,6 +275,8 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
       ...(versions === undefined || versions.deleted.length === 0
         ? []
         : [T.manageVersions(dryRun, versions.deleted.length, request.deleteVersions === true)]),
+      // A file name may hold control characters.
+      ...(unread.length > 0 ? [T.manageVersionsUnread(unread.length, printableVersionText(unread.join(', ')))] : []),
       ...(rest.length === 1 ? [T.manageOneProcessLeft(rest[0]!.name, slugs[0]!)] : []),
     ],
   };

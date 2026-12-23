@@ -135,7 +135,7 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   laidOut, summary, scenarioRemovals, notes, warnings, slugs }`.
 - **`rename_process({ project, process, name, dryRun?, locale? })`** renames a process of a
   `.lila`; its slug stays. Returns `{ file, dryRun, written, process, before, after, summary, notes }`.
-- **`delete_process({ project, process, removeReferences?, dryRun?, locale? })`** deletes a process
+- **`delete_process({ project, process, removeReferences?, deleteVersions?, dryRun?, locale? })`** deletes a process
   with its scenarios and saved runs. Returns `{ file, dryRun, written, process, name,
   removedScenarios, removedRuns, slugs, detached, updatedRoles?, summary, notes }`.
 - **`rename_scenario({ project, process?, scenario, name, dryRun?, locale? })`** renames a scenario;
@@ -161,7 +161,7 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   measurements only with `deleteMeasurements`, and then `deletedMeasurements` says how many. Returns what
   `create_catalog_object` returns, plus `maps`, the ids of the maps rewritten, only when there are any,
   and `attachmentsRemoved` for a document with an attached file.
-- **`find_usages({ project, id?, type?, locale? })`** says where objects are used, writing nothing.
+- **`find_usages({ project, id?, type?, versions?, locale? })`** says where objects are used, writing nothing.
   Returns `{ file, type?, id, resolved, uses }` for one id, or `{ file, uses, unresolved,
   poolLinks, duplicateProcessIds }`, plus `mapUses` when maps show the objects.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** turns a reference typed by
@@ -430,7 +430,8 @@ Seven tools (#1231, #1232) over the saved versions of a process ([`docs/VERSIONS
 A state is a label that anyone with the file can change; it does not prove an approval. Do not put the names of people in `name` or `note`: they travel with every copy of the file.
 
 With a saved version in the project, `get_project` also gives `versions` per process; `delete_process` takes
-`deleteVersions` and answers `keptVersions` or `deletedVersions`; `delete_catalog_object` answers `versionUses`
+`deleteVersions` and answers `keptVersions` or `deletedVersions` (and, only when there are some,
+`unreadableVersions`, which may be of the process and stay); `delete_catalog_object` answers `versionUses`
 (a number of versions, not of uses) and, only when there are some, `unreadableVersions`; and `find_usages` with
 `versions` (and an `id`) adds `versions`: the `uses` in saved versions and the `unreadable` ones.
 

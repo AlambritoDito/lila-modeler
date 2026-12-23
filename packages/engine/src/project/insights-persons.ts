@@ -7,6 +7,7 @@ import type { ImpactReport } from './impact.js';
 import type { CatalogReference } from '../bpmn/annotate.js';
 import type { Difference, Json } from '../bpmn/compare-models.js';
 import type { VersionComparison } from './version-compare.js';
+import type { CompareRow } from '../core/compare.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { readableField } from './catalog.js';
 import { localizedReason } from './json-bounds.js';
@@ -164,7 +165,9 @@ export function comparisonWithoutPersons(comparison: VersionComparison, document
   const rule = personRule(document);
   const label = agentToolMessages(locale).insightPersonHidden();
   const taken = new Set((document.catalog ?? []).map((object) => object.id));
-  const hidden = (id: string): boolean => rule(undefined, id) || (id.startsWith('person-') && !taken.has(id));
+  // A person of the catalog, or an id with the shape the program gives one that nothing has:
+  // `person-to-person` is text.
+  const hidden = (id: string): boolean => rule(undefined, id) || (/^person-[0-9a-z]{12}$/.test(id) && !taken.has(id));
   const value = (text: string): string =>
     text.split(/([,;])/).map((part) => (hidden(part.trim()) ? part.replace(part.trim(), label) : part)).join('');
   const reference = (text: string): string => {
@@ -185,11 +188,30 @@ export function comparisonWithoutPersons(comparison: VersionComparison, document
     };
   };
   const scrub = personScrubber(document, locale);
+  /** `/resources/<key>/…`: a scenario may key a resource by a person's id. */
+  const pointer = (path: string): string => {
+    const [root, at, key, ...rest] = path.split('/');
+    return at === 'resources' && key !== undefined && hidden(key.replaceAll('~1', '/').replaceAll('~0', '~'))
+      ? [root, at, label, ...rest].join('/')
+      : path;
+  };
+  const row = (found: CompareRow): CompareRow =>
+    found.scope === 'resources' && found.id !== null && hidden(found.id)
+      ? { ...found, id: label, kpi: `resources.${label}.${found.metric}` }
+      : found;
   return {
     ...comparison,
     ...(comparison.incomplete === undefined ? {} : { incomplete: comparison.incomplete.map((side) => ({ ...side, lost: side.lost.map(scrub) })) }),
     file: comparison.file.map(difference),
     items: comparison.items.map((item) => ({ ...item, fields: item.fields.map(difference) })),
+    scenarios: comparison.scenarios.map((s) => (s.paths === undefined ? s : { ...s, paths: s.paths.map(pointer) })),
+    ...(comparison.results === undefined
+      ? {}
+      : {
+          results: comparison.results.map((r) =>
+            r.comparison === undefined ? r : { ...r, comparison: { ...r.comparison, rows: r.comparison.rows.map(row) } },
+          ),
+        }),
   };
 }
 

@@ -12,6 +12,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { messages } from '../../src/messages/index.js';
+import { comparisonWithoutPersons } from '../../src/project/insights-persons.js';
 import { encodeLila } from '../../src/project/index.js';
 import { versionCardText, type VersionCard } from '../../src/project/versions.js';
 import { onLilaProcessOpened } from '../../src/project-fs/input.js';
@@ -269,7 +270,7 @@ describe('compare, and where versions are affected (#1232)', () => {
   it('leaves out the ids of persons, in references and values, unless --persons', async () => {
     const ref = (id: string) => `<lila:responsibility type="R" roleRef="${id}" />`;
     const found: string[] = [];
-    for (const person of ['guest-desk', 'person-nobody']) {
+    for (const person of ['guest-desk', 'person-n0b0dy000000']) {
       const model = hotel.files[frozenEntry(RELEASED, 'model.bpmn')]!.replace(
         /(<bpmn:task id="Task_Verify"[\s\S]*?)(\n *<\/bpmn:extensionElements>)/,
         `$1\n${ref(person)}\n<lila:attributeValue ref="owner" value="${person}" />$2`,
@@ -308,7 +309,34 @@ describe('compare, and where versions are affected (#1232)', () => {
     expect((await parsed('process', 'delete', file, 'billing', '--delete-versions'))['deletedVersions']).toEqual([BILLING_2026]);
     expect(Object.keys(unzipSync(readFileSync(file))).filter((name) => name.includes(BILLING_2026))).toEqual([]);
     expect((await json('list', file))['total']).toBe(3);
+    // A card that cannot be read may be of this process: it stays, and the answer names it.
+    writeFileSync(file, zipSync({ ...entries, [cardEntry(BILLING_2026)]: strToU8('{') }));
+    const answer = await parsed('process', 'delete', file, 'billing', '--delete-versions', '--dry-run');
+    expect([answer['deletedVersions'], answer['unreadableVersions']]).toEqual([[], [BILLING_2026]]);
+    expect((await any('process', 'delete', file, 'billing', '--dry-run')).out).toContain('1 version could not be read');
   }, 60_000);
+
+  it('hides a person who keys a scenario resource, and keeps text that only looks like one', () => {
+    const people = ['person-aaaaaaaaaaaa', 'person-bbbbbbbbbbbb'];
+    const rows = people.map((id) => ({ kpi: `resources.${id}.utilization`, scope: 'resources', id, metric: 'utilization' }));
+    const found = comparisonWithoutPersons(
+      {
+        process: 'p',
+        before: { draft: true },
+        after: { draft: true },
+        file: [{ field: 'extensions', before: 'person-to-person', after: `manual, ${people[0]}` }],
+        totals: { added: 0, removed: 0, changed: 0, visual: 0 },
+        items: [],
+        scenarios: [{ name: 's', change: 'changed', paths: people.map((id) => `/resources/${id}/quantity`) }],
+        results: [{ scenario: 's', before: 'a', after: 'b', comparison: { count: 2, rows: rows as never } }],
+      },
+      hotel.document,
+      'en',
+    ) as any;
+    expect([found.file[0].before, found.file[0].after]).toEqual(['person-to-person', 'manual, a person (name left out)']);
+    expect(found.scenarios[0].paths).toEqual(Array(2).fill('/resources/a person (name left out)/quantity'));
+    expect(found.results[0].comparison.rows.map((r: any) => r.kpi)).toEqual(Array(2).fill('resources.a person (name left out).utilization'));
+  });
 
   it('lists the uses in versions apart, and counts versions in the answer of a delete', async () => {
     const file = await fixture();

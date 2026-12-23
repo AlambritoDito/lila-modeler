@@ -1180,7 +1180,8 @@ export function registerAgentTools(
         'roles listed in `updatedRoles`. ' +
         'Its saved versions stay, their ids in `keptVersions`, unless `deleteVersions: true`: then they are ' +
         'deleted in the same write, released ones included, their ids in `deletedVersions`; a refusal ' +
-        'deletes none. Both members are there only when the project has a version. ' +
+        'deletes none. Both members are there only when the project has a version. `unreadableVersions`, only ' +
+        'when there are some, names the versions that could not be read: they stay and may be of this process. ' +
         'Atomic and locked like every write; `dryRun` writes nothing. Like `lila process delete`.',
       inputSchema: z.object({
         project: projectSchema,

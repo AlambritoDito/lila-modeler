@@ -44,6 +44,13 @@ function mayName(xml: string, id: string): boolean {
   return decoded.includes(id);
 }
 
+/** The ids of the cards that are there and were not loaded, by id. */
+export function unreadCards(document: ProjectDocument): string[] {
+  const loaded = new Set((document.versions ?? []).map((card) => card.id));
+  const ids = (document.problems ?? []).flatMap(({ file }) => CARD_FILE.exec(file)?.[1] ?? []);
+  return [...new Set(ids.filter((id) => !loaded.has(id)))].sort();
+}
+
 /**
  * Every use of the object `type`/`id` in the frozen models of `document`'s versions. Without `type`,
  * every reference to `id`: what is asked of an id that no object has.
@@ -51,8 +58,7 @@ function mayName(xml: string, id: string): boolean {
 export async function versionUses(document: ProjectDocument, read: ReadVersionFile, object: { type?: string | undefined; id: string }): Promise<VersionUses> {
   const uses: VersionUse[] = [];
   // A card that was not loaded is a version too.
-  const loaded = new Set((document.versions ?? []).map((card) => card.id));
-  const unreadable = new Set((document.problems ?? []).flatMap(({ file }) => CARD_FILE.exec(file)?.[1] ?? []).filter((id) => !loaded.has(id)));
+  const unreadable = new Set(unreadCards(document));
   for (const card of document.versions ?? []) {
     let references: CatalogReference[];
     try {

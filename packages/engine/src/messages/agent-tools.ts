@@ -377,6 +377,7 @@ export interface AgentToolMessages {
   versionNoSavedRun: () => string;
   versionRunRule: () => string;
   manageVersions: (dryRun: boolean, count: number, deleted: boolean) => string;
+  manageVersionsUnread: (count: number, ids: string) => string;
   catalogVersionsNeedId: () => string;
   catalogUsesInVersions: (count: number) => string;
   catalogUsedByVersions: (count: number) => string;
@@ -1185,6 +1186,8 @@ const en: AgentToolMessages = {
     if (!deleted) return `${versions} ${dryRun ? 'would be' : count === 1 ? 'was' : 'were'} kept.`;
     return `${versions} ${dryRun ? 'would be' : count === 1 ? 'was' : 'were'} deleted.`;
   },
+  manageVersionsUnread: (count, ids) =>
+    `${count} ${count === 1 ? 'version' : 'versions'} could not be read and may be of this process: ${ids}.`,
   catalogVersionsNeedId: () => 'versions are searched for one object: give its id.',
   catalogUsesInVersions: (count) => `in saved versions (${count}):`,
   catalogUsedByVersions: (count) => `Used in ${count} saved ${count === 1 ? 'version' : 'versions'}.`,
@@ -1829,6 +1832,8 @@ const es: AgentToolMessages = {
     const versions = `${count} ${count === 1 ? 'versión' : 'versiones'} del proceso`;
     return `Se ${dryRun ? (count === 1 ? willOne : willMany) : count === 1 ? one : many} ${versions}.`;
   },
+  manageVersionsUnread: (count, ids) =>
+    `${count} ${count === 1 ? 'versión no se pudo leer y puede ser de este proceso' : 'versiones no se pudieron leer y pueden ser de este proceso'}: ${ids}.`,
   catalogVersionsNeedId: () => 'las versiones se consultan para un objeto: indica su id.',
   catalogUsesInVersions: (count) => `en versiones guardadas (${count}):`,
   catalogUsedByVersions: (count) => `Se usa en ${count} ${count === 1 ? 'versión guardada' : 'versiones guardadas'}.`,
