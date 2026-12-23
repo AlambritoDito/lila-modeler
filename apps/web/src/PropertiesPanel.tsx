@@ -1447,7 +1447,7 @@ function KpiDeFila({ kpis, id, elemento, catalogo }: {
     <div className="kpi-de-fila">
       {lectura === undefined
         // Not read yet: the line keeps its place so the panel does not jump.
-        ? <p className="kpi-nota">{error === null ? K.pendiente : K.error(error)}</p>
+        ? <p className="kpi-nota">{error !== null ? K.error(error) : lecturas?.ilegible === true ? K.procesoSinLeer : K.pendiente}</p>
         : <KpiDato lectura={lectura} sinLeer={kpi['source'] === 'simulated' && corridaSinLeer(lecturas!.documento, processesOf(lecturas!.documento)[0]!.slug)} />}
       <button type="button" className="enlace" aria-label={`${S.detalleKpi.abrir} ${kpi.name}`} onClick={() => {
         // Without a reading there is no series to name: the detail opens on the first.

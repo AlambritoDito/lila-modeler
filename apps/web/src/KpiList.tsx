@@ -177,7 +177,8 @@ export function useLecturasKpi(fuente: FuenteKpi | undefined, activa: boolean): 
     if (revision === undefined) return undefined;
     const { clave, leer } = fuente!;
     const hechas = leidas.get(revision);
-    if (hechas !== undefined) { setEstado({ clave, lecturas: hechas, error: null }); return undefined; }
+    // A day later the ages differ: read again.
+    if (hechas !== undefined && hechas.today === fechaLocal(new Date())) { setEstado({ clave, lecturas: hechas, error: null }); return undefined; }
     let vigente = true;
     const espera = setTimeout(() => {
       void (async () => {

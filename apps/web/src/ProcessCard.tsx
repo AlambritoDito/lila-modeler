@@ -304,18 +304,14 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
     const vistas = limites.get('kpis') ?? FILAS_POR_TANDA;
     const total = readings.length + sinObjeto.length;
     const sinLeer = corridaSinLeer(kpis.documento, f.slug);
+    const { elementos } = kpis;
     function lugar(r: KpiReading): React.ReactNode {
       const element = r.at?.element;
-      if (element === undefined) {
-        const d = destinoDe(f, { element: '', elementName: '', processLevel: true });
-        return enlace(d.texto, d.titulo, d.destino);
-      }
-      const nombre = kpis !== null && typeof kpis !== 'string' ? kpis.elementos?.get(element) : undefined;
-      if (typeof kpis !== 'string' && kpis?.elementos !== undefined && nombre === undefined) {
-        return <span className="no-resuelto">{texto(K.elementoAusente(element))}</span>;
-      }
-      const d = destinoDe(f, { element, elementName: nombre ?? '' });
-      return enlace(conId(d.texto, element), d.titulo, d.destino);
+      const nombre = element === undefined ? undefined : elementos?.get(element);
+      // Deleted, with values left: said, and no link.
+      if (element !== undefined && elementos !== undefined && nombre === undefined) return <span className="no-resuelto">{texto(K.elementoAusente(element))}</span>;
+      const d = destinoDe(f, element === undefined ? { element: '', elementName: '', processLevel: true } : { element, elementName: nombre ?? '' });
+      return enlace(element === undefined ? d.texto : conId(d.texto, element), d.titulo, d.destino);
     }
     return marco(total, <>
       {ilegible && <p className="ficha-aviso">{K.procesoSinLeer}</p>}
@@ -328,7 +324,7 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
           mostrarIds={mostrarIds}
           onAbrir={(r, kpi) => onKpi?.(kpi.id, serieDeLectura(kpis.documento, kpis.today, r, kpi))}
         />}
-        {sinObjeto.length > 0 && <ul className="ficha-filas">{sinObjeto.map((entry) => filaObjeto({ ...f, checked: true }, 'kpis', 'kpi', entry))}</ul>}
+        {sinObjeto.length > 0 && <ul className="ficha-filas">{sinObjeto.map((entry) => filaObjeto(f, 'kpis', 'kpi', entry))}</ul>}
         {mas('kpis', vistas, readings.length, FILAS_POR_TANDA, F.mas)}
       </>}
     </>);

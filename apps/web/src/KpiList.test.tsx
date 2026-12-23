@@ -164,6 +164,13 @@ describe('the KPIs of the process card (#972)', () => {
     expect(seccion().textContent).toContain('1.5');
   });
 
+  it('a version 2 project shows its typed KPI ids without «not in catalog», as its other references (RM-01 § 3.4)', async () => {
+    const { formatVersion: _, catalog: __, ...v2 } = medido;
+    await montar({ ...v2, measurements: [] });
+    expect(seccion().textContent).toContain(CHECK_IN_TIME);
+    expect(seccion().textContent).not.toContain(T.fichaProceso.noEnCatalogo);
+  });
+
   it('a deleted element with values says it is not in the diagram, without a link', async () => {
     await montar({ ...medido, measurements: [{ ...TIME_FILE, measurements: [{ process: CHECK_IN, element: 'Gone_1', date: '2026-12-01', value: 2, unit: 'min', source: 'manual' as const }] }] });
     const gone = filas().find((li) => li.textContent!.includes('Gone_1'))!;
@@ -197,7 +204,7 @@ async function panel(documento: ProjectDocument) {
     suscribir: (_: string[], f: () => void) => { oyentes.add(f); return () => { oyentes.delete(f); }; },
   } as unknown as Modelador;
   const catalogo = { conCatalogo: true, objetos: documento.catalog ?? [] } as unknown as CatalogoPanel;
-  const leer = vi.fn(async () => withProcesses(estado.documento, [proceso], { repository: true }));
+  const leer = vi.fn(async () => withProcesses(estado.documento, [processesOf(estado.documento).find((p) => p.slug === SLUG)!], { repository: true }));
   const onAbrir = vi.fn<FuenteKpi['onAbrir']>();
   const estado = { documento };
   let fijar!: (f: FuenteKpi) => void;
@@ -248,6 +255,13 @@ describe('the KPIs of the Properties panel (#972)', () => {
     await p.cambiar(medido, '2');
     expect(p.lineas()[0]!.textContent).toBe(`${K.pendiente}${T.detalleKpi.abrir}`);
     await esperar(() => { expect(p.lineas()[0]!.textContent).toContain('1.5'); });
+  });
+
+  it('says that a process that cannot be read was not read, instead of reading for ever', async () => {
+    const p = await panel(medido);
+    await p.elegir('Task_Verify');
+    await p.cambiar(await conXml(medido, () => '<bpmn:definitions'));
+    await esperar(() => { expect(p.lineas()[0]!.textContent).toContain(K.procesoSinLeer); });
   });
 
   it('a linked id without KPI object has no line', async () => {
