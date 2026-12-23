@@ -32,8 +32,8 @@ export function hasVersions(document: ProjectDocument): boolean {
   return (document.versions?.length ?? 0) > 0 || (document.problems ?? []).some(({ file }) => CARD_FILE.test(file));
 }
 
-/** `false` only when no reference of `xml` can be `id`: a character reference could spell it. */
-function mayName(xml: string, id: string): boolean {
+/** @internal `false` only when no reference of `xml` can be `id`: a character reference could spell it. */
+export function mayName(xml: string, id: string): boolean {
   // Another character could be written as a named entity or be normalized: then every model is parsed.
   if (!/^[\w.-]+$/.test(id) || xml.includes(id)) return true;
   if (!xml.includes('&#')) return false;

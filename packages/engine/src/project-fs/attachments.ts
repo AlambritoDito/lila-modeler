@@ -18,6 +18,8 @@ import {
   checkNewAttachment,
   copyLilaEntries,
   detachFile,
+  evidenceOf,
+  folderNameKey,
   getCatalogObject,
   isAttachmentEntry,
   limitsOf,
@@ -28,7 +30,7 @@ import {
   upgradesToVersion3,
   verifyAttachment,
 } from '../project/index.js';
-import type { AttachmentIndex, LilaPreserved, ProjectDocument } from '../project/index.js';
+import type { AttachmentIndex, Evidence, LilaPreserved, ProjectDocument } from '../project/index.js';
 import { guarded, writeOperation, type LilaCatalogTarget, type LilaCatalogWrite } from './catalog.js';
 import { assertExportTarget, writeExportFile } from './exports.js';
 import { openLilaProject, writeLilaProject } from './input.js';
@@ -196,22 +198,49 @@ export async function pruneLilaAttachments(target: LilaCatalogTarget): Promise<r
   return attachmentsRemoved;
 }
 
+/** What a copy without records adds to its answer (RM-10 § 8.2); the last five only when not empty or 0. */
+export interface LilaRecordsLeftOut {
+  /** How many entries of the quality records are not in the copy. */
+  readonly recordsLeftOut?: number;
+  /** How many documents `withoutEvidence` left out. */
+  readonly evidenceLeftOut?: number;
+  /** Ids of the documents that are only evidence, left out or not. */
+  readonly evidenceOnly?: readonly string[];
+  readonly evidenceKept?: Evidence['kept'];
+  readonly recordsUnreadable?: readonly string[];
+  /** How many attached files in the copy no document refers to. */
+  readonly unreferencedAttachments?: number;
+}
+
+/** The attachment entries `after` no longer refers to and `before` did (RM-04 § 4.3). */
+function filesOnlyOf(before: ProjectDocument, after: ProjectDocument, preserved: LilaPreserved): string[] {
+  const unused = new Set(attachmentIndexOf(before, preserved).unreferenced);
+  return attachmentIndexOf(after, preserved).unreferenced.filter((name) => !unused.has(name));
+}
+
 /**
  * `lila project copy` (§ 9.1, § 15): `file` written to `out`, a copy that never merges into what is
  * there. The input is only read. The destination rules are `writeExportFile`'s (an existing file
  * needs `overwrite`, the input is never one, a symlink is replaced and not followed), under the
  * destination's lock, and a `.lila` of a newer format or a read-only one is left as it is.
+ * `withoutRecords` leaves the quality records out (RM-10 § 8.2), and with `withoutEvidence` the
+ * documents that are only evidence, with the files no other document refers to.
  */
 export async function copyLilaProject(request: {
   readonly file: string;
   readonly out: string;
   readonly withoutAttachments?: boolean | undefined;
+  readonly withoutRecords?: boolean | undefined;
+  readonly withoutEvidence?: boolean | undefined;
   readonly overwrite?: boolean | undefined;
   readonly locale?: LilaCatalogTarget['locale'];
-}): Promise<{ readonly file: string; readonly attachmentsNotIncluded: readonly string[]; readonly attachmentsDamaged: readonly string[] }> {
-  const { out, withoutAttachments, overwrite } = request;
+}): Promise<
+  { readonly file: string; readonly attachmentsNotIncluded: readonly string[]; readonly attachmentsDamaged: readonly string[] } & LilaRecordsLeftOut
+> {
+  const { out, withoutAttachments, withoutRecords, withoutEvidence, overwrite } = request;
   const locale = request.locale ?? 'en';
   const C = messages(locale).cli;
+  if (withoutEvidence === true && withoutRecords !== true) throw new Error(agentToolMessages(locale).evidenceNeedsNoRecords());
   if (!isLilaPath(out)) throw new Error(agentToolMessages(locale).createNotLila(out));
   const project = await openLilaProject(request.file, { locale });
   const target = resolve(out).replaceAll('\\', '/');
@@ -219,20 +248,33 @@ export async function copyLilaProject(request: {
   // Before the lock: a destination refused here, the input first of all, is not even locked.
   assertExportTarget(target, options);
 
+  // Any process carries the reader of the whole archive's frozen files.
+  const evidence = withoutRecords === true ? await evidenceOf(project.document, project.processes[0]!.readVersionFile) : undefined;
+  const leftOut = new Set(withoutEvidence === true ? evidence!.only : []);
+  /** The document of the copy. */
+  const document: ProjectDocument =
+    leftOut.size === 0
+      ? project.document
+      : { ...project.document, catalog: project.document.catalog!.filter((o) => o.type !== 'document' || !leftOut.has(o.id)) };
+  const without =
+    leftOut.size === 0
+      ? []
+      : [...Array.from(leftOut, (id) => `catalog/document/${id}.json`), ...filesOnlyOf(project.document, document, project.preserved)];
+
   let copy: ReturnType<typeof copyLilaEntries>;
   try {
-    copy = copyLilaEntries(project.bytes, { withoutAttachments });
+    copy = copyLilaEntries(project.bytes, { withoutAttachments, withoutRecords, without });
   } catch (error) {
     asProjectIOError(error);
   }
   // A copy hash-verifies what a document refers to: a mismatch is copied as found and reported.
-  const referred = referredEntries(project.document.catalog ?? []);
+  const referred = referredEntries(document.catalog ?? []);
   const measured = new Map<string, { sha256: string; size: number }>();
   for (const [name, bytes] of Object.entries(copy.entries)) {
     // `node:crypto`, not `sha256Hex`: tens of thousands of small entries cost seconds through `crypto.subtle`.
     if (isAttachmentEntry(name) && referred(name)) measured.set(name, { sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length });
   }
-  const report = writeReport(project.document, [], [], (name) => Object.hasOwn(copy.entries, name), measured);
+  const report = writeReport(document, [], [], (name) => Object.hasOwn(copy.entries, name), measured);
 
   mkdirSync(dirname(target), { recursive: true });
   try {
@@ -253,7 +295,18 @@ export async function copyLilaProject(request: {
     if (error instanceof ProjectIOError && error.code === 'E-SOLO-LECTURA') throw new Error(C.lilaReadOnly(target));
     throw error;
   }
-  return { file: target, attachmentsNotIncluded: report.attachmentsNotIncluded, attachmentsDamaged: report.attachmentsDamaged };
+  const answer = { file: target, attachmentsNotIncluded: report.attachmentsNotIncluded, attachmentsDamaged: report.attachmentsDamaged };
+  if (evidence === undefined) return answer;
+  const unreferenced = attachmentIndexOf(document, { ...project.preserved, entries: copy.entries }).unreferenced.length;
+  return {
+    ...answer,
+    recordsLeftOut: copy.recordsLeftOut,
+    ...(leftOut.size > 0 ? { evidenceLeftOut: leftOut.size } : {}),
+    ...(evidence.only.length > 0 ? { evidenceOnly: evidence.only } : {}),
+    ...(evidence.kept.length > 0 ? { evidenceKept: evidence.kept } : {}),
+    ...(evidence.unreadable.length > 0 ? { recordsUnreadable: evidence.unreadable } : {}),
+    ...(unreferenced > 0 ? { unreferencedAttachments: unreferenced } : {}),
+  };
 }
 
 export interface LilaLimits {
