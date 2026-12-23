@@ -1,7 +1,12 @@
 import { fileURLToPath } from 'node:url';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { extractLang, main, resolveLocale } from '../src/cli.js';
 import { version } from '../src/version.js';
+import { cardEntry, frozenEntry, RELEASED, versionsHotel, versionsHotelLila } from './project/fixtures/versions-hotel.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const pedido = `${repo}examples/pedido/model.bpmn`;
@@ -233,4 +238,69 @@ test('`lila catalog` (#673): the help lists its seven subcommands in both langua
   out = [];
   expect(await main(['--lang', 'es', 'catalog', 'list'])).toBe(1);
   expect(out.join('\n')).toBe('lila catalog list: se esperaba <project.lila>.');
+});
+
+/** #1224: the warnings of saved versions, and `lila` over a `.bpmn` of a frozen folder. */
+describe('validate and saved versions (RM-09 § 2.4)', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'lila-cli-versions-')); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  const lila = async (name: string, extra: Record<string, string | null> = {}): Promise<string> => {
+    const file = join(dir, name);
+    writeFileSync(file, await versionsHotelLila(extra));
+    return file;
+  };
+  const validate = async (file: string, ...args: string[]): Promise<{ catalogWarnings: { code: string; message: string }[] }> => {
+    out.length = 0;
+    expect(await main(['validate', file, '--json', '--process', 'check-in', ...args])).toBe(0);
+    return JSON.parse(out.join('\n'));
+  };
+  const versions = (report: Awaited<ReturnType<typeof validate>>) => report.catalogWarnings.filter((w) => w.code.startsWith('W-VERSION'));
+  const card = cardEntry(RELEASED);
+  const model = frozenEntry(RELEASED, 'model.bpmn');
+
+  test('names the file that changed or is missing, in the language of the call, for every --process', async () => {
+    const hotel = await versionsHotel();
+    const clean = await lila('clean.lila');
+    expect(versions(await validate(clean))).toEqual([]);
+    const changed = await lila('changed.lila', { [model]: hotel.files[model]!.replace('Verify booking', 'Verify bookinG') });
+    expect(versions(await validate(changed)).map((w) => `${w.code} ${w.message}`)).toEqual([`W-VERSION-CAMBIADA ${card}: model.bpmn changed after the version was created.`]);
+    expect(versions(await validate(changed, '--lang', 'es'))[0]!.message).toBe(`${card}: model.bpmn cambió después de crear la versión.`);
+    expect(versions(await validate(changed, '--process', 'archive'))).toEqual(versions(await validate(changed)));
+    const missing = await lila('missing.lila', { [model]: null });
+    expect(versions(await validate(missing)).map((w) => w.code)).toEqual(['W-VERSION-INCOMPLETA']);
+    out.length = 0;
+    await main(['validate', missing, '--process', 'check-in']);
+    expect(out.join('\n')).toContain(`W-VERSION-INCOMPLETA  ${card}: model.bpmn is missing; the version cannot be opened.`);
+  });
+
+  test('takes the model.bpmn of a frozen folder', async () => {
+    const root = join(dir, 'repo');
+    for (const [name, bytes] of Object.entries(unzipSync(await versionsHotelLila()))) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), bytes);
+    }
+    const frozen = join(root, frozenEntry(RELEASED, 'model.bpmn'));
+    expect(await main(['validate', frozen])).toBe(0);
+    expect(await main(['run', frozen, join(root, frozenEntry(RELEASED, 'as-is.scenario.json')), '--replications', '1'])).toBe(0);
+    expect(await main(['export', 'diagram', frozen])).toBe(0);
+    expect(await main(['export', 'diagram', dirname(frozen)])).not.toBe(0);
+    expect(out.join('\n')).toContain(`E-VERSION: this file belongs to a saved version of ${root}; open the repository instead.`);
+  });
+
+  test('1,000 versions are validated in under 5 s', async () => {
+    const hotel = await versionsHotel();
+    const source = JSON.parse(hotel.files[cardEntry(RELEASED)]!) as Record<string, unknown>;
+    const extra: Record<string, string> = {};
+    for (let i = 0; i < 1000; i++) {
+      const id = `version-${String(i).padStart(12, '0')}`;
+      extra[cardEntry(id)] = JSON.stringify({ ...source, id, state: 'draft' });
+      for (const name of ['model.bpmn', 'as-is.scenario.json', 'to-be.scenario.json']) extra[frozenEntry(id, name)] = hotel.files[frozenEntry(RELEASED, name)]!;
+    }
+    const file = await lila('large.lila', extra);
+    const start = performance.now();
+    expect(versions(await validate(file))).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(5000);
+  }, 30_000);
 });

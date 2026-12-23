@@ -1600,6 +1600,12 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
 - `W-RIESGO-EVALUACION-INCOMPLETA` (#771): un par con un solo valor, o valores sin `scaleRef`. Las
   dos entradas son `{ code, object, field, message }`, después de los avisos de referencia del mismo
   objeto. Un riesgo cuyo `scaleRef` no coincide con ninguna escala recibe solo `W-REF-SIN-CATALOGO`.
+- `W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA` y `W-VERSION-LIBERADAS` (#1224, [versiones](VERSIONS.md)
+  § 2.4): un archivo congelado de una versión guardada que cambió o falta (una entrada por archivo,
+  `{ code, file, version, message }`, donde `file` es la ficha; por id de versión y después en el orden de
+  sus `files`), y después un proceso con más de una versión liberada
+  (`{ code, process, versions, message }`, por id de proceso). Van después de los avisos de mediciones y
+  miran el repositorio entero, sea cual sea el proceso validado.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: una tarea (de cualquier tipo), un subproceso (incluidos los
   subprocesos de evento, los de transacción y los ad hoc) o una call activity sin ningún
   `lila:responsibility type="R"` (una `R` mayúscula, como la escriben la app y `annotate_element`),
@@ -1634,6 +1640,9 @@ W-MEDICION-SIN-KPI: <file>: no hay ningún KPI <id> en el catálogo; sus <n> med
 W-MEDICION-DUPLICADA: <file>: <n> entradas iguales para <date>; cuentan una vez.
 W-MEDICION-CONFLICTO: <file>: <n> valores distintos para <date>; no se usa ninguno hasta que se elija uno.
 W-MEDICION-AMBITO: <file>: <n> mediciones son de <place>, que no está en el repositorio; se conservan tal cual.
+W-VERSION-CAMBIADA: <file>: <name> cambió después de crear la versión.
+W-VERSION-INCOMPLETA: <file>: falta <name>; la versión no se puede abrir.
+W-VERSION-LIBERADAS: Hay <n> versiones liberadas de <process>: <ids>. Ninguna cuenta como la liberada hasta archivar las demás.
 ```
 
 Como en todo este apartado, el código viaja en su propio campo y el `message` es el texto que
