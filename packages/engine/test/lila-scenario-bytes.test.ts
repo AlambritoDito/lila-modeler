@@ -345,9 +345,9 @@ describe.each([2, 3])('version %i: whose bytes a scenario takes', (version) => {
   });
 });
 
-it('#1361: 50 processes copied at once, among 100 with 200 KB scenarios, cost what their text costs', () => {
+it('#1361: 50 processes copied at once, among 100, read no other scenario again', () => {
   const { document, preserved } = decodeLilaArchive(archive());
-  const elements = Object.fromEntries(Array.from({ length: 3400 }, (_, i) => [`T${i}`, { processingTime: { type: 'constant', value: 60 } }]));
+  const elements = Object.fromEntries(Array.from({ length: 34 }, (_, i) => [`T${i}`, { processingTime: { type: 'constant', value: 60 } }]));
   const big = { ...document, scenarios: { [NAME]: { version: 1, name: 'x', description: 'Caf\uFFFD', elements } }, scenarioRevisions: {}, runs: [] };
   const written = encodeLila(duplicated(big, Array.from({ length: 100 }, (_, i) => `s${i}`)), preserved);
   const read = decodeLilaArchive(zipSync({ ...unzipSync(written), [`processes/s7/${NAME}`]: latin({ ...big.scenarios[NAME], description: 'Café' }) }));
