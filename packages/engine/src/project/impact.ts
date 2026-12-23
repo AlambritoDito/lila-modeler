@@ -14,7 +14,7 @@ import { attributesOf, markupOf, processTree, type ProcessCall } from './process
 import { processesOf } from './repository.js';
 import { byName } from './risk-views.js';
 import type { ProjectDocument } from './types.js';
-import { catalogKey, usageOfReadable, type Pause } from './usage.js';
+import { catalogKey, referencesOf, usageOfReadable, type Pause } from './usage.js';
 
 export interface ImpactObject {
   readonly type: string;
@@ -45,20 +45,22 @@ export interface ImpactProcess {
   readonly calls: readonly { readonly element: string; readonly elementName: string; readonly target: string; readonly ambiguous?: true }[];
 }
 
-/** A map node that shows the subject or a listed process (`process` is its slug). */
+/** A map node that shows a process or an object: it has `process` (the slug) or `object`, never both. */
 export interface ImpactMap {
   readonly map: string;
   readonly mapName: string;
   readonly node: string;
   readonly nodeName: string;
-  readonly process: string;
+  readonly process?: string;
+  /** The subject, or an object the walk goes on from (RM-07 § 11.3). */
+  readonly object?: { readonly type: string; readonly id: string };
   readonly distance: number;
 }
 
-/** A step of a loop: a call (slugs), or a unit and its parent (ids). */
+/** A step of a loop: a call (slugs), a unit and its parent, or a system and one it depends on (ids). */
 export type ImpactCycle =
   | { readonly kind: 'call'; readonly from: string; readonly element: string; readonly to: string }
-  | { readonly kind: 'unit'; readonly from: string; readonly to: string };
+  | { readonly kind: 'unit' | 'system'; readonly from: string; readonly to: string };
 
 export interface ImpactReport {
   readonly subject: { readonly type: string; readonly id: string; readonly name: string };
@@ -81,6 +83,7 @@ export interface ImpactReport {
 const GOES_ON: ReadonlyMap<string, boolean> = new Map([
   ['unit.parentRef', true],
   ['role.unitRef', true],
+  ['system.dependsOnRefs', true],
   ['position.unitRef', false],
   ['position.roleRefs', false],
   ['system.ownerRef', false],
@@ -243,7 +246,9 @@ export async function impactReport(
     }))
     .sort((a, b) => a.distance - b.distance);
 
-  const shown = mapIndex(document).processes;
+  // The map nodes: those of each listed process, and of the subject and each object the walk goes on
+  // from. An object that is only listed (ownership, a position) brings none (RM-07 § 11.3).
+  const shown = mapIndex(document);
   const byId = new Map((document.maps ?? []).map((map) => [map.id, map]));
   /** Per map with a row, its nodes by id with their place in the file. */
   const nodesOf = new Map<string, Map<string, { at: number; name: string }>>();
@@ -258,16 +263,28 @@ export async function impactReport(
     }
     return nodes.get(node)!;
   };
-  const maps = inReport
-    .flatMap((p) => (p.id === undefined ? [] : shown.get(p.id) ?? []).map(({ map, node }) => {
+  const targets = [
+    ...inReport.map((p) => ({
+      uses: p.id === undefined ? undefined : shown.processes.get(p.id),
+      name: p.name,
+      what: { process: p.slug },
+      distance: reached.get(p.slug)! + 1,
+    })),
+    ...[...walked].map(([key, distance]) => {
+      const { type, id, name } = objects.get(key)!;
+      return { uses: shown.objects.get(key), name, what: { object: { type, id } }, distance: distance + 1 };
+    }),
+  ];
+  const maps = targets
+    .flatMap((target) => (target.uses ?? []).map(({ map, node }) => {
       const { at: place, name } = nodeOf(map, node);
       const row: ImpactMap = {
         map,
         mapName: byId.get(map)!.name,
         node,
-        nodeName: name.trim() === '' ? p.name : name,
-        process: p.slug,
-        distance: reached.get(p.slug)! + 1,
+        nodeName: name.trim() === '' ? target.name : name,
+        ...target.what,
+        distance: target.distance,
       };
       return { row, place };
     }))
@@ -287,14 +304,25 @@ export async function impactReport(
       }
     }
   }
-  const parents = [...objects].flatMap(([key, object]): [string, string][] => {
-    const parent = object.type === 'unit' && typeof object['parentRef'] === 'string' ? catalogKey({ type: 'unit', id: object['parentRef'] }) : undefined;
-    return parent !== undefined && objects.has(parent) ? [[key, parent]] : [];
-  });
-  const unitLoop = components(parents.map(([unit]) => unit), new Map(parents.map(([unit, parent]) => [unit, [parent]])));
-  for (const [unit, parent] of parents) {
-    if (walked.has(parent) && unitLoop.get(unit) === unitLoop.get(parent)) {
-      cycles.push({ kind: 'unit', from: objects.get(unit)!.id, to: objects.get(parent)!.id });
+  // Units and then systems, in catalog order: each step `from` → the object it names.
+  const position = new Map([...objects.keys()].map((key, at): [string, number] => [key, at]));
+  for (const [kind, field] of [['unit', 'parentRef'], ['system', 'dependsOnRefs']] as const) {
+    const names = new Map<string, string[]>();
+    for (const [key, object] of objects) {
+      if (object.type !== kind) continue;
+      const to = referencesOf(object)
+        .filter((reference) => reference.field === field)
+        .map(catalogKey)
+        .filter((other) => objects.has(other));
+      if (to.length > 0) names.set(key, to.sort((a, b) => position.get(a)! - position.get(b)!));
+    }
+    const loop = components([...names.keys()], names);
+    for (const [from, to] of names) {
+      for (const other of to) {
+        if (walked.has(other) && loop.get(from) === loop.get(other)) {
+          cycles.push({ kind, from: objects.get(from)!.id, to: objects.get(other)!.id });
+        }
+      }
     }
   }
 
