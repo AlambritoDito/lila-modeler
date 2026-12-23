@@ -24,7 +24,7 @@ import { DataTable, type DataColumn } from './DataTable';
 import { useStrings } from './i18n';
 import { leerArchivo } from './ImportarExcel';
 import { recortar } from './TablesView';
-import { isPanelType, nameTaken } from './catalogo';
+import { nameTaken } from './catalogo';
 
 /** The reader's limit (`MAX_UNCOMPRESSED` of the engine's XLSX reader): a CSV has no other, so a larger file is refused before it is read. */
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -261,6 +261,8 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
         }
         case 'parent-cycle':
           return M.cicloPadre(nombreDe('unit', celda(r.sheet, r.row, 'parentRef') ?? ''));
+        case 'component-cycle':
+          return M.cicloComponentes;
         case 'read-only':
           // As in the panel (RM-03 § 12): a known type is read-only for a field it holds.
           return isKnownCatalogType(type) ? S.catalogo.panel.soloLecturaCampo(type, celda(r.sheet, r.row, 'id') ?? '') : M.soloLectura;
@@ -351,7 +353,7 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
             <label>
               {T.tipoCsv}{' '}
               <select required value={informe.tipo} disabled={hecho !== null} onChange={(e) => replanear({ tipo: e.target.value })}>
-                {CATALOG_TABLE_TYPES.map((type) => <option key={type} value={type}>{isPanelType(type) ? P.tipos[type] : type}</option>)}
+                {CATALOG_TABLE_TYPES.map((type) => <option key={type} value={type}>{P.tipos[type]}</option>)}
               </select>
             </label>
           )}

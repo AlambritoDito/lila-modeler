@@ -16,8 +16,8 @@ import type { ConstructionId } from './constructions.js';
 
 export type { Locale } from '../core/messages/types.js';
 
-/** The catalog types the repository manual writes (#986): a risk scale has no annex. */
-export type ManualType = Exclude<KnownCatalogType, 'risk-scale'>;
+/** The catalog types the repository manual writes (#986): a risk scale has no annex, and products and data entities are left out (RM-08 § 20). */
+export type ManualType = Exclude<KnownCatalogType, 'risk-scale' | 'product' | 'data-entity'>;
 /** The annex columns of the manual that no other document has. */
 export type ManualColumn =
   | 'name' | 'description' | 'parent' | 'roles' | 'head' | 'heldBy' | 'url' | 'file' | 'assessedOn' | 'evidence'
@@ -107,6 +107,8 @@ export interface OuterCodeMessages {
   'W-RIESGO-FUERA-DE-ESCALA': (object: string, pair: string, likelihood: number, impact: number, scale: string) => string;
   'W-RIESGO-EVALUACION-INCOMPLETA': (object: string, pair: string, field: string, partner: string) => string;
   'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object: string) => string;
+  /** A product that contains itself (RM-08 § 7); `object` is `product/<id>`. */
+  'W-PRODUCTO-CICLO': (object: string) => string;
   /** `role.poolLinks` (RM-03 § 8.2): a missing process, a missing resource, a malformed value. */
   'W-UNIDAD-EXTERNA': (object: string) => string;
   'W-SISTEMA-DEPENDENCIA': (object: string) => string;
@@ -506,6 +508,7 @@ export interface CliMessages {
   encodingMismatch: (file: string, declared: string, readAs: string) => string;
   encodingReplaced: (file: string, readAs: string) => string;
   lilaUnreadable: (file: string, detail: string) => string;
+  lilaNewerVersion: (file: string, version: number) => string;
   lilaChecksum: (entry: string) => string;
   lilaInflated: () => string;
   /** `available` arrives already joined, or empty when the process has no scenarios. */

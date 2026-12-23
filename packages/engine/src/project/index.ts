@@ -7,7 +7,7 @@ export { isProcessSlug, processesOf, processIds, processSlug, withProcesses } fr
 export { ProjectFormatError, readProjectDocument, runProblem } from './document.js';
 export type { ProjectErrorCode } from './document.js';
 export { JSON_CHARS_PER_VALUE, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason } from './json-bounds.js';
-export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, version3ManifestOf } from './lila.js';
+export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, keepUnseenVersions, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, unsupportedLilaVersion, version3ManifestOf } from './lila.js';
 export type { DecodedLila, LilaPreserved, ProcessManifest, RepositoryManifest } from './lila.js';
 export {
   ATTACHMENT_TYPES,
@@ -37,6 +37,7 @@ export {
   withAttachments,
 } from './attachments.js';
 export type { AttachmentEntry, AttachmentIndex, AttachmentProblem, AttachmentRef, AttachmentRefusal, AttachmentState, UnloadedCatalogFile } from './attachments.js';
+export { formatEntryLines, parseEntryLine, parseEntryLines } from './entry-lines.js';
 export {
   CATALOG_TYPES,
   CONTROL_TOKENS,
@@ -108,15 +109,20 @@ export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiV
 export {
   compareVersionCards,
   isVersionCard,
+  isVersionCardPath,
   newVersionId,
   readVersionCardBytes,
   sameVersionCardBytes,
   versionCardBytes,
+  versionCardPaths,
   versionCardText,
   versionPath,
   VERSIONS_DIR,
+  deletedVersionFiles,
+  versionContentFiles,
+  withoutSavedVersionContents,
 } from './versions.js';
-export type { VersionCard, VersionFile, VersionState } from './versions.js';
+export type { VersionCard, VersionContent, VersionFile, VersionState } from './versions.js';
 export { MAP_KINDS, MAP_OBJECT_TYPES, MAP_RELATIONS } from './map-registry.js';
 export type { MapKindRow, MapObjectTypeRow, MapRegistryNames, MapRelationFact, MapRelationRow, MapRelationSource } from './map-registry.js';
 export { MapError } from './map-error.js';
@@ -145,13 +151,14 @@ export { impactReportCsv, impactReportWorkbook } from './impact-exports.js';
 export { lintCatalog, measurementWarnings, objectWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
-export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
+export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning } from './catalog-lint.js';
 export {
   assessRisk,
   DEFAULT_SCALE_LABELS,
   adoptReference,
   CatalogError,
   catalogNames,
+  componentCycles,
   createCatalogObject,
   deleteCatalogObject,
   getCatalogObject,

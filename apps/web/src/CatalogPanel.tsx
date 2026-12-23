@@ -19,7 +19,7 @@
  * cannot be an id gets a generated id and those references are rewritten in every process. Each of
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
-import { catalogKey, isEditableCatalogObject, isUnknownParty, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
+import { catalogKey, isEditableCatalogObject, isKnownCatalogType, isUnknownParty, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
 import { KpiFields } from './KpiFields';
@@ -187,7 +187,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   const objetos = catalogo.objetos;
   const grupos = groupCatalog(objetos, consulta);
   const elegido = objetos.find((o) => catalogKey(o) === seleccion);
-  const nombreTipo = (tipo: string): string => (isPanelType(tipo) ? P.tipo[tipo] : tipo);
+  const nombreTipo = (tipo: string): string => (isKnownCatalogType(tipo) ? P.tipo[tipo] : tipo);
   const nombreProceso = (slug: string): string => procesos.find((p) => p.slug === slug)?.name ?? slug;
   const nombreObjeto = (clave: string): string => objetos.find((o) => catalogKey(o) === clave)?.name ?? clave;
   const relacion = (r: string): string => (Object.hasOwn(P.relaciones, r) ? P.relaciones[r as keyof typeof P.relaciones] : r);
@@ -396,7 +396,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         onKeyUp={() => { if ((borrador.current?.() ?? null) === null) soltarEspera(); }}
         onBlur={() => { if ((borrador.current?.() ?? null) === null) soltarEspera(); }}
       >
-        {!editable && <p className="catalogo-nota">{isPanelType(objeto.type) ? P.soloLecturaCampo(objeto.type, objeto.id) : P.soloLectura(objeto.type)}</p>}
+        {!editable && <p className="catalogo-nota">{!isKnownCatalogType(objeto.type) ? P.soloLectura(objeto.type) : isEditableCatalogObject(objeto) ? P.sinFormulario : P.soloLecturaCampo(objeto.type, objeto.id)}</p>}
         <label className="campo">
           <span>{P.nombre}</span>
           {editable
@@ -671,7 +671,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
           {grupos.length === 0 && <p className="catalogo-vacio">{P.sinResultados}</p>}
           {grupos.map((grupo) => (
             <section key={grupo.type} aria-labelledby={`${base}-g-${grupo.type}`}>
-              <h3 id={`${base}-g-${grupo.type}`}>{isPanelType(grupo.type) ? P.tipos[grupo.type] : grupo.type}</h3>
+              <h3 id={`${base}-g-${grupo.type}`}>{isKnownCatalogType(grupo.type) ? P.tipos[grupo.type] : grupo.type}</h3>
               {grupo.objects.length === 0
                 ? <p className="catalogo-vacio">{P.vacio}</p>
                 : grupo.type === 'unit' && consulta.trim() === ''

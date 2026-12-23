@@ -207,6 +207,8 @@ describe('impact report exports', () => {
     expect(impactReportWorkbook(report, { locale: 'es' })).toEqual(impactReportWorkbook(report, { locale: 'en' }));
     expect(impactReportCsv(report, { locale: 'es' })).toEqual(impactReportCsv(report, { locale: 'en' }));
     const original = process.env.TZ;
+    // Written here, before TZ changes: the module at the top pinned its date in this computer's zone.
+    const here = impactReportWorkbook(report).bytes;
     try {
       const written = [];
       for (const zone of ['Asia/Kolkata', 'UTC']) {
@@ -217,7 +219,7 @@ describe('impact report exports', () => {
         written.push([fresh.impactReportWorkbook(report).bytes, fresh.impactReportCsv(report).text]);
       }
       expect(written[0]).toEqual(written[1]);
-      expect(written[0]![0]).toEqual(impactReportWorkbook(report).bytes);
+      expect(written[0]![0]).toEqual(here);
     } finally {
       if (original === undefined) delete process.env.TZ;
       else process.env.TZ = original;

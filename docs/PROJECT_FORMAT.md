@@ -216,9 +216,17 @@ catalog/<type>/<id>.json       one file per catalog object
   member (1 GiB, 1,073,741,824, is the largest) is reported in `problems`.
 - **Older builds refuse to open it cleanly**: 1.0.0-beta.15 up to 1.0.2 with `LILA-MANIFEST`
   («declares version 3»; a folder with `E-MANIFEST`), and the builds that only read version 1 with
-  «no model.bpmn». Opening changes no file. Saving *over* it is not as safe: «Save As» onto a
-  version 3 `.lila` replaces it, like any file the build cannot read, and 1.0.x also saves over the
+  «no model.bpmn». Opening changes no file. Saving *over* it is not as safe: in those builds «Save As» onto a
+  version 3 `.lila` replaces it, like any file they cannot read, and 1.0.x also saves over the
   version 3 folder of the same project when it has one process (#1056).
+- **Saving a project never writes over a newer version** (#1056). No save, creation or edit of a
+  project by this version replaces a `.lila` whose manifest declares a version it cannot read (a
+  number other than 1, 2 and 3): «Save As», «overwrite» and `create_project` /
+  `lila project create --force` included. A path you name for an export or a result file (`--out`,
+  `--json`, `saveTo`) is not checked, and the browser build's «Save as» does not check either. The refusal is
+  `E-MANIFEST`, and nothing is written. It is decided by the manifest alone, so it holds even when
+  this version would refuse something else in the archive first. A file whose manifest cannot be
+  read (not a ZIP, truncated, damaged, 2 GiB or more) is treated as any unreadable file.
 - **In a folder** (#671) version 3 is the same files, unzipped; the folder manifest has no `engine`,
   as in versions 1 and 2. The first version 3 save of a version 1 folder moves its files into
   `processes/<slug>/` in the same all-or-nothing commit version 2 uses, together with the catalog
@@ -241,7 +249,11 @@ catalog/<type>/<id>.json       one file per catalog object
   one is written with its fields in the order of § 2.2, the unknown ones after them, two-space
   indentation and a final newline. In a folder a save treats a card file as it does a measurement
   file. The frozen files, `records/process-version/<id>/`, are kept entries (below); a folder of
-  them whose card file does not exist gives one line in `problems`.
+  them whose card file does not exist gives one line in `problems`. A writer writes the files of a
+  new version from the document (`versionContents`), as its card names them. A save in place leaves
+  out (in a folder, deletes) the files a card names when that card was read or written in the session
+  and the document no longer has it, and a copy does not carry them. Every other file stays: one the
+  card does not name, and every file of a card the session never read, which is kept too.
 
 Entries are written manifest, processes (as in version 2), catalog objects sorted by type and then
 id, map and measurement files, and last the entries kept as they were (below) sorted by name, with the same fixed timestamp:
@@ -353,7 +365,7 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   `saveAs` says: a write there that is not given them is in place and takes them from the file. A
   save in place over an archive that cannot be read (2 GiB or more, not a ZIP, truncated, a
   manifest this build cannot interpret) is refused with that failure's code and writes nothing; a
-  «Save as» onto such a file replaces it (#814). In a folder the writer only touches the files it
+  «Save as» onto such a file replaces it (#814), except one of a newer version (#1056). In a folder the writer only touches the files it
   owns, so they stay on disk untouched and are not reported (except a symlink, or what a copy could not carry: see below).
 - **Every copy carries them, byte for byte, in both directions**: `.lila` → `.lila`, `.lila` →
   folder, folder → folder and folder → `.lila`. A copy also writes every catalog object that was not

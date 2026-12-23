@@ -43,6 +43,12 @@ const EXTRA: CatalogObject[] = [
   { type: 'control', id: 'control-a', name: 'Daily check', revision: 1, ownerRef: ROLE, kind: 'detective', method: 'manual', frequency: 'daily', key: true, evidenceRefs: [id('document')] },
   { type: 'risk', id: 'risk-a', name: 'Theft', revision: 1, ownerRef: ROLE, controlRefs: ['control-a'], scaleRef: 'scale-a', inherentLikelihood: 3, inherentImpact: 2, assessedOn: '2026-11-30' },
   { type: 'kpi', id: 'kpi-a', name: 'Check-in time', revision: 1, ownerRef: ROLE, unit: 'min', target: 4, tolerance: 1, direction: 'lower', frequency: 'monthly', source: 'simulated', metric: 'process.cycleTime.mean', scenario: 'as-is.scenario.json' },
+  { type: 'product', id: 'product-a', name: 'Hotel stay', revision: 1, ownerRef: ROLE, componentRefs: ['product-b', 'product-c'] },
+  { type: 'product', id: 'product-b', name: 'Room night', revision: 1 },
+  { type: 'product', id: 'product-c', name: 'Breakfast', revision: 1 },
+  { type: 'data-entity', id: 'data-a', name: 'Booking', revision: 1, ownerRef: ROLE, dataFields: [{ name: 'Arrival', description: 'The "first" night' }, { name: '=Nights' }] },
+  { type: 'data-entity', id: 'data-b', name: 'Guest', revision: 1, dataFields: [{ name: 'Address: street', unit: 'n' }] },
+  { type: 'data-entity', id: 'data-c', name: 'Odd', revision: 1, dataFields: 'x' },
 ];
 const documento = (): ProjectDocument => ({ ...base, catalog: [...base.catalog!, ...EXTRA] });
 
@@ -127,9 +133,9 @@ async function elegirTodo(): Promise<void> {
   await tecla(primera, 'a', { metaKey: true });
 }
 
-const PESTANAS = ['Roles', 'Units', 'Systems', 'Documents', 'Positions', 'Persons', 'Risk scales', 'Risks', 'Controls', 'KPIs'];
+const PESTANAS = ['Roles', 'Units', 'Systems', 'Documents', 'Positions', 'Persons', 'Risk scales', 'Risks', 'Controls', 'KPIs', 'Products', 'Data entities'];
 
-describe('the ten type tabs (#881)', () => {
+describe('the twelve type tabs (#881)', () => {
   it('one tab per type before Elements, in both languages, and empty tabs without error on a project without the new types', async () => {
     await montar(base);
     expect(tabs().map((t) => t.textContent)).toEqual([...PESTANAS, T.tablas.elementos]);
@@ -140,7 +146,7 @@ describe('the ten type tabs (#881)', () => {
       expect(dialogo().querySelector('.catalogo-error')).toBeNull();
     }
     act(() => setLocale('es'));
-    expect(tabs().map((t) => t.textContent)).toEqual(['Roles', 'Unidades', 'Sistemas', 'Documentos', 'Puestos', 'Personas', 'Escalas de riesgo', 'Riesgos', 'Controles', 'KPI', ES.tablas.elementos]);
+    expect(tabs().map((t) => t.textContent)).toEqual(['Roles', 'Unidades', 'Sistemas', 'Documentos', 'Puestos', 'Personas', 'Escalas de riesgo', 'Riesgos', 'Controles', 'KPI', 'Productos', 'Entidades de datos', ES.tablas.elementos]);
   });
 
   it('a KPI reads in the `KPIs` tab (#958, #967)', async () => {
@@ -152,7 +158,7 @@ describe('the ten type tabs (#881)', () => {
   });
 });
 
-describe('copy and paste back of any selection is a no-op, on all ten types (#881)', () => {
+describe('copy and paste back of any selection is a no-op, on all twelve types (#881)', () => {
   for (const mostrarIds of [false, true]) {
     it(`Advanced ${mostrarIds ? 'on' : 'off'}, odd and read-only objects included`, async () => {
       const estado = await montar(documento(), { mostrarIds });
@@ -316,6 +322,24 @@ describe('export (#881)', () => {
       expect([plan.refused, plan.companionEdits, plan.rows.filter((r) => r.action !== 'nothing')], `${type} ${csv ? 'csv' : 'xlsx'}`).toEqual([[], [], []]);
     });
     expect(estado.exportado).toHaveLength(2 * PESTANAS.length);
+  });
+});
+
+describe('the Products tab (#1244)', () => {
+  it('has EN and ES headers for every column, and a component that closes a loop is refused in words', async () => {
+    const estado = await montar(documento(), { mostrarIds: true });
+    await pestana('Products');
+    for (const lang of [T, ES]) {
+      act(() => setLocale(lang === T ? 'en' : 'es'));
+      for (const clave of catalogTable(documento(), 'product').columns) expect(lang.tablas.encabezados as Record<string, string>, clave).toHaveProperty([clave]);
+    }
+    act(() => setLocale('en'));
+    await act(async () => { celda('Room night', T.tablas.encabezados.componentRefs).focus(); });
+    await portapapeles('paste', 'product-a');
+    expect(estado.escrituras).toBe(0);
+    expect(dialogo().textContent).toContain(T.tabla.motivo.cicloComponentes);
+    await portapapeles('paste', 'product-c');
+    expect(objeto(estado, 'product-b')['componentRefs']).toEqual(['product-c']);
   });
 });
 
