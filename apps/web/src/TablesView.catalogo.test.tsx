@@ -527,3 +527,45 @@ describe('the data fields of a data entity (#1245, RM-08 § 11)', () => {
     expect(campos(estado.doc)).toEqual([{ name: 'Arrival', description: 'The first night' }, { name: 'Room' }]);
   });
 });
+
+describe('the relations of a data entity (#1246, RM-08 § 11)', () => {
+  const entidad = (id: string, name: string, relatesTo?: unknown): CatalogObject => ({ type: 'data-entity', id, name, revision: 1, ...(relatesTo === undefined ? {} : { relatesTo }) });
+  const con = (relatesTo: unknown): ProjectDocument => ({ ...hotelTables(), catalog: [...hotelTables().catalog!, entidad('data-a', 'Booking', relatesTo), entidad('data-b', 'Guest')] });
+  const relaciones = (doc: ProjectDocument): unknown => objeto(doc, 'data-entity', 'data-a')['relatesTo'];
+
+  it('are edited as several lines, with no picker of ids; the names beside them only follow', async () => {
+    const { estado } = await montar(con([{ ref: 'data-b', label: 'made by' }]));
+    await pestana('Data entities');
+    const c = celda('Booking', 'Relations');
+    await act(async () => { c.focus(); });
+    await tecla(c, 'F2');
+    expect(editor()).toBeInstanceOf(HTMLTextAreaElement);
+    expect(editor()!.value).toBe('data-b: made by');
+    await escribir(editor()!, 'data-b: billing\ndata-b: delivery\ndata-a');
+    await tecla(editor()!, 'Enter');
+    expect(relaciones(estado.doc)).toEqual([{ ref: 'data-b', label: 'billing' }, { ref: 'data-b', label: 'delivery' }, { ref: 'data-a' }]);
+    const nombres = celda('Booking', 'Related entities');
+    expect(nombres.textContent).toBe('Guest; Guest; Booking');
+    await act(async () => { nombres.focus(); });
+    await tecla(nombres, 'F2');
+    expect(editor()).toBeNull();
+    expect(dialogo().textContent).not.toContain('[object Object]');
+  });
+
+  it.each(['en', 'es'] as const)('a refused cell says why, by its own words (%s)', async (locale) => {
+    setLocale(locale);
+    const S = locale === 'es' ? ES : T;
+    const { estado } = await montar(con([{ ref: 'lost' }]));
+    await pestana(S.catalogo.panel.tipos['data-entity']);
+    const columna = S.tablas.encabezados.relatesTo;
+    await editarCelda('Booking', columna, 'data-b: x\ndata-b: x');
+    expect(rechazo()).toContain(S.tabla.motivo.relacionRepetida);
+    await escribir(editor()!, 'lost: a\nnobody: b\ndata-b');
+    await tecla(editor()!, 'Enter');
+    expect(rechazo()).toContain(S.tabla.motivo.sinReferencia(S.tabla.tipos['data-entity'], 'nobody'));
+    await escribir(editor()!, `data-b: ${'l'.repeat(81)}`);
+    await tecla(editor()!, 'Enter');
+    expect(rechazo()).toContain('"relatesTo" must be a list of 1 to 100');
+    expect(relaciones(estado.doc)).toEqual([{ ref: 'lost' }]);
+  });
+});

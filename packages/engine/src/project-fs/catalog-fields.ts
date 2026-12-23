@@ -10,7 +10,7 @@ export interface CatalogFieldSpec {
   readonly field: string;
   /**
    * `ref`, `url`, `text`: one text. `number`. `token`: one of `tokens`. `boolean`. The others are lists, replaced
-   * whole: `ids`, `labels` (texts), `bands` (`{ from, name }`), `pool-links` (`{ process, pool }`), `entries` (`{ name, description? }`, one per option).
+   * whole: `ids`, `labels` (texts), `bands` (`{ from, name }`), `pool-links` (`{ process, pool }`), `entries` (the two members of `ENTRY_KEYS`, one entry per option).
    */
   readonly kind: 'ref' | 'url' | 'text' | 'number' | 'token' | 'boolean' | 'ids' | 'labels' | 'bands' | 'pool-links' | 'entries';
   readonly tokens?: readonly [string, ...string[]];
@@ -39,6 +39,7 @@ export const CATALOG_FIELDS: readonly CatalogFieldSpec[] = [
   { field: 'evidenceRefs', kind: 'ids', option: 'evidence-ref', about: 'the ids of the documents that evidence it, in order; replaces the list.' },
   { field: 'componentRefs', kind: 'ids', option: 'component-ref', about: 'the ids of the products it is made of, in order; replaces the list.' },
   { field: 'dataFields', kind: 'entries', option: 'data-field', about: 'what is known about each one, in reading order, 1 to 100 { name, description? }, never values; replaces the list.' },
+  { field: 'relatesTo', kind: 'entries', option: 'relation', about: 'the data entities it is related to, 1 to 100 { ref, label? }: an id and the words on the line, e.g. "made by"; replaces the list.' },
   { field: 'unit', kind: 'text', option: 'unit', about: 'the unit of its value, e.g. "min" or "%"; at most 32 characters.' },
   { field: 'target', kind: 'number', option: 'target', about: 'the value aimed for, in `unit`.' },
   { field: 'tolerance', kind: 'number', option: 'tolerance', about: 'how far from the target is still near it, in `unit`; 0 or more.' },

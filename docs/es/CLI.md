@@ -552,7 +552,8 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   negativo se escribe `--target=-1`. Para un producto (`product`): `--owner-ref` (un rol) y
   `--component-ref id` (un producto del que está hecho; repetible, en orden). Para una entidad de
   datos (`data-entity`): `--owner-ref` y `--data-field "nombre: descripción"` (lo que se sabe de cada una, nunca un valor;
-  repetible, en orden). Cada opción es un solo campo, cortado en sus primeros dos puntos seguidos de un espacio o del
+  repetible, en orden), y `--relation "id: etiqueta"` (una entidad con la que se relaciona, ella misma incluida, y las
+  palabras de la línea, que se pueden omitir; repetible). Cada opción es una sola entrada, cortada en sus primeros dos puntos seguidos de un espacio o del
   final, y nunca se lee como JSON; un salto de línea en ella es un error, y un nombre con dos puntos y un espacio necesita
   MCP o una hoja ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 4). Para una escala de
   riesgo (`risk-scale`): `--likelihood-level etiqueta` e `--impact-level etiqueta` (repetibles, de
@@ -566,7 +567,7 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   guarda el MCP); `--attribute` reemplaza la lista entera y `--clear-attributes` la quita. Igual `--role-ref`,
   `--position-ref` y `--pool-link` con sus listas, que quitan `--clear-role-refs`,
   `--clear-position-refs` y `--clear-pool-links`; `--depends-on-ref` también reemplaza su lista, que quita `--clear-depends-on-refs`; `--no-head` quita `head` y `--no-external` quita `external`. Lo mismo con
-  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--component-ref`/`--clear-component-refs`, `--data-field`/`--clear-data-fields`, `--band`/`--clear-bands`
+  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--component-ref`/`--clear-component-refs`, `--data-field`/`--clear-data-fields`, `--relation`/`--clear-relations`, `--band`/`--clear-bands`
   y `--no-key`; las dos listas de niveles de una escala son obligatorias, así que quitarlas se
   rechaza. Una revisión distinta de la del objeto sale con `1` y
   `E-REVISION`: vuelve a leerlo.

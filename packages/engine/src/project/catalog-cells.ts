@@ -42,7 +42,10 @@ export interface ParseCatalogCellOptions {
 }
 
 /** By column key, the two members of the entries of an `entries` column (RM-08 § 4). */
-export const ENTRY_KEYS: Readonly<Record<string, readonly [string, string]>> = { dataFields: ['name', 'description'] };
+export const ENTRY_KEYS: Readonly<Record<string, readonly [string, string]>> = {
+  dataFields: ['name', 'description'],
+  relatesTo: ['ref', 'label'],
+};
 
 /** The tokens of every `enum` column, by its key; a key two types share has the same tokens in both. */
 const ENUM_TOKENS: Readonly<Record<string, readonly string[]>> = { ...CONTROL_TOKENS, ...KPI_TOKENS };

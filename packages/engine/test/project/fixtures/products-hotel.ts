@@ -34,6 +34,9 @@ export const DATA_OBJECTS: readonly CatalogObject[] = [
   entity(GUEST, 'Guest', [{ name: 'Full name' }, { name: 'E-mail', description: 'Where the invoice goes' }]),
 ];
 
+/** Booking as § 3.1 writes it, with its relation to Guest (#1246): pass it to `productsHotel`. */
+export const RELATED_BOOKING: CatalogObject = { ...DATA_OBJECTS[0]!, relatesTo: [{ ref: GUEST, label: 'made by' }] };
+
 /** The repository, with `more` objects added; one with the type and id of another takes its place. */
 export function productsHotel(...more: readonly CatalogObject[]): ProjectDocument {
   const objects = new Map([...HOTEL_CATALOG, ...PRODUCT_OBJECTS, ...DATA_OBJECTS, ...more].map((o) => [`${o.type}/${o.id}`, o]));
