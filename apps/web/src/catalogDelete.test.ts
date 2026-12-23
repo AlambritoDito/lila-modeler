@@ -107,6 +107,20 @@ describe('safe delete (#675)', () => {
   });
 });
 
+describe('evidence of a quality record (#1294)', () => {
+  it('a document a record names stays: the engine\'s refusal reaches the panel, in use or not', async () => {
+    const PHOTO: CatalogObject = { type: 'document', id: 'document-photo', name: 'Photo', revision: 1 };
+    const doc: ProjectDocument = {
+      ...withCatalog(DOC, [...DOC.catalog!, PHOTO]),
+      qualityRecords: [{ formatVersion: 1, type: 'quality-action', id: 'quality-action-a', name: 'A', state: 'open', evidenceRefs: [PHOTO.id] }],
+    };
+    const refused = 'document/document-photo: nothing was changed. It is evidence of 1 quality records.';
+    await expect(attemptDelete(doc, PHOTO)).rejects.toThrow(refused);
+    await expect(attemptDelete(doc, PHOTO, { removeReferences: true })).rejects.toThrow(refused);
+    expect(doc.catalog).toContainEqual(PHOTO);
+  });
+});
+
 describe('adopt with rewrite (#675)', () => {
   it('says which values are rewritten on adoption: not an id, or the id of an object of another type', () => {
     expect(adoptionRewrites(DOC.catalog!, 'cajero')).toBe(false);
