@@ -121,8 +121,13 @@ export {
   deletedVersionFiles,
   versionContentFiles,
   withoutSavedVersionContents,
+  isExpired,
+  readVersion,
+  VersionError,
+  versionFileReader,
+  versionsOf,
 } from './versions.js';
-export type { VersionCard, VersionContent, VersionFile, VersionState } from './versions.js';
+export type { ReadVersionFile, VersionCard, VersionContent, VersionErrorReason, VersionFile, VersionIntegrity, VersionRead, VersionState } from './versions.js';
 export { MAP_KINDS, MAP_OBJECT_TYPES, MAP_RELATIONS } from './map-registry.js';
 export type { MapKindRow, MapObjectTypeRow, MapRegistryNames, MapRelationFact, MapRelationRow, MapRelationSource } from './map-registry.js';
 export { MapError } from './map-error.js';
@@ -142,16 +147,16 @@ export type { MapWarning, MapWarningCode } from './map-lint.js';
 export { createMap, deleteMap, detachProcess, mapWriteProblem, updateMap } from './map-ops.js';
 export type { MapDetachResult, MapOperationResult, MapWriteResult } from './map-ops.js';
 export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './upgrade.js';
-export { catalogKey, expectedTypeOf, isUnknownParty, objectUses, REFERENCE_FIELDS, referencesOf, relationOf, usageIndex, usageOfReadable } from './usage.js';
+export { catalogKey, expectedTypeOf, isUnknownParty, objectUses, REFERENCE_FIELDS, referencesOf, refOfEntry, relationOf, usageIndex, usageOfReadable } from './usage.js';
 export type { CatalogUse, ObjectUse, Pause, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
 export { externalUnits } from './external-units.js';
 export { impactReport } from './impact.js';
 export type { ImpactCycle, ImpactElement, ImpactMap, ImpactObject, ImpactProcess, ImpactReport } from './impact.js';
 export { impactReportCsv, impactReportWorkbook } from './impact-exports.js';
-export { lintCatalog, measurementWarnings, objectWarnings } from './catalog-lint.js';
+export { lintCatalog, measurementWarnings, objectWarnings, versionWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
-export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning } from './catalog-lint.js';
+export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning, VersionCatalogWarning } from './catalog-lint.js';
 export {
   assessRisk,
   DEFAULT_SCALE_LABELS,

@@ -242,6 +242,8 @@ export const es: Strings = {
     cambioExterno: 'El archivo cambió fuera de Lila',
     recargarCambioExterno: 'Recargar',
     mantenerMios: 'Conservar los míos',
+    confirmarCambio: 'El proyecto cambió mientras esto estaba abierto. Esto es lo que se borrará o cambiará ahora: revísalo y confirma otra vez.',
+    confirmarPerdido: (nombre: string): string => `«${nombre}» ya no está en el proyecto. No se cambió nada.`,
     datosDelPoolPerdidos: 'Al eliminar el único pool, su proceso perdió sus datos (nombre, documentación, referencias). Si deshaces, los recuperas.',
     cerrarAvisoPool: 'Cerrar',
     diagramaSuelto: 'Diagrama suelto: los escenarios y las corridas no se guardan hasta «Guardar como»',
@@ -1754,6 +1756,7 @@ export const es: Strings = {
     confirmarBorrar: (nombre: string): string =>
       `¿Borrar «${nombre}» con sus escenarios y corridas? Los demás procesos del proyecto se quedan.`,
     confirmarBorrarEnMapas: 'Estos nodos de mapa lo muestran. Se quedan en sus mapas como marcadores, con el nombre que muestran ahora, sin apuntar a nada:',
+    soloUno: 'El proyecto ahora tiene un solo proceso, que aquí no se puede renombrar ni borrar. No se cambió nada.',
     confirmarBorrarEnRoles: (n: number, roles: string): string =>
       `${n === 1 ? '1 rol pierde su vínculo' : `${n} roles pierden su vínculo`} con los pools de recursos de este proceso: ${roles}`,
     /** Miga de pan de vuelta desde un proceso llamado (#461). */
@@ -2029,6 +2032,9 @@ export const es: Strings = {
       opciones: (nombre: string): string => `La lista ${nombre} necesita al menos una opción.`,
       porDefecto: (nombre: string): string => `El valor por defecto de ${nombre} no encaja con su tipo.`,
     },
+    /** #1045: the diagram changed, or went, behind the dialog. */
+    cambioLista: 'El proyecto cambió mientras esto estaba abierto. Esta es la lista de ahora, con tus cambios: revísala y guarda otra vez.',
+    cerradoSolo: '«Definir atributos extendidos» se cerró porque el proyecto cambió por detrás. No se cambió nada.',
     confirmarTitulo: 'Valores existentes',
     confirmarTexto: 'Estos cambios afectan a atributos que ya tienen valores en algunos elementos. Elige qué hacer con ellos.',
     renombrado: (antes: string, ahora: string): string => `${antes} pasa a llamarse ${ahora}.`,
@@ -2312,7 +2318,7 @@ export const es: Strings = {
       descripcion: 'Descripción',
       sinFormulario: 'Esta versión lista estos objetos aquí, pero aún no tiene un formulario para ellos. Edítalos en Tablas.',
       soloLectura: (tipo: string): string => `Este objeto es de un tipo (${tipo}) de una versión más nueva de Lila. Se muestra tal cual y aquí no se puede editar.`,
-      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', dependsOnRefs: 'Depende de', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', componentRefs: 'Componentes', dataFields: 'Campos de datos', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
+      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', dependsOnRefs: 'Depende de', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', componentRefs: 'Componentes', dataFields: 'Campos de datos', relatesTo: 'Relaciones', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
       opciones: {
         kind: { preventive: 'Preventivo', detective: 'Detectivo', corrective: 'Correctivo' },
         method: { manual: 'Manual', 'semi-automated': 'Semiautomático', automated: 'Automático' },
@@ -2857,6 +2863,7 @@ export const es: Strings = {
       sinReferenciaOtroTipo: (tipo: string, id: string, otro: string): string => `Ningún objeto de tipo ${tipo} tiene el id ${id}: es de un objeto de tipo ${otro}.`,
       repetida: (tipo: string, id: string): string => `${id} aparece dos veces: cada ${tipo} va una sola vez.`,
       listaInvalida: 'No es una lista de ids: sepáralos con «;» o escribe un arreglo JSON de ids.',
+      relacionRepetida: 'La misma relación aparece dos veces: la misma entidad con las mismas palabras.',
       control: (codigo: string): string => `El texto tiene un carácter que un archivo BPMN no admite (${codigo}): quítalo.`,
       sinElemento: 'Este elemento ya no está en el diagrama: no se escribió nada.',
       noEsBooleano: 'Escribe TRUE o FALSE, o déjala vacía.',
@@ -2982,7 +2989,7 @@ export const es: Strings = {
       poolLinks: 'Grupos de recursos', likelihoodLevels: 'Niveles de probabilidad', impactLevels: 'Niveles de impacto', bands: 'Bandas',
       controlRefs: 'Controles (id)', 'controlRefs.name': 'Controles', scaleRef: 'Escala (id)', 'scaleRef.name': 'Escala',
       inherentLikelihood: 'Probabilidad inherente', inherentImpact: 'Impacto inherente', residualLikelihood: 'Probabilidad residual', residualImpact: 'Impacto residual',
-      assessedOn: 'Evaluado el', kind: 'Tipo de control', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia (id)', 'evidenceRefs.name': 'Evidencia', componentRefs: 'Componentes (id)', 'componentRefs.name': 'Componentes', dataFields: 'Campos de datos',
+      assessedOn: 'Evaluado el', kind: 'Tipo de control', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia (id)', 'evidenceRefs.name': 'Evidencia', componentRefs: 'Componentes (id)', 'componentRefs.name': 'Componentes', dataFields: 'Campos de datos', relatesTo: 'Relaciones', 'relatesTo.name': 'Entidades relacionadas',
       unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario',
     },
   },

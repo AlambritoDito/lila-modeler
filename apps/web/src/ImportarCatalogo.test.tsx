@@ -289,6 +289,23 @@ describe('the catalog import (#825)', () => {
     expect(lineas()).toEqual([`product, row 3 | Not imported | Product Room night | Sheet product, row 3, column componentRefs: ${I.motivos.cicloComponentes}`]);
   });
 
+  it('the relations of a data entity are listed by the name of each entity and its words, or as they are (#1246)', async () => {
+    const base = hotelTables();
+    const entidad = (id: string, name: string, relatesTo?: unknown): CatalogObject => ({ type: 'data-entity', id, name, revision: 1, ...(relatesTo === undefined ? {} : { relatesTo }) });
+    const doc = { ...base, catalog: [...base.catalog!, entidad('data-a', 'Booking', [{ ref: 'data-b', label: 'made by' }, { ref: 'data-a', n: 1 }]), entidad('data-b', 'Guest')] };
+    await montar(doc);
+    await abrirImportar();
+    await elegir('rel.xlsx', libro(doc, (poner) => {
+      poner('data-entity', 'data-a', { relatesTo: 'data-b: billing\ndata-b' });
+      poner('data-entity', 'data-b', { relatesTo: 'nobody: x\ndata-a: y' });
+    }));
+    expect(lineas()).toEqual([
+      `data-entity, row 3 | Not imported | Data entity Guest | Sheet data-entity, row 3, column relatesTo: ${I.motivos.sinReferencia('Relations', 'nobody')}`,
+      'data-entity, row 2 | Update | Data entity Booking | Relations: Guest: made by; {"ref":"data-a","n":1} → Guest: billing; Guest',
+    ]);
+    expect(dialogo()!.textContent).not.toContain('[object Object]');
+  });
+
   it('CSV: the type is asked, preselected to the tab; «@finance; back office» round-trips as unchanged', async () => {
     const { document: doc } = hotel();
     await montar(doc);

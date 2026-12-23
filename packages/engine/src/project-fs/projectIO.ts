@@ -32,8 +32,8 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
-import { access, constants, copyFile, link, lstat, mkdir, open, rmdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { access, constants, copyFile, link, lstat, mkdir, open, rmdir, readdir, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
 import type { FileHandle } from 'node:fs/promises';
@@ -53,6 +53,7 @@ import {
   compareVersionCards,
   folderEntryPath,
   folderNameClash,
+  folderNameKey,
   formatVersionOf,
   isCatalogType,
   isLitter,
@@ -94,7 +95,8 @@ import {
 import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest, VersionCard } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
 import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry, excludedVersionEntry } from '../project/lila.js';
-import { orphanVersionFolders } from '../project/versions.js';
+import { orphanVersionFolders, VersionError, type ReadVersionFile } from '../project/versions.js';
+import type { Locale } from '../messages/types.js';
 import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
 import { JsonBoundsError, localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
@@ -494,6 +496,36 @@ function encodingProblems(file: string, { encoding }: DecodedBpmn): ProjectProbl
 }
 
 /**
+ * The repository the folder `dir` is a saved version of (RM-09 § 2.3), when it is one: its path, as
+ * given or where it leads, ends in `records/process-version/<id>` and `lila-project.json` is three
+ * levels above. Nothing is read through a link: the manifest is only looked for.
+ */
+async function frozenRepository(dir: string): Promise<string | undefined> {
+  const given = resolve(dir);
+  for (const path of [given, await realpath(given).catch(() => given)]) {
+    if (basename(dirname(path)) !== 'process-version' || basename(dirname(dirname(path))) !== 'records') continue;
+    const repository = dirname(dirname(dirname(path)));
+    if (await pathExists(join(repository, MANIFEST_FILE))) return repository;
+  }
+  return undefined;
+}
+
+/** `VersionError` `frozen`, in `locale`, when the folder `dir` belongs to a saved version. */
+export async function assertNotFrozen(dir: string, locale: Locale = 'en'): Promise<void> {
+  const repository = await frozenRepository(dir);
+  if (repository === undefined) return;
+  const error = new VersionError('frozen', repository);
+  error.message = error.textIn(locale);
+  throw error;
+}
+
+/** `assertNotFrozen` for the folder or the `model.bpmn` (in any case: the same file on many disks) about to be opened or saved. */
+async function assertModelNotFrozen(dir: string, modelFile: string): Promise<void> {
+  const file = join(dir, modelFile);
+  if (folderNameKey(basename(file)) === MODEL_FILE) await assertNotFrozen(dirname(file));
+}
+
+/**
  * Lee una carpeta de proyecto. Tolerante: un `*.scenario.json` o `runs/*.result.json` roto, o un
  * `lila-project.json` roto/ausente/symlink, no aborta la lectura — se excluye y queda en
  * `problems` (`lila-project.json` ausente es el único caso silencioso: es el estado normal de
@@ -514,6 +546,7 @@ function encodingProblems(file: string, { encoding }: DecodedBpmn): ProjectProbl
  * until a crash's lock counts as old; past it, `problems` says that somebody was still saving.
  */
 export async function readProjectFolder(dir: string, modelFile: string = MODEL_FILE): Promise<ProjectFolderRead> {
+  await assertModelNotFrozen(dir, modelFile);
   if (modelFile !== MODEL_FILE) return readFolderOnce(dir, modelFile); // one `.bpmn`, replaced whole
   // A process folder of a repository is written under the repository's lock and manifest (#1172).
   const roots = basename(dirname(dir)) === PROCESSES_DIR ? [dir, dirname(dirname(dir))] : [dir];
@@ -642,7 +675,7 @@ async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFo
       : await keptOf(dir, problems, [...unread.map((p) => p.file), ...catalog.excluded], [], {}, catalog.bytes);
   if (versions !== null) checkVersionFolders(kept, versions.files, problems);
   await checkAttachments(dir, document, kept, problems);
-  return { document, problems, loose, kept };
+  return { document: withExcludedCards(document, problems), problems, loose, kept };
 }
 
 /**
@@ -1003,6 +1036,15 @@ async function readVersions(
   return { read: versions.length > 0 ? { versions: versions.sort(compareVersionCards) } : {}, files };
 }
 
+/**
+ * `document` with the problems of the version cards it could not load, as the one of an archive has
+ * them: by those `readVersion` answers `unreadable-card` rather than `no-version` (RM-09 § 2.4).
+ */
+function withExcludedCards(document: ProjectDocument, problems: readonly ProjectProblem[]): ProjectDocument {
+  const cards = problems.filter((problem) => isVersionCardPath(problem.file));
+  return cards.length === 0 ? document : { ...document, problems: cards };
+}
+
 /** Reports each folder of frozen files whose card file does not exist (RM-09 § 2.4). */
 function checkVersionFolders(kept: FolderKept, cardFiles: ReadonlySet<string>, problems: ProjectProblem[]): void {
   const names = kept.entries.map((entry) => entry.file);
@@ -1224,7 +1266,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
   const kept = await keptOf(dir, problems, [...unread, ...catalog.excluded], slugs, models, catalog.bytes);
   checkVersionFolders(kept, versions.files, problems);
   await checkAttachments(dir, document, kept, problems);
-  return { document, problems, loose: false, kept };
+  return { document: withExcludedCards(document, problems), problems, loose: false, kept };
 }
 
 /**
@@ -1586,6 +1628,25 @@ async function readChecked(entry: CheckedEntry): Promise<Uint8Array> {
   } finally {
     await handle.close();
   }
+}
+
+/**
+ * `ReadVersionFile` over the kept entries of the folder `dir` read as `kept`. A link, at the end or
+ * on the way, was never kept and one put there since is not followed: the file is not there.
+ */
+export function folderVersionReader(dir: string, kept: Pick<FolderKept, 'entries'>): ReadVersionFile {
+  const listed = new Set(kept.entries.map((entry) => entry.file));
+  return async (version, name) => {
+    const file = `${VERSIONS_DIR}/${version}/${name}`;
+    if (!listed.has(file)) return null;
+    try {
+      const entry = await checkKeptEntry(dir, file);
+      return entry === null ? null : await readChecked(entry);
+    } catch (error) {
+      if (error instanceof ProjectIOError && error.code === 'E-SYMLINK') return null;
+      throw error;
+    }
+  };
 }
 
 /**
@@ -2454,6 +2515,7 @@ export async function writeProjectFolder(
   options: WriteProjectOptions = {},
   fsImpl: WriteProjectFsImpl = {},
 ): Promise<void> {
+  await assertModelNotFrozen(dir, options.modelFile ?? MODEL_FILE);
   // #1031: every writer of a project folder holds `lila-project.json.lock`, whether or not the folder
   // has a manifest yet, from its checks to the end of its commit. A process folder of a repository
   // locks the repository. A folder that is missing or cannot be written takes no lock: the writer
