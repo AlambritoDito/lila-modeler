@@ -350,11 +350,34 @@ test('export_document and export_diagram of a saved version (#1230); the refusal
     isError: true,
     text: `export_document: process "check-in" of ${temp.replaceAll('\\', '/')}/versions.lila has no version "${BILLING_2026}"; its versions are: ${ARCHIVED}, ${RELEASED}.`,
   });
-  for (const extra of [{ run: 'latest' }, { scenario: 'as-is' }]) {
-    expect((await call('export_document', { ...of, ...extra, format: 'html', saveTo: 'no.html' })).text).toContain('a saved version holds no run');
-  }
-  expect((await call('export_diagram', { ...of, overlay: 'heatmap' })).text).toContain('a saved version holds no run');
-  expect(existsSync(join(temp, 'no.html'))).toBe(false);
   const { tools } = await client.listTools();
-  for (const name of ['export_document', 'export_diagram']) expect(tools.find((t) => t.name === name)!.inputSchema.properties).toHaveProperty('version.description');
+  // Every argument of the three tools beside `version`: its value, and what it says when refused.
+  const run = 'a saved version holds no run';
+  const taken = null;
+  const tables: Record<string, Record<string, [value: unknown, refusal: string | null]>> = {
+    export_document: {
+      project: ['versions.lila', taken], version: [RELEASED, taken], process: ['check-in', taken], format: ['html', taken],
+      saveTo: ['t.html', taken], overwrite: [true, taken], locale: ['es', taken], run: ['latest', run], scenario: ['as-is', run],
+    },
+    export_diagram: {
+      project: ['versions.lila', taken], path: ['versions.lila', 'not both'], version: [RELEASED, taken], process: ['check-in', taken],
+      saveTo: ['t.svg', taken], overwrite: [true, taken], locale: ['es', taken], run: ['latest', run], scenario: ['as-is', run],
+      overlay: ['heatmap', run],
+    },
+    get_process_bpmn: { project: ['versions.lila', taken], version: [RELEASED, taken], process: ['check-in', taken], locale: ['es', taken] },
+  };
+  for (const [name, table] of Object.entries(tables)) {
+    const { properties } = tools.find((t) => t.name === name)!.inputSchema;
+    // A new argument has to say here what it does beside `version`.
+    expect(Object.keys(properties!).sort()).toEqual(Object.keys(table).sort());
+    expect(properties).toHaveProperty('version.description');
+    const base = name === 'export_document' ? { ...of, format: 'html', saveTo: 'base.html', overwrite: true } : of;
+    for (const [argument, [value, refusal]] of Object.entries(table)) {
+      const answer = await call(name, { ...base, [argument]: value });
+      expect(answer.isError, `${name} ${argument}: ${answer.text}`).toBe(refusal !== null);
+      if (refusal !== null) expect(answer.text).toContain(refusal);
+    }
+    expect((await call(name, { ...base, version: '' })).text).toBe(`${name}: missing --version <id>.`);
+  }
+  expect(existsSync(join(temp, 'no.html'))).toBe(false);
 }, 120_000);

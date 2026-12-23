@@ -1035,6 +1035,11 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
   }
   const selection = { run: values.run, scenario: values.scenario };
   if (kind === 'doc') {
+    // A document takes no overlay and ignores one; beside a version it is invalid use (RM-09 § 11).
+    if (values.version !== undefined && values.overlay !== undefined) {
+      console.error(C.commandError('export', C.exportVersionWithRun()));
+      return 1;
+    }
     const format = exportFormat('doc', values.format, values.out, locale);
     const doc = await exportDocument({ ...source, ...selection, format });
     console.log(`${format.toUpperCase()}: ${writeExportFile(values.out, doc.data, { ...write, source: doc.file })}`);

@@ -773,6 +773,73 @@ describe('--version and the origin lines (#1230, RM-09 §§ 8, 11)', () => {
       .toBe((await exportDocument({ file: lila, version: RELEASED, format: 'html' })).data);
   });
 
+  // Every option of the three commands beside --version: what it says when refused, or `null` when it is taken.
+  const RUN = 'a saved version holds no run';
+  const unknown = (option: string): string => `Unknown option '--${option}'`;
+  const beside: [command: string, option: string[], refusal: string | null][] = [
+    ['doc', ['--process', 'check-in'], null],
+    ['doc', ['--process', 'billing'], 'has no version'],
+    ['doc', ['--format', 'html'], null],
+    ['doc', ['--force'], null],
+    ['doc', ['--lang', 'es'], null],
+    ['doc', ['--run', 'latest'], RUN],
+    ['doc', ['--run', ''], RUN],
+    ['doc', ['--scenario', 'as-is'], RUN],
+    ['doc', ['--overlay', 'heatmap'], RUN],
+    ['doc', ['--overlay', 'zzz'], RUN],
+    ['diagram', ['--process', 'check-in'], null],
+    ['diagram', ['--process', 'billing'], 'has no version'],
+    // `export diagram` has always ignored --format.
+    ['diagram', ['--format', 'html'], null],
+    ['diagram', ['--force'], null],
+    ['diagram', ['--lang', 'es'], null],
+    ['diagram', ['--run', 'latest'], RUN],
+    ['diagram', ['--scenario', 'as-is'], RUN],
+    ['diagram', ['--overlay', 'heatmap'], RUN],
+    ['diagram', ['--overlay', 'zzz'], '--overlay only accepts'],
+    ['export-bpmn', ['--process', 'check-in'], null],
+    ['export-bpmn', ['--process', 'billing'], 'has no version'],
+    ['export-bpmn', ['--force'], null],
+    ['export-bpmn', ['--lang', 'es'], null],
+    ['export-bpmn', ['--format', 'html'], unknown('format')],
+    ['export-bpmn', ['--run', 'latest'], unknown('run')],
+    ['export-bpmn', ['--scenario', 'as-is'], unknown('scenario')],
+    ['export-bpmn', ['--overlay', 'heatmap'], unknown('overlay')],
+  ];
+
+  test.each(beside)('export %s --version beside %j', async (command, option, refusal) => {
+    const target = join(dir, 'o.html');
+    writeFileSync(target, 'mine');
+    const head = command === 'export-bpmn' ? ['process', command, '-p', lila] : ['export', command, lila];
+    const code = await main([...head, '--version', RELEASED, '--out', target, '--force', ...option]);
+    expect(code, err.join('\n')).toBe(refusal === null ? 0 : 1);
+    if (refusal === null) expect(readFileSync(target, 'utf8')).not.toBe('mine');
+    else {
+      expect(err.join('\n')).toContain(refusal);
+      expect(readFileSync(target, 'utf8')).toBe('mine');
+    }
+  });
+
+  test('without --version the document still ignores --overlay; an empty --version is a missing one', async () => {
+    const target = join(dir, 'd.html');
+    expect(await main(['export', 'doc', lila, '--process', 'check-in', '--overlay', 'zzz', '--out', target])).toBe(0);
+    for (const argv of [['export', 'doc', lila, '--out'], ['export', 'diagram', lila, '--out'], ['process', 'export-bpmn', '-p', lila, '--out']]) {
+      err = [];
+      expect(await main([...argv, join(dir, 'e.html'), '--version', ''])).toBe(1);
+      expect(err.join('\n')).toContain('missing --version <id>.');
+      expect(existsSync(join(dir, 'e.html'))).toBe(false);
+    }
+  });
+
+  test('a project folder gives the same version as its .lila', async () => {
+    const folder = asFolder(lila, join(dir, 'folder'));
+    for (const version of [RELEASED, ARCHIVED]) {
+      const request = { version, format: 'html', date: '2026-12-22' } as const;
+      expect((await exportDocument({ file: folder, ...request })).data).toBe((await exportDocument({ file: lila, ...request })).data);
+      expect((await exportDiagram({ file: folder, version })).svg).toBe((await exportDiagram({ file: lila, version })).svg);
+    }
+  });
+
   test('a name with markup stays text, in HTML and in Word', async () => {
     const { files } = await versionsHotel();
     for (const name of ['<b>"&', '=1+1']) {

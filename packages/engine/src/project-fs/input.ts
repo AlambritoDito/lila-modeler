@@ -316,6 +316,7 @@ export async function openVersion(
 ): Promise<LilaVersion> {
   const locale = options.locale ?? 'en';
   const C = messages(locale).cli;
+  if (options.version === '') throw new Error(C.processMissingOption('--version <id>'));
   const folder = options.folders === true ? await folderOf(file) : undefined;
   if (folder === undefined && options.folders === true && !isLilaPath(file)) throw new Error(C.exportNeedsLila(absolute(file)));
   const { path, document, readVersionFile }: Pick<ReadProject, 'path' | 'document' | 'readVersionFile'> =

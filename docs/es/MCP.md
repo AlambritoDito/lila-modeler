@@ -168,7 +168,8 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   como está guardado, o resuelto por `extends`, con las notas del validador, sin escribir nada.
   Devuelve `{ file, process, entry, revision, resolved, scenario, runnable, notes }`.
 - **`get_process_bpmn({ project, process?, version?, locale? })`** (#632) — lee el XML BPMN de un proceso
-  como está guardado, sin escribir nada. Devuelve `{ file, process, processId, revision, xml }`.
+  como está guardado, sin escribir nada. Devuelve `{ file, process, processId, revision, xml }`; con
+  `version`, `{ file, process, version, xml }` ([una versión guardada](#exportar-sin-la-app)).
 - **`put_process_bpmn({ project, process?, bpmn, mode, name?, layout?, allowUnsimulatable?, dryRun?, locale? })`**
   (#632) — añade un BPMN como proceso nuevo de un `.lila` que ya existe (`mode: "add"`) o
   reemplaza el modelo de uno (`mode: "replace"`). Devuelve `{ file, mode, slug, name, processId,
@@ -623,10 +624,11 @@ proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usa
   `overwrite` o sin él.
 - **Una versión guardada** ([`docs/es/VERSIONS.md`](VERSIONS.md) § 11): `export_diagram`,
   `export_document` y `get_process_bpmn` admiten `version`, el id de una, como `lila … --version`
-  (`docs/es/CLI.md`). `process` de la respuesta es `null` cuando el proyecto ya no tiene el proceso;
-  `get_process_bpmn` devuelve entonces `{ file, process, version, xml }`, y `notes` dice si el
-  contenido cambió después de crear la versión. El texto de una versión antigua llega a tu proveedor
-  del modelo.
+  (`docs/es/CLI.md`). `process` de la respuesta es `null` cuando el proyecto ya no tiene el proceso.
+  `get_process_bpmn` con `version` devuelve siempre `{ file, process, version, xml }`, sin
+  `processId` ni `revision`. Si el contenido cambió después de crear la versión, `export_document` lo
+  dice en el documento y en `notes`, y las otras dos añaden `notes`. El texto de una versión antigua
+  llega a tu proveedor del modelo.
 - **No se sobrescribe nada.** Si ya existe un archivo en `saveTo` (o, en CSV, cualquiera de los
   suyos en el directorio), la tool devuelve `isError` y no escribe nada, salvo con
   `overwrite: true`. El proyecto (o `.bpmn`) que se exporta nunca es un destino, con `overwrite` o

@@ -126,7 +126,8 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   stored, or resolved through `extends`, with the validator's notes, writing nothing. Returns
   `{ file, process, entry, revision, resolved, scenario, runnable, notes }`.
 - **`get_process_bpmn({ project, process?, version?, locale? })`** reads the BPMN XML of one process as
-  stored, writing nothing. Returns `{ file, process, processId, revision, xml }`.
+  stored, writing nothing. Returns `{ file, process, processId, revision, xml }`; with `version`,
+  `{ file, process, version, xml }` ([a saved version](#app-free-exports)).
 - **`put_process_bpmn({ project, process?, bpmn, mode, name?, layout?, allowUnsimulatable?, dryRun?, locale? })`**
   adds a BPMN as a new process of an existing `.lila` (`mode: "add"`) or replaces the model of
   one (`mode: "replace"`). Returns `{ file, mode, slug, name, processId, revision, dryRun,
@@ -607,9 +608,11 @@ dry run answers (abridged):
   file of the folder's project layout is a destination, with `overwrite` or not.
 - **A saved version** ([`docs/VERSIONS.md`](VERSIONS.md) § 11): `export_diagram`,
   `export_document` and `get_process_bpmn` take `version`, the id of one, as `lila … --version` does
-  (`docs/CLI.md`). `process` of the answer is `null` when the project no longer has the process;
-  `get_process_bpmn` then returns `{ file, process, version, xml }`, and `notes` says when the content
-  changed after the version was created. The text of an old version reaches your model provider.
+  (`docs/CLI.md`). `process` of the answer is `null` when the project no longer has the process.
+  `get_process_bpmn` with `version` always returns `{ file, process, version, xml }`, without
+  `processId` and `revision`. When the content changed after the version was created, `export_document`
+  says it in the document and in `notes`, and the other two add `notes`. The text of an old version
+  reaches your model provider.
 - **Nothing is overwritten.** An existing file at `saveTo` (or, for CSV, any of its files in
   the directory) is `isError` and nothing is written, unless `overwrite: true`. The project (or
   `.bpmn`) being exported is never a destination, with `overwrite` or not. Writes are atomic
