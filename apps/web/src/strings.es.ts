@@ -1795,10 +1795,6 @@ export const es: Strings = {
     errorGuardadoCortado: (ruta: string): string =>
       `E-GUARDADO-CORTADO: otro programa tomó el relevo en ${ruta} mientras este guardado estaba detenido, así que se cortó a la mitad y puede haber archivos nuevos y anteriores. ` +
       'Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*). Vuelve a abrirlo y revisa, o usa «Guardar como» para escribir la tuya entera en otro sitio.',
-    /** `E-DESTINO-INVALIDO` del disco (#1172): la carpeta se movió o se borró durante el guardado. */
-    errorCarpetaDesaparecida: (ruta: string): string =>
-      `E-DESTINO-INVALIDO: ${ruta} se movió o se borró mientras se guardaba, así que el guardado no terminó. ` +
-      'Si la carpeta está ahora en otro sitio, revisa sus archivos: puede haber nuevos y anteriores. Usa «Guardar como» para escribir la tuya entera.',
     /** `E-CAMBIO-EXTERNO` del disco (#539): `nombre` cambió fuera de Lila desde la última lectura. */
     errorCambioExterno: (nombre: string): string =>
       `E-CAMBIO-EXTERNO: ${nombre} cambió o se quitó fuera de Lila desde que Lila lo leyó o guardó por última vez, así que no se guardó nada. ` +

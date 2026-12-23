@@ -125,6 +125,25 @@ export class ProjectIOError extends Error {
   }
 }
 
+/**
+ * `E-DESTINO-INVALIDO`: the folder of a save was moved or deleted while it ran (#1172). Its own
+ * class so that each front end can say it in its language.
+ */
+export class FolderGoneError extends ProjectIOError {
+  constructor(
+    readonly folder: string,
+    /** Whether the save had already replaced files: a moved folder then holds new and old ones. */
+    readonly wrote: boolean,
+  ) {
+    super(
+      'E-DESTINO-INVALIDO',
+      `La carpeta del proyecto se movió o se borró mientras se guardaba y el guardado no terminó: ${folder}. ` +
+        (wrote ? 'Si está en otro sitio, puede tener archivos nuevos y anteriores.' : 'No se guardó nada.'),
+    );
+    this.name = 'FolderGoneError';
+  }
+}
+
 interface Manifest {
   readonly version: 1;
   readonly id: string;
@@ -2402,13 +2421,7 @@ export async function writeProjectFolder(
     // #1172: moved or deleted at any moment of the save, whatever that made fail (a missing temporary
     // file, a lock that went with the folder). Only the commit, `E-GUARDADO-CORTADO`, had written.
     if (existed && (await isGone(dir))) {
-      throw new ProjectIOError(
-        'E-DESTINO-INVALIDO',
-        `La carpeta del proyecto se movió o se borró mientras se guardaba y el guardado no terminó: ${dir}. ` +
-          ((error as { code?: unknown }).code === 'E-GUARDADO-CORTADO'
-            ? 'Si está en otro sitio, puede tener archivos nuevos y anteriores.'
-            : 'No se guardó nada.'),
-      );
+      throw new FolderGoneError(dir, (error as { code?: unknown }).code === 'E-GUARDADO-CORTADO');
     }
     // Only a copy: a save in place keeps the system's error.
     throw options.kept === undefined ? error : asPathTooLong(dir, error);

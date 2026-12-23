@@ -23,6 +23,7 @@ import {
   keptFromFolder,
   keptFromPreserved,
   preservedFromFolder,
+  FolderGoneError,
   NewerLilaError,
   ProjectIOError,
   readLilaFile,
@@ -191,10 +192,12 @@ export function copySourceMessage(strings: Strings, error: CopySourceError): str
 }
 
 /**
- * The text the user sees for a disk refusal, after its code: a damaged archive (#951) and a newer
- * one (#1056) in the language of `strings`, anything else as the engine says it.
+ * The text the user sees for a disk refusal, after its code: a damaged archive (#951), a newer one
+ * (#1056) and a folder gone during the save (#1172) in the language of `strings`, anything else as
+ * the engine says it.
  */
 export function diskErrorMessage(strings: Strings, error: ProjectIOError): string {
+  if (error instanceof FolderGoneError) return strings.carpetaDesaparecida(error.folder, error.wrote);
   if (error instanceof NewerLilaError) return strings.archivoMasNuevo(error.file, error.version);
   return error.damagedEntry === undefined ? error.message : strings.archivoDanado(JSON.stringify(error.damagedEntry));
 }

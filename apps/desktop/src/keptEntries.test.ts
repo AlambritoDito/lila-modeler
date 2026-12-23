@@ -10,7 +10,7 @@ import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodeLila, readLilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
-import { adoptDiskState, diskState, readLilaFile, type NewerLilaError } from '@lila-modeler/engine/project-fs';
+import { adoptDiskState, diskState, FolderGoneError, readLilaFile, writeProjectFolder, type NewerLilaError } from '@lila-modeler/engine/project-fs';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import {
@@ -198,6 +198,24 @@ describe('«Save as» of a .lila on the desktop (#690)', () => {
       expect(diskErrorMessage(strings, error as NewerLilaError)).toBe(strings.archivoMasNuevo('nuevo.lila', 4));
     }
     expect(diskErrorMessage(desktopStrings('en'), error as NewerLilaError)).toContain('Save under another name');
+  });
+
+  it('a folder moved during the save is said in the app language, with what happened to the files', async () => {
+    const target = join(dir, 'proyecto');
+    await mkdir(target);
+    await writeProjectFolder(target, documento());
+    const moved = async (): Promise<never> => {
+      await rename(target, `${target}-movida`);
+      throw new Error('moved');
+    };
+    const error = await writeProjectFolder(target, documento(), {}, { rename: moved }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'E-DESTINO-INVALIDO', folder: target, wrote: false });
+    for (const [locale, said] of [['en', 'Nothing was saved.'], ['es', 'No se guardó nada.']] as const) {
+      const text = diskErrorMessage(desktopStrings(locale), error as FolderGoneError);
+      expect(text).toBe(desktopStrings(locale).carpetaDesaparecida(target, false));
+      expect(text).toContain(said);
+    }
+    expect(diskErrorMessage(desktopStrings('en'), new FolderGoneError(target, true))).toContain('both new and old');
   });
 
   it('a project that was never read from a .lila is saved as before, with nothing kept', async () => {

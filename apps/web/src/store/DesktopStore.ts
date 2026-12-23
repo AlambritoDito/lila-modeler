@@ -451,10 +451,6 @@ function traducirOcupada(error: unknown, dir: string): never {
   if (error instanceof Error && error.message.includes('E-GUARDADO-CORTADO')) {
     throw new Error(strings().almacen.errorGuardadoCortado(dir));
   }
-  // #1172. Other `E-DESTINO-INVALIDO` refusals stay as they came.
-  if (error instanceof Error && error.message.includes('E-DESTINO-INVALIDO') && error.message.includes('se movió o se borró')) {
-    throw new Error(strings().almacen.errorCarpetaDesaparecida(dir));
-  }
   // `E-CAMBIO-EXTERNO`: something else (an agent, #539) wrote the project after Lila last read it,
   // and the user chose «Keep mine». Main's detail lists the changed files' names in Spanish.
   if (error instanceof Error && error.message.includes('E-CAMBIO-EXTERNO')) {
