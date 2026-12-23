@@ -463,7 +463,7 @@ describe('a foreign use of a prefix (§ 2.2)', () => {
       () => writeAttributeDefinitions(xml, []),
     ]) await expect(write()).rejects.toMatchObject({ name: 'ContentLossError', issues });
     await expect(editBpmn(xml, [{ op: 'rename', id: 'Start', name: 'New' }], { locale: 'es' })).rejects.toThrow(ES('x', SIPOC));
-    expect(await drawMissingDiagram(xml, { locale: 'es' })).toEqual({ gap: { kind: 'unreadable', detail: ES('x', SIPOC) } });
+    expect(await drawMissingDiagram(xml, { locale: 'es' })).toEqual({ gap: { kind: 'unwritable', detail: ES('x', SIPOC) } });
     expect((await withDiagram(xml, 'Process', 'en')).xml).toBe(xml);
   });
 
