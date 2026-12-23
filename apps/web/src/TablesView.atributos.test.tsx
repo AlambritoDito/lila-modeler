@@ -16,7 +16,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import lila from '../../../packages/engine/src/bpmn/lila.moddle.json' with { type: 'json' };
 import { CHECK_IN_XML, hotelTables, hotelTablesIds } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { guardarDefiniciones, leerDefiniciones } from './atributos';
-import { guardadoRetenido, hayBorradorPendiente } from './edicionEnCurso';
 import { setLocale } from './i18n';
 import { moduloLote, type LilaLote } from './lote';
 import { finalizarExportacion, prepararImportacionTransaccional } from './modelerXml';
@@ -393,7 +392,7 @@ describe('#812: one column per attribute definition of the canvas process', () =
     await elementos();
     const antes = await m.exportar();
     expect(celda('Take payment', 'Cost centre').textContent).toBe('A-1, A-2');
-    for (const [fila, columna, salida] of [['Greet guest', 'Target minutes', 'Enter'], ['Verify booking', 'Channel', 'Enter'], ['Greet guest', 'Channel', 'Tab'], ['Greet guest', 'Next review', 'Enter']] as const) {
+    for (const [fila, columna, salida] of [['Greet guest', 'Target minutes', 'Enter'], ['Take payment', 'Cost centre', 'Tab'], ['Verify booking', 'Channel', 'Enter'], ['Greet guest', 'Channel', 'Tab'], ['Greet guest', 'Next review', 'Enter']] as const) {
       const c = celda(fila, columna);
       await enfocar(c);
       await tecla(c, 'F2');
@@ -404,22 +403,18 @@ describe('#812: one column per attribute definition of the canvas process', () =
     await nada(m, antes);
   });
 
-  it('#1043: two values of one definition are read-only with the reason: F2, typing and Delete keep both', async () => {
-    const m = await montar(await fixture(DEFINICIONES, { Task_Verify: VERIFY, Task_Payment: [{ ref: 'Attr_cost', value: 'A-1' }, { ref: 'Attr_cost', value: 'A-2' }] }));
+  it('two values of one definition: B-7 leaves exactly one value, equal to annotateElements', async () => {
+    const doc = await fixture(DEFINICIONES, { Task_Verify: VERIFY, Task_Payment: [{ ref: 'Attr_cost', value: 'A-1' }, { ref: 'Attr_cost', value: 'A-2' }] });
+    const m = await montar(doc);
     await elementos();
     const antes = await m.exportar();
-    const c = celda('Take payment', 'Cost centre');
-    expect(c.getAttribute('aria-readonly')).toBe('true');
-    expect(razon(c)).toBe(T.atributos.varios(2));
-    await enfocar(c);
-    for (const t of ['F2', 'x', 'Delete']) await tecla(c, t);
-    expect(editor()).toBeNull();
-    await pegar('B-7');
-    expect(await m.exportar()).toBe(antes);
-    expect(pasos(m.pila)).toBe(0);
+    await editarCelda('Take payment', 'Cost centre', 'B-7');
+    const xml = await m.exportar();
+    expect((await readAnnotations(xml)).Task_Payment?.attributes).toEqual([{ ref: 'Attr_cost', value: 'B-7' }]);
+    expect(await readAnnotations(xml)).toEqual(await readAnnotations((await annotateElements(antes, [{ elementId: 'Task_Payment', attributes: { Attr_cost: 'B-7' } }])).xml));
   });
 
-  it('a cell holding several values (with «, », «;», tabs, line breaks, quotes): copy → paste back is a no-op; a fill or paste of them elsewhere is refused, never joined', async () => {
+  it('a cell holding several values (with «, », «;», tabs, line breaks, quotes): F2 + Enter, copy → paste back are no-ops; a fill or paste of them elsewhere is refused, never joined', async () => {
     const varios: AttributeValue[] = [{ ref: 'Attr_cost', value: 'a, b' }, { ref: 'Attr_cost', value: 'c; "d"\te\nf' }];
     const m = await montar(await fixture(DEFINICIONES, { Task_Verify: VERIFY, Task_Greet: varios }));
     await elementos();
@@ -427,6 +422,11 @@ describe('#812: one column per attribute definition of the canvas process', () =
     const c = celda('Greet guest', 'Cost centre');
     expect(c.textContent).toBe('a, b, c; "d"\te\nf');
     await enfocar(c);
+    await tecla(c, 'F2');
+    expect(editor()!.value).toBe(JSON.stringify(['a, b', 'c; "d"\te\nf']));
+    await tecla(editor()!, 'Enter');
+    expect(editor()).toBeNull();
+    await enfocar(celda('Greet guest', 'Cost centre'));
     const copiado = await copiar();
     await pegar(copiado);
     await nada(m, antes);
@@ -538,97 +538,5 @@ describe('#812: one column per attribute definition of the canvas process', () =
     await editarCelda('Greet guest', 'Target minutes', '4,5');
     expect(rechazo()).toBe(ES.atributos.problemas.number);
     expect(pasos(m.pila)).toBe(0);
-  });
-});
-
-describe('#1043: line breaks and pending cells in the table', () => {
-  const NOTA: AttributeDefinition = { id: 'constructor', name: 'Note', type: 'text', appliesTo: 'task' };
-
-  it.each([['LF', '\n'], ['CRLF', '\r\n']])('editing a value with %s line breaks keeps them; Alt+Enter adds one', async (_n, salto) => {
-    const m = await montar(await fixture([NOTA], { Task_Greet: [{ ref: 'constructor', value: `line one${salto}line two` }] }));
-    await elementos();
-    const antes = await m.exportar();
-    const c = celda('Greet guest', 'Note');
-    await enfocar(c);
-    await tecla(c, 'F2');
-    expect(editor()).toBeInstanceOf(HTMLTextAreaElement);
-    expect(editor()!.value).toBe('line one\nline two');
-    expect(hayBorradorPendiente()).toBe(false);
-    await tecla(editor()!, 'Enter');
-    await nada(m, antes);
-    await enfocar(c);
-    await tecla(c, 'F2');
-    (editor() as HTMLTextAreaElement).setSelectionRange(17, 17);
-    await tecla(editor()!, 'Enter', { altKey: true });
-    await escribir(editor()!, `${editor()!.value}!`);
-    await tecla(editor()!, 'Enter');
-    expect((await readAnnotations(await m.exportar())).Task_Greet?.attributes)
-      .toEqual([{ ref: 'constructor', value: `line one${salto}line two${salto}!` }]);
-  });
-
-  it('a value mixing line break styles is read-only with the reason', async () => {
-    await montar(await fixture([NOTA], { Task_Greet: [{ ref: 'constructor', value: 'a\r\nb\nc' }] }));
-    await elementos();
-    expect(razon(celda('Greet guest', 'Note'))).toBe(T.atributos.saltosMezclados);
-  });
-
-  it('typed text not committed is pending (and holds a save) until it is committed or Esc', async () => {
-    const m = await montar(await fixture([NOTA], { Task_Greet: [{ ref: 'constructor', value: 'a' }] }));
-    await elementos();
-    for (const salida of ['Escape', 'Enter']) {
-      const c = celda('Greet guest', 'Name');
-      await enfocar(c);
-      await tecla(c, 'F2');
-      expect(hayBorradorPendiente()).toBe(false);
-      expect(guardadoRetenido()).toBe(false);
-      await escribir(editor()!, `${editor()!.value} x`);
-      expect(hayBorradorPendiente()).toBe(true);
-      let retenido = false;
-      await act(async () => { retenido = guardadoRetenido(); });
-      expect(retenido).toBe(true);
-      expect(dialogo().querySelector('.catalogo-aviso')!.textContent).toBe(T.tabla.pendiente('Name', 'Greet guest'));
-      expect(document.activeElement).toBe(editor());
-      await tecla(editor()!, salida);
-      expect(hayBorradorPendiente()).toBe(false);
-      expect(dialogo().querySelector('.catalogo-aviso')).toBeNull();
-    }
-    expect((await m.exportar())).toContain('name="Greet guest x"');
-  });
-
-  it('a tab switch and a filter leave no pending mark behind', async () => {
-    await montar(await fixture());
-    await elementos();
-    const c = celda('Greet guest', 'Name');
-    await enfocar(c);
-    await tecla(c, 'F2');
-    await escribir(editor()!, 'zzz');
-    // The edited row stays under a filter that would hide it, still pending.
-    await escribir(dialogo().querySelector<HTMLInputElement>('input[type="search"]')!, 'nothing matches');
-    expect(editor()).not.toBeNull();
-    expect(hayBorradorPendiente()).toBe(true);
-    const otra = dialogo().querySelector<HTMLButtonElement>('[role="tab"]')!;
-    await act(async () => { otra.click(); });
-    expect(hayBorradorPendiente()).toBe(false);
-    expect(guardadoRetenido()).toBe(false);
-  });
-});
-
-describe('#1043: a held save', () => {
-  it('lifts the tables above another modal that keeps the cell from taking the focus; import waits for the cell', async () => {
-    await montar(await fixture());
-    await elementos();
-    const c = celda('Greet guest', 'Name');
-    await enfocar(c);
-    await tecla(c, 'F2');
-    await escribir(editor()!, 'x');
-    // As under a modal on top: inert, `focus()` does nothing until the tables are shown again.
-    const campo = editor()!;
-    await act(async () => { campo.blur(); });
-    const foco = vi.spyOn(campo, 'focus').mockImplementationOnce(() => {});
-    const mostrar = vi.spyOn(dialogo(), 'showModal');
-    await act(async () => { guardadoRetenido(); });
-    expect(mostrar).toHaveBeenCalledTimes(1);
-    expect(foco).toHaveBeenCalledTimes(2);
-    expect(document.activeElement).toBe(campo);
   });
 });

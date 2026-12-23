@@ -160,7 +160,7 @@ export function PestanasProcesos(props: {
                 </label>
               )}
             <div className="acciones">
-              {aviso?.fin !== true && <button type="submit" className="boton primario" disabled={peticion.tipo !== 'borrar' && nombre.trim() === ''}>
+              {aviso?.fin !== true && <button type="submit" className="boton primario" aria-disabled={props.deshabilitado || undefined} disabled={peticion.tipo !== 'borrar' && nombre.trim() === ''}>
                 {peticion.tipo === 'nuevo' ? S.procesos.crear : peticion.tipo === 'renombrar' ? S.procesos.renombrar : S.procesos.borrar}
               </button>}
               <button type="button" className="boton" onClick={cerrar}>{aviso?.fin === true ? S.app.cerrar : S.app.cancelar}</button>

@@ -3,7 +3,7 @@
 > Read this in: [Español](es/MCP.md)
 
 `packages/mcp` (`@lila-modeler/mcp`) provides a stdio [MCP](https://modelcontextprotocol.io) server
-backed by `@lila-modeler/engine`. Its fifty-one tools reuse the CLI validation and simulation pipeline — see
+backed by `@lila-modeler/engine`. Its fifty-four tools reuse the CLI validation and simulation pipeline — see
 [`docs/CLI.md`](CLI.md) for the same pipeline driven from a terminal instead of an MCP client.
 
 For the whole flow an agent follows — interview, outline, scenario, run, document, and seeing the
@@ -868,6 +868,7 @@ is refused and nothing is written.
   unit, system, document, risk or control: `{ object, references, processUses, objectUses,
   unreadable }`, plus `holders` and `poolLinks` for a role and `inherent`, `residual` and `controls`
   for a risk. `type` is needed when objects of several types have the id (the error names them).
+  An object that maps show also has `mapUses`, each `{ map, mapName, node, nodeName, group? }`.
 - **`get_repository_summary({ project, section?, offset?, persons?, locale? })`** returns
   `unreadable` and nine sections: `activitiesWithoutResponsible`, `unresolvedReferences`,
   `unresolvedCalls`, `unresolvedPoolLinks`, `unresolvedMapTargets`, `unusedObjects`,
@@ -875,6 +876,9 @@ is refused and nothing is written.
   is `{ checked, examined, total, rows, partial? }`, an unchecked one `{ checked: false, reason }`.
   Each section brings at most 500 `rows` (fewer when the page would be too large); ask for the
   rest with `section` and `offset`. `total` is the only member the CLI's `--json` does not have.
+  A row of `unresolvedMapTargets` names what is missing in `process`, `missingMap` or
+  `missingObject: { type, id }`; a row of `unusedObjects` whose object maps show has `onMaps`, the
+  number of maps.
 
 - **`get_process_sipoc({ project, process?, persons?, locale? })`** returns the SIPOC table of one
   process ([`docs/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 4): `{ id?, slug, name, checked,
@@ -890,7 +894,9 @@ is refused and nothing is written.
   changes, what does it reach?" ([`docs/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 6) for a
   catalog object other than a person or a position, or a process (`type: "process"`, by its id or
   slug; the id wins). Unlike `find_usages` (one step, ids only) and `get_object_card` (what the
-  object is and where it is used, one step), it follows every step. `type` is needed only when the
+  object is and where it is used, one step), it follows every step: a system also reaches the systems
+  that depend on it. A row of `maps` has `process` (a node that shows a reached process) or `object`
+  (`{ type, id }`: a node that shows the subject or a followed system or document). `type` is needed only when the
   id belongs to objects of two types. Returns `{ subject, partial, processesRead, unresolvedCalls,
   ambiguousCalls }` and six lists, `objects`, `elements`, `processes`, `maps`, `cycles` and
   `unreadable`, each `{ total, rows, nextOffset? }`; the rows are those of
@@ -929,6 +935,42 @@ runs the project could not read come in a second text item, `{ "problems": [...]
 
 ```json
 { "name": "get_repository_summary", "arguments": { "project": "hotel.lila", "section": "unusedObjects", "offset": 500 } }
+```
+
+## Maps
+
+Three read-only tools (`readOnlyHint: true`) that answer what `lila map list|show --json` and
+`lila export map` give ([`docs/CLI.md`](CLI.md), [MAP_KINDS.md](MAP_KINDS.md) § 14). `project` is a
+`.lila`, a project folder or its `lila-project.json`; no tool writes it. `map` is the map's id: a
+map is never found by name, and an unknown id is `LILA-NO-MAP`.
+
+- **`list_maps({ project, offset?, locale? })`** returns `{ file, maps, problems }`. `maps` is
+  `{ total, rows }` with at most 500 rows, by name then id, each `{ id, name, kind?, description?,
+  revision, nodes, links, warnings }` (the last three are numbers); `problems` lists the map files
+  that were not loaded.
+- **`get_map({ project, map, section?, offset?, locale? })`** returns `{ file, map, unreadable,
+  notListed, nodes, links, relations, warnings }`. The four lists are `{ total, rows }` with at most
+  500 rows: ask for the next ones with `section` + `offset` (the answer then has only that list).
+  Fewer rows come when a page would be too large. `notListed` is the number of relations over the
+  limit of 4000, which `total` does not count. Nodes have no geometry; which processes use an
+  object is in `find_usages`.
+- **`export_map({ project, map, saveTo?, overwrite?, locale? })`** returns `{ map, svg }`, the same
+  bytes as `lila export map` prints, or `{ map, file }` with `saveTo`. An existing file is refused
+  unless `overwrite`, and a file of the project always. An SVG over 9 MB is refused: pass `saveTo`.
+
+A person's id written where a process, a map or an object is expected reads
+`a person (name left out)`, as in the CLI.
+
+```json
+{ "name": "list_maps", "arguments": { "project": "hotel.lila" } }
+```
+
+```json
+{ "name": "get_map", "arguments": { "project": "hotel.lila", "map": "map-app1icat10n1", "section": "relations", "offset": 500 } }
+```
+
+```json
+{ "name": "export_map", "arguments": { "project": "hotel.lila", "map": "map-app1icat10n1", "saveTo": "applications.svg" } }
 ```
 
 ## KPIs
@@ -1232,6 +1274,9 @@ answer with a summary unless `detail: "full"`).
 | `get_repository_summary` | `lila insights summary` | `persons` is `--persons`; `section` and `offset` page, which the CLI does not need; `--xlsx` is CLI only. |
 | `get_process_sipoc` | `lila insights sipoc` | `persons` is `--persons`; `--xlsx` and `--csv` are CLI only. |
 | `get_impact_report` | `lila insights impact` | `section` and `offset` page, which the CLI does not need; `--xlsx` and `--csv` are CLI only. |
+| `list_maps` | `lila map list` | `offset` pages, which the CLI does not need. |
+| `get_map` | `lila map show` | `section` and `offset` page, which the CLI does not need. |
+| `export_map` | `lila export map` | `saveTo` is `--out`, `overwrite` is `--force`. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. `deleteMeasurements` is `--delete-measurements`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | The CLI lists all; `limit` is MCP only. |

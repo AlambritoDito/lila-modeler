@@ -246,6 +246,7 @@ describe('PestanasProcesos: a dialog does what it showed, or asks again (#1045)'
     await ver([ALFA, BETA]);
     await abrir(T.procesos.borrarProceso('Beta'));
     await ver([ALFA, BETA], { deshabilitado: true });
+    expect(boton(T.procesos.borrar).getAttribute('aria-disabled')).toBe('true');
     await pulsar(T.procesos.borrar);
     expect(onBorrar).not.toHaveBeenCalled();
     expect(dialogo()!.open).toBe(true);

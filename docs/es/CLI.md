@@ -145,6 +145,8 @@ usa la app:
   cuando esa nueva corrida no reproduce los KPI guardados (otra versión del motor u otra
   plataforma), quedan fuera y una nota por stderr dice por qué (`docs/es/RESULTS_FORMAT.md` § 12).
 
+`lila export map <proyecto.lila|carpeta> <id de mapa>` dibuja un mapa; ver [`map`](#map-1161).
+
 **Una carpeta de proyecto** (#745, `docs/es/PROJECT_FORMAT.md`) sirve a `diagram`, `doc` y `results` en lugar
 del `.lila`, nombrada por sí misma o por su `lila-project.json`, y da los mismos archivos que el
 `.lila` con ese contenido, incluidas las marcas de orden de bytes (`docs/es/PROJECT_FORMAT.md`). Se rechaza una carpeta sin ese manifiesto, con el manifiesto dañado o a la
@@ -803,11 +805,15 @@ proyecto se rechaza.
 - `lila insights object <proyecto.lila> --id id [--type tipo]`: la ficha de un rol, unidad, sistema,
   documento, riesgo o control: sus campos y referencias, los procesos y objetos que lo usan y, en un
   rol, sus titulares y vínculos con pools; en un riesgo, ambas evaluaciones. `--type` hace falta
-  cuando objetos de varios tipos tienen el id.
+  cuando objetos de varios tipos tienen el id. Un objeto que los mapas muestran lista además esos
+  nodos (mapa, nodo, nombre y el grupo en que está), y su libro tiene una hoja `Mapas`.
 - `lila insights summary <proyecto.lila>`: actividades sin responsable, referencias, llamadas,
   vínculos con pools y destinos de mapa sin resolver, objetos sin uso, riesgos sin control o sin
   evaluación y elementos con un riesgo sin control. Cada sección dice cuánto revisó, si no se revisó
-  y por qué, y si es parcial porque un proceso no se pudo leer.
+  y por qué, y si es parcial porque un proceso no se pudo leer. Un nodo de mapa cuyo objeto falta es
+  un destino de mapa con su tipo e id, y un objeto sin uso que los mapas muestran dice en cuántos
+  (`onMaps` en `--json`; la columna `En mapas`, solo cuando alguna fila la tiene). Sin `--persons`, el
+  id de persona que nombre un nodo de mapa se omite, también como nombre de una caja sin nombre propio.
 - `lila insights sipoc <proyecto.lila> [--process slug] [--csv salida.csv]`: la tabla SIPOC de un
   proceso ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): un bloque por cada `bpmn:process` de su
   modelo, con proveedores, entradas, tareas (en orden de lectura), salidas y clientes. Las columnas
@@ -824,7 +830,13 @@ proyecto se rechaza.
   sea una persona ni una posición, o de un proceso (`--type process`, por su id o slug; cuando el
   slug de un proceso es el id de otro, gana el id). `--type` solo hace falta cuando el id es de
   objetos de dos tipos, procesos incluidos, y el error los nombra. Lista los objetos, elementos,
-  procesos y nodos de mapa alcanzados, directos e indirectos por separado, y luego los ciclos y
+  procesos y nodos de mapa alcanzados, directos e indirectos por separado. Un sistema alcanza a los
+  sistemas que dependen de él (`dependsOnRefs`), nunca a aquellos de los que depende. Un nodo de mapa
+  muestra un proceso alcanzado o un objeto ([MAP_KINDS.md](../MAP_KINDS.md) § 11.3): el sujeto, o un
+  sistema o documento que el informe sigue, no uno que solo se lista porque un rol es su dueño. En
+  `--json` esa fila tiene `object` (`{ type, id }`) en lugar de `process`; en el CSV y en el libro su
+  `process` queda vacío y `through` lleva `<type>/<id>`. Después van los ciclos, de llamadas, unidades
+  o sistemas, y
   cuántos procesos se leyeron, cuántas llamadas no resuelven a ningún proceso y cuántas ambiguas
   podrían alcanzar también el informe. Con un proceso ilegible dice primero que el informe es parcial
   y lo nombra; si no alcanza nada, `No se encontró nada en N procesos.` `--json` imprime el informe,
@@ -859,6 +871,74 @@ sale con `1`.
 npx lila --lang es insights summary examples/pedido.lila
 ```
 Código de salida: `0`.
+
+## `map` (#1161)
+
+Vistas de solo lectura de los mapas de un `.lila` o de una carpeta de proyecto (nombrada por sí
+misma o por su `lila-project.json`): las mismas respuestas que las tools MCP `list_maps`, `get_map`
+y `export_map` ([MAP_KINDS.md](../MAP_KINDS.md) § 14). Los mapas se crean y se editan en la app.
+Ningún comando escribe el proyecto.
+
+- `lila map list <proyecto.lila> [--json]`: los mapas por nombre y después por id, cada uno con su
+  `id`, `name`, `kind` (ausente en un mapa de procesos), `description`, `revision` y cuántos
+  `nodes`, `links` y `warnings` tiene. Los archivos de mapa que no se cargaron son avisos en stderr,
+  o `problems` con `--json`. Un proyecto sin mapas imprime `No hay mapas.` y sale con `0`.
+- `lila map show <proyecto.lila> <id de mapa> [--json]`: un mapa. `--json` imprime `{ file, map,
+  unreadable, notListed, nodes, links, relations, warnings }`: `nodes` en el orden del archivo, sin
+  geometría, con `name` como lo muestra la caja, `parent`, `target` (`type`, `id`, `slug` si es un
+  proceso, `resolved`) y, en un objeto, `usedBy`, el número de procesos que lo usan; `relations`
+  (`depends-on`, `uses`) se leen del catálogo y de los procesos, nunca del mapa, y nombran ids de
+  nodo. Se listan como máximo 4000; `notListed` cuenta el resto, y el texto dice
+  `N relaciones quedan fuera (límite 4000).` Un proceso que no se puede leer está en `unreadable`, y
+  entonces `usedBy` y `relations` son un mínimo.
+- `lila export map <proyecto.lila> <id de mapa> [--out archivo.svg] [--force]`: el mapa como SVG,
+  con aspecto de papel, con sus relaciones y usos. Sin `--out` imprime el SVG por stdout, sin
+  añadir nada. Con él, un archivo que ya existe no se reemplaza sin `--force`, y uno del proyecto
+  nunca.
+
+Todos aceptan `--locale en|es`, el idioma de los avisos y los textos. Un mapa se nombra por su id,
+nunca por su nombre: un id desconocido sale con `1` y `LILA-NO-MAP`. En una caja, en su destino o
+en un aviso, el id de una persona escrito donde se espera un proceso, un mapa o un objeto se lee
+`una persona (nombre omitido)`; ninguna opción lo imprime.
+
+```bash
+npx lila --lang es map list examples/pedido.lila
+```
+Código de salida: `0`.
+
+El proyecto de ejemplo no tiene mapas, así que estos dos rechazan el id:
+
+```bash
+npx lila --lang es map show examples/pedido.lila map-app1icat10n1
+```
+Código de salida: `1`.
+
+```bash
+npx lila --lang es export map examples/pedido.lila map-app1icat10n1
+```
+Código de salida: `1`.
+
+`lila map show hotel.lila map-app1icat10n1 --json`, abreviado:
+
+```text
+{
+  "file": "/work/hotel.lila",
+  "map": { "id": "map-app1icat10n1", "name": "Applications", "kind": "applications", "revision": 1 },
+  "unreadable": [],
+  "notListed": 0,
+  "nodes": [
+    { "id": "node-pms000000001", "kind": "object", "name": "Property system",
+      "target": { "type": "system", "id": "system-h0pms00000a1", "resolved": true }, "usedBy": 1 },
+    …
+  ],
+  "links": [],
+  "relations": [
+    { "relation": "depends-on", "from": "node-pms000000001", "to": "node-pay000000001", "drawn": true },
+    …
+  ],
+  "warnings": []
+}
+```
 
 ## `kpi` (#965, #966)
 

@@ -1767,7 +1767,7 @@ export const en = {
     /** The five failures of the `.lila` CONTAINER (ADR-027), as opposed to the document's. */
     errorZip: 'This file is not a readable .lila (it could not be decompressed).',
     errorArchivoDanado: 'This .lila file is damaged: its records do not match its content. It was not changed.',
-    errorSumaArchivo: (entry: string) => `This .lila file is damaged: ${entry} does not match its checksum. It was not changed. Open a backup or a recovery copy, or ask for the file again.`,
+    errorSumaArchivo: (entry: string) => `This .lila file is damaged: ${entry} does not match its checksum. It was not changed. Open a backup or a recovery copy, or ask for the file again. To rescue the other files: unzip a copy, remove from the folder that file and any other that unzip reports as damaged, and open the folder as a project in the desktop app (if it does not open, try each folder inside "processes").`,
     errorSinManifiesto: 'The file has no "lila-project.json": it is not a .lila project.',
     errorManifiesto: 'The file\u2019s "lila-project.json" is invalid or of an unsupported version.',
     errorSinModelo: 'The file has no "model.bpmn": it is not a .lila project.',
@@ -2106,8 +2106,7 @@ export const en = {
     limpiar: (n: number): string => `Clear the ${n} ${n === 1 ? 'value that no longer fits' : 'values that no longer fit'}`,
     repetidas: (n: number): string =>
       `${n} repeated ${n === 1 ? 'definition is' : 'definitions are'} ignored (the same attribute twice, for example after pasting a pool). Saving the definitions keeps one of each.`,
-    varios: (n: number): string => `This element has ${n} values for this attribute, so it is read-only here: an edit would replace them all.`,
-    saltosMezclados: 'This value mixes line break styles, which a text field cannot keep, so it is read-only here.',
+    varios: (n: number, valores: string): string => `This element has ${n} values for this attribute (${valores}); the field edits the first.`,
     sinReferencia: 'Attribute without a reference',
     atributoN: (n: number): string => `Attribute ${n}`,
     etiquetas: { nombre: 'Name', tipo: 'Type', opciones: 'Options, one per line', porDefecto: 'Default value' },
@@ -2933,7 +2932,7 @@ export const en = {
     /** QA of #807: typed text the table could not keep (its row is gone, or another tab was opened). */
     descartada: (columna: string, fila: string): string => `Not saved: your edit of ${columna} of ${fila} was discarded.`,
     /** QA of #869: the dialog does not close over an open edit with typed text. */
-    pendiente: (columna: string, fila: string): string => `Your edit of ${columna} of ${fila} is not saved: press Enter to save it or Esc to discard it first.`,
+    pendiente: (columna: string, fila: string): string => `Your edit of ${columna} of ${fila} is not saved: press Enter to save it or Esc to discard it, then close.`,
     /** #809: the picker of a reference cell. */
     ninguno: 'None',
     masOpciones: (n: number): string => `${n} more: type to narrow the list`,

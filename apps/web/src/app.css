@@ -791,7 +791,8 @@ body {
   font-weight: 600;
 }
 
-.boton:disabled {
+.boton:disabled,
+.boton[aria-disabled='true'] {
   color: var(--fg-disabled);
   cursor: not-allowed;
 }
@@ -1467,7 +1468,6 @@ body {
 }
 
 .campos textarea {
-  box-sizing: border-box;
   resize: vertical;
 }
 
@@ -3445,8 +3445,6 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .tabla-datos-tabla .editando { overflow: visible; padding: 0; position: relative; }
 .tabla-editor { background: var(--bg-elevated); border: none; border-radius: 0; box-sizing: border-box; color: var(--fg-primary); font: inherit; height: 100%; margin: 0; min-width: 12rem; outline: 2px solid var(--fg-primary); outline-offset: -2px; padding: 0 6px; width: 100%; }
 textarea.tabla-editor { height: 6em; position: absolute; left: 0; resize: none; top: 0; z-index: 2; }
-/* #1043: a narrow column (an attribute holding lines) still gets a readable editor. */
-.tabla-datos-tabla textarea.tabla-editor { min-width: 12rem; }
 .tabla-datos-tabla [aria-busy='true'] .tabla-editor { color: var(--fg-muted); cursor: progress; }
 .tabla-rechazo { background: var(--bg-elevated); border: 1px solid var(--border-strong); color: var(--fg-primary); left: 0; padding: 2px 6px; position: absolute; top: 100%; white-space: normal; width: max-content; max-width: 22rem; z-index: 3; }
 /* #809: the picker of a reference cell, its options under the cell; a commit's warning under its cell. */
@@ -4098,8 +4096,6 @@ select.tabla-editor { width: 100%; }
 .atributos-dialogo .atributos-impactos { margin: 8px 0 16px; padding-left: 20px; overflow-wrap: anywhere; }
 .atributos-dialogo .atributos-impactos fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 4px; }
 .atributos .campo [aria-invalid='true'] { border-color: var(--status-error); }
-/* #1043: several values are shown, not edited, and look it. */
-.atributos .campo textarea[readonly] { background: transparent; border-style: dashed; }
 
 /* ===================================================================== *
  * Lote M, C1: the guided Simulate panel (`ScenarioPanel.tsx`). Every rule is prefixed `.sim-` or

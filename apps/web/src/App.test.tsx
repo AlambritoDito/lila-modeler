@@ -3669,6 +3669,20 @@ it('a version 3 project keeps its catalog, its version and its process id throug
   expect(lilaEntryNames(encodeLila(guardado))).toContain(`processes/${v3.process!.slug}/model.bpmn`);
 });
 
+it('version cards go through the app: a save writes every file under records/ as it was opened (#1222)', async () => {
+  const card = '{"formatVersion":1,"type":"process-version","id":"constructor","process":"process-h1chk1n0a2b3","processName":"Check-in",'
+    + `"name":"1.0","createdAt":"2026-12-02T09:30:00.000Z","state":"draft","files":[{"name":"model.bpmn","size":4,"sha256":"${'a'.repeat(64)}"}]}`;
+  const records: Record<string, string> = { 'records/process-version/constructor.json': card, 'records/process-version/constructor/model.bpmn': '<a/>' };
+  const hotel = readLila(await hotelWith(records));
+  vi.mocked(session.openProject).mockResolvedValueOnce(hotel);
+  await click(T.app.abrir);
+  await click(T.app.guardar);
+  const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  expect(guardado.versions).toEqual(hotel.versions);
+  const escritos = Object.entries(unzipSync(encodeProject(guardado))).filter(([n]) => n.startsWith('records/process-version/'));
+  expect(Object.fromEntries(escritos.map(([n, b]) => [n, strFromU8(b)]))).toEqual(records);
+});
+
 it('KPI measurements go through the app: a save, a new process, a catalog change and its undo keep every file under records/ (#959)', async () => {
   const records: Record<string, string> = { [TIME_ENTRY]: TIME, [SATISFACTION_ENTRY]: SATISFACTION, 'records/kpi-observation/Bad.json': '{' };
   const hotel = readLila(await hotelWith(records));
@@ -9426,6 +9440,37 @@ it('a KPI is edited from the catalog panel, deleted with its measurements and bo
   expect(con.measurements).toEqual(MEDICIONES_967);
 });
 
+it('#1045: the catalog delete is checked against the project it acts on: new measurements ask again, another project with the same ids is not touched', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  lienzoQueRecuerda();
+  const doc = { ...tresProcesos(), catalog: [RECEPCIONISTA, KPI_967], measurements: MEDICIONES_967 };
+  await abrirRepositorio(doc);
+  const recargar = async (nuevo: ProjectDocument): Promise<void> => {
+    reload.mockResolvedValue(nuevo);
+    const antes = mocks.abrir.mock.calls.length;
+    await avisar();
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+      expect(mocks.abrir.mock.calls.length).toBeGreaterThan(antes);
+      expect(pestanasProceso()[0]!.disabled).toBe(false);
+    });
+  };
+  await abrirCatalogo();
+  await borrarEnCatalogo(KPI_967.name);
+  const mas = [{ ...MEDICIONES_967[0]!, measurements: [...MEDICIONES_967[0]!.measurements, { date: '2026-12-15', value: 9, unit: 'min', source: 'observed' as const }] }];
+  await recargar({ ...doc, measurements: mas });
+  await pulsarPanel967(T.kpi.borrarConMediciones);
+  expect(rechazoCatalogo()!.textContent).toContain(T.app.confirmarCambio);
+  expect(rechazoCatalogo()!.textContent).toContain(T.kpi.confirmarBorrado(KPI_967.name, 3));
+  expect(filasCatalogo().map(([nombre]) => nombre)).toEqual(expect.arrayContaining([KPI_967.name]));
+
+  await recargar({ ...doc, id: 'another-project', measurements: mas });
+  await pulsarPanel967(T.kpi.borrarConMediciones);
+  expect(rechazoCatalogo()).toBeNull();
+  expect(panelCatalogo()!.textContent).toContain(T.app.confirmarPerdido(KPI_967.name));
+  expect(filasCatalogo().map(([nombre]) => nombre)).toEqual(expect.arrayContaining([KPI_967.name]));
+});
+
 it('after a desktop recovery, a KPI whose measurement file cannot be read is not deleted (#967)', async () => {
   const file = `records/kpi-observation/${KPI_967.id}.json`;
   const copia = encodeLila(withCatalog(proyecto('p967', 'Recuperado') as ProjectDocument, [KPI_967]));
@@ -9435,75 +9480,6 @@ it('after a desktop recovery, a KPI whose measurement file cannot be read is not
   await borrarEnCatalogo(KPI_967.name);
   expect(rechazoCatalogo()!.textContent).toContain(T.kpi.ilegible(KPI_967.name, file));
   expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
-});
-
-it('#1043: a table cell typed and not committed makes the project unsaved and holds the save (close guard included)', async () => {
-  lienzoQueRecuerda();
-  let pedirGuardado!: () => Promise<SaveOutcome>;
-  (session as unknown as { onSaveRequested: unknown }).onSaveRequested =
-    (cb: () => Promise<SaveOutcome>) => { pedirGuardado = cb; return () => {}; };
-  await remontar();
-  await abrirRepositorio(hotelTables());
-  await esperarReparse();
-  await act(async () => { botonTablas().click(); });
-  await vistaTablasLista();
-  const nombre = encabezadoDeFila('Auditor');
-  await act(async () => { nombre.focus(); });
-  await act(async () => { nombre.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); });
-  teclear(vistaTablas()!.querySelector<HTMLInputElement>('.tabla-editor')!, 'Auditor x');
-  await act(async () => {});
-  expect(container.textContent).toContain(T.app.sinGuardar);
-  const guardados = vi.mocked(session.saveProject).mock.calls.length;
-  let resultado: SaveOutcome | undefined;
-  await act(async () => { resultado = await pedirGuardado(); });
-  expect(resultado).toBe('cancelled');
-  expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
-  expect(vistaTablas()!.textContent).toContain(T.tabla.pendiente('Name', 'Auditor'));
-});
-
-/** Opens the tables view and leaves « x» typed, not committed, in the Auditor role's name. */
-async function celdaPendiente(): Promise<HTMLInputElement> {
-  await act(async () => { botonTablas().click(); });
-  await vistaTablasLista();
-  const nombre = encabezadoDeFila('Auditor');
-  await act(async () => { nombre.focus(); });
-  await act(async () => { nombre.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); });
-  const campo = vistaTablas()!.querySelector<HTMLInputElement>('.tabla-editor')!;
-  teclear(campo, 'Auditor x');
-  await act(async () => {});
-  return campo;
-}
-const preguntaReemplazo = () => container.querySelector('dialog.confirmar-reemplazo');
-
-it('#1043: «Save and continue» with a cell open closes the question and goes back to the cell, saying why', async () => {
-  lienzoQueRecuerda();
-  await abrirRepositorio(hotelTables());
-  await esperarReparse();
-  const campo = await celdaPendiente();
-  // Nor does the import dialog open over it: it would cover the cell.
-  await act(async () => { [...vistaTablas()!.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importar)!.click(); });
-  expect(vistaTablas()!.querySelector('dialog')).toBeNull();
-  await click(T.app.abrir);
-  expect(preguntaReemplazo()).not.toBeNull();
-  const guardados = vi.mocked(session.saveProject).mock.calls.length;
-  await click(T.app.guardarYContinuar);
-  expect(preguntaReemplazo()).toBeNull();
-  expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
-  expect(vistaTablas()!.textContent).toContain(T.tabla.pendiente('Name', 'Auditor'));
-  expect(document.activeElement).toBe(campo);
-});
-
-it('#1043: «Discard» drops the open cell: the next project opens without the tables and reads saved', async () => {
-  lienzoQueRecuerda();
-  await abrirRepositorio(hotelTables());
-  await esperarReparse();
-  await celdaPendiente();
-  vi.mocked(session.openProject).mockResolvedValueOnce(hotelTables());
-  await click(T.app.abrir);
-  await click(T.app.descartar);
-  await esperarReparse();
-  expect(vistaTablas()).toBeNull();
-  expect(container.textContent).not.toContain(T.app.sinGuardar);
 });
 
 describe('the notice of a deleted only pool (#1030)', () => {

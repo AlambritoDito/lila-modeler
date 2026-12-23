@@ -135,11 +135,6 @@ export function escribirValor(escritor: Escritor, elemento: ElementoLienzo, ref:
   escritor.modeling.updateModdleProperties(elemento, ext, { values });
 }
 
-/** Removes this one value and no other of the same definition (#1043). */
-export function quitarValor(escritor: Escritor, elemento: ElementoLienzo, valor: ElementoModdle): void {
-  quitarValores(escritor, elemento, elemento.businessObject as Moddle, (v) => v === valor);
-}
-
 /** Everything under `bpmn:definitions` that can carry a value, as `annotate.ts` walks it. */
 function* todos(el: Moddle): Generator<Moddle> {
   yield el;

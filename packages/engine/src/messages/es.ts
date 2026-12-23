@@ -122,6 +122,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                      [--process slug] [--run id|latest] [--scenario nombre] [--force]
      lila export results <proyecto.lila|carpeta> --out libro.xlsx|directorio [--format xlsx|csv]
                          [--process slug] [--run id|latest] [--scenario nombre] [--force]
+     lila export map <proyecto.lila|carpeta> <id de mapa> [--out archivo.svg] [--force] [--locale en|es]
      lila export manual <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
                         [--process slug ...] [--persons] [--force] [--locale en|es]
      lila export risk-report <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
@@ -212,6 +213,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila insights impact <proyecto.lila> --id id [--type tipo] [--csv salida.csv]
                         (todo subcomando de lila insights acepta además [--json]
                         [--xlsx salida.xlsx [--force]] [--locale en|es] y, salvo impact, [--persons])
+     lila map list <proyecto.lila|carpeta> [--json] [--locale en|es]
+     lila map show <proyecto.lila|carpeta> <id de mapa> [--json] [--locale en|es]
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
      lila kpi export <proyecto.lila> --out archivo.xlsx|archivo.csv [--force]
      lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv> [--replace] [--dry-run]
@@ -266,6 +269,9 @@ Comandos:
              proceso) e impact (lo que alcanza un cambio a un objeto o un proceso, paso a
              paso). Los nombres y ids de personas se omiten salvo con --persons; son datos
              personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.
+  map        Solo lectura: list muestra los mapas de un .lila o de una carpeta de proyecto y
+             show uno: sus nodos, conexiones, relaciones y avisos. export map lo dibuja como
+             SVG. Ver docs/es/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
 Un modelo puede ser un .bpmn o un proyecto .lila. Con un .lila, un escenario es una ruta .json o,
@@ -928,8 +934,8 @@ export const es: Catalog = {
       `aviso: "${file}" declara la codificación ${declared}, que no coincide con sus bytes; se leyó como ${readAs}. Revisa los nombres con acentos.`,
     encodingReplaced: (file: string, readAs: string) =>
       `aviso: "${file}" tiene bytes que no son ${readAs} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
-    lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
-    lilaInflated: () => 'el archivo está intacto, pero descomprimido ocuparía 2 GiB o más, el límite de un .lila. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
+    lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo. Para rescatar lo demás: descomprime una copia, quita de la carpeta ese archivo y cualquier otro que unzip marque como dañado, y abre la carpeta como proyecto (si no se abre, prueba cada carpeta dentro de "processes").`,
+    lilaInflated: () => 'el archivo dice que descomprimido ocuparía 2 GiB o más, el límite de un .lila. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
     lilaUnreadable: (file, detail) => `${file} no se puede abrir como proyecto .lila: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `no existe el archivo "${name}" ni un escenario con ese nombre en el proceso "${slug}" de ${file}; ` +
@@ -991,8 +997,8 @@ export const es: Catalog = {
     exportAlreadyWritten: (files) => `Ya se escribió: ${files}.`,
     exportTargetExists: (target) => `${target} ya existe; no se escribió nada. Pasa --force (\`overwrite\` en MCP) para reemplazarlo.`,
     exportNotDirectory: (path) => `no se puede escribir dentro de ${path}: es un archivo, no un directorio.`,
-    exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc, results, manual o risk-report.`,
-    exportPaths: () => 'diagram|doc|results|manual|risk-report y un <modelo.bpmn|proyecto.lila>',
+    exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc, results, map, manual o risk-report.`,
+    exportPaths: () => 'diagram|doc|results|map|manual|risk-report y un <modelo.bpmn|proyecto.lila>',
     exportInvalidFormat: (value, accepted) =>
       value === '' ? `elige un formato con --format: ${accepted}.` : `--format solo acepta: ${accepted}; se recibió "${value}".`,
     exportOutRequired: (kind) => `lila export ${kind} necesita --out <ruta>.`,
@@ -1136,6 +1142,10 @@ export const es: Catalog = {
       `línea ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} escribe su lista "options" como atributo XML, que no se puede conservar; pon dentro un elemento <lila:option value="…"/> por cada opción`,
     lossOther: (detail) => `${detail} (el lector BPMN descartaría este contenido; quítalo o corrígelo en el archivo)`,
     prefixInUse: (prefix, iri) => `este archivo usa el prefijo "${prefix}" para ${iri}, así que no se puede escribir.`,
+    unreadableContentMissing: () => 'el contenido de esta versión no está en esta copia.',
+    unreadableNotXml: () => 'el diagrama no es XML, o está cortado.',
+    unreadableNoDefinitions: () => 'el archivo es XML pero no un diagrama BPMN.',
+    unreadableTooDeep: () => 'el diagrama tiene contenido anidado a más de 200 niveles.',
     editUnknownId: (id) => `"${id}" no es el id de un elemento del modelo.`,
     editNotAStep: (id, type) => `"${id}" es un ${type}, no un paso (tarea, gateway, evento o subproceso).`,
     editOtherProcess: (id, process) => `"${id}" no está en el proceso que se edita (${process}).`,

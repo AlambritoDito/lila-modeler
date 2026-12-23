@@ -22,7 +22,7 @@ import { conIds } from './procesoIds';
 import { adoptReference, applyCatalogBatch, localizedReason, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
-import { attemptDelete, motivoDelModelo, rewrittenProcesses, type DeleteChoice, type DeleteRefusal, type ReferenceChanges } from './catalogDelete';
+import { attemptDelete, motivoDelModelo, rewrittenProcesses, type DeleteChoice, type DeleteStatement, type ReferenceChanges } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
 import { evaluarRiesgo } from './EvaluacionRiesgo';
@@ -108,7 +108,7 @@ import 'bpmn-js/dist/assets/bpmn-font/css/bpmn.css';
 import './theme/tokens.css';
 import './app.css';
 import './theme/montana.css';
-import { confirmarEdicionEnCurso, guardadoRetenido, useBorradorPendiente } from './edicionEnCurso';
+import { confirmarEdicionEnCurso, useBorradorPendiente } from './edicionEnCurso';
 import { abrirReporte } from './reportarProblema';
 import { storageKey } from './channel';
 
@@ -483,7 +483,7 @@ function marcaDeMapas(doc: Pick<ProjectDocument, 'maps' | 'measurements'>): stri
 }
 
 /** #92: what a document holds beyond its processes, which the app carries as it is (`extrasDelRepositorio`). */
-type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps' | 'measurements'>;
+type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps' | 'measurements' | 'versions'>;
 
 /** The version 3 mark, the catalog and the `limits` of `doc`, the ones it has. */
 function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
@@ -493,6 +493,7 @@ function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
     ...(doc.limits !== undefined ? { limits: doc.limits } : {}),
     ...(doc.maps !== undefined ? { maps: doc.maps } : {}),
     ...(doc.measurements !== undefined ? { measurements: doc.measurements } : {}),
+    ...(doc.versions !== undefined ? { versions: doc.versions } : {}),
   };
 }
 
@@ -1866,9 +1867,6 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (adapter === null) return 'cancelled';
     // #522: an export (or another save, open or tab switch) holds the file lock; say so.
     if (ioLock.current) { setIoError(S.app.guardadoOcupado); return 'cancelled'; }
-    // #1043: an open table cell is not committed here: nothing is saved, and the table says why.
-    // «Save and continue» goes back to the cell: its own dialog would hide the reason.
-    if (guardadoRetenido(() => flushSync(() => setPendingAction(null)))) return 'cancelled';
     // A value still being typed goes into the file too, on ⌘S and on the close guard (#509).
     confirmarEdicion();
     // Guardar reescribe `model.bpmn` en disco: con pérdida pasa por el mismo diálogo que
@@ -1947,7 +1945,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     } catch (e) { setIoError(e instanceof Error ? e.message : String(e)); return 'failed'; }
     finally { soltar(); }
   }
-  async function activate(raw: ProjectDocument, saved: boolean, expectedToken: string, recarga = false): Promise<boolean> {
+  async function activate(raw: ProjectDocument, saved: boolean, expectedToken: string): Promise<boolean> {
     if (modelador === null) return false;
     const doc = readProject(raw);
     // #498: a repository opens on its first process; a version 1 project has no list at all. A
@@ -1967,9 +1965,6 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     cancelarCorrida();
     volverAlProceso(); // #791: another project opens on its first process.
     if (!await modelador.abrir(propio.model.xml)) return false;
-    // #1043: the tables belong to the project being left, and so does a cell still open in them
-    // (discarded here): nothing typed there may be written into this one. A reload keeps them.
-    if (!recarga) setTablasAbierto(false);
     anunciarCarga(propio.model);
     slugsEnDisco.current = new Set(lista.map((p) => p.slug));
     procesoEnLienzo.current = lista[indice]?.slug;
@@ -2348,7 +2343,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       const raw = await adapter.reload();
       // Deleted on disk: `openRecent` already took it off the recents, and says so.
       if (raw === null) { setIoError(S.app.errorRecienteAusente); return; }
-      if (!await activate(raw, true, beforeToken, true)) return;
+      if (!await activate(raw, true, beforeToken)) return;
       const doc = readProject(raw);
       const lista = (doc.processes?.length ?? 0) > 0 ? processesOf(doc) : [];
       const indice = slug === undefined ? -1 : lista.findIndex((p) => p.slug === slug);
@@ -4020,7 +4015,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           // #675: from the panel an adopt may rewrite references in every process.
           adoptar: async (tipo, id) => (await cambiarCatalogoEnProcesos(async (doc) => ({ result: await adoptReference(doc, { type: tipo, ref: id }) })))?.result.object ?? null,
         }}
-        eliminar={async (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteRefusal) => {
+        eliminar={async (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteStatement) => {
           const intento = await cambiarCatalogoEnProcesos(async (doc) => {
             const hecho = await attemptDelete(doc, objeto, como, visto);
             return hecho.state === 'deleted' ? { result: hecho.result } : { refused: hecho };

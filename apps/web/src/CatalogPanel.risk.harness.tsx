@@ -36,12 +36,20 @@ export async function esperar(): Promise<void> {
   for (let i = 0; i < 5; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
 
+let poner: (doc: ProjectDocument) => void = () => {};
+/** #1045: the project as a reload behind the panel leaves it. */
+export async function recargar(doc: ProjectDocument): Promise<void> {
+  await act(async () => { poner(doc); });
+  await esperar();
+}
+
 export async function montar(inicial: ProjectDocument): Promise<HTMLElement> {
   const contenedor = document.createElement('div');
   document.body.append(contenedor);
   const raiz = createRoot(contenedor);
   function Arnes(): React.JSX.Element {
     const [documento, setDocumento] = useState(inicial);
+    poner = setDocumento;
     const [entrada, setEntrada] = useState<CatalogUndoEntry | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [escaneos, setEscaneos] = useState<readonly ProcessScan[] | 'pending' | 'unavailable'>('pending');
@@ -83,9 +91,9 @@ export async function montar(inicial: ProjectDocument): Promise<HTMLElement> {
         return escrito;
       }}
       evaluar={(riesgo, peticion) => intentar(() => evaluarRiesgo(documento, riesgo, peticion, strings(), getLocale()))}
-      eliminar={async (o, como) => {
+      eliminar={async (o, como, visto) => {
         try {
-          const intento = await attemptDelete(documento, o, como);
+          const intento = await attemptDelete(documento, o, como, visto);
           if (intento.state !== 'deleted') return intento;
           aplicar(intento.result);
           return 'deleted';
