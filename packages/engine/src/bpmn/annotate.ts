@@ -13,7 +13,7 @@ import { BpmnModdle } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
 import type { AttributeDefinition, AttributeValue } from './attributes.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
-import { prefixesFirst, readLossless, type LosslessBpmn } from './preserve.js';
+import { namedListCrash, prefixesFirst, readLossless, type LosslessBpmn } from './preserve.js';
 import { sanitizeXmlIds } from './ids.js';
 
 /** Una responsabilidad RACI: `lila:responsibility type="R" roleRef="rol-1"`. */
@@ -346,9 +346,13 @@ export async function readAnnotations(xml: string): Promise<Record<string, Annot
   const { root: definitions } = await readLossless(xml, { readOnly: true });
 
   const result: Record<string, Annotations> = {};
-  for (const el of walk(definitions)) {
-    const annotations = readOne(el);
-    if (Object.keys(annotations).length > 0) result[el.id] = annotations;
+  try {
+    for (const el of walk(definitions)) {
+      const annotations = readOne(el);
+      if (Object.keys(annotations).length > 0) result[el.id] = annotations;
+    }
+  } catch (error) {
+    namedListCrash(xml, error);
   }
   return result;
 }

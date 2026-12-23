@@ -366,7 +366,8 @@ The CLI side of the MCP tools `patch_scenario` (for a `.lila`) and `create_proje
   kept as a diagram that does not simulate, its errors printed as notes. `--scenario name=file.json`
   (repeatable) adds a scenario saved as `name.scenario.json`; a scenario that cannot run yet is
   kept as a draft and listed with what it lacks. A model without a diagram gets one. The file is
-  written whole or not at all, and an existing file exits `1` unless `--force`. `--json` prints
+  written whole or not at all, and an existing file exits `1` unless `--force`. Over a
+  symbolic link, `--force` writes the file the link points to, whatever its name. `--json` prints
   `{ file, name, processId, laidOut, warnings, notes, scenarios }`.
 
 ```bash
@@ -523,6 +524,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
   `--parent-ref id` (a unit), `--external`/`--no-external` (a unit that is outside the organization, and
   with it every unit under it), `--owner-ref id` and `--url url` (a system or a document),
+  `--depends-on-ref id` (a system it needs to work; repeatable, never itself),
   `--role-ref id` (a position; repeatable, in order), `--head`/`--no-head` (a position),
   `--position-ref id` (a person; repeatable, in order) and `--pool-link process=pool` (a role;
   repeatable; the pool is everything after the first `=`) set its fields. A `person` is personal
@@ -545,7 +547,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   optional field (MCP's `null`; in `create`, `""` is stored as given, as MCP stores it);
   `--attribute` replaces the whole list and `--clear-attributes` removes it. So do `--role-ref`,
   `--position-ref` and `--pool-link` with their lists, removed by `--clear-role-refs`,
-  `--clear-position-refs` and `--clear-pool-links`; `--no-head` removes `head` and `--no-external` removes `external`. Likewise
+  `--clear-position-refs` and `--clear-pool-links`; `--depends-on-ref` replaces its list too, removed by `--clear-depends-on-refs`; `--no-head` removes `head` and `--no-external` removes `external`. Likewise
   `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
   and `--no-key`; the two level lists of a scale are required, so clearing them is refused. A revision other than the object's exits `1` with `E-REVISION`: read it again.
   `create` and `update` refuse (exit `1`) a reference they add to an id that names no object of
@@ -561,11 +563,18 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   with `E-OBJETO-EN-USO` and the list of its uses, unless `--replace-with <id>` (another object of
   the same type takes over every reference) or `--remove-references`. `--base-revision n` is
   checked when given. A `kpi` with measurements also needs `--delete-measurements`, which deletes
-  its measurement file with it.
+  its measurement file with it. A system or document that nodes of maps show is in use too: the
+  refusal lists each as `map <map id>/<node id>`, after the other uses. `--remove-references` turns
+  those nodes into placeholders with the object's name and `--replace-with` makes them show the other
+  object (a name typed on a node stays), in the same write; one line per map, `map <id>: N nodes
+  became placeholders` or `map <id>: N nodes now show <type>/<id>`, and `maps` in `--json`, only when
+  there are any.
 - `lila catalog usages <project.lila> [<id>]` is "where used" (`find_usages`): the uses of that
   object, each `slug element relation` or `object field`, or, when no object has that id, the
   references to it that do not resolve. Without `<id>`: the uses of every object, every unresolved
-  reference and the BPMN process ids declared by more than one process.
+  reference and the BPMN process ids declared by more than one process. The nodes of maps that show
+  an object come apart, after its uses (`mapUses` in `--json`, only when there are any): a map is not
+  a use in the usage index. With an id no object has, they are the broken nodes that name it.
 - `lila catalog adopt <project.lila> <ref> --type t` turns a reference typed by hand
   (`roleRef="cajero"`, `systemRef="POS"`) into an object (`adopt_reference`): a value that is a
   valid id becomes the object's id; any other gets a generated one, and every reference to it is

@@ -58,3 +58,19 @@ describe.each([
     expect(none.text).not.toContain('not valid UTF-8');
   }, 30_000);
 });
+
+// #1147: the tools that write keep the bytes of a model they do not edit, and refuse to edit it.
+test('run_simulation with saveRun keeps the model’s bytes; edit_process writes nothing', async () => {
+  const file = join(dir, 'write.lila');
+  writeFileSync(file, readFileSync(hand));
+  const bytes = () => Buffer.from(unzipSync(new Uint8Array(readFileSync(file)))['model.bpmn']!);
+  const original = bytes();
+  const saved = (await client.callTool({ name: 'run_simulation', arguments: { model: file, scenario: 'as-is', replications: 1, saveRun: true } })) as { isError?: boolean };
+  expect(saved.isError).not.toBe(true);
+  expect(bytes().equals(original)).toBe(true);
+  const before = readFileSync(file);
+  const edited = (await client.callTool({ name: 'edit_process', arguments: { project: file, operations: [{ op: 'rename', id: 'Task_Empacar', name: 'Box it' }] } })) as { isError?: boolean; content: { text: string }[] };
+  expect(edited.isError).toBe(true);
+  expect(edited.content[0]!.text).toContain('nothing was written');
+  expect(readFileSync(file).equals(before)).toBe(true);
+}, 30_000);

@@ -29,6 +29,10 @@ import {
   withProcesses,
   type CatalogObject,
   type ProjectDocument,
+  mapIndex,
+  readMap,
+  serializeMap,
+  type MapDocument,
 } from '../../src/project/index.js';
 import { rewriteCatalogReferences } from '../../src/bpmn/annotate.js';
 import { addedReferences, listWriteProblem } from '../../src/project/catalog-ops.js';
@@ -36,6 +40,7 @@ import { attachmentsHotel, FIELDS } from './fixtures/attachments-hotel.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelModel } from './fixtures/catalog-hotel.js';
 import { AUDITOR, BILLING_CLERK, FINANCE, HOTEL_CATALOG, RECEPTIONIST as HOTEL_RECEPTIONIST, SHIFT_SUPERVISOR, hotelRepository } from './fixtures/hotel.js';
 import { CTOR_KIT, FRONT_KIT, KIT_TABLE } from './fixtures/kit.js';
+import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from './fixtures/map-kinds-hotel.js';
 import { BOOKING_DESK, GUEST, NIGHT_CLEANING, PERSON_SUPPLIER, sipocHotelRepository, TRAVEL_AGENCY, UNIT_MISSING } from './fixtures/sipoc-hotel.js';
 import { BEN_CARTER } from './fixtures/insights-hotel.js';
 import { RECEPTION_DESK } from './fixtures/hotel.js';
@@ -546,5 +551,100 @@ describe('the `attachment` member (#934, RM-04 § 4.2)', () => {
     const plan = planCatalogImport(document, readCatalogSheets('document.csv', strToU8(csv)), { type: 'document' });
     const result = applyCatalogBatch(document, plan.rows);
     expect(result.document.catalog!.map((o) => o['attachment'])).toEqual(document.catalog!.map((o) => o['attachment']));
+  });
+});
+
+describe('safe delete over the objects that maps show (#1157, RM-07 § 10.3)', () => {
+  const nodeOf = (document: ProjectDocument, map: string, id: string): any => document.maps!.find((m) => m.id === map)!.nodes.find((n) => n.id === id);
+  const mapText = (document: ProjectDocument, id: string): string => serializeMap(document.maps!.find((m) => m.id === id)!);
+  const delPayment = { id: PAYMENT_GATEWAY, type: 'system' } as const;
+  const mapOfObjects = (id: string, objects: readonly string[], extra: object = {}): MapDocument => {
+    const nodes = objects.map((object, i) => ({ id: `node-${i}`, kind: 'object', x: 200 * i, y: 0, width: 180, height: 72, target: { type: 'system', object, note: 'kept' } }));
+    const read = readMap(id, JSON.stringify({ formatVersion: 1, id, name: id, revision: 1, ...extra, nodes, links: [] }));
+    if (!('map' in read)) throw new Error(read.problem);
+    return read.map;
+  };
+
+  test('refused with the uses of the index and then the map nodes, the count of both; nothing changes', async () => {
+    const document = mapKindsHotel();
+    const problem = await deleteCatalogObject(document, delPayment).catch((e: CatalogError) => e.problem);
+    expect(problem).toMatchObject({
+      reason: 'in-use',
+      uses: [{ object: `system/${PROPERTY_SYSTEM}`, field: 'dependsOnRefs' }, { map: APPLICATIONS_MAP_ID, node: 'node-pay000000001' }],
+    });
+    expect((problem as { uses: unknown[] }).uses).toHaveLength(2);
+  });
+
+  test('removeReferences: a named placeholder in the same place, one revision up; other maps as they were', async () => {
+    const document = mapKindsHotel();
+    const before = nodeOf(document, APPLICATIONS_MAP_ID, 'node-pay000000001');
+    const { target: _target, ...kept } = before;
+    const done = await deleteCatalogObject(document, { ...delPayment, removeReferences: true });
+    expect(nodeOf(done.document, APPLICATIONS_MAP_ID, 'node-pay000000001')).toEqual({ ...kept, name: 'Payment gateway' });
+    expect(done.document.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.revision).toBe(2);
+    expect(done.document.catalog!.find((o) => o.id === PROPERTY_SYSTEM)).not.toHaveProperty('dependsOnRefs');
+    expect(done.change.maps).toEqual([APPLICATIONS_MAP_ID]);
+    expect([...done.mapNodes!]).toEqual([[APPLICATIONS_MAP_ID, 1]]);
+    expect(done.document.maps!.find((m) => m.id === DOCUMENTS_MAP_ID)).toBe(document.maps!.find((m) => m.id === DOCUMENTS_MAP_ID));
+  });
+
+  test('replaceWith: the node shows the other object, keeps its own name and other target fields; the list does not take itself', async () => {
+    const document = mapKindsHotel();
+    const done = await deleteCatalogObject(document, { ...delPayment, replaceWith: PROPERTY_SYSTEM });
+    expect(nodeOf(done.document, APPLICATIONS_MAP_ID, 'node-pay000000001').target).toEqual({ type: 'system', object: PROPERTY_SYSTEM });
+    expect(done.document.catalog!.find((o) => o.id === PROPERTY_SYSTEM)).not.toHaveProperty('dependsOnRefs');
+    const own = mapKindsHotel([mapOfObjects('map-0wnname00001', [PAYMENT_GATEWAY], {})]);
+    const named = { ...own, maps: own.maps!.map((m) => ({ ...m, nodes: m.nodes.map((n) => ({ ...n, name: 'Till' })) })) };
+    const renamed = await deleteCatalogObject(named, { ...delPayment, replaceWith: PROPERTY_SYSTEM });
+    expect(nodeOf(renamed.document, 'map-0wnname00001', 'node-0')).toMatchObject({ name: 'Till', target: { type: 'system', object: PROPERTY_SYSTEM } });
+    expect(mapText(renamed.document, 'map-0wnname00001')).toContain('"note": "kept"');
+  });
+
+  test('two maps, two nodes on one: each map one revision up, once; the map without it is the same object', async () => {
+    const maps = [
+      mapOfObjects('map-aaaaaaaaaaa1', [PAYMENT_GATEWAY, PAYMENT_GATEWAY]),
+      mapOfObjects('map-bbbbbbbbbbb2', [PAYMENT_GATEWAY]),
+      mapOfObjects('map-ccccccccccc3', [PROPERTY_SYSTEM]),
+    ];
+    const document = mapKindsHotel(maps);
+    const done = await deleteCatalogObject(document, { ...delPayment, removeReferences: true });
+    expect(done.document.maps!.map((m) => m.revision)).toEqual([2, 2, 1]);
+    expect(done.change.maps).toEqual(['map-aaaaaaaaaaa1', 'map-bbbbbbbbbbb2']);
+    expect([...done.mapNodes!.values()]).toEqual([2, 1]);
+    expect(done.document.maps![2]).toBe(document.maps![2]);
+  });
+
+  test('the Property system: its systemRef and its node go in the same result', async () => {
+    const done = await deleteCatalogObject(mapKindsHotel(), { id: PROPERTY_SYSTEM, removeReferences: true });
+    expect(done.document.model.xml).not.toContain(PROPERTY_SYSTEM);
+    expect(nodeOf(done.document, APPLICATIONS_MAP_ID, 'node-pms000000001')).toMatchObject({ name: 'Property system' });
+    expect(done.change.processes).toHaveLength(1);
+    expect(done.change.maps).toEqual([APPLICATIONS_MAP_ID]);
+  });
+
+  test('a map the placeholders would take past 2 MiB refuses the whole operation', async () => {
+    const maps = [mapOfObjects('map-hug300000001', [PROPERTY_SYSTEM], { description: 'x'.repeat(2 * 1024 * 1024 - 2000) })];
+    const hotel = mapKindsHotel(maps);
+    const document = { ...hotel, catalog: hotel.catalog!.map((o) => (o.id === PROPERTY_SYSTEM ? { ...o, name: 'n'.repeat(4000) } : o)) };
+    await expect(deleteCatalogObject(document, { id: PROPERTY_SYSTEM, removeReferences: true })).rejects.toMatchObject({ code: 'LILA-MAP-INVALID' });
+  });
+
+  test('without a map use there is no maps member; an object with id constructor is kept in use by its node', async () => {
+    const unused = await deleteCatalogObject(mapKindsHotel([]), { ...delPayment, removeReferences: true });
+    expect(unused.change).not.toHaveProperty('maps');
+    expect(unused).not.toHaveProperty('mapNodes');
+    const hotel = mapKindsHotel([mapOfObjects('map-ct0r00000001', ['constructor'])]);
+    const document = { ...hotel, catalog: [...hotel.catalog!, { type: 'system', id: 'constructor', name: 'Constructor', revision: 1 }] };
+    await expect(deleteCatalogObject(document, { id: 'constructor' })).rejects.toMatchObject({ problem: { uses: [{ map: 'map-ct0r00000001', node: 'node-0' }] } });
+  });
+
+  test('adoptReference writes no map, and the broken node resolves (RM-07 § 10.3)', async () => {
+    const document = mapKindsHotel([mapOfObjects('map-gh0st0000001', ['system-h0gh0st0000x'])]);
+    expect(mapIndex(document).objects.size).toBe(0);
+    const done = await adoptReference(document, { type: 'system', ref: 'system-h0gh0st0000x' });
+    expect(done.object.id).toBe('system-h0gh0st0000x');
+    expect(done.document.maps![0]).toBe(document.maps![0]);
+    expect(done.change).not.toHaveProperty('maps');
+    expect([...mapIndex(done.document).objects.keys()]).toEqual(['system/system-h0gh0st0000x']);
   });
 });

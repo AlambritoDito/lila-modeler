@@ -127,7 +127,7 @@ describe('the catalog tabs', () => {
   it('Systems: an owner not in the catalog reads as the engine’s [id], marked; the PMS row has its owner and revision', async () => {
     await montar(hotelTables());
     await pestana('Systems');
-    expect(cabeceras()).toEqual(['Name', 'Description', 'Revision', 'Owner', 'URL', 'Attributes']);
+    expect(cabeceras()).toEqual(['Name', 'Description', 'Revision', 'Owner', 'URL', 'Depends on', 'Attributes']);
     const filasPorNombre = new Map(filas().map((f) => [f[0], f]));
     expect(filasPorNombre.get('Key card encoder')![3]).toBe(`[${GHOST_ROLE}]`);
     const marca = celda(`[${GHOST_ROLE}]`).querySelector('.no-en-catalogo')!;
@@ -179,10 +179,17 @@ describe('the catalog tabs', () => {
     expect(hojas[0]!.rows[0]).toEqual(['name', 'revision', 'unitRef.name', 'poolLinks', 'attributes']);
   });
 
+  it('Systems in Spanish: the two dependency columns have their labels (#1156)', async () => {
+    setLocale('es');
+    await montar(hotelTables(), { mostrarIds: true });
+    await pestana('Sistemas');
+    expect(cabeceras()).toEqual(expect.arrayContaining(['Depende de (ids)', 'Depende de']));
+  });
+
   it('Advanced on: the id columns are shown and offered', async () => {
     await montar(hotelTables(), { mostrarIds: true });
     await pestana('Systems');
-    expect(cabeceras()).toEqual(['Id', 'Name', 'Description', 'Revision', 'Owner (id)', 'Owner', 'URL', 'Attributes']);
+    expect(cabeceras()).toEqual(['Id', 'Name', 'Description', 'Revision', 'Owner (id)', 'Owner', 'URL', 'Depends on (ids)', 'Depends on', 'Attributes']);
     expect(casilla('Id')!.checked).toBe(true);
     expect(casilla('Owner (id)')!.checked).toBe(true);
     // `constructor` is a row like any other (#762).

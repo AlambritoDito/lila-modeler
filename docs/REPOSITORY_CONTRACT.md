@@ -9,12 +9,12 @@ in this document is implemented yet unless it says "today". It extends
 settles what [ADR-029](DECISIONS.md) left open: the version 3 layout, object identity, references,
 the storage interface, attachments, failure recovery and performance budgets. Section 10 records
 the owner's decisions on the product questions. The delivery order is in the [roadmap](ROADMAP.md).
-Eight later contracts extend it: [RM-02](MAPS_FORMAT.md) (maps), [RM-03](CATALOG_TYPES.md) (catalog
+Nine later contracts extend it: [RM-02](MAPS_FORMAT.md) (maps), [RM-03](CATALOG_TYPES.md) (catalog
 types), [RM-04](ATTACHMENTS.md) (attachments, and kept entries on every save path),
 [RM-05](KPI_MEASUREMENTS.md) (KPI measurements), [RM-06](SIPOC_AND_IMPACT.md) (suppliers,
 customers and external units), [RM-07](MAP_KINDS.md) (map kinds, and what a system depends on),
-[RM-08](PRODUCTS_AND_DATA.md) (products and data entities) and [RM-09](VERSIONS.md) (versions of a
-process); each holds for its own part.
+[RM-08](PRODUCTS_AND_DATA.md) (products and data entities), [RM-09](VERSIONS.md) (versions of a
+process) and [RM-10](QUALITY_RECORDS.md) (quality records); each holds for its own part.
 
 The words **must**, **must not** and **may** are normative. "The app" means the web app and the
 desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
@@ -38,8 +38,8 @@ attachments/<sha256>[.<ext>]         file bytes of document objects (section 6)
 
 Reserved names, **not written by A1**: `maps/` (process maps; its schema is
 [RM-02](MAPS_FORMAT.md)), `analysis/`, `dashboards/`, `records/` (ADR-029; its
-`records/kpi-observation/` is [RM-05](KPI_MEASUREMENTS.md) and its `records/process-version/` is
-[RM-09](VERSIONS.md)) and `processes/<slug>/process.json` (metadata of a process; release status is
+`records/kpi-observation/` is [RM-05](KPI_MEASUREMENTS.md), its `records/process-version/` is
+[RM-09](VERSIONS.md), and its quality records are [RM-10](QUALITY_RECORDS.md) § 2.1) and `processes/<slug>/process.json` (metadata of a process; release status is
 held by its versions, RM-09 § 4.1). The schemas of the others
 belong to later contracts. An A1 reader preserves them (§ 1.4).
 
@@ -404,7 +404,8 @@ these: it is the BPMN's `lila:riskRef`, `lila:controlRef` or `lila:kpiRef`
   object count as uses for its delete ([RM-07](MAP_KINDS.md) § 10.3). KPI measurements are facts
   about the past, not references in this sense: deleting the process they measured keeps them
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4). Saved versions are kept too, unless the caller asks to delete
-  them, and a use in a version does not refuse a delete ([RM-09](VERSIONS.md) § 3.4).
+  them, and a use in a version does not refuse a delete ([RM-09](VERSIONS.md) § 3.4). Nor does
+  a quality record, except for the document that holds its evidence ([RM-10](QUALITY_RECORDS.md) § 5.3).
 - Uses inside entries this build preserves but does not understand (a map of a newer
   `formatVersion`, [RM-02](MAPS_FORMAT.md) § 1.3) are not visible to it. Deleting such an object
   leaves those references unresolved, and the build that understands them shows them as such. That
@@ -764,8 +765,9 @@ decisions of § 10 stand.
   content; same section), `E-NOMBRE-DUPLICADO` (a copy into a folder would write two names that
   differ only in letter case or Unicode form; [RM-04](ATTACHMENTS.md) § 9.1), `E-PROCESO-EN-USO`
   ([RM-02](MAPS_FORMAT.md) § 7.3), `E-MAPA-EN-USO` ([RM-02](MAPS_FORMAT.md) § 7.4), `E-MEDICION`
-  (a write of KPI measurements refused; [RM-05](KPI_MEASUREMENTS.md) § 9.3) and `E-VERSION` (an
-  operation on a version refused; [RM-09](VERSIONS.md) § 9). The existing codes keep
+  (a write of KPI measurements refused; [RM-05](KPI_MEASUREMENTS.md) § 9.3), `E-VERSION` (an
+  operation on a version refused; [RM-09](VERSIONS.md) § 9) and `E-REGISTRO` (an operation on a
+  quality record refused; [RM-10](QUALITY_RECORDS.md) § 9.2). The existing codes keep
   their meaning.
 - `docs/BPMN_EXTENSION.md` already points references at the per-object catalog and says they are
   not checked yet. The "reported and dropped" rule of `docs/PROJECT_FORMAT.md` is updated by A1

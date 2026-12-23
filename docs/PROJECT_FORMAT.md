@@ -36,6 +36,17 @@ neither is built; the [organizational roadmap](ROADMAP.md) says in what order it
 Entries are written in a canonical order — manifest, model, scenarios sorted by name, runs sorted
 by id — with a fixed timestamp, so saving the same project twice produces identical bytes.
 
+A `model.bpmn` is UTF-8. One that is not (an archive made by hand or by another tool) opens with
+U+FFFD in place of what cannot be read, and every `lila` command that opens its process says so on
+stderr. While its text is unchanged, a CLI or MCP write of the `.lila` writes back the bytes it had. The
+CLI and MCP tools that would edit that model refuse (`E-MODELO-NO-UTF8`): convert it to UTF-8 and
+import it again (`lila process import --replace`).
+
+The app does not keep them for the diagram it has open: it writes that diagram again, so a save, even
+with no edit, replaces the bytes with UTF-8 holding the replacement characters. Only the processes
+that were not opened keep them. «Save as» to a project folder writes the replacement characters too;
+the `.lila` it came from is not touched.
+
 ### When a run was saved
 
 A run may carry `savedAt`, the moment it was saved, as JavaScript's `toISOString()` writes it: UTC,
@@ -309,8 +320,8 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
   repository version 3. Under `attachments/`, a file no document refers to, one whose size is not
   the one its document declares, and a name that is not an attachment's are kept and reported. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
-  by [attachments](ATTACHMENTS.md) and `records/kpi-observation/` by [KPI
-  measurements](KPI_MEASUREMENTS.md). The files of maps and measurements this build can read are part
+  by [attachments](ATTACHMENTS.md), `records/kpi-observation/` by [KPI
+  measurements](KPI_MEASUREMENTS.md) and the quality records by [their contract](QUALITY_RECORDS.md). The files of maps and measurements this build can read are part
   of the document; every other file of those folders, one it could not read included, is kept.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
@@ -458,6 +469,12 @@ writes, so writers in different processes (the desktop, the CLI, MCP servers) ta
 that cannot get the lock within 3 seconds refuses with `E-ARCHIVO-OCUPADO` (nothing is written). The
 holder touches the lock every 2 seconds, so a lock untouched for 10 seconds is removed as left by a
 crash; a writer only removes a lock whose token (a random id written into it) it has checked.
+
+A save of a `.lila` that is a symbolic link writes the file the link points to, so the link stays
+one; the temporary file and the lock are beside that file, the same for both names. A link that leads
+to no file is refused with `E-ENLACE-ROTO`. A file with no write permission (the read-only attribute
+on Windows) is refused with `E-SOLO-LECTURA`, also when the caller asked to overwrite. Neither
+writes anything.
 
 ### More than one writer of a folder
 

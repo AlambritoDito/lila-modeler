@@ -4,6 +4,7 @@
  * `--persons`; the path goes to stdout and the notes to stderr.
  */
 import { parse } from './cli-catalog.js';
+import { alreadyWarned } from './cli-shared.js';
 import { messages, type Locale } from './messages/index.js';
 import { exportReport, writeExportFile, type ReportRequest } from './project-fs/exports.js';
 
@@ -34,6 +35,7 @@ export async function dispatchReportExport(kind: ReportRequest['kind'], argv: re
   });
   const written = writeExportFile(out, report.data, { overwrite: values.force === true, source: report.file, locale: lang });
   console.log(`${format.toUpperCase()}: ${written}`);
-  for (const note of report.notes) console.error(note);
+  // #1147: a model already warned about on opening is not named again.
+  for (const note of report.notes) if (!alreadyWarned(note)) console.error(note);
   return 0;
 }
