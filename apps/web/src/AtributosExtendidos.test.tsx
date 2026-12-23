@@ -25,7 +25,8 @@ import ModdleCopy from 'bpmn-js/lib/features/copy-paste/ModdleCopy';
 import BpmnCopyPaste from 'bpmn-js/lib/features/copy-paste/BpmnCopyPaste';
 import UnclaimIdBehavior from 'bpmn-js/lib/features/modeling/behavior/UnclaimIdBehavior';
 import IdClaimHandler from 'bpmn-js/lib/features/modeling/cmd/IdClaimHandler';
-import { GuardiaAtributos } from './atributos';
+import { escribirValor, GuardiaAtributos, guardarDefiniciones, leerDefiniciones } from './atributos';
+import { DialogoPerdido } from './confirmacion';
 import { confirmarEdicionEnCurso, hayBorradorPendiente } from './edicionEnCurso';
 import { LilaLote, ReclamoDeProcesos } from './lote';
 import type { Modelador } from './Modeler';
@@ -76,7 +77,7 @@ async function banco(xml: string, raizId = 'Proc_1') {
   for (const el of recorrer(definitions)) {
     figuras.set(el.id, { id: el.id, type: el.$type, businessObject: el as unknown as ElementoModdle });
   }
-  const raiz = figuras.get(raizId)!;
+  let raiz = figuras.get(raizId)!;
   let cambios = 0;
   eventBus.on('commandStack.changed', () => {
     cambios++;
@@ -117,6 +118,7 @@ async function banco(xml: string, raizId = 'Proc_1') {
     escritor,
     figura: (id: string) => figuras.get(id)!,
     cambios: () => cambios,
+    ponerRaiz: (otra: ElementoLienzo) => { raiz = otra; act(() => { selection.select([]); eventBus.fire('import.done'); }); },
     clic: (id: string) => act(() => selection.select(figuras.get(id) as never)),
     deshacer: () => accion(() => commandStack.undo()),
     rehacer: () => accion(() => commandStack.redo()),
@@ -726,5 +728,118 @@ describe('#1043: line breaks and orphans', () => {
     b.clic('Task_1');
     pulsar(panel.querySelector<HTMLButtonElement>('.atributos .quitar')!);
     expect(await valores(b)).toEqual([{ ref: 'gone', value: 'two' }]);
+  });
+});
+
+describe('#1045: the definitions dialog does what it showed', () => {
+  /** Task_1 has «Risk» = Low, and the dialog is on the confirmation of deleting «Risk». */
+  async function borrandoRiesgo() {
+    const b = await banco(XML);
+    const panel = montar(b.modelador);
+    b.clic('Task_1');
+    definirRiesgo(panel);
+    elegir(panel.querySelector('select[aria-label="Risk"]'), 'Low');
+    pulsar(boton(panel, T.definir));
+    const d = dialogo()!;
+    pulsar(d.querySelector(`[aria-label="${T.quitar(1)}"]`) as HTMLButtonElement);
+    pulsar(boton(d, T.guardar));
+    expect(d.textContent).toContain(T.borrado('Risk', 1));
+    const raiz = b.figura('Proc_1');
+    const riesgo = leerDefiniciones(raiz)[0]!;
+    /** Writes the definitions and touches nothing else, as an edit of the open file would. */
+    const definir = (defs: ReturnType<typeof leerDefiniciones>): void => act(() => guardarDefiniciones(b.escritor, raiz, defs, () => false));
+    return { b, d, raiz, riesgo, definir };
+  }
+  const NUEVO = { id: 'Attr_New', name: 'Added outside', type: 'text', appliesTo: 'task' };
+
+  it('a value added behind it: asks again with the new count, then deletes', async () => {
+    const { b, d, riesgo } = await borrandoRiesgo();
+    act(() => escribirValor(b.escritor, b.figura('Task_2'), riesgo.id, 'High'));
+    const antes = await b.exportar();
+    pulsar(boton(d, T.aplicar));
+    expect(await b.exportar()).toBe(antes);
+    expect(d.textContent).toContain(en.app.confirmarCambio);
+    expect(d.textContent).toContain(T.borrado('Risk', 2));
+    expect(document.activeElement?.getAttribute('role')).toBe('alert');
+    pulsar(boton(d, T.aplicar));
+    expect(await b.exportar()).not.toContain('lila:attribute');
+  });
+
+  it('a definition added behind it is shown and kept, with its value', async () => {
+    const { b, d, riesgo, definir } = await borrandoRiesgo();
+    definir([riesgo, NUEVO]);
+    act(() => escribirValor(b.escritor, b.figura('Task_2'), NUEVO.id, 'KEEP'));
+    pulsar(boton(d, T.aplicar));
+    expect(d.textContent).toContain(T.cambioLista);
+    expect([...d.querySelectorAll<HTMLInputElement>('[data-atributo]')].map((c) => c.value)).toEqual(['Added outside']);
+    pulsar(boton(d, T.guardar));
+    expect(d.textContent).toContain(T.borrado('Risk', 1));
+    pulsar(boton(d, T.aplicar));
+    expect(leerDefiniciones(b.figura('Proc_1'))).toEqual([NUEVO]);
+    expect((await b.exportar()).match(/value="[^"]*"/g)).toEqual(['value="KEEP"']);
+  });
+
+  it('a definition renamed behind it comes back to the list; edits made here stay on the others', async () => {
+    const { b, d, riesgo, definir } = await borrandoRiesgo();
+    definir([{ ...riesgo, name: 'Hazard' }]);
+    pulsar(boton(d, T.aplicar));
+    const nombre = d.querySelector<HTMLInputElement>(`[data-atributo="${riesgo.id}"]`)!;
+    expect(nombre.value).toBe('Hazard');
+    escribir(nombre, 'Danger');
+    definir([{ ...riesgo, name: 'Hazard', default: 'Low' }]);
+    pulsar(boton(d, T.guardar));
+    expect(d.textContent).toContain(T.cambioLista);
+    expect(d.querySelector<HTMLInputElement>(`[data-atributo="${riesgo.id}"]`)!.value).toBe('Danger');
+    pulsar(boton(d, T.guardar));
+    pulsar(boton(d, T.aplicar));
+    expect(leerDefiniciones(b.figura('Proc_1'))).toEqual([{ ...riesgo, name: 'Danger', default: 'Low' }]);
+  });
+
+  it('a retype whose misfits grew behind it asks again before clearing them', async () => {
+    const { b, d, riesgo } = await borrandoRiesgo();
+    pulsar(boton(d, T.volver));
+    pulsar(boton(d, T.cancelar));
+    pulsar(boton(document.body, T.definir));
+    const otro = dialogo()!;
+    escribir(otro.querySelector(`[aria-label="${T.opciones(1)}"]`), 'Medium');
+    pulsar(boton(otro, T.guardar));
+    act(() => ([...otro.querySelectorAll('label')].find((l) => l.textContent === T.limpiar(1))!.querySelector('input')!).click());
+    act(() => escribirValor(b.escritor, b.figura('Task_2'), riesgo.id, 'High'));
+    pulsar(boton(otro, T.aplicar));
+    expect(otro.textContent).toContain(T.limpiar(2));
+    expect((await b.exportar()).match(/<lila:attributeValue/g)).toHaveLength(2);
+    pulsar(boton(otro, T.aplicar));
+    expect(await b.exportar()).not.toContain('<lila:attributeValue');
+  });
+
+  it('another process behind it, or the panel gone: it closes, says so and changes nothing', async () => {
+    const dichos: string[] = [];
+    const nodo = document.createElement('div');
+    document.body.append(nodo);
+    const root = createRoot(nodo);
+    montados.push(() => { act(() => root.unmount()); nodo.remove(); });
+    const pintar = (m: Modelador, clave: string): void => act(() => root.render(
+      <DialogoPerdido value={(t) => dichos.push(t)}><PanelPropiedades key={clave} modelador={m} pestana="propiedades" /></DialogoPerdido>));
+    const b = await banco(XML);
+    const otro = await banco(XML.replaceAll('Proc_1', 'Proc_2'), 'Proc_2');
+    pintar(b.modelador, 'a');
+    pulsar(boton(nodo, T.definir));
+    b.ponerRaiz(otro.figura('Proc_2'));
+    const antes = await otro.exportar();
+    pulsar(boton(dialogo()!, T.anadir));
+    escribir(dialogo()!.querySelector('[data-atributo]'), 'Mine');
+    pulsar(boton(dialogo()!, T.guardar));
+    expect(dialogo()).toBeNull();
+    expect(dichos).toEqual([T.cerradoSolo]);
+    expect(await otro.exportar()).toBe(antes);
+
+    pulsar(boton(nodo, T.definir));
+    pintar(b.modelador, 'b');
+    expect(dialogo()).toBeNull();
+    expect(dichos).toHaveLength(2);
+
+    pulsar(boton(nodo, T.definir));
+    pulsar(boton(dialogo()!, T.cancelar));
+    expect(dichos).toHaveLength(2);
   });
 });

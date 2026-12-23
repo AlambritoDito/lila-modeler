@@ -57,6 +57,11 @@ function duenos(raiz: ElementoLienzo): Moddle[] {
   ];
 }
 
+/** The ids of the processes of the diagram: what tells it from another one opened in its place. */
+export function procesosDe(raiz: ElementoLienzo): string[] {
+  return duenos(raiz).filter((d) => d.$type === 'bpmn:Process').map((d) => d.id ?? '');
+}
+
 function definicionesDe(dueno: Moddle): Moddle[] {
   return (dueno.extensionElements?.values ?? []).filter((v) => v.$type === DEF);
 }
