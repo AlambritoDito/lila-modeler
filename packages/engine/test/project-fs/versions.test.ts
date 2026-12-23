@@ -515,3 +515,39 @@ describe('a frozen folder', () => {
     expect((await read()).files.map((f) => f.integrity)).toEqual(['missing', 'missing', 'missing']);
   });
 });
+
+/** #1224, QA: an excluded card is `unreadable-card` in a folder as in an archive (§ 2.4). */
+describe('a card that cannot be read', () => {
+  const card = hotel.files[cardEntry(RELEASED)]!;
+  const cases: [string, string][] = [
+    ['broken JSON', '{'],
+    ['over the bounds', overBoundsCards(hotel)[0]![1]],
+    ['another id than its file', card.replace(`"id": "${RELEASED}"`, '"id": "version-other"')],
+    ['a newer formatVersion', card.replace('"formatVersion": 1', '"formatVersion": 2')],
+  ];
+
+  it.each(cases)('%s: unreadable-card from every opener, listed once, and a save keeps its bytes', async (_what, text) => {
+    const bytes = await versionsHotelLila({ [cardEntry(RELEASED)]: text });
+    const [root, file] = [await folderOf(bytes), await lilaOf(bytes)];
+    const refusal = { reason: 'unreadable-card', params: [cardEntry(RELEASED)] };
+    const listed = (problems: readonly { file: string }[] = []) => problems.filter((p) => p.file === cardEntry(RELEASED)).length;
+    const folder = await readProjectFolder(root);
+    expect([listed(folder.problems), listed(folder.document.problems)]).toEqual([1, 1]);
+    await expect(readVersion(folder.document, folderVersionReader(root, folder.kept), RELEASED)).rejects.toMatchObject(refusal);
+    for (const path of [root, file]) {
+      const opened = await openExportSource(path, { process: 'check-in' });
+      const readable = await openReadableProject(path);
+      expect([listed(opened.document.problems), listed(readable.problems)]).toEqual([1, 1]);
+      for (const document of [opened.document, readable.document]) {
+        await expect(readVersion(document, opened.readVersionFile, RELEASED)).rejects.toMatchObject(refusal);
+      }
+      await expect(readVersion(opened.document, opened.readVersionFile, RELEASED)).rejects.toMatchObject(refusal);
+    }
+    // Saved with the problems in the document, in place and as a copy: the card stays as it was.
+    await writeProjectFolder(root, folder.document);
+    expect(records(await filesUnder(root))).toEqual({ ...hotel.files, [cardEntry(RELEASED)]: text });
+    const copy = join(dir, 'copy.lila');
+    await writeLilaFile(copy, folder.document, { saveAs: true, preserved: await preservedFromFolder(root, folder.kept, folder.document) });
+    expect(records(await filesOf(copy))).toEqual({ ...hotel.files, [cardEntry(RELEASED)]: text });
+  });
+});

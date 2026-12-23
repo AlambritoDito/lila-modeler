@@ -645,7 +645,7 @@ async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFo
       : await keptOf(dir, problems, [...unread.map((p) => p.file), ...catalog.excluded], [], {}, catalog.bytes);
   if (versions !== null) checkVersionFolders(kept, versions.files, problems);
   await checkAttachments(dir, document, kept, problems);
-  return { document, problems, loose, kept };
+  return { document: withExcludedCards(document, problems), problems, loose, kept };
 }
 
 /**
@@ -1006,6 +1006,15 @@ async function readVersions(
   return { read: versions.length > 0 ? { versions: versions.sort(compareVersionCards) } : {}, files };
 }
 
+/**
+ * `document` with the problems of the version cards it could not load, as the one of an archive has
+ * them: by those `readVersion` answers `unreadable-card` rather than `no-version` (RM-09 § 2.4).
+ */
+function withExcludedCards(document: ProjectDocument, problems: readonly ProjectProblem[]): ProjectDocument {
+  const cards = problems.filter((problem) => isVersionCardPath(problem.file));
+  return cards.length === 0 ? document : { ...document, problems: cards };
+}
+
 /** Reports each folder of frozen files whose card file does not exist (RM-09 § 2.4). */
 function checkVersionFolders(kept: FolderKept, cardFiles: ReadonlySet<string>, problems: ProjectProblem[]): void {
   const names = kept.entries.map((entry) => entry.file);
@@ -1227,7 +1236,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
   const kept = await keptOf(dir, problems, [...unread, ...catalog.excluded], slugs, models, catalog.bytes);
   checkVersionFolders(kept, versions.files, problems);
   await checkAttachments(dir, document, kept, problems);
-  return { document, problems, loose: false, kept };
+  return { document: withExcludedCards(document, problems), problems, loose: false, kept };
 }
 
 /**
