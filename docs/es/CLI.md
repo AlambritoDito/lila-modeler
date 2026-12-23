@@ -154,6 +154,16 @@ que le falta un modelo. Un escenario o una corrida que no se puede leer queda fu
 `.lila`. Ningún archivo de la estructura de proyecto de la carpeta es nunca un destino, con `--force`
 o sin él; un archivo nuevo dentro de la carpeta se escribe como en cualquier otro sitio.
 
+**Una versión guardada** (RM-09, [`docs/es/VERSIONS.md`](VERSIONS.md) § 11): `diagram`, `doc` y
+`process export-bpmn` admiten `--version <id>` y exportan lo que esa versión congeló en vez del
+borrador de trabajo. Los nombres de roles, sistemas y documentos son los del catálogo de hoy, el
+documento va sin resultados y el proceso puede que ya no esté en el proyecto. `--process` no hace
+falta; uno que no sea el de la versión sale con `1`, igual que `--run`, `--scenario` y `--overlay`, y
+que una versión cuyo contenido falta (`E-VERSION`). Si el contenido cambió después de crear la
+versión, se dice: en el documento, y por stderr con el diagrama y el `.bpmn`. Cuando un repositorio
+tiene versiones, sus documentos dicen además de qué versión y estado salen (`docs/es/VERSIONS.md`
+§ 8).
+
 `--format` sale por defecto de la extensión de `--out` (`.docx`, `.html`, `.xlsx`). `--process`
 elige el proceso de un repositorio, como en el resto. Las **corridas** son las que la app guardó en
 el `.lila`: `--run latest` (por defecto) es la corrida del modelo y escenario actuales,
@@ -418,7 +428,8 @@ El BPMN de un proceso de un `.lila`, tal cual, hacia fuera y hacia dentro — la
 
 - `lila process export-bpmn -p <proyecto.lila>` imprime el modelo del proceso como está guardado,
   o lo escribe en `--out archivo.bpmn` (un archivo que ya existe se rechaza salvo con `--force`).
-  No escribe nada en el `.lila`.
+  No escribe nada en el `.lila`. Con `--version <id>`, el modelo de esa
+  [versión guardada](#export-538).
 - `lila process import -p <proyecto.lila> --bpmn <archivo.bpmn>` añade el BPMN (una exportación de
   Bizagi, por ejemplo) como proceso nuevo del `.lila`, que tiene que existir; un proyecto versión 1
   pasa a ser un repositorio. El slug es `--process`, o sale de `--name`, si no del nombre del pool,

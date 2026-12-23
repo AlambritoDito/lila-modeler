@@ -24,6 +24,7 @@ import { RECEPTIONIST } from '../../engine/test/project/fixtures/hotel.js';
 import { OVERBOOKING } from '../../engine/test/project/fixtures/risk-hotel.js';
 import { encodeLila, processesOf, withProcesses, type CatalogObject, type ProjectDocument } from '../../engine/src/project/index.js';
 import { readWorkbook } from '../../engine/src/xlsx-read.js';
+import { ARCHIVED, BILLING_2026, RELEASED, versionsHotelLila } from '../../engine/test/project/fixtures/versions-hotel.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const lilaBin = join(repo, 'packages/engine/bin/lila.js');
@@ -335,3 +336,25 @@ test('the person sweep (#914 scope 3): reports and cards, CLI and MCP, name no p
     }
   }
 }, 300_000);
+
+test('export_document and export_diagram of a saved version (#1230); the refusals', async () => {
+  writeFileSync(join(temp, 'versions.lila'), await versionsHotelLila());
+  const of = { project: 'versions.lila', version: RELEASED };
+  const done = await call('export_document', { ...of, format: 'html', saveTo: 'v.html' });
+  expect(JSON.parse(done.text)).toMatchObject({ process: 'check-in', run: null });
+  expect(readFileSync(join(temp, 'v.html'), 'utf8')).toContain('Saved version &quot;1.0&quot;. State: Released.');
+  expect(JSON.parse((await call('export_diagram', of)).text)).toMatchObject({ process: 'check-in', svg: expect.stringContaining('Bill the stay') });
+
+  const other = await call('export_document', { ...of, version: BILLING_2026, process: 'check-in', format: 'html', saveTo: 'no.html' });
+  expect(other).toEqual({
+    isError: true,
+    text: `export_document: process "check-in" of ${temp.replaceAll('\\', '/')}/versions.lila has no version "${BILLING_2026}"; its versions are: ${ARCHIVED}, ${RELEASED}.`,
+  });
+  for (const extra of [{ run: 'latest' }, { scenario: 'as-is' }]) {
+    expect((await call('export_document', { ...of, ...extra, format: 'html', saveTo: 'no.html' })).text).toContain('a saved version holds no run');
+  }
+  expect((await call('export_diagram', { ...of, overlay: 'heatmap' })).text).toContain('a saved version holds no run');
+  expect(existsSync(join(temp, 'no.html'))).toBe(false);
+  const { tools } = await client.listTools();
+  for (const name of ['export_document', 'export_diagram']) expect(tools.find((t) => t.name === name)!.inputSchema.properties).toHaveProperty('version.description');
+}, 120_000);

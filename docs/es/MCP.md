@@ -109,12 +109,12 @@ Las tres tools de LILA-054/055 reutilizan `@lila-modeler/engine/cli-shared`, ext
 LILA-054 sin cambiar su salida: `runCommand`/`compareCommand` y las tools corren exactamente el
 mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 
-- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, saveTo?, overwrite?, locale? })`** —
+- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, version?, saveTo?, overwrite?, locale? })`** —
   dibuja el diagrama de un proceso de un `.lila` o de una carpeta de proyecto (`project`), o de un
   `.bpmn` (`path`), como SVG, con el renderizador propio del motor. Devuelve `{ process, svg }` o, con `saveTo`, `{ process, file }`.
   Con `overlay` (`"bottlenecks"` | `"heatmap"`, #669) colorea el diagrama con una corrida guardada,
   como `lila export diagram --overlay` (`docs/es/CLI.md`), y la respuesta añade el `run` usado.
-- **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`** —
+- **`export_document({ project, process?, run?, scenario?, version?, format, saveTo, overwrite?, locale? })`** —
   escribe el documento del proceso (`format`: `docx` o `html`) con los resultados de una corrida
   guardada. Devuelve `{ file, format, project, process, run, notes }`.
 - **`export_manual({ project, processes?, persons?, format, saveTo, overwrite?, locale? })`** —
@@ -167,7 +167,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`get_scenario({ project, process?, scenario, resolved?, locale? })`** (#628) — lee un escenario
   como está guardado, o resuelto por `extends`, con las notas del validador, sin escribir nada.
   Devuelve `{ file, process, entry, revision, resolved, scenario, runnable, notes }`.
-- **`get_process_bpmn({ project, process?, locale? })`** (#632) — lee el XML BPMN de un proceso
+- **`get_process_bpmn({ project, process?, version?, locale? })`** (#632) — lee el XML BPMN de un proceso
   como está guardado, sin escribir nada. Devuelve `{ file, process, processId, revision, xml }`.
 - **`put_process_bpmn({ project, process?, bpmn, mode, name?, layout?, allowUnsimulatable?, dryRun?, locale? })`**
   (#632) — añade un BPMN como proceso nuevo de un `.lila` que ya existe (`mode: "add"`) o
@@ -615,6 +615,12 @@ proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usa
   `export_results` admite también una carpeta de proyecto o su `lila-project.json`, como
   `lila export diagram|doc|results` (`docs/es/CLI.md`). Ningún archivo de la estructura de proyecto de la carpeta es un destino, con
   `overwrite` o sin él.
+- **Una versión guardada** ([`docs/es/VERSIONS.md`](VERSIONS.md) § 11): `export_diagram`,
+  `export_document` y `get_process_bpmn` admiten `version`, el id de una, como `lila … --version`
+  (`docs/es/CLI.md`). `process` de la respuesta es `null` cuando el proyecto ya no tiene el proceso;
+  `get_process_bpmn` devuelve entonces `{ file, process, version, xml }`, y `notes` dice si el
+  contenido cambió después de crear la versión. El texto de una versión antigua llega a tu proveedor
+  del modelo.
 - **No se sobrescribe nada.** Si ya existe un archivo en `saveTo` (o, en CSV, cualquiera de los
   suyos en el directorio), la tool devuelve `isError` y no escribe nada, salvo con
   `overwrite: true`. El proyecto (o `.bpmn`) que se exporta nunca es un destino, con `overwrite` o

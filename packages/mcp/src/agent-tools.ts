@@ -1047,13 +1047,21 @@ export function registerAgentTools(
       description:
         'The BPMN 2.0 XML of one process of a .lila, as stored, read without writing anything: ' +
         '`{ file, process, processId, revision, xml }`. Hand it to another tool, or edit it and ' +
-        'write it back with `put_process_bpmn` `mode: "replace"`. Like `lila process export-bpmn`.',
-      inputSchema: z.object({ project: projectSchema, process: processSchema, locale: localeSchema }),
+        'write it back with `put_process_bpmn` `mode: "replace"`. With `version`, the XML of that saved ' +
+        'version as it was frozen: `{ file, process, version, xml }`, `process` null when the project no ' +
+        'longer has it. The text of an old version reaches your model provider, names written in it ' +
+        'included. Like `lila process export-bpmn`.',
+      inputSchema: z.object({
+        project: projectSchema,
+        process: processSchema,
+        version: z.string().optional().describe('Id of a saved version: its BPMN instead of the working draft\'s.'),
+        locale: localeSchema,
+      }),
       annotations: { readOnlyHint: true },
     },
-    async ({ project, process, locale }): Promise<CallToolResult> => {
+    async ({ project, process, version, locale }): Promise<CallToolResult> => {
       try {
-        return textResult(await readLilaProcessBpmn(project, { process, locale: localeOf(locale) }));
+        return textResult(await readLilaProcessBpmn(project, { process, version, locale: localeOf(locale) }));
       } catch (error) {
         return failure('get_process_bpmn', error);
       }

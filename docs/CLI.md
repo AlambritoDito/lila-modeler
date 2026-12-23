@@ -149,6 +149,15 @@ or that lacks a model. A scenario or run that cannot be read is left out, as in 
 the folder's project layout is ever a destination, `--force` or not; a new file in the folder is
 written as anywhere else.
 
+**A saved version** (RM-09, [`docs/VERSIONS.md`](VERSIONS.md) § 11): `diagram`, `doc` and `process
+export-bpmn` take `--version <id>` and export what that version froze instead of the working draft.
+The names of roles, systems and documents are those of today's catalog, the document has no results,
+and the process may no longer be in the project. `--process` is not needed; one that is not the
+version's own exits `1`, as do `--run`, `--scenario` and `--overlay`, and a version whose content is
+missing (`E-VERSION`). A content that changed after the version was created is said: in the document,
+and on stderr for the diagram and the `.bpmn`. Once a repository has versions, its documents also say
+which version and state they come from (`docs/VERSIONS.md` § 8).
+
 `--format` defaults to the extension of `--out` (`.docx`, `.html`, `.xlsx`). `--process` picks
 the process of a repository, as elsewhere. **Runs** are the ones the app saved in the `.lila`:
 `--run latest` (the default) is the run of the current model and scenario, `--scenario <name>`
@@ -408,7 +417,7 @@ The raw BPMN of one process of a `.lila`, out and in — the MCP tools `get_proc
 
 - `lila process export-bpmn -p <project.lila>` prints the model of the process as stored, or
   writes it to `--out file.bpmn` (an existing file is refused unless `--force`). It writes nothing
-  into the `.lila`.
+  into the `.lila`. With `--version <id>`, the model of that [saved version](#export-538).
 - `lila process import -p <project.lila> --bpmn <file.bpmn>` adds the BPMN (a Bizagi export, say)
   as a new process of the `.lila`, which must exist; a version 1 project becomes a repository.
   The slug is `--process`, or comes from `--name`, else from the pool's, the process's or the

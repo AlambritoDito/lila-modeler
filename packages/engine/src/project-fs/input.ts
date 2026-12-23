@@ -26,6 +26,12 @@ import {
   ProjectFormatError,
   runProblem,
   versionCardPaths,
+  compareVersionCards,
+  readVersion,
+  VersionError,
+  type VersionCard,
+  type VersionContent,
+  type VersionRead,
   withProcesses,
   type ProcessDocument,
   type ProjectDocument,
@@ -288,6 +294,51 @@ export async function openExportSource(
   }
   const { document, readVersionFile } = await readFolder(path, options.locale ?? 'en');
   return selectProcess({ path, document, readVersionFile, snapshot: { mtimeMs: 0, size: 0, ino: 0 } }, options, processesOf(document).map(asArchived));
+}
+
+/** A saved version opened to be exported (RM-09 §§ 3.2, 8). */
+export interface LilaVersion extends Pick<LilaProcess, 'file' | 'document' | 'slugs'> {
+  readonly card: VersionCard;
+  /** The working process it was made from, when the project still has it. */
+  readonly process?: ProcessDocument | undefined;
+  readonly content: VersionContent;
+  readonly integrity: Exclude<VersionRead['integrity'], 'missing'>;
+}
+
+/**
+ * The version `options.version` of a `.lila` or, with `folders`, of a project folder, for reading.
+ * `options.process`, a slug, is not needed: when given it must be the version's own. Opening tells
+ * `onLilaProcessOpened` nothing, as no working model is exported.
+ */
+export async function openVersion(
+  file: string,
+  options: { version: string; process?: string | undefined; locale?: Locale | undefined; folders?: boolean },
+): Promise<LilaVersion> {
+  const locale = options.locale ?? 'en';
+  const C = messages(locale).cli;
+  const folder = options.folders === true ? await folderOf(file) : undefined;
+  if (folder === undefined && options.folders === true && !isLilaPath(file)) throw new Error(C.exportNeedsLila(absolute(file)));
+  const { path, document, readVersionFile }: Pick<ReadProject, 'path' | 'document' | 'readVersionFile'> =
+    folder === undefined ? await readLila(file, locale) : { path: folder, ...(await readFolder(folder, locale)) };
+  const all = processesOf(document);
+  const slugs = all.map((p) => p.slug);
+  const named = all.find((p) => p.slug === options.process);
+  if (options.process !== undefined && named === undefined) throw new Error(C.lilaUnknownProcess(path, options.process, slugs.join(', ')));
+  let read: VersionRead;
+  try {
+    read = await readVersion(document, readVersionFile, options.version);
+    const card = document.versions!.find((held) => held.id === options.version)!;
+    if (named !== undefined && card.process !== named.id) {
+      const own = (document.versions ?? []).filter((held) => held.process === named.id).sort(compareVersionCards);
+      throw new Error(C.exportVersionUnknown(card.id, named.slug, path, own.map((held) => held.id).join(', ')));
+    }
+    const { integrity, content } = read;
+    if (integrity === 'missing' || content === undefined) throw new VersionError('content-missing');
+    return { file: path, document, slugs, card, process: all.find((p) => p.id === card.process), content, integrity };
+  } catch (error) {
+    if (error instanceof VersionError) error.message = error.textIn(locale);
+    throw error;
+  }
 }
 
 /**

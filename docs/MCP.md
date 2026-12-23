@@ -69,12 +69,12 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   revision, so its saved runs stay current (#627). `dryRun: true` validates the same way and
   writes nothing (`written: false`, with a note). For a `.lila` it is `lila scenario patch`.
 
-- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, saveTo?, overwrite?, locale? })`**
+- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, version?, saveTo?, overwrite?, locale? })`**
   draws the diagram of a process of a `.lila` or project folder (`project`), or of a `.bpmn`
   (`path`), as SVG with the engine's own renderer. Returns `{ process, svg }`, or with `saveTo` `{ process, file }`. With `overlay`
   (`"bottlenecks"` | `"heatmap"`, #669) it colours the diagram with a stored run, as `lila export
   diagram --overlay` does (`docs/CLI.md`), and the answer adds the `run` it used.
-- **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`**
+- **`export_document({ project, process?, run?, scenario?, version?, format, saveTo, overwrite?, locale? })`**
   writes the process document (`format`: `docx` or `html`) with the results of a stored run.
   Returns `{ file, format, project, process, run, notes }`.
 - **`export_manual({ project, processes?, persons?, format, saveTo, overwrite?, locale? })`** writes
@@ -125,7 +125,7 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
 - **`get_scenario({ project, process?, scenario, resolved?, locale? })`** reads one scenario as
   stored, or resolved through `extends`, with the validator's notes, writing nothing. Returns
   `{ file, process, entry, revision, resolved, scenario, runnable, notes }`.
-- **`get_process_bpmn({ project, process?, locale? })`** reads the BPMN XML of one process as
+- **`get_process_bpmn({ project, process?, version?, locale? })`** reads the BPMN XML of one process as
   stored, writing nothing. Returns `{ file, process, processId, revision, xml }`.
 - **`put_process_bpmn({ project, process?, bpmn, mode, name?, layout?, allowUnsimulatable?, dryRun?, locale? })`**
   adds a BPMN as a new process of an existing `.lila` (`mode: "add"`) or replaces the model of
@@ -600,6 +600,11 @@ dry run answers (abridged):
   `export_results` also takes a project folder or its `lila-project.json`, as
   `lila export diagram|doc|results` does (`docs/CLI.md`). No
   file of the folder's project layout is a destination, with `overwrite` or not.
+- **A saved version** ([`docs/VERSIONS.md`](VERSIONS.md) § 11): `export_diagram`,
+  `export_document` and `get_process_bpmn` take `version`, the id of one, as `lila … --version` does
+  (`docs/CLI.md`). `process` of the answer is `null` when the project no longer has the process;
+  `get_process_bpmn` then returns `{ file, process, version, xml }`, and `notes` says when the content
+  changed after the version was created. The text of an old version reaches your model provider.
 - **Nothing is overwritten.** An existing file at `saveTo` (or, for CSV, any of its files in
   the directory) is `isError` and nothing is written, unless `overwrite: true`. The project (or
   `.bpmn`) being exported is never a destination, with `overwrite` or not. Writes are atomic
