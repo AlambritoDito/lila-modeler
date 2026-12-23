@@ -14,6 +14,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, mapKindsHotelArchive, PROPERTY_SYSTEM } from '../../engine/test/project/fixtures/map-kinds-hotel.js';
+import { DATA_MAP_ID, productMapsHotelArchive } from '../../engine/test/project/fixtures/product-maps-hotel.js';
 
 const lilaBin = join(fileURLToPath(new URL('../../../', import.meta.url)), 'packages/engine/bin/lila.js');
 const scratch = mkdtempSync(join(tmpdir(), 'lila-mcp-maps-'));
@@ -89,6 +90,17 @@ test('the three tools give what the CLI gives and write nothing', async () => {
   expect((await call('export_map', { map: APPLICATIONS_MAP_ID, saveTo: file, overwrite: true })).isError).toBe(true);
   expect(readFileSync(file).equals(before)).toBe(true);
 }, 120_000);
+
+test('get_map has `madeBy` and `usedBy` on products and data entities (#1251)', async () => {
+  const products = join(scratch, 'products.lila');
+  writeFileSync(products, productMapsHotelArchive());
+  const show = await json('get_map', { project: products, map: DATA_MAP_ID });
+  const all = JSON.parse(cli('map', 'show', products, DATA_MAP_ID, '--json')) as Record<string, any>;
+  expect(show['nodes']).toEqual({ total: 3, rows: all['nodes'] });
+  expect(show['nodes'].rows[1]).toMatchObject({ madeBy: 1, usedBy: 1 });
+  expect(show['relations'].rows.map((r: { relation: string }) => r.relation)).toEqual(['uses', 'makes', 'relates-to']);
+  expect((await json('export_map', { project: products, map: DATA_MAP_ID }))['svg']).toBe(cli('export', 'map', products, DATA_MAP_ID));
+}, 60_000);
 
 test('2,000 nodes come in pages of 500, and an SVG over the limit needs saveTo', async () => {
   const first = await json('get_map', { project: big, map: WIDE, section: 'nodes' });

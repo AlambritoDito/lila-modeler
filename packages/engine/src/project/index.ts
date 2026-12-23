@@ -109,6 +109,39 @@ export { applyMeasurementImport, measurementTable, measurementTableCsv, measurem
 export type { MeasurementImportResult, MeasurementPlan, MeasurementTable, PlannedMeasurement, RefusedMeasurement } from './measurement-sheets.js';
 export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';
 export {
+  compareQualityRecords,
+  isQualityEntry,
+  isQualityRecord,
+  isQualitySettings,
+  newQualityId,
+  qualityEnabled,
+  qualityFileBytes,
+  qualityFiles,
+  qualityFileText,
+  qualityRecordEntry,
+  qualityRecordPath,
+  QUALITY_DIRS,
+  QUALITY_FILE_BYTES,
+  QUALITY_FILE_TOO_LARGE,
+  QUALITY_KINDS,
+  QUALITY_SETTINGS_FILE,
+  QUALITY_STATES,
+  readQualityFile,
+  refusedQualityFile,
+  withQualityRecords,
+} from './quality.js';
+export type { QualityFileRead, QualityRecord, QualitySettings, QualityWriteRefusal, RecordTarget, RecordType } from './quality.js';
+export {
+  createQualityRecord,
+  deleteQualityRecord,
+  RecordError,
+  recordProblemText,
+  recordWarningText,
+  setQualityEnabled,
+  updateQualityRecord,
+} from './quality-ops.js';
+export type { QualityFields, RecordKey, RecordProblem, RecordResult, RecordWriteWarning } from './quality-ops.js';
+export {
   compareVersionCards,
   isVersionCard,
   isVersionCardPath,
@@ -129,6 +162,10 @@ export {
   versionFileReader,
   versionsOf,
 } from './versions.js';
+export { createVersion, deleteProcessVersions, deleteVersion, recoverVersion, updateVersion, versionSize } from './version-ops.js';
+export type { RecoverOptions, VersionChange, VersionFields } from './version-ops.js';
+export { versionUses } from './version-uses.js';
+export type { VersionUse, VersionUses } from './version-uses.js';
 export { compareVersions, versionRuns } from './version-compare.js';
 export type { ComparedSide, ScenarioChange, ScenarioResults, VersionComparison } from './version-compare.js';
 export type { ReadVersionFile, VersionCard, VersionContent, VersionErrorReason, VersionFile, VersionIntegrity, VersionRead, VersionState } from './versions.js';
@@ -144,7 +181,7 @@ export { mapOutline } from './map-outline.js';
 export type { MapCategory, MapOutlineItem, MapOutlineLink, MapOutlineNode, MapOutlineRelation } from './map-outline.js';
 export { mapIndex } from './map-index.js';
 export type { MapIndex, MapUnresolved, MapUse } from './map-index.js';
-export { MAP_RELATION_LIMIT, mapRelations, mapUsedBy } from './map-relations.js';
+export { MAP_RELATION_LIMIT, mapMadeBy, mapRelations, mapUsedBy } from './map-relations.js';
 export type { MapRelation, MapRelationProcess, MapRelations, MapRelationsOptions } from './map-relations.js';
 export { lintMaps } from './map-lint.js';
 export type { MapWarning, MapWarningCode } from './map-lint.js';
@@ -157,16 +194,32 @@ export { externalUnits } from './external-units.js';
 export { impactReport } from './impact.js';
 export type { ImpactCycle, ImpactElement, ImpactMap, ImpactObject, ImpactProcess, ImpactReport } from './impact.js';
 export { impactReportCsv, impactReportWorkbook } from './impact-exports.js';
-export { kpiWarnings, lintCatalog, measurementWarnings, objectWarnings, versionWarnings } from './catalog-lint.js';
+export { kpiWarnings, lintCatalog, measurementWarnings, objectWarnings, qualityWarnings, versionWarnings } from './catalog-lint.js';
+export { isOverdue, qualityList, qualityShow, recordModels, versionModelReader } from './quality-list.js';
+export type {
+  QualityAnswerOptions,
+  QualityCounts,
+  QualityDetail,
+  QualityFilters,
+  QualityList,
+  QualityListOptions,
+  QualityReference,
+  QualityRow,
+  QualityShow,
+  QualityShowOptions,
+  QualityTarget,
+  RecordModels,
+} from './quality-list.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
-export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning, VersionCatalogWarning } from './catalog-lint.js';
+export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning, RecordCatalogWarning, RecordLimitCatalogWarning, VersionCatalogWarning } from './catalog-lint.js';
 export {
   assessRisk,
   DEFAULT_SCALE_LABELS,
   adoptReference,
   CatalogError,
   catalogNames,
+  evidenceText,
   componentCycles,
   createCatalogObject,
   deleteCatalogObject,
@@ -222,7 +275,7 @@ export type {
   RiskViewRef,
 } from './risk-views.js';
 export { OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processCard, processCardWorkbook } from './insights-cards.js';
-export type { CardElementUse, CardEntry, CardFigures, CardReference, CardRun, ObjectCard, ProcessCard } from './insights-cards.js';
+export type { CardElementUse, CardEntry, CardFigures, CardObjectEntry, CardReference, CardRun, ObjectCard, ProcessCard } from './insights-cards.js';
 export { objectCardWithoutPersons, processCardWithoutPersons, processSipocWithoutPersons, summaryWithoutPersons } from './insights-persons.js';
 export { processSipoc, processSipocCsv, processSipocWorkbook } from './sipoc.js';
 export type { ProcessSipoc, SipocDocument, SipocParty, SipocTable, SipocTask } from './sipoc.js';

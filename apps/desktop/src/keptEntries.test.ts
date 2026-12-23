@@ -14,6 +14,7 @@ import { adoptDiskState, diskState, readLilaFile, type NewerLilaError } from '@l
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { ARCHIVED, cardEntry, contentOf, filesWithout, frozenEntry, RELEASED, versionsHotel, versionsHotelLila } from '../../../packages/engine/test/project/fixtures/versions-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
+import { QUALITY_FILES } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 import {
   diskErrorMessage,
   CopySourceError,
@@ -513,6 +514,21 @@ describe('a restored recovery copy finds its source again (#817, RM-04 § 11)', 
     expect(found.kind === 'registered' && found.problems.map((p) => p.file)).toEqual([file]);
   });
 
+  it('the restore reports the source’s unreadable quality record files: they may name a document (#1294)', async () => {
+    const file = 'records/quality-action/bad.json';
+    await writeFile(src, zipSync({ ...sixEntries(), [file]: strToU8('{') }));
+    const bytes = await crashAfterEditing(src);
+    const found = await restoreSource(sources, bytes, await readRecoverySource(recovery));
+    expect(found.kind === 'registered' && found.problems.map((p) => p.file)).toEqual([file]);
+  });
+
+  it('the restore reports `records` itself when it cannot be read as a folder of records (#1294)', async () => {
+    await writeFile(src, zipSync({ ...sixEntries(), records: strToU8('x') }));
+    const bytes = await crashAfterEditing(src);
+    const found = await restoreSource(sources, bytes, await readRecoverySource(recovery));
+    expect(found.kind === 'registered' && found.problems.map((p) => p.file)).toEqual(['records']);
+  });
+
   it('a project id `constructor` (#762) hashes like any other and restores', async () => {
     const odd = join(dir, 'odd.lila');
     await writeFile(odd, zipSync(sixEntries('constructor')));
@@ -530,9 +546,9 @@ describe('a restored recovery copy finds its source again (#817, RM-04 § 11)', 
   });
 });
 
-describe('KPI measurement files (#959, RM-05 § 2)', () => {
+describe('KPI measurement files (#959, RM-05 § 2) and quality records (#1291)', () => {
   /** Loaded, hand-formatted, excluded and foreign. */
-  const RECORDS = { [TIME_ENTRY]: TIME, [SATISFACTION_ENTRY]: SATISFACTION, 'records/kpi-observation/Bad.json': '{', 'records/review/r.json': '{}' };
+  const RECORDS = { [TIME_ENTRY]: TIME, [SATISFACTION_ENTRY]: SATISFACTION, 'records/kpi-observation/Bad.json': '{', 'records/review/r.json': '{}', ...QUALITY_FILES };
   const HASHES = Object.fromEntries(Object.entries(RECORDS).map(([name, text]) => [name, sha256(strToU8(text))]));
   const recordsOf = async (path: string): Promise<Record<string, string>> =>
     Object.fromEntries(Object.entries(path.endsWith('.lila') ? await archiveHashes(path) : await folderHashes(path)).filter(([name]) => name.startsWith('records/')));
