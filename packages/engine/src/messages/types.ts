@@ -126,6 +126,13 @@ export interface OuterCodeMessages {
   'W-MEDICION-CONFLICTO': (file: string, count: number, date: string) => string;
   'W-MEDICION-AMBITO': (file: string, count: number, process: string, element: string | undefined) => string;
 
+  /** A quality record (RM-10 § 9.1): `file` is its path, `state` a state token. */
+  'W-REGISTRO-AUSENTE': (file: string, field: string, target: string) => string;
+  'W-REGISTRO-ESTADO': (file: string, field: string, state: string) => string;
+  'W-REGISTRO-ESTADO/accion': (file: string, state: string, action: string) => string;
+  'W-REGISTRO-FECHAS': (file: string, field: string, other: string) => string;
+  'W-REGISTRO-LIMITE': (count: number) => string;
+
   /* --- project/catalog-lint.ts (#962, RM-05 § 9.2) ------------------- */
   'W-KPI-METRICA/unidad': (kpi: string, unit: string, metric: string) => string;
   'W-KPI-METRICA/nivel': (kpi: string, metric: string, process: string, element: string | undefined) => string;

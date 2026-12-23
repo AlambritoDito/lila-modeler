@@ -567,6 +567,11 @@ export const es: Catalog = {
     'W-MEDICION-CONFLICTO': (file, count, date) => `${file}: ${count} valores distintos para ${date}; no se usa ninguno hasta que se elija uno.`,
     'W-MEDICION-AMBITO': (file, count, process, element) =>
       `${file}: ${count} mediciones son de ${element === undefined ? process : `${element} (proceso ${process})`}, que no está en el repositorio; se conservan tal cual.`,
+    'W-REGISTRO-AUSENTE': (file, field, target) => `${file}: ${field} nombra ${target}, que no está en el repositorio; se conserva tal cual.`,
+    'W-REGISTRO-ESTADO': (file, field, state) => `${file}: «${field}» no corresponde al estado ${state}; se conserva tal cual.`,
+    'W-REGISTRO-ESTADO/accion': (file, state, action) => `${file}: el hallazgo está en ${state} y la acción ${action} sigue abierta.`,
+    'W-REGISTRO-FECHAS': (file, field, other) => `${file}: «${field}» es anterior a «${other}»; se conserva tal cual.`,
+    'W-REGISTRO-LIMITE': (count) => `${count} avisos más sobre registros de calidad quedan fuera (límite 1000).`,
     'W-KPI-METRICA/unidad': (kpi, unit, metric) => `kpi/${kpi}: la unidad "${unit}" no corresponde a la métrica ${metric}; no tiene valor.`,
     'W-KPI-METRICA/nivel': (kpi, metric, process, element) =>
       `kpi/${kpi}: la métrica ${metric} no aplica a ${element === undefined ? process : `${element} (proceso ${process})`}, donde está vinculado.`,

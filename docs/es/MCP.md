@@ -29,6 +29,11 @@ bytes mientras no se edite, y ninguna herramienta lo edita (`E-MODELO-NO-UTF8`,
   proceso no se puede leer sin perder contenido. Para las [versiones guardadas](VERSIONS.md) añade además
   `W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA` y `W-VERSION-LIBERADAS`, como `lila validate`.
   `patch_scenario` se niega a escribir en la carpeta de una versión guardada (`E-VERSION`).
+  Mientras los registros de calidad están activados, `catalogWarnings` termina con los suyos
+  (`W-REGISTRO-AUSENTE`, `W-REGISTRO-ESTADO`, `W-REGISTRO-FECHAS`, `W-REGISTRO-LIMITE`), de todo el
+  repositorio.
+  Un elemento de una versión guardada se busca en su modelo congelado, aunque haya cambiado; mientras
+  falte un archivo de la versión, no da aviso.
 - **`describe_process({ path | xml, process?, scenario?, locale? })`** — parsea un `.bpmn` (por ruta o XML inline,
   uno de los dos, con la misma regla que `validate_bpmn`) y devuelve su IR (`ProcessIR`)
   junto con un resumen legible (la clave `resumen`, en el idioma que diga `locale`): conteo de

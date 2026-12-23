@@ -149,18 +149,18 @@ const NEXT: Readonly<Record<RecordType, Readonly<Record<string, readonly string[
   'quality-action': { open: ['done', 'cancelled'], done: ['verified', 'open'], verified: ['open'], cancelled: ['open'] },
 };
 
-/** The fields a state requires (§ 4.2). A state accepts no other one of `STATE_FIELDS`. */
-const REQUIRED: Readonly<Record<RecordType, Readonly<Record<string, readonly string[]>>>> = {
+/** @internal The fields a state requires (§ 4.2). A state accepts no other one of `STATE_FIELDS`. */
+export const REQUIRED: Readonly<Record<RecordType, Readonly<Record<string, readonly string[]>>>> = {
   'quality-audit': { done: ['doneOn'] },
   'quality-finding': { closed: ['closedOn'], dismissed: ['closedOn'] },
   'quality-action': { done: ['doneOn'], verified: ['doneOn', 'verifiedOn', 'effective'] },
 };
-/** In the order of § 2.2. */
-const STATE_FIELDS = ['doneOn', 'closedOn', 'verifiedOn', 'effective'];
+/** @internal In the order of § 2.2. */
+export const STATE_FIELDS = ['doneOn', 'closedOn', 'verifiedOn', 'effective'];
 /** A given one is not after today. In the order of § 2.2. */
 const PAST_DATES = ['foundOn', 'doneOn', 'closedOn', 'verifiedOn'];
-/** The first date of each pair is not after the second. */
-const DATE_PAIRS = [
+/** @internal The first date of each pair is not after the second. */
+export const DATE_PAIRS = [
   ['foundOn', 'closedOn'],
   ['doneOn', 'verifiedOn'],
 ] as const;
