@@ -15,10 +15,10 @@ import { unzipSync } from 'fflate';
 /** The instant `new Date()` gives in the page. */
 export const EPOCH = Date.parse('2026-09-14T12:00:00Z');
 
-export async function launchBrowser() {
+export async function launchBrowser(args = []) {
   const core = process.env.PLAYWRIGHT_CORE;
   const { chromium } = core === undefined ? await import('playwright-core') : await import(pathToFileURL(core).href);
-  return chromium.launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox'] });
+  return chromium.launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox', ...args] });
 }
 
 /**

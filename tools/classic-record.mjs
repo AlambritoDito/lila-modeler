@@ -17,7 +17,7 @@
  * seeded in the page. The script exits with 1 when a step did not do what it says (`unmet`), so that
  * an empty effect is never taken for behaviour.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -1344,13 +1344,14 @@ export const PARTS = {
 
 // --- the script ------------------------------------------------------------------------------------
 
-/** Serves this checkout's web app, as `npm run dev` does. */
-export async function serve(port) {
+/** Serves the web app of a checkout (this one), as `npm run dev` does. */
+export async function serve(port, root = ROOT) {
   // The web workspace's own vite, not the one hoisted to the root.
-  const { resolve: find } = createRequire(join(ROOT, 'apps/web/package.json'));
+  const { resolve: find } = createRequire(join(root, 'apps/web/package.json'));
   const { createServer } = await import(pathToFileURL(find('vite')).href);
-  const server = await createServer({ root: join(ROOT, 'apps/web'), server: { port, strictPort: true, host: '127.0.0.1' }, logLevel: 'error' });
-  await server.listen();
+  const server = await createServer({ root: join(root, 'apps/web'), server: { port, strictPort: true, host: '127.0.0.1' }, logLevel: 'error' });
+  // A server left open after a port that is taken keeps the process alive: it would never exit.
+  try { await server.listen(); } catch (e) { await server.close(); throw e; }
   return { url: `http://127.0.0.1:${port}/`, close: () => server.close() };
 }
 
@@ -1414,6 +1415,6 @@ async function main() {
   return lines.unmet.length > 0 ? 1 : 0;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   process.exitCode = await main();
 }
