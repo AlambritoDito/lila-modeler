@@ -532,7 +532,8 @@ describe('a .lila of a version this build cannot read is never replaced (#1056)'
 
   it('create_project with overwrite says it in the caller\'s language and writes nothing', async () => {
     const file = join(await carpeta(), 'newer.lila');
-    await writeFile(file, newer());
+    const bytes = newer(); // built once: a ZIP carries the time it was made (#1375)
+    await writeFile(file, bytes);
     const request = {
       path: file,
       name: 'P',
@@ -541,6 +542,6 @@ describe('a .lila of a version this build cannot read is never replaced (#1056)'
     };
     await expect(createLilaProject(request)).rejects.toThrow(/^E-MANIFEST: nothing was written: .*newer\.lila declares format version 4.*Choose another name/);
     await expect(createLilaProject({ ...request, locale: 'es' })).rejects.toThrow(/^E-MANIFEST: no se escribió nada: .*declara la versión de formato 4.*Elige otro nombre/);
-    expect(new Uint8Array(await readFile(file))).toEqual(newer());
+    expect(new Uint8Array(await readFile(file))).toEqual(bytes);
   });
 });

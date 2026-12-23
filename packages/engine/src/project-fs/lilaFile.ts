@@ -20,7 +20,8 @@ import {
   encodeLila,
   isAttachmentEntry,
   isQualityEntry,
-  keepUnseenVersions,
+  keepUnseenRecords,
+  lilaRecordPaths,
   ProjectFormatError,
   pruneAttachments,
   readLilaPreserved,
@@ -28,7 +29,6 @@ import {
   settleAttachments,
   sha256Hex,
   unsupportedLilaVersion,
-  versionCardPaths,
   VERSIONS_DIR,
   withAttachments,
 } from '../project/index.js';
@@ -216,7 +216,7 @@ export async function readLilaFile(
   // A link's target too (#1042): a save through either name sees what changed since this read.
   const target = await linkTarget(file);
   if (target !== file) await rememberSnapshot(target);
-  for (const name of [file, target]) rememberLilaCards(name, versionCardPaths(document));
+  for (const name of [file, target]) rememberLilaCards(name, lilaRecordPaths(document));
   return { document, problems: document.problems ?? [], loose: false, preserved };
 }
 
@@ -462,10 +462,10 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   // Over the same project's archive the save is in place, `saveAs` or not (RM-04 § 9.1): its kept
   // entries are written back. Any other destination is a new copy and starts without them.
   let preserved = options.preserved !== undefined ? options.preserved : existing?.id === document.id ? existing.preserved : null;
-  // Read from the disk now, it may hold cards of another program: those stay (RM-09 § 3.3).
+  // Read from the disk now, it may hold records of another program: those stay (#1338, RM-09 § 3.3).
   if (options.preserved === undefined && preserved !== null) {
-    const seen = [...versionCardPaths(document), ...names.flatMap((name) => [...seenLilaCards(name)])];
-    preserved = keepUnseenVersions(preserved, new Set(seen));
+    const seen = [...lilaRecordPaths(document), ...names.flatMap((name) => [...seenLilaCards(name)])];
+    preserved = keepUnseenRecords(preserved, new Set(seen));
   }
   let bytes: Uint8Array;
   let report: WriteReport;
@@ -488,7 +488,7 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   }
   for (const name of names) {
     await rememberSnapshot(name);
-    rememberLilaCards(name, versionCardPaths(document));
+    rememberLilaCards(name, lilaRecordPaths(document));
   }
   if (!(await held())) forgetSnapshots(names);
   return report;

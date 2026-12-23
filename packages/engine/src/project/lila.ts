@@ -92,6 +92,7 @@ import {
   orphanVersionFolders,
   readVersionCardBytes,
   versionCardBytes,
+  versionCardPaths,
   versionContentFiles,
   versionPath,
   type VersionCard,
@@ -211,13 +212,28 @@ export interface LilaPreserved {
 
 export { assertNotSkipped };
 
+/** The entries of the records `document` holds: catalog objects, maps, measurements, quality and version cards. */
+export function lilaRecordPaths(document: ProjectDocument): Set<string> {
+  return new Set([
+    ...(document.catalog ?? []).map(catalogObjectPath),
+    ...(document.maps ?? []).map(({ id }) => mapPath(id)),
+    ...(document.measurements ?? []).map(({ id }) => measurementPath(id)),
+    ...qualityFiles(document).map(([entry]) => entry),
+    ...versionCardPaths(document),
+  ]);
+}
+
 /**
- * `preserved` with each version card whose entry name is not in `seen` moved from `objects` to
- * `entries`: a card this session never read or wrote (another program's) is written back with its
- * files and never taken for a deleted one (RM-09 § 3.3).
+ * `preserved` with each loaded record whose entry name is not in `seen` moved from `objects` to
+ * `entries`: a record this session never read or wrote (another program's) is written back and never
+ * taken for a deleted one, as a folder keeps its file (#1338). The bytes of a model are no record.
  */
-export function keepUnseenVersions(preserved: LilaPreserved, seen: ReadonlySet<string>): LilaPreserved {
-  const unseen = Object.keys(preserved.objects).filter((name) => isVersionCardPath(name) && !seen.has(name));
+export function keepUnseenRecords(
+  preserved: LilaPreserved,
+  seen: ReadonlySet<string>,
+  isRecord: (name: string) => boolean = (name) => !name.endsWith(MODEL_FILE),
+): LilaPreserved {
+  const unseen = Object.keys(preserved.objects).filter((name) => isRecord(name) && !seen.has(name));
   if (unseen.length === 0) return preserved;
   // Without a prototype, as the decoder's: a kept entry may be called `__proto__`.
   const entries = Object.assign(Object.create(null), preserved.entries) as Record<string, Uint8Array>;
@@ -227,6 +243,11 @@ export function keepUnseenVersions(preserved: LilaPreserved, seen: ReadonlySet<s
     delete objects[name];
   }
   return { ...preserved, entries, objects };
+}
+
+/** `keepUnseenRecords` for the version cards alone: another program's keeps its files (RM-09 § 3.3). */
+export function keepUnseenVersions(preserved: LilaPreserved, seen: ReadonlySet<string>): LilaPreserved {
+  return keepUnseenRecords(preserved, seen, isVersionCardPath);
 }
 
 /** Top-level folders RM-01 § 1.1 reserves for later phases (and `attachments/`, not read in A1): kept silently. */
