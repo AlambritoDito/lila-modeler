@@ -450,8 +450,8 @@ async function welcomeScreen(desk) {
 
   // A project folder given by its `model.bpmn`, as a double click does.
   s = await desk.launch({ args: [desk.path('new-folder', 'model.bpmn')] });
-  await s.page.waitForSelector('.djs-container g.djs-element');
-  await step(s, 'launched with the model of a project folder', async () => {}, { expect: all(open, saved, notAsked, nothing) });
+  // A new process is an empty canvas: the project's name says that it opened.
+  await step(s, 'launched with the model of a project folder', async () => {}, { expect: all(open, project('My project'), saved, notAsked, nothing) });
   await step(s, 'save it in place', save(s), { expect: all(wrote('new-folder/model.bpmn'), saved, notAsked) });
   await desk.kill();
 
