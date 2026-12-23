@@ -218,6 +218,27 @@ export function processCardWithoutPersons(card: ProcessCard, locale: Locale = 'e
 }
 
 /**
+ * Whether a text has a person's id or name, or `person-`, anywhere in it, in any case. For text of a
+ * file that stands where a token is expected. Each text is compared once.
+ */
+function personMention(document: ProjectDocument | undefined): (text: string) => boolean {
+  let persons: string[] | undefined;
+  const seen = new Map<string, boolean>();
+  return (text) => {
+    let found = seen.get(text);
+    if (found === undefined) {
+      persons ??= [
+        'person-',
+        ...(document?.catalog ?? []).flatMap((o) => (o.type === 'person' ? [o.id, o.name] : [])).filter((t) => t.trim() !== '').map((t) => t.toLowerCase()),
+      ];
+      const lower = text.toLowerCase();
+      seen.set(text, (found = persons.some((person) => lower.includes(person))));
+    }
+    return found;
+  };
+}
+
+/**
  * The SIPOC table without the person ids of the rule (RM-06 § 8); a row that had one says `person`.
  * A supplier or customer of an unknown type never resolves: no object has the type ''.
  */
@@ -231,10 +252,13 @@ export function processSipocWithoutPersons(sipoc: ProcessSipoc, locale: Locale =
     const type = !known && hidden('', p.type) ? label : p.type;
     return !p.resolved && hidden(known ? p.type : '', p.id) ? { ...p, type, id: label, person: true } : { ...p, type };
   };
-  const document = (d: SipocDocument): SipocDocument => ({
-    ...d,
-    ...(!d.resolved && hidden('document', d.id) ? { id: label, person: true as const } : {}),
-  });
+  const mentions = personMention(SOURCES.get(sipoc));
+  /** A document, or a product or data entity (RM-08 § 17), whose unknown type is text of the file. */
+  const document = (d: SipocDocument): SipocDocument => {
+    const expected = d.type === undefined ? 'document' : expectedTypeOf({ kind: 'uses', type: d.type });
+    const typed = expected === undefined && mentions(d.type!) ? { ...d, type: label } : d;
+    return !d.resolved && hidden(expected ?? '', d.id) ? { ...typed, id: label, person: true } : typed;
+  };
   // Element ids are written as they are, as the cards do; only what a call names is a reference.
   const task = (t: SipocTask): SipocTask =>
     t.calls !== undefined && 'calledElement' in t.calls && hidden('process', t.calls.calledElement)
@@ -369,21 +393,11 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
  */
 export function impactWithoutPersons(report: ImpactReport, document: ProjectDocument, locale: Locale = 'en'): ImpactReport {
   const label = agentToolMessages(locale).insightPersonHidden();
-  const persons = [
-    'person-',
-    ...(document.catalog ?? []).flatMap((o) => (o.type === 'person' ? [o.id, o.name] : [])).filter((text) => text.trim() !== '').map((text) => text.toLowerCase()),
-  ];
-  /** By type, so that each one is compared with the persons once, however many rows have it. */
-  const types = new Map<string, string>();
+  const mentions = personMention(document);
   const relation = (text: string): string => {
     if (!text.startsWith('responsibility:')) return text;
     const type = text.slice('responsibility:'.length);
-    let shown = types.get(type);
-    if (shown === undefined) {
-      const lower = type.toLowerCase();
-      types.set(type, (shown = !/^[RACI]$/.test(type) && persons.some((person) => lower.includes(person)) ? label : type));
-    }
-    return `responsibility:${shown}`;
+    return `responsibility:${!/^[RACI]$/.test(type) && mentions(type) ? label : type}`;
   };
   const clean = personScrubber(document, locale);
   return {

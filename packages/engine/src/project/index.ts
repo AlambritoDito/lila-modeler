@@ -192,7 +192,7 @@ export { raciView, raciViewCsv, raciViewWorkbook, roleAssignments, unitsUnder, u
 export type { RaciView, RaciViewOptions, RaciViewProcess, RaciViewRole, RoleAssignments, UnitNode } from './raci-view.js';
 export { orgChart, roleHolders } from './org-chart.js';
 export type { OrgPosition, OrgUnitNode } from './org-chart.js';
-export { ELEMENT_TABLE_COLUMNS, elementTable, elementTableCells, elementTableCsv, elementTableWorkbook, RACI_KEYS, sequenceFlowsOf } from '../element-table.js';
+export { ELEMENT_TABLE_COLUMNS, elementTable, elementTableCells, elementTableColumns, elementTableCsv, elementTableWorkbook, RACI_KEYS, sequenceFlowsOf } from '../element-table.js';
 export type { ElementCall, ElementNext, ElementRefs, ElementRow, ElementTable, ElementTableContext, UnreadableProcess } from '../element-table.js';
 export { repositoryElementTable } from './element-table.js';
 export type { RepositoryElementTable } from './element-table.js';
