@@ -2274,6 +2274,8 @@ export const es: Strings = {
     deshacer: 'Deshacer el último cambio del catálogo',
     necesitaProyecto: 'Requiere un proyecto: guarda primero este diagrama como proyecto.',
     error: (detalle: string): string => `El catálogo no cambió: ${detalle}`,
+    procesoRechazado: (proceso: string, motivo: string): string => `No se puede reescribir ${proceso}: ${motivo}`,
+    xmlRoto: 'su BPMN no es XML válido',
     deshacerEditado: (procesos: string): string =>
       `${procesos} se editó después de ese cambio del catálogo. Ábrelo y deshaz desde ahí, para conservar esa edición.`,
     panel: {
@@ -2787,6 +2789,8 @@ export const es: Strings = {
     rutasTruncadas: 'Solo se muestran las rutas más cortas: hay más.',
     enMapas: 'En mapas',
     enNingunMapa: 'No está en ningún mapa',
+    ilegible: (motivo: string): string => `No se pudo leer: ${motivo}`,
+    ilegibles: (n: number): string => `${n === 1 ? 'No se pudo leer 1 proceso' : `No se pudieron leer ${n} procesos`}; en cada uno se dice por qué.`,
   },
   organigrama: {
     abrir: 'Organigrama…',
@@ -2937,6 +2941,8 @@ export const es: Strings = {
         `Hoja ${hoja}, fila ${fila}${columna === null ? '' : `, columna ${columna}`}: ${texto}`,
       hojasIgnoradas: (hojas: string): string => `Hojas que no se leen: ${hojas}.`,
       columnasIgnoradas: (columnas: string): string => `Columnas ignoradas: ${columnas}.`,
+      repetidos: (n: number, nombres: string): string =>
+        `${n === 1 ? '1 fila sin id crea un objeto con un nombre que ya existe' : `${n} filas sin id crean objetos con nombres que ya existen`}: ${nombres}. Aplicar ${n === 1 ? 'agrega un segundo' : 'los agrega otra vez'}; para actualizar ${n === 1 ? 'el que ya tienes' : 'los que ya tienes'}, llena la columna del id.`,
       companeras: (celdas: string): string => `Los cambios en las columnas de nombre se ignoran; edita la columna del id: ${celdas}.`,
       adjuntos: (celdas: string): string => `Los cambios en las columnas del adjunto se ignoran: una importación nunca cambia un adjunto: ${celdas}.`,
       sinColumnaId: (hojas: readonly string[]): string =>

@@ -2351,6 +2351,8 @@ export const en = {
     necesitaProyecto: 'Needs a project: save this diagram as a project first.',
     error: (detalle: string): string => `The catalog was not changed: ${detalle}`,
     /** #675: the undo of a change that rewrote processes, one of them edited since and not on the canvas. */
+    procesoRechazado: (proceso: string, motivo: string): string => `${proceso} cannot be rewritten: ${motivo}`,
+    xmlRoto: 'its BPMN is not valid XML',
     deshacerEditado: (procesos: string): string =>
       `${procesos} was edited after that catalog change. Open it and undo from there, so that edit is kept.`,
     /** The catalog panel (#674): a dialog from the File menu and ⌘K. */
@@ -2887,6 +2889,9 @@ export const en = {
     /** #796: under «Used in», the map nodes that show the process (RM-02 § 6: a separate list). */
     enMapas: 'On maps',
     enNingunMapa: 'Not on any map',
+    /** #1050: a process whose model cannot be read is listed with why. */
+    ilegible: (motivo: string): string => `Could not be read: ${motivo}`,
+    ilegibles: (n: number): string => `${n === 1 ? '1 process' : `${n} processes`} could not be read; why is said on each.`,
   },
   /** The organization chart (#790): a dialog from the File menu and ⌘K, derived from the catalog. */
   organigrama: {
@@ -3056,6 +3061,9 @@ export const en = {
         `Sheet ${hoja}, row ${fila}${columna === null ? '' : `, column ${columna}`}: ${texto}`,
       hojasIgnoradas: (hojas: string): string => `Sheets not read: ${hojas}.`,
       columnasIgnoradas: (columnas: string): string => `Columns ignored: ${columnas}.`,
+      /** #1050: rows without id that would create objects whose name one of the repository already has. */
+      repetidos: (n: number, nombres: string): string =>
+        `${n === 1 ? '1 row without an id creates an object with a name that already exists' : `${n} rows without an id create objects with names that already exist`}: ${nombres}. Apply adds ${n === 1 ? 'a second one' : 'them again'}; to update the existing ${n === 1 ? 'one' : 'ones'}, fill in the id column.`,
       companeras: (celdas: string): string => `Changes to the name columns are ignored; edit the id column instead: ${celdas}.`,
       adjuntos: (celdas: string): string => `Changes to the attachment columns are ignored: an import never changes an attachment: ${celdas}.`,
       sinColumnaId: (hojas: readonly string[]): string =>

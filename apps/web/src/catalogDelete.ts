@@ -24,7 +24,9 @@ import {
   deleteCatalogObject,
   relationOf,
 } from '@lila-modeler/engine/project';
-import { readCatalogReferences } from '@lila-modeler/engine/bpmn';
+import { AnnotationContentLossError, describeContentLoss, PrefixInUseError, readCatalogReferences } from '@lila-modeler/engine/bpmn';
+import { messages } from '@lila-modeler/engine/messages';
+import type { Locale } from './i18n';
 import type { CatalogIndexState } from './catalogo';
 import { mismoContenido } from './confirmacion';
 
@@ -87,6 +89,16 @@ export function adoptionPlaces(index: CatalogIndexState, type: string, id: strin
   if (typeof index === 'string') return index;
   // A supplier or customer of an unknown type is not adopted: it points at no object (RM-06 § 5.4).
   return index.unresolved.filter((r) => r.type === type && r.id === id && !('element' in r && isUnknownParty(r.relation)));
+}
+
+/**
+ * #1050: why a model cannot be read or written back, in words: what the engine says of its content,
+ * or `broken` for a parser's error, which quotes the file.
+ */
+export function motivoDelModelo(error: unknown, locale: Locale, broken: string): string {
+  const C = messages(locale).cli;
+  if (error instanceof AnnotationContentLossError) return describeContentLoss(error.issues, C);
+  return error instanceof PrefixInUseError ? C.prefixInUse(error.use.prefix, error.use.namespace) : broken;
 }
 
 /** One catalog reference of an element: its relation (`responsibility:R`, `systemRef`…) and the id it holds. */

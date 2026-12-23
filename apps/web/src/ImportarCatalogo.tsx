@@ -24,7 +24,7 @@ import { DataTable, type DataColumn } from './DataTable';
 import { useStrings } from './i18n';
 import { leerArchivo } from './ImportarExcel';
 import { recortar } from './TablesView';
-import { isPanelType } from './catalogo';
+import { isPanelType, nameTaken } from './catalogo';
 
 /** The reader's limit (`MAX_UNCOMPRESSED` of the engine's XLSX reader): a CSV has no other, so a larger file is refused before it is read. */
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -295,6 +295,13 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
   const columnas = useMemo((): DataColumn[] => (['donde', 'accion', 'objeto', 'detalle'] as const)
     .map((key) => ({ key, label: T.columnas[key], kind: 'text', defaultVisible: true })), [T]);
 
+  // #1050: a sheet without ids imported again would create every object a second time: said, not refused.
+  const repetidos = useMemo(() => {
+    if (informe === null) return [];
+    const existe = nameTaken(informe.planeado.catalog ?? []);
+    return informe.plan.rows.flatMap((r) => (r.action === 'create' && r.id === undefined && typeof r.changes.name === 'string' && existe(r.type, r.changes.name)
+      ? [r.changes.name.trim()] : []));
+  }, [informe]);
   const crear = plan?.rows.filter((r) => r.action === 'create').length ?? 0;
   const actualizar = plan?.rows.filter((r) => r.action === 'update').length ?? 0;
   const igual = plan?.rows.filter((r) => r.action === 'nothing').length ?? 0;
@@ -349,6 +356,10 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
           {plan.rows.some((r) => r.type === 'kpi' && r.action === 'create') && <p className="catalogo-aviso">{S.kpi.sinMediciones}</p>}
           {plan.wouldUpgrade && !nada && hecho === null && <p className="catalogo-aviso">{S.catalogo.mejoraTexto(__LILA_VERSION__)}</p>}
           {!nada && rechazadas > 0 && hecho === null && <p className="catalogo-aviso">{T.parcial}</p>}
+          {repetidos.length > 0 && hecho === null && <p id={`${base}-repetidos`} className="catalogo-aviso importar-repetidos" role="status">
+            {T.repetidos(repetidos.length, repetidos.slice(0, 20).map((n) => recortar(n)).join(', ')
+              + (repetidos.length > 20 ? `; ${S.tablas.yMas(repetidos.length - 20)}` : ''))}
+          </p>}
           {verCrearConIds && (
             <label>
               <input type="checkbox" checked={informe.crearConIds} disabled={hecho !== null} onChange={(e) => replanear({ crearConIds: e.target.checked })} />
@@ -377,7 +388,7 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
         </>}
         <div className="acciones">
           {informe !== null && hecho === null && (
-            <button type="button" className="boton primario" disabled={nada || aplicando} onClick={() => void alAplicar()}>
+            <button type="button" className="boton primario" disabled={nada || aplicando} aria-describedby={repetidos.length > 0 ? `${base}-repetidos` : undefined} onClick={() => void alAplicar()}>
               {nada ? T.nadaQueCambiar : T.aplicar}
             </button>
           )}

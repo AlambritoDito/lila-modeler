@@ -9541,3 +9541,21 @@ describe('the notice of a deleted only pool (#1030)', () => {
     expect(aviso()).toBeDefined();
   });
 });
+
+it('a delete refused by one process that cannot be rewritten names it and the task in words, in EN and ES (#1050)', async () => {
+  lienzoQueRecuerda();
+  const doc = await riskHotelRepository();
+  await abrirRepositorio(withProcesses(doc, processesOf(doc).map((p) => (p.slug === 'archive'
+    ? { ...p, id: 'constructor', model: { ...p.model, xml: p.model.xml.replaceAll('Task_File', '1-Task_File') } } : p))));
+  await asentarReparse();
+  await abrirCatalogo();
+  await borrarEnCatalogo('Auditor');
+  const aviso = (): string => panelCatalogo()!.querySelector('.catalogo-error')!.textContent!;
+  await vi.waitFor(() => { expect(aviso()).toMatch(/^The catalog was not changed: Archive cannot be rewritten: line \d+: the id "1-Task_File" of <bpmn:task> is not an XML name/); });
+  expect(aviso()).not.toContain('{');
+  act(() => setLocale('es'));
+  await pulsarEnCatalogo(campoCatalogo(ES.catalogo.panel.borrarDe('Auditor')));
+  await vi.waitFor(() => { expect(aviso()).toMatch(/No se puede reescribir Archive: línea \d+: el id "1-Task_File"/); });
+  expect(aviso()).not.toContain('{');
+  act(() => setLocale('en'));
+});

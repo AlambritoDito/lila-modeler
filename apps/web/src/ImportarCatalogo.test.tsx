@@ -461,3 +461,37 @@ describe('KPIs in an import (#967)', () => {
     expect(dialogo()!.textContent).not.toContain(T.kpi.sinMediciones);
   });
 });
+
+describe('a repeated import without ids (#1050)', () => {
+  const aviso = (): HTMLElement | null => dialogo()!.querySelector('.importar-repetidos');
+
+  it('`,Night porter` over a role of that name: the hint before Apply; Apply still works', async () => {
+    const base = hotel().document;
+    const doc = { ...base, catalog: [...base.catalog!, { type: 'role', id: 'constructor', name: 'Night porter', revision: 1 }] };
+    const { app } = await montar(doc);
+    await pestana(T.catalogo.panel.tipos.role);
+    await abrirImportar();
+    await elegir('roles.csv', 'id,name\n,night PORTER \n,Valet\n,Valet\n');
+    expect(aviso()!.textContent).toBe(I.repetidos(1, 'night PORTER'));
+    expect(boton(I.aplicar)!.getAttribute('aria-describedby')).toBe(aviso()!.id);
+    act(() => setLocale('es'));
+    expect(aviso()!.textContent).toBe(ES.tablas.importacion.repetidos(1, 'night PORTER'));
+    act(() => setLocale('en'));
+    await pulsar(I.aplicar);
+    await esperar(() => { expect(dialogo()!.textContent).toContain(I.resumen(0, 3, 0)); });
+    expect(app.doc.catalog!.filter((o) => o.type === 'role' && /night porter/i.test(o.name))).toHaveLength(2);
+    expect(aviso()).toBeNull();
+  });
+
+  it('no hint for new names, the same name of another type, or a row with its id', async () => {
+    const { document: doc } = hotel();
+    await montar(doc);
+    await abrirImportar();
+    await elegir('nothing.xlsx', libro(doc, (poner) => {
+      poner('unit', null, { name: 'Auditor' });
+      poner('role', AUDITOR, { name: 'Auditor' });
+    }));
+    expect(boton(I.aplicar)).toBeDefined();
+    expect(aviso()).toBeNull();
+  });
+});
