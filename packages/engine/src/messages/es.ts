@@ -766,6 +766,11 @@ export const es: Catalog = {
       const processes = `${count === 1 ? 'Lo usa' : 'Lo usan'}${partial ? ' al menos' : ''} ${n(count, 'proceso', 'procesos')}`;
       return count === 0 && !partial ? 'No lo usa ningún proceso' : processes;
     },
+    mapMadeBy: (count, partial) => {
+      const processes = `${count === 1 ? 'Lo produce' : 'Lo producen'}${partial ? ' al menos' : ''} ${n(count, 'proceso', 'procesos')}`;
+      return count === 0 && !partial ? 'No lo produce ningún proceso' : processes;
+    },
+    mapMadeAndUsedBy: (made, used, partial) => `Producido por: ${made}${partial ? '+' : ''} · Usado por: ${used}${partial ? '+' : ''}`,
     mapRelationsLeftOut: (count) => `${n(count, 'relación queda', 'relaciones quedan')} fuera (límite 4000).`,
     docUnknownValue: () => 'un valor que Lila no conoce',
 

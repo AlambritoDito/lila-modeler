@@ -918,11 +918,13 @@ Ningún comando escribe el proyecto.
 - `lila map show <proyecto.lila> <id de mapa> [--json]`: un mapa. `--json` imprime `{ file, map,
   unreadable, notListed, nodes, links, relations, warnings }`: `nodes` en el orden del archivo, sin
   geometría, con `name` como lo muestra la caja, `parent`, `target` (`type`, `id`, `slug` si es un
-  proceso, `resolved`) y, en un objeto, `usedBy`, el número de procesos que lo usan; `relations`
-  (`depends-on`, `uses`) se leen del catálogo y de los procesos, nunca del mapa, y nombran ids de
+  proceso, `resolved`) y, en un objeto, `usedBy`, el número de procesos que lo usan, después de
+  `madeBy`, el número de los que lo producen, solo en un producto o una entidad de datos
+  ([RM-08](PRODUCTS_AND_DATA.md) § 8); `relations`
+  (`depends-on`, `uses`, `has-component`, `makes`, `relates-to`) se leen del catálogo y de los procesos, nunca del mapa, y nombran ids de
   nodo. Se listan como máximo 4000; `notListed` cuenta el resto, y el texto dice
   `N relaciones quedan fuera (límite 4000).` Un proceso que no se puede leer está en `unreadable`, y
-  entonces `usedBy` y `relations` son un mínimo.
+  entonces `madeBy`, `usedBy` y `relations` son un mínimo.
 - `lila export map <proyecto.lila> <id de mapa> [--out archivo.svg] [--force]`: el mapa como SVG,
   con aspecto de papel, con sus relaciones y usos. Sin `--out` imprime el SVG por stdout, sin
   añadir nada. Con él, un archivo que ya existe no se reemplaza sin `--force`, y uno del proyecto

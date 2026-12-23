@@ -29,12 +29,9 @@ import {
   lintCatalog,
   lintMaps,
   mapIndex,
-  mapOutline,
-  mapRelations,
   planCatalogImport,
   readCatalogSheets,
   readMap,
-  renderMapSvg,
   updateCatalogObject,
   usageIndex,
   type CatalogBatchRow,
@@ -260,30 +257,25 @@ describe('safe delete (§ 6)', () => {
     expect(listOf((await remove(looped, ROOM_NIGHT, { replaceWith: WEEKEND_PACKAGE })).document, HOTEL_STAY)).toEqual([WEEKEND_PACKAGE]);
   });
 
-  test('a map node that shows a product is a plain box until #1251: every mode works, and lint says so before and after', async () => {
+  test('a map node that shows a product is a use: the delete lists it, and each mode rewrites the box (#1251)', async () => {
     const id = 'map-pr0ducts0001';
     const boxes = [ROOM_NIGHT, WEEKEND_PACKAGE].map((object, i) => ({ id: `node-${i}`, kind: 'object', x: 200 * i, y: 0, width: 180, height: 72, target: { type: 'product', object } }));
     const read = readMap(id, JSON.stringify({ formatVersion: 1, id, name: 'Products', revision: 1, nodes: boxes, links: [] }));
     if (!('map' in read)) throw new Error(read.problem);
     const document: ProjectDocument = { ...productsHotel(WEEKEND), maps: [read.map] };
-    const boxed = async (d: ProjectDocument) => {
-      expect(lintMaps(d).map((w) => [w.code, 'node' in w && w.node])).toEqual([['W-MAPA-OBJETO-TIPO', 'node-0'], ['W-MAPA-OBJETO-TIPO', 'node-1']]);
-      expect(mapIndex(d)).toMatchObject({ objects: new Map(), unresolved: [] });
-      const relations = mapRelations(d, id, await usageIndex(d));
-      expect(relations.relations).toEqual([]);
-      expect(renderMapSvg(d, id, { relations })).toContain(ROOM_NIGHT);
-      expect(mapOutline(d, id, { relations })).toHaveLength(2);
-    };
-    await boxed(document);
+    expect(lintMaps(document)).toEqual([]);
+    expect([...mapIndex(document).objects.keys()]).toEqual([`product/${ROOM_NIGHT}`, `product/${WEEKEND_PACKAGE}`]);
 
-    expect(await problemOf(() => remove(document, ROOM_NIGHT))).toMatchObject({ reason: 'in-use', uses: [{ object: `product/${HOTEL_STAY}`, field: 'componentRefs' }] });
+    expect(await problemOf(() => remove(document, ROOM_NIGHT))).toMatchObject({
+      reason: 'in-use', uses: [{ object: `product/${HOTEL_STAY}`, field: 'componentRefs' }, { map: id, node: 'node-0' }],
+    });
     expect(await problemOf(() => remove(document, ROOM_NIGHT, { replaceWith: WEEKEND_PACKAGE }))).toEqual({ reason: 'component-cycle', id: HOTEL_STAY, component: WEEKEND_PACKAGE });
-    for (const options of [{ removeReferences: true }, { replaceWith: BREAKFAST }]) {
-      const done = await remove(document, ROOM_NIGHT, options);
-      expect(done.document.maps).toEqual(document.maps);
-      expect(done.change).not.toHaveProperty('maps');
-      await boxed(done.document);
-    }
+    const removed = await remove(document, ROOM_NIGHT, { removeReferences: true });
+    expect(removed.document.maps![0]!.nodes[0]).toMatchObject({ name: 'Room night' });
+    expect(removed.document.maps![0]!.nodes[0]).not.toHaveProperty('target');
+    const replaced = await remove(document, ROOM_NIGHT, { replaceWith: BREAKFAST });
+    expect(replaced.document.maps![0]!.nodes[0]).toMatchObject({ target: { type: 'product', object: BREAKFAST } });
+    for (const done of [removed, replaced]) expect(done.change.maps).toEqual([id]);
   });
 
   test('the role that owns a product is in use', async () => {

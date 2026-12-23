@@ -896,11 +896,12 @@ project.
 - `lila map show <project.lila> <map id> [--json]`: one map. `--json` prints `{ file, map,
   unreadable, notListed, nodes, links, relations, warnings }`: `nodes` in file order, without
   geometry, with `name` as the box shows it, `parent`, `target` (`type`, `id`, `slug` for a
-  process, `resolved`) and, for an object, `usedBy`, the number of processes that use it;
-  `relations` (`depends-on`, `uses`) are read from the catalog and the processes, never from the
+  process, `resolved`) and, for an object, `usedBy`, the number of processes that use it, after
+  `madeBy`, the number that make it, on a product or a data entity only ([RM-08](PRODUCTS_AND_DATA.md) § 8);
+  `relations` (`depends-on`, `uses`, `has-component`, `makes`, `relates-to`) are read from the catalog and the processes, never from the
   map, and name node ids. At most 4000 are listed; `notListed` counts the rest, and the text says
   `N relations are left out (limit 4,000).` A process that cannot be read is in `unreadable`, and
-  then `usedBy` and `relations` are a minimum.
+  then `madeBy`, `usedBy` and `relations` are a minimum.
 - `lila export map <project.lila> <map id> [--out file.svg] [--force]`: the map as SVG, paper look,
   with its relations and uses. Without `--out` it prints the SVG on stdout, with nothing added.
   With it, an existing file is not replaced without `--force`, and no file of the project ever is.
