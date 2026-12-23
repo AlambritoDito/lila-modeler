@@ -139,7 +139,7 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   laidOut, summary, scenarioRemovals, notes, warnings, slugs }`.
 - **`rename_process({ project, process, name, dryRun?, locale? })`** renames a process of a
   `.lila`; its slug stays. Returns `{ file, dryRun, written, process, before, after, summary, notes }`.
-- **`delete_process({ project, process, removeReferences?, dryRun?, locale? })`** deletes a process
+- **`delete_process({ project, process, removeReferences?, deleteVersions?, dryRun?, locale? })`** deletes a process
   with its scenarios and saved runs. Returns `{ file, dryRun, written, process, name,
   removedScenarios, removedRuns, slugs, detached, updatedRoles?, summary, notes }`.
 - **`rename_scenario({ project, process?, scenario, name, dryRun?, locale? })`** renames a scenario;
@@ -165,7 +165,7 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   measurements only with `deleteMeasurements`, and then `deletedMeasurements` says how many. Returns what
   `create_catalog_object` returns, plus `maps`, the ids of the maps rewritten, only when there are any,
   and `attachmentsRemoved` for a document with an attached file.
-- **`find_usages({ project, id?, type?, locale? })`** says where objects are used, writing nothing.
+- **`find_usages({ project, id?, type?, versions?, locale? })`** says where objects are used, writing nothing.
   Returns `{ file, type?, id, resolved, uses }` for one id, or `{ file, uses, unresolved,
   poolLinks, duplicateProcessIds }`, plus `mapUses` when maps show the objects.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** turns a reference typed by
@@ -421,7 +421,7 @@ the file was saved; `summary` says what happened in one line.
 
 ## Versions of a process
 
-Six tools (#1231) over the saved versions of a process ([`docs/VERSIONS.md`](VERSIONS.md)). They answer the JSON of `lila process version … --json`, with the same refusals (`E-VERSION`) and nothing written. What they return, names, notes and frozen texts included, reaches the agent's model provider.
+Seven tools (#1231, #1232) over the saved versions of a process ([`docs/VERSIONS.md`](VERSIONS.md)). They answer the JSON of `lila process version … --json`, with the same refusals (`E-VERSION`) and nothing written. What they return, names, notes and frozen texts included, reaches the agent's model provider.
 
 - **`list_process_versions({ project, process?, today?, check?, limit?, locale? })`** lists the cards, newest first, with `expired`, `bytes`, `integrity` (`unchecked` unless `check`) and `total`; 100 unless `limit`. Read-only.
 - **`get_process_version({ project, id, today?, locale? })`** gives one card with its integrity and that of each frozen file. Read-only.
@@ -429,8 +429,15 @@ Six tools (#1231) over the saved versions of a process ([`docs/VERSIONS.md`](VER
 - **`update_process_version({ project, id, name?, note?, state?, releasedOn?, validUntil?, clearValidUntil?, archivePrevious?, today?, dryRun?, locale? })`** changes name, note, state or dates; `clearValidUntil` removes `validUntil`; `archived` lists what `archivePrevious` archived; `notice` says what a state is.
 - **`delete_process_version({ project, id, dryRun?, locale? })`** deletes a version and its frozen files. It cannot be undone; a released one is refused.
 - **`recover_process_version({ project, id, as, saveDraftAs?, discardDraft?, dryRun?, locale? })`** copies a version to the working draft (`as: "draft"`, with `saveDraftAs` or `discardDraft` when no version holds it) or to a new process (`as: "process"`).
+- **`compare_process_versions({ project, before, after, visual?, results?, persons?, limit?, locale? })`** says what changed between two versions of a process, or a version and `draft`: the JSON of `lila process version compare`. 200 `items` unless `limit`, while `totals` counts all; `visual` items only with `visual`; a `before` or `after` whose JSON text is over 2,000 characters is a string with its first 2,000 and `truncated: true`. With `results`, the saved runs of each scenario: a run counts for a version only when it ran exactly that diagram and that scenario, names included. Read-only.
 
 A state is a label that anyone with the file can change; it does not prove an approval. Do not put the names of people in `name` or `note`: they travel with every copy of the file.
+
+With a saved version in the project, `get_project` also gives `versions` per process; `delete_process` takes
+`deleteVersions` and answers `keptVersions` or `deletedVersions` (and, only when there are some,
+`unreadableVersions`, which may be of the process and stay); `delete_catalog_object` answers `versionUses`
+(a number of versions, not of uses) and, only when there are some, `unreadableVersions`; and `find_usages` with
+`versions` (and an `id`) adds `versions`: the `uses` in saved versions and the `unreadable` ones.
 
 ```json
 { "name": "create_process_version", "arguments": { "project": "examples/pedido.lila", "name": "Before the audit", "dryRun": true } }
@@ -438,6 +445,10 @@ A state is a label that anyone with the file can change; it does not prove an ap
 
 ```json
 { "name": "list_process_versions", "arguments": { "project": "versions.lila", "check": true, "limit": 20 } }
+```
+
+```json
+{ "name": "compare_process_versions", "arguments": { "project": "versions.lila", "before": "version-4k9w2m7q1z8c", "after": "draft", "results": true } }
 ```
 
 ```json
@@ -1391,6 +1402,7 @@ answer with a summary unless `detail: "full"`).
 | `update_process_version` | `lila process version set` | |
 | `delete_process_version` | `lila process version delete` | |
 | `recover_process_version` | `lila process version recover` | |
+| `compare_process_versions` | `lila process version compare` | `limit` and the cut of long values are MCP's only. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
 | `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `dependsOnRefs` is a repeated `--depends-on-ref`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`; `controlRefs`, `evidenceRefs`, `componentRefs` are a repeated `--control-ref`, `--evidence-ref`, `--component-ref`; `dataFields` are a repeated `--data-field "name: description"`; `relatesTo` is a repeated `--relation "id: label"`; `key` is `--key`/`--no-key`; `external` is `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` are `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (write a negative number as `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` are a repeated `--likelihood-level`, `--impact-level`, `--band from=name`. |

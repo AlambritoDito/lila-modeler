@@ -183,7 +183,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`rename_process({ project, process, name, dryRun?, locale? })`** (#634) — renombra un proceso de
   un `.lila`; su slug no cambia. Devuelve `{ file, dryRun, written, process, before, after,
   summary, notes }`.
-- **`delete_process({ project, process, removeReferences?, dryRun?, locale? })`** (#634) — borra un
+- **`delete_process({ project, process, removeReferences?, deleteVersions?, dryRun?, locale? })`** (#634) — borra un
   proceso con sus escenarios y sus corridas guardadas. Devuelve `{ file, dryRun, written, process,
   name, removedScenarios, removedRuns, slugs, detached, updatedRoles?, summary, notes }`.
 - **`rename_scenario({ project, process?, scenario, name, dryRun?, locale? })`** (#634) — renombra un
@@ -212,7 +212,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   mediciones, solo con `deleteMeasurements`, y entonces `deletedMeasurements` dice cuántas. Devuelve lo
   mismo que `create_catalog_object`, más `maps`, los ids de los mapas reescritos, solo cuando los hay,
   y `attachmentsRemoved` en un documento con archivo adjunto.
-- **`find_usages({ project, id?, type?, locale? })`** (#672) — dice dónde se usan los objetos, sin
+- **`find_usages({ project, id?, type?, versions?, locale? })`** (#672) — dice dónde se usan los objetos, sin
   escribir nada. Devuelve `{ file, type?, id, resolved, uses }` para un id, o `{ file, uses,
   unresolved, poolLinks, duplicateProcessIds }`, más `mapUses` cuando los mapas muestran objetos.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** (#672) — convierte una
@@ -443,7 +443,7 @@ guardó el archivo; `summary` dice en una línea lo que pasó.
 
 ## Versiones de un proceso
 
-Seis tools (#1231) sobre las versiones guardadas de un proceso ([`docs/es/VERSIONS.md`](VERSIONS.md)). Responden el JSON de `lila process version … --json`, con los mismos rechazos (`E-VERSION`) y sin escribir nada. Lo que devuelven, nombres, notas y textos congelados incluidos, llega al proveedor del modelo del agente.
+Siete tools (#1231, #1232) sobre las versiones guardadas de un proceso ([`docs/es/VERSIONS.md`](VERSIONS.md)). Responden el JSON de `lila process version … --json`, con los mismos rechazos (`E-VERSION`) y sin escribir nada. Lo que devuelven, nombres, notas y textos congelados incluidos, llega al proveedor del modelo del agente.
 
 - **`list_process_versions({ project, process?, today?, check?, limit?, locale? })`** lista las fichas, la más nueva primero, con `expired`, `bytes`, `integrity` (`unchecked` salvo con `check`) y `total`; 100 salvo `limit`. Solo lectura.
 - **`get_process_version({ project, id, today?, locale? })`** da una ficha con su integridad y la de cada archivo congelado. Solo lectura.
@@ -451,8 +451,15 @@ Seis tools (#1231) sobre las versiones guardadas de un proceso ([`docs/es/VERSIO
 - **`update_process_version({ project, id, name?, note?, state?, releasedOn?, validUntil?, clearValidUntil?, archivePrevious?, today?, dryRun?, locale? })`** cambia nombre, nota, estado o fechas; `clearValidUntil` quita `validUntil`; `archived` lista lo que `archivePrevious` archivó; `notice` dice qué es un estado.
 - **`delete_process_version({ project, id, dryRun?, locale? })`** elimina una versión y sus archivos congelados. No se puede deshacer; una liberada se rechaza.
 - **`recover_process_version({ project, id, as, saveDraftAs?, discardDraft?, dryRun?, locale? })`** copia una versión al borrador de trabajo (`as: "draft"`, con `saveDraftAs` o `discardDraft` si ninguna versión lo tiene) o a un proceso nuevo (`as: "process"`).
+- **`compare_process_versions({ project, before, after, visual?, results?, persons?, limit?, locale? })`** dice qué cambió entre dos versiones de un proceso, o una versión y `draft`: el JSON de `lila process version compare`. 200 `items` salvo `limit`, mientras `totals` los cuenta todos; los `visual` solo con `visual`; un `before` o `after` cuyo texto JSON pasa de 2000 caracteres es una cadena con los primeros 2000 y `truncated: true`. Con `results`, las corridas guardadas de cada escenario: una corrida cuenta para una versión solo si simuló exactamente ese diagrama y ese escenario, nombres incluidos. Solo lectura.
 
 El estado es una etiqueta que cualquiera con el archivo puede cambiar; no prueba una aprobación. No pongas nombres de personas en `name` ni en `note`: viajan con cada copia del archivo.
+Con una versión guardada en el proyecto, `get_project` da además `versions` por proceso; `delete_process`
+acepta `deleteVersions` y responde `keptVersions` o `deletedVersions` (y, solo cuando las hay,
+`unreadableVersions`, que pueden ser del proceso y se quedan); `delete_catalog_object` responde
+`versionUses` (un número de versiones, no de usos) y, solo cuando las hay, `unreadableVersions`; y
+`find_usages` con `versions` (y un `id`) añade `versions`: los `uses` en versiones guardadas y las
+`unreadable`.
 
 ```json
 { "name": "create_process_version", "arguments": { "project": "examples/pedido.lila", "name": "Before the audit", "dryRun": true } }
@@ -460,6 +467,10 @@ El estado es una etiqueta que cualquiera con el archivo puede cambiar; no prueba
 
 ```json
 { "name": "list_process_versions", "arguments": { "project": "versions.lila", "check": true, "limit": 20 } }
+```
+
+```json
+{ "name": "compare_process_versions", "arguments": { "project": "versions.lila", "before": "version-4k9w2m7q1z8c", "after": "draft", "results": true } }
 ```
 
 ```json
@@ -1410,6 +1421,7 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `update_process_version` | `lila process version set` | |
 | `delete_process_version` | `lila process version delete` | |
 | `recover_process_version` | `lila process version recover` | |
+| `compare_process_versions` | `lila process version compare` | `limit` y el recorte de valores largos son solo de MCP. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
 | `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`; `dependsOnRefs` es `--depends-on-ref` repetido; `roleRefs`, `positionRefs`, `poolLinks` son `--role-ref`, `--position-ref`, `--pool-link proceso=pool` repetidos; `head` es `--head`/`--no-head`; `controlRefs`, `evidenceRefs`, `componentRefs` son `--control-ref`, `--evidence-ref`, `--component-ref` repetidos; `dataFields` son `--data-field "nombre: descripción"` repetido; `relatesTo` es `--relation "id: etiqueta"` repetido; `key` es `--key`/`--no-key`; `external` es `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` son `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (un número negativo se escribe `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` son `--likelihood-level`, `--impact-level`, `--band desde=nombre` repetidos. |

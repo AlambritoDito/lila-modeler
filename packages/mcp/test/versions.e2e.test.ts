@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { unzipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { versionsQualityLila } from '../../engine/test/project/fixtures/quality-versions.js';
@@ -154,3 +154,67 @@ test('#1231: create, release, recover and delete write through MCP', async () =>
   expect(Object.keys(unzipSync(readFileSync(project))).filter((name) => name.includes('/constructor'))).toEqual([]);
   expect((await json('list_process_versions', {}))['total']).toBe(4);
 }, 120_000);
+
+// #1232: the one tool more, and what MCP alone cuts.
+test('compare_process_versions answers the CLI JSON, 200 items and 2,000 characters of a value', async () => {
+  const args = { project: file, before: RELEASED, after: 'draft', results: true };
+  expect(await same('compare_process_versions', args, ['compare', file, RELEASED, 'draft', '--results'])).toHaveProperty('results');
+
+  const big = join(scratch, 'big.lila');
+  const model = (name: string, note: string): string =>
+    '<?xml version="1.0" encoding="UTF-8"?>\n<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="t">' +
+    `<bpmn:process id="P">${Array.from({ length: 450 }, (_, i) => `<bpmn:task id="T${i}" name="${name} ${i}">${i === 0 && note !== '' ? `<bpmn:documentation>${note}</bpmn:documentation>` : ''}</bpmn:task>`).join('')}</bpmn:process></bpmn:definitions>\n`;
+  const put = (bytes: Uint8Array, xml: string): void => {
+    const entries = unzipSync(bytes);
+    const draft = Object.keys(entries).find((entry) => entry.startsWith('processes/billing/') && entry.endsWith('.bpmn'))!;
+    writeFileSync(big, zipSync({ ...entries, [draft]: strToU8(xml) }));
+  };
+  put(await versionsHotelLila(), model('Old', 'x'.repeat(4996)));
+  const created = JSON.parse(cli('create', big, '--process', 'billing', '--name', 'big', '--json').stdout) as { id: string };
+  put(readFileSync(big), model('New', ''));
+
+  const compare = async (extra: Record<string, unknown>): Promise<any> =>
+    JSON.parse((await call('compare_process_versions', { project: big, before: created.id, after: 'draft', ...extra })).text);
+  const all = await compare({});
+  expect([all.items.length, all.totals.changed]).toEqual([200, 450]);
+  expect((await compare({ limit: 450 })).items).toHaveLength(450);
+  const fields = all.items.flatMap((item: any) => item.fields);
+  const truncated = fields.filter((d: any) => d.truncated === true);
+  expect(truncated).toHaveLength(1);
+  expect(truncated[0].before).toBe(JSON.stringify(['x'.repeat(4996)]).slice(0, 2000));
+  const whole = JSON.parse(cli('compare', big, created.id, 'draft', '--json').stdout) as any;
+  expect(whole.items).toHaveLength(450);
+  expect(JSON.stringify(whole)).toContain('x'.repeat(4996));
+}, 60_000);
+
+test('compare_process_versions leaves out the id of a person unless `persons`', async () => {
+  const hotel = await versionsHotel();
+  const model = hotel.files[frozenEntry(RELEASED, 'model.bpmn')]!.replaceAll('role-h5rc9p4t1n6s', 'person-nobody');
+  const named = join(scratch, 'persons.lila');
+  writeFileSync(named, await versionsHotelLila({ [frozenEntry(RELEASED, 'model.bpmn')]: model }));
+  const args = { project: named, before: RELEASED, after: 'draft' };
+  const hidden = await call('compare_process_versions', args);
+  expect(hidden.text).toContain('responsibility:R a person (name left out)');
+  expect(hidden.text).not.toContain('person-nobody');
+  expect((await call('compare_process_versions', { ...args, persons: true })).text).toContain('person-nobody');
+}, 60_000);
+
+test('the members of the other tools: versions per process, kept versions, the count of a delete', async () => {
+  const value = async (name: string, args: Record<string, unknown>): Promise<any> => {
+    const answer = await call(name, args);
+    expect(answer.isError, answer.text).toBe(false);
+    return JSON.parse(answer.text);
+  };
+  const project = join(scratch, 'others.lila');
+  const entries = unzipSync(await versionsHotelLila());
+  for (const [name, bytes] of Object.entries(entries)) {
+    if (name.startsWith('processes/') && name.endsWith('.bpmn')) entries[name] = strToU8(new TextDecoder().decode(bytes).replace(/ calledElement="[^"]*"/g, ''));
+  }
+  writeFileSync(project, zipSync(entries));
+  expect((await value('get_project', { project })).processes.map((p: any) => p.versions)).toEqual([2, 1, 0, 0]);
+  expect((await value('delete_process', { project, process: 'billing', dryRun: true })).keptVersions).toEqual([BILLING_2026]);
+  expect((await value('delete_process', { project, process: 'billing', deleteVersions: true, dryRun: true })).deletedVersions).toEqual([BILLING_2026]);
+  const usages = await value('find_usages', { project, id: 'role-h8ad7t0r3x5q', versions: true });
+  expect(usages.versions.uses).toHaveLength(2);
+  expect((await value('delete_catalog_object', { project, id: 'system-h0pms00000a1', dryRun: true })).versionUses).toBe(1);
+}, 60_000);

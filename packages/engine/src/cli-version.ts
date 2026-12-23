@@ -1,10 +1,13 @@
 /**
- * `lila process version list|show|create|set|delete|recover` (RM-09 § 11): arguments and text over
+ * `lila process version list|show|create|set|delete|recover|compare` (RM-09 § 11): arguments and text over
  * `project-fs/versions.ts`, whose answer `--json` prints as it is. Refusals are thrown.
  */
 import { parseArgs } from 'node:util';
+import type { Difference } from './bpmn/compare-models.js';
+import { unreadableText } from './bpmn/model-items.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import {
+  lilaVersionCompare,
   lilaVersionCreate,
   lilaVersionDelete,
   lilaVersionList,
@@ -14,11 +17,12 @@ import {
   printableVersionText as printable,
   type LilaVersion,
 } from './project-fs/index.js';
+import type { VersionComparison } from './project/version-compare.js';
 
 const flag = { type: 'boolean' } as const;
 const value = { type: 'string' } as const;
 
-/** The options of each verb besides `--json`, and whether it takes an id. */
+/** The options of each verb besides `--json`, and whether it takes an id (`compare` takes its two sides). */
 const VERBS = {
   list: { id: false, options: { process: value, today: value, check: flag } },
   show: { id: true, options: { today: value } },
@@ -39,6 +43,7 @@ const VERBS = {
   },
   delete: { id: true, options: { 'dry-run': flag } },
   recover: { id: true, options: { as: value, 'save-draft-as': value, 'discard-draft': flag, 'dry-run': flag } },
+  compare: { id: true, options: { visual: flag, results: flag, persons: flag } },
 } as const;
 
 /** The options of the verbs that take a value: `lila process` finds its subcommand past them. */
@@ -53,6 +58,64 @@ function printVersion(v: LilaVersion, locale: Locale): void {
   if (v.expired) console.log(`  ${V.expired(v.validUntil!)}`);
   if (v.integrity === 'changed') console.log(`  ${V.changed()}`);
   if (v.integrity === 'missing') console.log(`  ${V.missing()}`);
+}
+
+/** The text of `compare`: the groups with their counts and one line per item. Nothing is cut. */
+function printComparison(found: VersionComparison, visual: boolean, locale: Locale): void {
+  const T = agentToolMessages(locale);
+  const line = (text: string): void => console.log(printable(text));
+  const sideName = (side: 'before' | 'after'): string => {
+    const info = found[side];
+    return 'draft' in info ? T.versionWorkingDraft() : `${info.name} (${info.version})`;
+  };
+  const json = (held: unknown): string => (held === undefined ? '—' : JSON.stringify(held));
+  const difference = (d: Difference): string =>
+    `${d.field}${d.path === undefined ? '' : `.${d.path}`} ${json(d.before)} → ${json(d.after)}`;
+
+  line(T.versionCompareHeader(found.process, sideName('before'), sideName('after')));
+  if ('unreadable' in found) {
+    for (const { side, reason } of found.unreadable) line(`${sideName(side)}: ${unreadableText(reason, locale)}`);
+    return;
+  }
+  for (const { side, lost } of found.incomplete ?? []) {
+    line(T.versionIncomplete(sideName(side)));
+    for (const message of lost) line(`  ${message}`);
+  }
+  const { file, totals, items, scenarios, results } = found;
+  if (file.length > 0) {
+    line(T.versionFileGroup(file.length));
+    for (const d of file) line(`  ${difference(d)}`);
+  }
+  for (const change of ['added', 'removed', 'changed', 'visual'] as const) {
+    if (totals[change] === 0) continue;
+    if (change === 'visual' && !visual) {
+      line(T.versionVisualHidden(totals.visual));
+      continue;
+    }
+    line(T.versionGroup(change, totals[change]));
+    for (const item of items) {
+      if (item.change !== change) continue;
+      const what = [...item.fields.map(difference), ...(visual && item.visual.length > 0 ? [`↔ ${item.visual.join(', ')}`] : [])];
+      line(`  ${item.id}  ${item.type}${item.name === undefined ? '' : ` "${item.name}"`}${what.length === 0 ? '' : `: ${what.join('; ')}`}`);
+    }
+  }
+  if (scenarios.length > 0) {
+    line(T.versionScenarioGroup(scenarios.length));
+    for (const s of scenarios) {
+      const detail = s.paths?.join(', ') ?? s.sides?.map(sideName).join(', ');
+      line(`  ${s.name}  ${T.versionScenarioChange(s.change)}${detail === undefined ? '' : `: ${detail}`}`);
+    }
+  }
+  if (file.length === 0 && scenarios.length === 0 && Object.values(totals).every((count) => count === 0)) line(T.versionNoDifferences());
+  if (results === undefined) return;
+  line(T.versionResultsHeader());
+  for (const row of results) {
+    line(`  ${row.scenario}  ${row.before ?? T.versionNoSavedRun()} → ${row.after ?? T.versionNoSavedRun()}`);
+    for (const kpi of row.comparison?.rows ?? []) line(`    ${kpi.kpi}  ${kpi.values.map((v) => v ?? '—').join(' → ')}`);
+  }
+  // Once, and only when it is a version that has no run.
+  const lacks = results.some((row) => (['before', 'after'] as const).some((side) => row[side] === null && !('draft' in found[side])));
+  if (lacks) line(T.versionRunRule());
 }
 
 /** `lila process version …`; `argv` is what follows `version`, its verb among it. */
@@ -78,7 +141,8 @@ export async function versionCommand(argv: readonly string[], locale: Locale): P
   const text = (name: string): string | undefined => values[name] as string | undefined;
   const on = (name: string): boolean => values[name] === true;
   const { positionals } = parsed;
-  if (positionals.length !== (spec.id ? 2 : 1)) return usage(C.expectedPositionals(spec.id ? '<project.lila> <id>' : '<project.lila>'));
+  const expected = verb === 'compare' ? '<project.lila> <before> <after>' : spec.id ? '<project.lila> <id>' : '<project.lila>';
+  if (positionals.length !== expected.split(' ').length) return usage(C.expectedPositionals(expected));
   const [file, id] = positionals as [string, string];
   const dryRun = on('dry-run');
   const print = (result: unknown, lines: () => void): number => {
@@ -93,6 +157,12 @@ export async function versionCommand(argv: readonly string[], locale: Locale): P
     if (dryRun) console.log(T.versionDryRun());
   };
 
+  if (verb === 'compare') {
+    const [, before, after] = positionals as [string, string, string];
+    const visual = on('visual');
+    const result = await lilaVersionCompare({ file, before, after, visual, results: on('results'), persons: on('persons'), locale });
+    return print(result, () => printComparison(result, visual, locale));
+  }
   if (verb === 'list') {
     const result = await lilaVersionList({ file, process: text('process'), today: text('today'), check: on('check'), locale });
     return print(result, () => {
