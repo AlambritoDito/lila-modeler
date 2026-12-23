@@ -994,7 +994,10 @@ do not show that a standard is met.
   followed by `<field>.name`, and `about` is its compact JSON) and, only with a record file that could
   not be read, `unreadable` (`file`, `message`). Every cell is text or a number, never a formula. A
   record with a cell over 32,767 characters has no row; the command names it. An export of more than
-  50,000,000 characters is refused. A name in a saved version is not read yet: its element is written
+  50,000,000 characters is refused. Characters a workbook cannot hold are dropped from their cell
+  ([RM-03](CATALOG_TYPES.md) § 10); the command names the record and the column, and `--json` gains
+  `lossy` (`[{ type, id, column }]`, 100 at most, with `lossyNotListed`), only when there is one. On the
+  `unreadable` sheet the `id` is the name of the file. A name in a saved version is not read yet: its element is written
   by its id. `--json` prints `{ file, project, today, rows, leftOut, unreadable }`: `leftOut` is
   `[{ type, id, field }]`, 100 at most, with `leftOutNotListed`, and `unreadable` is a number.
 

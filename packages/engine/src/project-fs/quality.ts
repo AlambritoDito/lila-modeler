@@ -21,7 +21,7 @@ import {
   type QualityShowOptions,
 } from '../project/quality-list.js';
 import { RecordError, recordProblemText } from '../project/quality-ops.js';
-import { qualityWorkbook, type QualityLeftOut } from '../project/quality-sheets.js';
+import { qualityWorkbook, type QualityLeftOut, type QualityLossy } from '../project/quality-sheets.js';
 import { processesOf } from '../project/repository.js';
 import { workbook } from '../xlsx.js';
 import { today as localToday } from './exports.js';
@@ -80,8 +80,8 @@ export async function lilaQualityShow(request: LilaQualityShowRequest): Promise<
   return inLocale(locale, () => ({ file: read.path, ...qualityShow(read.document, read.models, record, { ...options, today: read.today }) }));
 }
 
-/** The rows of `leftOut` an answer holds (§ 7.5). */
-const MAX_LEFT_OUT = 100;
+/** The entries of `leftOut`, and of `lossy`, an answer holds (§ 7.5). */
+const MAX_LISTED = 100;
 
 export interface LilaQualityExportRequest {
   readonly file: string;
@@ -100,6 +100,9 @@ export interface LilaQualityExport {
   readonly rows: number;
   readonly leftOut: readonly QualityLeftOut[];
   readonly leftOutNotListed?: number;
+  /** Cells whose text lost characters a workbook cannot hold (RM-03 § 10); absent when none did. */
+  readonly lossy?: readonly QualityLossy[];
+  readonly lossyNotListed?: number;
   /** How many record files were excluded. */
   readonly unreadable: number;
 }
@@ -108,7 +111,7 @@ export interface LilaQualityExport {
 export async function lilaQualityExport(request: LilaQualityExportRequest): Promise<LilaQualityExport> {
   const locale = request.locale ?? 'en';
   const read = await open(request.file, request.today, locale);
-  const { sheets, leftOut } = inLocale(locale, () =>
+  const { sheets, leftOut, lossy } = inLocale(locale, () =>
     qualityWorkbook(read.document, read.models, { today: read.today, persons: request.persons, locale }),
   );
   const rows = sheets.reduce((n, sheet) => (sheet.name.startsWith('quality-') ? n + sheet.rows.length : n), 0);
@@ -117,8 +120,10 @@ export async function lilaQualityExport(request: LilaQualityExportRequest): Prom
     today: read.today,
     data: workbook(sheets),
     rows,
-    leftOut: leftOut.slice(0, MAX_LEFT_OUT),
-    ...(leftOut.length > MAX_LEFT_OUT ? { leftOutNotListed: leftOut.length - MAX_LEFT_OUT } : {}),
+    leftOut: leftOut.slice(0, MAX_LISTED),
+    ...(leftOut.length > MAX_LISTED ? { leftOutNotListed: leftOut.length - MAX_LISTED } : {}),
     unreadable: unreadableFiles(read.document).length,
+    ...(lossy.length > 0 ? { lossy: lossy.slice(0, MAX_LISTED) } : {}),
+    ...(lossy.length > MAX_LISTED ? { lossyNotListed: lossy.length - MAX_LISTED } : {}),
   };
 }

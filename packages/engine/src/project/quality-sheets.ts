@@ -4,9 +4,11 @@
  * nothing is paged or capped; what a reference is called and whether an id is printed (§ 11) is what
  * the list says, with the names whole. Every cell is text or a number. Pure: no `node:*`, no clock.
  */
+import { REFUSED_BY_XML, xmlSafe } from '../format.js';
 import { agentToolMessages } from '../messages/index.js';
 import type { CellValue, SheetSpec } from '../xlsx.js';
 import { MAX_CELL } from './catalog-table.js';
+import { personScrubber } from './insights-persons.js';
 import {
   answer,
   checkToday,
@@ -20,11 +22,14 @@ import {
   type QualityTarget,
   type RecordModels,
 } from './quality-list.js';
-import { qualityFieldNames, type QualityRecord, type RecordType } from './quality.js';
+import { qualityFieldNames, qualityRecordEntry, type QualityRecord, type RecordType } from './quality.js';
 import { checkSize, list } from './risk-exports.js';
 import type { ProjectDocument } from './types.js';
 
-export type QualityWorkbookOptions = Pick<QualityAnswerOptions, 'today' | 'persons' | 'locale'>;
+export type QualityWorkbookOptions = Pick<QualityAnswerOptions, 'today' | 'persons' | 'locale'> & {
+  /** The most characters the workbook may hold, for a test; 50,000,000 unless given. */
+  readonly maxChars?: number | undefined;
+};
 
 /** A record whose row is not there: `field` is the first column whose cell is over the limit. */
 export interface QualityLeftOut {
@@ -33,10 +38,22 @@ export interface QualityLeftOut {
   readonly field: string;
 }
 
+/**
+ * A cell whose text the workbook cannot hold whole (RM-03 § 10): those characters are dropped. On
+ * the `unreadable` sheet `id` is the name of the file.
+ */
+export interface QualityLossy {
+  readonly type: RecordType;
+  readonly id: string;
+  readonly column: string;
+}
+
 export interface QualityWorkbook {
   readonly sheets: readonly SheetSpec[];
   /** Every row left out, in the order of the sheets. */
   readonly leftOut: readonly QualityLeftOut[];
+  /** Every lossy cell, in the order of the sheets. */
+  readonly lossy: readonly QualityLossy[];
 }
 
 const TYPES: readonly RecordType[] = ['quality-audit', 'quality-finding', 'quality-action'];
@@ -104,6 +121,15 @@ export function qualityWorkbook(document: ProjectDocument, models: RecordModels,
   const T = agentToolMessages(locale);
   const { row } = answer(document, models, { today, persons, locale, references: Infinity, wholeNames: true });
   const leftOut: QualityLeftOut[] = [];
+  const lossy: QualityLossy[] = [];
+  // The report is read outside the workbook: no control character in it and, unless asked, no person.
+  const scrub = persons === true ? (text: string): string => text : personScrubber(document, locale);
+  const report = (type: RecordType, id: string, headers: readonly string[], values: readonly CellValue[]): void => {
+    values.forEach((cell, at) => {
+      if (typeof cell !== 'string' || !REFUSED_BY_XML.test(cell)) return;
+      lossy.push({ type, id: scrub(xmlSafe(id).replace(/\p{Cc}/gu, '')), column: headers[at]! });
+    });
+  };
   const records = [...(document.qualityRecords ?? [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const typeSheets = TYPES.map((type): SheetSpec => {
     const headers = columnsOf(type);
@@ -113,8 +139,12 @@ export function qualityWorkbook(document: ProjectDocument, models: RecordModels,
       const cells = cellsOf(record, row(record));
       const values = headers.map((column) => cells.get(column));
       const long = values.findIndex((cell) => typeof cell === 'string' && cell.length > MAX_CELL);
-      if (long < 0) rows.push(values);
-      else leftOut.push({ type, id: record.id, field: headers[long]! });
+      if (long >= 0) {
+        leftOut.push({ type, id: record.id, field: headers[long]! });
+        continue;
+      }
+      rows.push(values);
+      report(type, record.id, headers, values);
     }
     return { name: type, headers, rows };
   });
@@ -130,9 +160,15 @@ export function qualityWorkbook(document: ProjectDocument, models: RecordModels,
   const sheets = [summary, ...typeSheets];
   if (excluded.length > 0) {
     // An entry name is the only text here that a hostile archive can make longer than a cell.
-    const rows = excluded.map(({ file, message }) => [file.length > MAX_CELL ? `${file.slice(0, MAX_CELL - 1)}…` : file, message]);
-    sheets.push({ name: 'unreadable', headers: ['file', 'message'], rows });
+    const headers = ['file', 'message'];
+    const rows = excluded.map(({ file, message }) => {
+      const values = [file.length > MAX_CELL ? `${file.slice(0, MAX_CELL - 1)}…` : file, message];
+      const { type, name } = qualityRecordEntry(file)!;
+      report(type, name, headers, values);
+      return values;
+    });
+    sheets.push({ name: 'unreadable', headers, rows });
   }
-  checkSize(sheets, T);
-  return { sheets, leftOut };
+  checkSize(sheets, T, [], options.maxChars);
+  return { sheets, leftOut, lossy };
 }

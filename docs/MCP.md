@@ -1002,7 +1002,11 @@ One answer holds at most 1,000 references; a list that is cut has `<member>NotLi
   unreadable }`: how many records have a row, those left out because a cell is over 32,767 characters
   (100 at most, then `leftOutNotListed`) and how many record files were excluded. It takes a `.lila`
   only, never writes over it, and replaces another file only with `overwrite`. Refused (`E-REGISTRO`)
-  while the records are turned off.
+  while the records are turned off, and refused when the workbook would hold more than 50,000,000
+  characters. Characters a workbook cannot hold are dropped from their cell
+  ([RM-03](CATALOG_TYPES.md) § 10): only then the answer also has `lossy`, `[{ type, id, column }]`
+  (100 at most, then `lossyNotListed`; on the `unreadable` sheet `id` is the name of the file). A name
+  in a saved version is not read yet: its element is written by its id.
 
 ```json
 { "name": "list_quality_records", "arguments": { "project": "hotel.lila", "state": "pending", "today": "2027-01-05" } }

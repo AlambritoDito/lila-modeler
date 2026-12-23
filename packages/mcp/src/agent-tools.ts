@@ -907,6 +907,8 @@ export function registerAgentTools(
         'Never overwrites an existing file unless `overwrite`, and never the .lila itself. Returns `{ file, project, ' +
         'today, rows, leftOut, unreadable }`: `rows` records written, `leftOut` those with a cell over 32,767 ' +
         'characters (no row; 100 at most, then `leftOutNotListed`), `unreadable` how many record files were excluded. ' +
+        'Only when a cell lost characters a workbook cannot hold, also `lossy`: `[{ type, id, column }]` (100 at ' +
+        'most, then `lossyNotListed`). A workbook of more than 50,000,000 characters is refused. ' +
         `Refused while the records are turned off. ${QUALITY_TEXTS} Like \`lila quality export\`.`,
       inputSchema: z.strictObject({
         project: projectSchema,

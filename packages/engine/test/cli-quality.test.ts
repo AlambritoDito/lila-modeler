@@ -334,3 +334,17 @@ test('export: 101 rows too long give 100 in leftOut; excluded files are counted 
   const text = await lila('quality', 'export', file, '--out', out, '--force');
   expect(text.out.split('\n')).toHaveLength(103);
 });
+
+test('export: a lossy cell is named, the first 100 in the answer; no member without one', async () => {
+  const out = join(scratch, 'quality.xlsx');
+  expect(await json('export', file, '--out', out)).not.toHaveProperty('lossy');
+  const many = Array.from({ length: 101 }, (_, i) => entry({ ...record(ACTION_OVERDUE), id: `a-${String(i).padStart(4, '0')}`, name: 'x\uFFFF' }));
+  await write({ [SWITCH_ENTRY]: QUALITY_FILES[SWITCH_ENTRY]!, ...Object.fromEntries(many) });
+  const answer = await json('export', file, '--out', out, '--force');
+  expect([answer.rows, answer.lossy.length, answer.lossyNotListed]).toEqual([101, 100, 1]);
+  expect(answer.lossy[0]).toEqual({ type: 'quality-action', id: 'a-0000', column: 'name' });
+  const text = (await lila('quality', 'export', file, '--out', out, '--force')).out.split('\n');
+  expect(text).toHaveLength(102);
+  expect(text[1]).toBe('warning lossy cell: quality-action/a-0000 name (characters a workbook cannot hold were dropped)');
+  expect(text.at(-1)).toBe('  (+1)');
+});

@@ -1014,7 +1014,10 @@ rechazan. Son notas de tu propio trabajo y no demuestran que se cumpla ninguna n
   columna de referencia le sigue `<campo>.name`, y `about` es su JSON compacto) y, solo cuando un
   archivo de registro no se pudo leer, `unreadable` (`file`, `message`). Cada celda es texto o un
   número, nunca una fórmula. Un registro con una celda de más de 32.767 caracteres no tiene fila; el
-  comando lo nombra. Una exportación de más de 50.000.000 de caracteres se rechaza. Los nombres
+  comando lo nombra. Una exportación de más de 50.000.000 de caracteres se rechaza. Los caracteres que
+  un libro no admite se quitan de su celda ([RM-03](CATALOG_TYPES.md) § 10); el comando nombra el
+  registro y la columna, y `--json` añade `lossy` (`[{ type, id, column }]`, 100 como máximo, con
+  `lossyNotListed`), solo cuando hay alguno. En la hoja `unreadable` el `id` es el nombre del archivo. Los nombres
   dentro de una versión guardada aún no se leen: su elemento se escribe con su id. `--json` imprime
   `{ file, project, today, rows, leftOut, unreadable }`: `leftOut` es `[{ type, id, field }]`, 100 como
   máximo, con `leftOutNotListed`, y `unreadable` es un número.

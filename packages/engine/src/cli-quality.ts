@@ -138,6 +138,8 @@ async function exportCommand(args: readonly string[], locale: Locale): Promise<n
   console.log(printable(T.qualityExported(file, answer.rows)));
   for (const { type, id, field } of answer.leftOut) console.log(printable(`${C.warningLabel()} ${T.qualityRowLeftOut(`${type}/${id}`, field)}`));
   if (answer.leftOutNotListed !== undefined) console.log(`  (+${answer.leftOutNotListed})`);
+  for (const { type, id, column } of answer.lossy ?? []) console.log(printable(`${C.warningLabel()} ${T.tableReportLossy(`${type}/${id}`, column)}`));
+  if (answer.lossyNotListed !== undefined) console.log(`  (+${answer.lossyNotListed})`);
   if (answer.unreadable > 0) console.log(`${C.warningLabel()} ${T.qualityUnreadableInSheet(answer.unreadable)}`);
   return 0;
 }

@@ -33,7 +33,7 @@ type Row = Record<string, ReadCell>;
 
 async function book(document: ProjectDocument = HOTEL, options: Partial<QualityWorkbookOptions> = {}, versions = true) {
   const models = await recordModels(document, versions ? frozenModel : undefined);
-  const { sheets, leftOut } = qualityWorkbook(document, models, { today: TODAY, ...options });
+  const { sheets, leftOut, lossy } = qualityWorkbook(document, models, { today: TODAY, ...options });
   const bytes = workbook(sheets);
   const read = readWorkbook(bytes);
   const headers = new Map(read.map((s) => [s.name, (s.rows[0] ?? []).map(String)]));
@@ -41,7 +41,7 @@ async function book(document: ProjectDocument = HOTEL, options: Partial<QualityW
     const [head = [], ...body] = read.find((s) => s.name === name)!.rows;
     return body.map((cells) => Object.fromEntries(head.map((key, at) => [String(key), cells[at] ?? null])));
   };
-  return { names: read.map((s) => s.name), headers, rows, leftOut, bytes };
+  return { names: read.map((s) => s.name), headers, rows, leftOut, lossy, bytes };
 }
 const row = (rows: readonly Row[], id: string): Row => rows.find((r) => r['id'] === id)!;
 const recordOf = (id: string): QualityRecord => QUALITY_RECORDS.find((r) => r.id === id)!;
@@ -53,7 +53,8 @@ const withRecords = (...changed: readonly QualityRecord[]): ProjectDocument => {
 
 describe('the sheets (§ 7.3)', () => {
   test('summary, one sheet per type, columns in order and rows in id order', async () => {
-    const { names, headers, rows } = await book();
+    // The records do not arrive in id order.
+    const { names, headers, rows } = await book({ ...HOTEL, qualityRecords: [...QUALITY_RECORDS].sort((a, b) => (a.id < b.id ? 1 : -1)) });
     expect(names).toEqual(['summary', 'quality-audit', 'quality-finding', 'quality-action']);
     expect(rows('summary')).toEqual([
       { key: 'today', value: TODAY },
@@ -157,6 +158,46 @@ describe('the sheets (§ 7.3)', () => {
     const over = await book(named(32_768));
     expect(over.rows('quality-action')).toEqual([]);
     expect(over.leftOut).toEqual([{ type: 'quality-action', id: ACTION_OVERDUE, field: 'ownerRef.name' }]);
+  });
+
+  test('characters XML cannot hold are reported by record and column, on every sheet (RM-03 § 10)', async () => {
+    expect((await book()).lossy).toEqual([]);
+    const BAD = '\uFFFF';
+    const document: ProjectDocument = {
+      ...withRecords({
+        ...recordOf(FINDING), name: BAD, description: 'ok\uD800', ownerRef: SHIFT_SUPERVISOR,
+        about: [{ process: CHECK_IN, element: `Task_Verify${BAD}` }],
+      }),
+      catalog: [
+        ...HOTEL.catalog!.map((o): CatalogObject => (o.id === SHIFT_SUPERVISOR ? { ...o, name: 'Shift\u0001' } : o)),
+        { type: 'person', id: 'person-ana', name: 'Ana Example', revision: 1 } as CatalogObject,
+      ],
+      problems: [
+        { file: `records/quality-audit/person-ana${BAD}.json`, message: `bad\u0007` },
+        { file: 'records/quality-finding/Ana Example\u009b\u0001.json', message: 'bad' },
+      ],
+    };
+    const { lossy, rows } = await book(document);
+    const of = (id: string): string[] => lossy.filter((l) => l.id === id).map((l) => `${l.type} ${l.column}`);
+    expect(of(FINDING)).toEqual(['name', 'description', 'about', 'about.name', 'ownerRef.name'].map((c) => `quality-finding ${c}`));
+    // The other records that the role owns.
+    expect(lossy.filter((l) => l.column === 'ownerRef.name').length).toBeGreaterThan(1);
+    // The dropped character makes the id of another element: the report says which cell.
+    expect(row(rows('quality-finding'), FINDING)['about']).toContain('"element":"Task_Verify"');
+    const LABEL = 'a person (name left out)';
+    expect(lossy.filter((l) => l.column === 'file' || l.column === 'message')).toEqual([
+      { type: 'quality-audit', id: LABEL, column: 'file' },
+      { type: 'quality-audit', id: LABEL, column: 'message' },
+      { type: 'quality-finding', id: LABEL, column: 'file' },
+    ]);
+    expect(JSON.stringify(lossy)).not.toMatch(/person-ana|Ana Example|[\u007f-\u009f]/);
+    expect((await book(document, { persons: true })).lossy.map((l) => l.id)).toContain('person-ana');
+  });
+
+  test('past the characters an export may hold, the whole of it is refused', async () => {
+    await expect(book(HOTEL, { maxChars: 1_000 })).rejects.toThrow('The export is too large to write. Nothing was exported.');
+    await expect(book(HOTEL, { maxChars: 1_000, locale: 'es' })).rejects.toThrow('La exportación es demasiado grande');
+    await expect(book(HOTEL, { maxChars: 100_000 })).resolves.toBeDefined();
   });
 
   test('persons (§ 11): every reference and the ids inside about', async () => {

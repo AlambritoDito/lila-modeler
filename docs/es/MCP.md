@@ -1022,7 +1022,12 @@ lado.
   unreadable }`: cuántos registros tienen fila, los que quedan fuera porque una celda supera los
   32.767 caracteres (100 como máximo, y después `leftOutNotListed`) y cuántos archivos de registro se
   excluyeron. Solo acepta un `.lila`, nunca lo sobrescribe, y reemplaza otro archivo solo con
-  `overwrite`. Se rechaza (`E-REGISTRO`) con los registros desactivados.
+  `overwrite`. Se rechaza (`E-REGISTRO`) con los registros desactivados, y se rechaza si el libro
+  tendría más de 50.000.000 de caracteres. Los caracteres que un libro no admite se quitan de su celda
+  ([RM-03](CATALOG_TYPES.md) § 10): solo entonces la respuesta lleva además `lossy`,
+  `[{ type, id, column }]` (100 como máximo, y después `lossyNotListed`; en la hoja `unreadable` el
+  `id` es el nombre del archivo). Los nombres dentro de una versión guardada aún no se leen: su
+  elemento se escribe con su id.
 
 ```json
 { "name": "list_quality_records", "arguments": { "project": "hotel.lila", "state": "pending", "today": "2027-01-05" } }
