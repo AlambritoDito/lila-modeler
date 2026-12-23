@@ -8,6 +8,7 @@
  * `en.ts`/`es.ts` keeps the main catalog to the problems of a model or a scenario.
  * `test/project-fs/agent-tools.test.ts` checks that both languages declare the same entries.
  */
+import { printable } from '../format.js';
 import type { AttachmentRefusal } from '../project/attachments.js';
 import type { Locale } from './types.js';
 
@@ -45,8 +46,16 @@ const REFUSED_ES: Readonly<Record<AttachmentRefusal, string>> = {
   'not-marked': 'no se pudo marcar el archivo como descargado; guarda una copia',
 };
 
+/** The first 20 of a refusal about quality records, then how many more (RM-10 § 7.5). */
+const twentyIds = (ids: readonly string[], more: (rest: number) => string): string =>
+  ids.length > 20 ? `${ids.slice(0, 20).join(', ')}, ${more(ids.length - 20)}` : ids.join(', ');
+
 /** At most five ids, then how many more: a partly drawn Bizagi export can miss dozens. */
 const idList = (ids: readonly string[]): string => (ids.length > 5 ? `${ids.slice(0, 5).join(', ')} (+${ids.length - 5})` : ids.join(', '));
+
+type QualityLabel =
+  | 'about' | 'through' | 'via' | 'audit' | 'findings' | 'actions' | 'owner' | 'evidence' | 'description' | 'cause'
+  | 'foundOn' | 'dueOn' | 'overdue' | 'doneOn' | 'closedOn' | 'verifiedOn' | 'effective' | 'notEffective' | 'notRead';
 
 export interface AgentToolMessages {
   unknownElement: (id: string, slug: string, file: string) => string;
@@ -277,6 +286,7 @@ export interface AgentToolMessages {
   patchManifestMissing: (manifest: string) => string;
   patchManifestNeverWritten: (manifest: string) => string;
   patchSaveCut: (project: string) => string;
+  patchFolderGone: (project: string) => string;
   patchProjectBusy: (lock: string) => string;
   patchNotRaised: (project: string) => string;
   patchRequired: () => string;
@@ -345,6 +355,45 @@ export interface AgentToolMessages {
   measurementCellType: (column: string, cause: 'formula' | 'shown' | 'number' | 'date') => string;
   measurementDuplicateRow: (row: number) => string;
   measurementAlike: () => string;
+  // `lila process version` (RM-09 § 11)
+  versionUpgradeNote: () => string;
+  versionModelNotUtf8: () => string;
+  versionBothValidUntil: () => string;
+  versionBothDraftOptions: () => string;
+  versionListHeader: (file: string, count: number, today: string) => string;
+  versionDeletedProcess: () => string;
+  versionProcessTotal: (process: string, count: number, bytes: number) => string;
+  versionFields: (note: string | undefined, created: string, releasedOn: string | undefined, validUntil: string | undefined) => string[];
+  versionBytes: (bytes: number) => string;
+  versionDryRun: () => string;
+  versionState: (name: string, id: string, state: string, written: boolean) => string;
+  versionArchived: (ids: string) => string;
+  versionDeleted: (name: string, id: string, dryRun: boolean) => string;
+  versionRecovered: (id: string, slug: string, as: string, dryRun: boolean) => string;
+  versionDraftSaved: (name: string, id: string | undefined) => string;
+  versionDraftOptionUnused: () => string;
+  versionLeftOut: (files: string) => string;
+  versionDraftLeftOut: (files: string) => string;
+  versionWorkingDraft: () => string;
+  versionCompareHeader: (process: string, before: string, after: string) => string;
+  versionIncomplete: (side: string) => string;
+  versionFileGroup: (count: number) => string;
+  versionGroup: (change: 'added' | 'removed' | 'changed' | 'visual', count: number) => string;
+  versionVisualHidden: (count: number) => string;
+  versionScenarioGroup: (count: number) => string;
+  versionScenarioChange: (change: 'added' | 'removed' | 'changed' | 'unreadable') => string;
+  versionNoDifferences: () => string;
+  versionResultsHeader: () => string;
+  versionNoSavedRun: () => string;
+  versionRunRule: () => string;
+  manageVersions: (dryRun: boolean, count: number, deleted: boolean) => string;
+  manageVersionsUnread: (count: number, ids: string) => string;
+  catalogVersionsNeedId: () => string;
+  catalogUsesInVersions: (count: number) => string;
+  catalogUsedByVersions: (count: number) => string;
+  catalogVersionsUnread: (count: number, ids: string) => string;
+  projectShowVersions: (count: number) => string;
+  projectShowDeletedVersions: (count: number) => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -565,6 +614,45 @@ export interface AgentToolMessages {
   impactNothing: (processes: number) => string;
   impactPartial: (processes: number, names: string) => string;
   impactCounts: (processes: number, unresolved: number, ambiguous: number) => string;
+  // Quality records (RM-10, `docs/QUALITY_RECORDS.md`): the refusals of § 9.2, in its order.
+  qualityRefused: (text: string) => string;
+  qualitySettingsUnreadable: () => string;
+  qualityOff: () => string;
+  qualityUnreadable: (file: string) => string;
+  qualityNoRecord: (id: string) => string;
+  qualityAmbiguousId: (id: string, types: readonly string[]) => string;
+  qualityInvalid: (field: string) => string;
+  qualityTransition: (type: string, from: string, to: string) => string;
+  qualityNoReference: (field: string, target: string) => string;
+  qualityOpenActions: (finding: string, state: string, actions: readonly string[]) => string;
+  qualityInUse: (id: string, records: readonly string[]) => string;
+  qualityLimit: (limit: number) => string;
+  // The sentences of the refusal that protects evidence (§ 5.3).
+  evidenceNothingChanged: (key: string) => string;
+  evidenceOfRecords: (count: number) => string;
+  evidenceUnreadableFiles: (files: readonly string[]) => string;
+  evidenceFileLeaves: () => string;
+  evidenceRecordsOff: () => string;
+  evidenceConfirm: () => string;
+  /** The label of each state, by record type and token (§ 4.1). */
+  qualityStateLabels: () => Readonly<Record<'quality-audit' | 'quality-finding' | 'quality-action', Readonly<Record<string, string>>>>;
+  // The normative texts of § 3.3.
+  qualityNotRecommended: () => string;
+  qualityOwnNotes: () => string;
+  qualityTurningOff: (count: number) => string;
+  qualityHidden: (count: number) => string;
+  qualityFreeText: () => string;
+  qualityEvidenceAdded: () => string;
+  /** The text of `lila quality list|show` (#1297). */
+  qualityHeader: (file: string, today: string) => string;
+  qualityCounts: (audits: number, findings: number, actions: number, overdue: number, unreadable: number) => string;
+  qualityMatches: (total: number) => string;
+  qualityUnreadableFiles: () => string;
+  /** The text of `lila quality export` (#1298). */
+  qualityExported: (file: string, rows: number) => string;
+  qualityRowLeftOut: (record: string, column: string) => string;
+  qualityUnreadableInSheet: (files: number) => string;
+  qualityLabels: () => Readonly<Record<QualityLabel, string>>;
 }
 
 /** Extended-attribute element types (`appliesTo`), as the app's attribute dialog names them. */
@@ -1025,8 +1113,10 @@ const en: AgentToolMessages = {
   patchDryRun: (entry) => `Dry run: the result validates and would be written to ${entry}; nothing was written.`,
   patchManifestNeverWritten: (manifest) =>
     `${manifest} is missing and only a temporary copy of it is there: a save that was creating this project was cut short, or is running. Nothing was written. Wait for it and try again; if none is running, delete the "lila-project.json.tmp-*" leftovers.`,
+  patchFolderGone: (project) =>
+    `${project} was moved or deleted while this write was running, so it did not finish. If the folder is elsewhere now, check its files.`,
   patchSaveCut: (project) =>
-    `another program took over while this write was paused, so it stopped halfway: the files of ${project} may be from two saves. The previous copies are beside them (*.prev-*). Check them, then try again.`,
+    `another program took over while this write was paused, so it stopped halfway: the files of ${project} may be from two saves. Each replaced file has its previous copy beside it (*.prev-*). Check them, then try again.`,
   patchManifestMissing: (manifest) =>
     `${manifest} is missing while a save has its folder open, or one was cut short. Nothing was written. Wait for the save to end and try again; if none is running, rename the newest "lila-project.json.prev-*" back to "lila-project.json" (or, if the folder is no longer a project, delete the "lila-project.json.*" leftovers).`,
   patchProjectBusy: (lock) =>
@@ -1113,6 +1203,58 @@ const en: AgentToolMessages = {
   measurementAlike: () => '"element" is not valid: a sheet writes two stored elements the same way, and only a row equal to a stored value of one of them says which is meant.',
   catalogUnreadableMeasurements: (key, file) =>
     `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
+  versionUpgradeNote: () =>
+    'This change saves the file as repository version 3 (it adds a version of a process). Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
+  versionModelNotUtf8: () =>
+    'The model was not UTF-8: the version froze it with replacement characters (U+FFFD), not the original bytes.',
+  versionBothValidUntil: () => 'give a "valid until" date or clear it, not both.',
+  versionBothDraftOptions: () => 'save the current draft as a version or discard it, not both.',
+  versionListHeader: (file, count, today) => `${file}: ${count} ${count === 1 ? 'version' : 'versions'} (today: ${today})${count === 0 ? '.' : ':'}`,
+  versionDeletedProcess: () => 'deleted process',
+  versionProcessTotal: (process, count, bytes) => `${process}: ${count} ${count === 1 ? 'version' : 'versions'}, ${bytes} bytes`,
+  versionFields: (note, created, releasedOn, validUntil) => [
+    `Created: ${created}`,
+    ...(releasedOn === undefined ? [] : [`Released on: ${releasedOn}`]),
+    ...(validUntil === undefined ? [] : [`Valid until: ${validUntil}`]),
+    ...(note === undefined ? [] : [`Note: ${note}`]),
+  ],
+  versionBytes: (bytes) => `${bytes} bytes`,
+  versionDryRun: () => 'Dry run: nothing was written.',
+  versionState: (name, id, state, written) => `Version "${name}" (${id}): ${state}${written ? '.' : ' (nothing written).'}`,
+  versionArchived: (ids) => `Archived: ${ids}.`,
+  versionDeleted: (name, id, dryRun) => `Version "${name}" (${id}) ${dryRun ? 'would be deleted' : 'deleted'}.`,
+  versionRecovered: (id, slug, as, dryRun) =>
+    `${id} ${dryRun ? 'would be recovered' : 'recovered'} as ${as === 'process' ? 'the new process' : 'the working draft of'} ${slug}.`,
+  versionDraftSaved: (name, id) =>
+    id === undefined ? `The current draft would be saved as the version "${name}".` : `Current draft saved as the version "${name}" (${id}).`,
+  versionDraftOptionUnused: () => 'A new process overwrites no draft: the option to save or discard the current draft was not used.',
+  versionLeftOut: (files) => `Left out, because they could not be read: ${files}.`,
+  versionDraftLeftOut: (files) => `Left out of the saved draft, because they could not be read: ${files}.`,
+  versionWorkingDraft: () => 'working draft',
+  versionCompareHeader: (process, before, after) => `${process}: ${before} → ${after}`,
+  versionIncomplete: (side) => `${side}: read with losses; left out:`,
+  versionFileGroup: (count) => `File (${count}):`,
+  versionGroup: (change, count) => `${{ added: 'Added', removed: 'Removed', changed: 'Changed', visual: 'Moved or redrawn' }[change]} (${count}):`,
+  versionVisualHidden: (count) => `Moved or redrawn (${count}): not listed; --visual lists them.`,
+  versionScenarioGroup: (count) => `Scenarios (${count}):`,
+  versionScenarioChange: (change) => ({ added: 'added', removed: 'removed', changed: 'changed', unreadable: 'could not be read' })[change],
+  versionNoDifferences: () => 'No differences.',
+  versionResultsHeader: () => 'Results (saved runs, before → after):',
+  versionNoSavedRun: () => 'No saved run',
+  versionRunRule: () => 'A saved run counts for a version only when it ran exactly that diagram and that scenario, names included.',
+  manageVersions: (dryRun, count, deleted) => {
+    const versions = `${count} ${count === 1 ? 'version' : 'versions'} of the process`;
+    if (!deleted) return `${versions} ${dryRun ? 'would be' : count === 1 ? 'was' : 'were'} kept.`;
+    return `${versions} ${dryRun ? 'would be' : count === 1 ? 'was' : 'were'} deleted.`;
+  },
+  manageVersionsUnread: (count, ids) =>
+    `${count} ${count === 1 ? 'version' : 'versions'} could not be read and may be of this process: ${ids}.`,
+  catalogVersionsNeedId: () => 'versions are searched for one object: give its id.',
+  catalogUsesInVersions: (count) => `in saved versions (${count}):`,
+  catalogUsedByVersions: (count) => `Used in ${count} saved ${count === 1 ? 'version' : 'versions'}.`,
+  catalogVersionsUnread: (count, ids) => `${count} ${count === 1 ? 'version' : 'versions'} could not be read and may use it: ${ids}.`,
+  projectShowVersions: (count) => `  versions: ${count}`,
+  projectShowDeletedVersions: (count) => `${count} ${count === 1 ? 'version of a deleted process' : 'versions of deleted processes'}.`,
   catalogUpgradeNote: () =>
     'This change saves the file as repository version 3 (it adds a catalog). Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
   catalogListHeader: (file, count, version) =>
@@ -1175,6 +1317,52 @@ const en: AgentToolMessages = {
   },
   elementsWritten: (file) => `Elements: ${file}`,
   elementsUnreadable: (slug, message) => `${slug}: not read: ${message}`,
+  qualityRefused: (text) => `E-REGISTRO: ${text}`,
+  qualitySettingsUnreadable: () => 'records/quality.json could not be read; fix or remove it by hand first.',
+  qualityOff: () => 'quality records are turned off for this repository.',
+  qualityUnreadable: (file) => `${file} could not be read; fix it by hand first.`,
+  qualityNoRecord: (id) => `there is no quality record ${id}.`,
+  qualityAmbiguousId: (id, types) => `${id} is the id of records of several types (${types.join(', ')}); give <type>/<id>.`,
+  qualityInvalid: (field) => `"${field}" is not valid.`,
+  qualityTransition: (type, from, to) => `${type} cannot go from ${from} to ${to}.`,
+  qualityNoReference: (field, target) => `"${field}" names ${target}, which is not in the repository.`,
+  qualityOpenActions: (finding, state, actions) =>
+    `the finding ${finding} cannot be ${state} while these actions are open: ${twentyIds(actions, (k) => `and ${k} more`)}.`,
+  qualityInUse: (id, records) =>
+    `${id} is named by ${records.length} records: ${twentyIds(records, (k) => `and ${k} more`)}. Say that the reference may be removed.`,
+  qualityLimit: (limit) => `${limit} quality records at most in a repository.`,
+  evidenceNothingChanged: (key) => `${key}: nothing was changed.`,
+  evidenceOfRecords: (count) => `It is evidence of ${count} quality records.`,
+  evidenceUnreadableFiles: (files) =>
+    `${files.length} files of quality records could not be read and may name it: ${twentyIds(files.map(printable), (k) => `and ${k} more`)}.`,
+  evidenceFileLeaves: () => 'Its file will leave the project unless another document uses it.',
+  evidenceRecordsOff: () => 'Quality records are hidden; they are turned on in the view "Quality records" of the app.',
+  evidenceConfirm: () => 'To go on, pass dropEvidence (CLI: --drop-evidence).',
+  qualityStateLabels: () => ({
+    'quality-audit': { planned: 'Planned', done: 'Done', cancelled: 'Cancelled' },
+    'quality-finding': { open: 'Open', closed: 'Closed', dismissed: 'Dismissed (it was not a finding)' },
+    'quality-action': { open: 'Open', done: 'Done, not verified', verified: 'Verified', cancelled: 'Cancelled' },
+  }),
+  qualityNotRecommended: () =>
+    'Audits, findings and actions change often, and several people follow them. Keeping them in a file is optional and not recommended: two people can edit two copies, and nothing brings them together or records who changed what.',
+  qualityOwnNotes: () => 'They are notes of your own work. They do not show that a standard is met.',
+  qualityTurningOff: (count) => `The records will be hidden, not deleted: ${count} stay in the file and in every copy of it.`,
+  qualityHidden: (count) => `This project holds ${count} quality records that are hidden. They travel with every copy.`,
+  qualityFreeText: () => 'This text travels with every copy of the file. Leave out the names of people.',
+  qualityEvidenceAdded: () => 'The file travels with every copy of the project. Check whether it names people.',
+  qualityHeader: (file, today) => `Quality records of ${file} on ${today}:`,
+  qualityCounts: (audits, findings, actions, overdue, unreadable) =>
+    `audits: ${audits} · findings: ${findings} · actions: ${actions} · overdue: ${overdue} · unreadable files: ${unreadable}`,
+  qualityMatches: (total) => `records listed: ${total}`,
+  qualityUnreadableFiles: () => 'Files that could not be read:',
+  qualityExported: (file, rows) => `Quality records: ${file} (${rows} rows)`,
+  qualityRowLeftOut: (record, column) => `${record} has no row: "${column}" is over the limit of a cell.`,
+  qualityUnreadableInSheet: (files) => `record files that could not be read: ${files}; see the unreadable sheet.`,
+  qualityLabels: () => ({
+    about: 'about', through: 'through its findings', via: 'via', audit: 'audit', findings: 'findings', actions: 'actions',
+    owner: 'owner', evidence: 'evidence', description: 'description', cause: 'cause', foundOn: 'found', dueOn: 'due',
+    overdue: 'overdue', doneOn: 'done', closedOn: 'closed', verifiedOn: 'verified', effective: 'effective', notEffective: 'not effective', notRead: 'model not read',
+  }),
 };
 
 const es: AgentToolMessages = {
@@ -1628,8 +1816,10 @@ const es: AgentToolMessages = {
   patchDryRun: (entry) => `Simulacro: el resultado valida y se escribiría en ${entry}; no se escribió nada.`,
   patchManifestNeverWritten: (manifest) =>
     `falta ${manifest} y solo hay una copia temporal suya: un guardado que creaba este proyecto quedó cortado, o está en curso. No se escribió nada. Espera y vuelve a intentarlo; si no hay ninguno en curso, borra los restos "lila-project.json.tmp-*".`,
+  patchFolderGone: (project) =>
+    `${project} se movió o se borró mientras se hacía esta escritura, así que no terminó. Si la carpeta está ahora en otro sitio, revisa sus archivos.`,
   patchSaveCut: (project) =>
-    `otro programa tomó el relevo mientras esta escritura estaba detenida y se cortó a la mitad: los archivos de ${project} pueden ser de dos guardados. Las copias anteriores quedan al lado (*.prev-*). Revísalas y vuelve a intentarlo.`,
+    `otro programa tomó el relevo mientras esta escritura estaba detenida y se cortó a la mitad: los archivos de ${project} pueden ser de dos guardados. Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*). Revísalos y vuelve a intentarlo.`,
   patchManifestMissing: (manifest) =>
     `falta ${manifest} mientras un guardado tiene abierta su carpeta, o uno quedó cortado. No se escribió nada. Espera a que termine y vuelve a intentarlo; si no hay ninguno en curso, devuelve el nombre "lila-project.json" al "lila-project.json.prev-*" más reciente (o, si la carpeta ya no es un proyecto, borra los restos "lila-project.json.*").`,
   patchProjectBusy: (lock) =>
@@ -1716,6 +1906,60 @@ const es: AgentToolMessages = {
   measurementAlike: () => '"element" no es válido: una hoja escribe igual dos elementos guardados, y solo una fila igual a un valor guardado de uno de ellos dice cuál es.',
   catalogUnreadableMeasurements: (key, file) =>
     `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
+  versionUpgradeNote: () =>
+    'Este cambio guarda el archivo como repositorio versión 3 (agrega una versión de un proceso). Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no lo pueden abrir; la actualización no se puede deshacer.',
+  versionModelNotUtf8: () =>
+    'El modelo no estaba en UTF-8: la versión lo congeló con caracteres de reemplazo (U+FFFD), no con los bytes originales.',
+  versionBothValidUntil: () => 'indica una fecha «válida hasta» o quítala, no las dos cosas.',
+  versionBothDraftOptions: () => 'guarda el borrador actual como versión o descártalo, no las dos cosas.',
+  versionListHeader: (file, count, today) => `${file}: ${count} ${count === 1 ? 'versión' : 'versiones'} (hoy: ${today})${count === 0 ? '.' : ':'}`,
+  versionDeletedProcess: () => 'proceso eliminado',
+  versionProcessTotal: (process, count, bytes) => `${process}: ${count} ${count === 1 ? 'versión' : 'versiones'}, ${bytes} bytes`,
+  versionFields: (note, created, releasedOn, validUntil) => [
+    `Creada: ${created}`,
+    ...(releasedOn === undefined ? [] : [`Liberada el: ${releasedOn}`]),
+    ...(validUntil === undefined ? [] : [`Válida hasta: ${validUntil}`]),
+    ...(note === undefined ? [] : [`Nota: ${note}`]),
+  ],
+  versionBytes: (bytes) => `${bytes} bytes`,
+  versionDryRun: () => 'Simulación: no se escribió nada.',
+  versionState: (name, id, state, written) => `Versión «${name}» (${id}): ${state}${written ? '.' : ' (no se escribió nada).'}`,
+  versionArchived: (ids) => `Archivadas: ${ids}.`,
+  versionDeleted: (name, id, dryRun) => `${dryRun ? 'Se eliminaría' : 'Se eliminó'} la versión «${name}» (${id}).`,
+  versionRecovered: (id, slug, as, dryRun) =>
+    `${dryRun ? 'Se recuperaría' : 'Se recuperó'} ${id} como ${as === 'process' ? 'el proceso nuevo' : 'el borrador de trabajo de'} ${slug}.`,
+  versionDraftSaved: (name, id) =>
+    id === undefined ? `El borrador actual se guardaría como la versión «${name}».` : `El borrador actual se guardó como la versión «${name}» (${id}).`,
+  versionDraftOptionUnused: () => 'Un proceso nuevo no sobrescribe ningún borrador: la opción de guardar o descartar el borrador actual no se usó.',
+  versionLeftOut: (files) => `Se omitieron porque no se pudieron leer: ${files}.`,
+  versionDraftLeftOut: (files) => `El borrador guardado omite, porque no se pudieron leer: ${files}.`,
+  versionWorkingDraft: () => 'borrador de trabajo',
+  versionCompareHeader: (process, before, after) => `${process}: ${before} → ${after}`,
+  versionIncomplete: (side) => `${side}: leído con pérdidas; quedó fuera:`,
+  versionFileGroup: (count) => `Archivo (${count}):`,
+  versionGroup: (change, count) => `${{ added: 'Agregados', removed: 'Eliminados', changed: 'Cambiados', visual: 'Movidos o redibujados' }[change]} (${count}):`,
+  versionVisualHidden: (count) => `Movidos o redibujados (${count}): no se listan; --visual los lista.`,
+  versionScenarioGroup: (count) => `Escenarios (${count}):`,
+  versionScenarioChange: (change) => ({ added: 'agregado', removed: 'eliminado', changed: 'cambiado', unreadable: 'no se pudo leer' })[change],
+  versionNoDifferences: () => 'Sin diferencias.',
+  versionResultsHeader: () => 'Resultados (corridas guardadas, antes → después):',
+  versionNoSavedRun: () => 'Sin corrida guardada',
+  versionRunRule: () => 'Una corrida guardada cuenta para una versión solo si simuló exactamente ese diagrama y ese escenario, nombres incluidos.',
+  manageVersions: (dryRun, count, deleted) => {
+    const [one, many] = deleted ? ['eliminó', 'eliminaron'] : ['conservó', 'conservaron'];
+    const [willOne, willMany] = deleted ? ['eliminaría', 'eliminarían'] : ['conservaría', 'conservarían'];
+    const versions = `${count} ${count === 1 ? 'versión' : 'versiones'} del proceso`;
+    return `Se ${dryRun ? (count === 1 ? willOne : willMany) : count === 1 ? one : many} ${versions}.`;
+  },
+  manageVersionsUnread: (count, ids) =>
+    `${count} ${count === 1 ? 'versión no se pudo leer y puede ser de este proceso' : 'versiones no se pudieron leer y pueden ser de este proceso'}: ${ids}.`,
+  catalogVersionsNeedId: () => 'las versiones se consultan para un objeto: indica su id.',
+  catalogUsesInVersions: (count) => `en versiones guardadas (${count}):`,
+  catalogUsedByVersions: (count) => `Se usa en ${count} ${count === 1 ? 'versión guardada' : 'versiones guardadas'}.`,
+  catalogVersionsUnread: (count, ids) =>
+    `${count} ${count === 1 ? 'versión no se pudo leer y puede usarlo' : 'versiones no se pudieron leer y pueden usarlo'}: ${ids}.`,
+  projectShowVersions: (count) => `  versiones: ${count}`,
+  projectShowDeletedVersions: (count) => `${count} ${count === 1 ? 'versión de un proceso eliminado' : 'versiones de procesos eliminados'}.`,
   catalogUpgradeNote: () =>
     'Este cambio guarda el archivo como repositorio versión 3 (añade un catálogo). Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no pueden abrirlo; la actualización no se puede deshacer.',
   catalogListHeader: (file, count, version) =>
@@ -1779,6 +2023,52 @@ const es: AgentToolMessages = {
   },
   elementsWritten: (file) => `Elementos: ${file}`,
   elementsUnreadable: (slug, message) => `${slug}: no se leyó: ${message}`,
+  qualityRefused: (text) => `E-REGISTRO: ${text}`,
+  qualitySettingsUnreadable: () => 'records/quality.json no se pudo leer; corrígelo o quítalo antes a mano.',
+  qualityOff: () => 'los registros de calidad están desactivados en este repositorio.',
+  qualityUnreadable: (file) => `${file} no se pudo leer; corrígelo antes a mano.`,
+  qualityNoRecord: (id) => `no hay ningún registro de calidad ${id}.`,
+  qualityAmbiguousId: (id, types) => `${id} es el id de registros de varios tipos (${types.join(', ')}); indica <type>/<id>.`,
+  qualityInvalid: (field) => `«${field}» no es válido.`,
+  qualityTransition: (type, from, to) => `${type} no puede pasar de ${from} a ${to}.`,
+  qualityNoReference: (field, target) => `«${field}» nombra ${target}, que no está en el repositorio.`,
+  qualityOpenActions: (finding, state, actions) =>
+    `el hallazgo ${finding} no puede estar en ${state} mientras estas acciones estén abiertas: ${twentyIds(actions, (k) => `y ${k} más`)}.`,
+  qualityInUse: (id, records) =>
+    `${id} está nombrado en ${records.length} registros: ${twentyIds(records, (k) => `y ${k} más`)}. Indica que se puede quitar la referencia.`,
+  qualityLimit: (limit) => `${limit} registros de calidad como máximo en un repositorio.`,
+  evidenceNothingChanged: (key) => `${key}: no se cambió nada.`,
+  evidenceOfRecords: (count) => `Es evidencia de ${count} registros de calidad.`,
+  evidenceUnreadableFiles: (files) =>
+    `${files.length} archivos de registros de calidad no se pudieron leer y podrían nombrarlo: ${twentyIds(files.map(printable), (k) => `y ${k} más`)}.`,
+  evidenceFileLeaves: () => 'Su archivo saldrá del proyecto salvo que lo use otro documento.',
+  evidenceRecordsOff: () => 'Los registros de calidad están ocultos; se encienden en la vista «Registros de calidad» de la app.',
+  evidenceConfirm: () => 'Para seguir, pasa dropEvidence (CLI: --drop-evidence).',
+  qualityStateLabels: () => ({
+    'quality-audit': { planned: 'Planeada', done: 'Hecha', cancelled: 'Cancelada' },
+    'quality-finding': { open: 'Abierto', closed: 'Cerrado', dismissed: 'Descartado (no era un hallazgo)' },
+    'quality-action': { open: 'Abierta', done: 'Hecha, sin verificar', verified: 'Verificada', cancelled: 'Cancelada' },
+  }),
+  qualityNotRecommended: () =>
+    'Las auditorías, los hallazgos y las acciones cambian a menudo y los siguen varias personas. Guardarlos en un archivo es opcional y no se recomienda: dos personas pueden editar dos copias, y nada las junta ni registra quién cambió qué.',
+  qualityOwnNotes: () => 'Son notas de tu propio trabajo. No demuestran que se cumpla ninguna norma.',
+  qualityTurningOff: (count) => `Los registros se ocultarán, no se borrarán: ${count} se quedan en el archivo y en cada copia.`,
+  qualityHidden: (count) => `Este proyecto contiene ${count} registros de calidad que están ocultos. Viajan con cada copia.`,
+  qualityFreeText: () => 'Este texto viaja con cada copia del archivo. No escribas nombres de personas.',
+  qualityEvidenceAdded: () => 'El archivo viaja con cada copia del proyecto. Revisa si nombra a personas.',
+  qualityHeader: (file, today) => `Registros de calidad de ${file} al ${today}:`,
+  qualityCounts: (audits, findings, actions, overdue, unreadable) =>
+    `auditorías: ${audits} · hallazgos: ${findings} · acciones: ${actions} · vencidos: ${overdue} · archivos ilegibles: ${unreadable}`,
+  qualityMatches: (total) => `registros listados: ${total}`,
+  qualityUnreadableFiles: () => 'Archivos que no se pudieron leer:',
+  qualityExported: (file, rows) => `Registros de calidad: ${file} (${rows} filas)`,
+  qualityRowLeftOut: (record, column) => `${record} no tiene fila: «${column}» supera el límite de una celda.`,
+  qualityUnreadableInSheet: (files) => `archivos de registros que no se pudieron leer: ${files}; consulta la hoja unreadable.`,
+  qualityLabels: () => ({
+    about: 'sobre', through: 'por sus hallazgos', via: 'por', audit: 'auditoría', findings: 'hallazgos', actions: 'acciones',
+    owner: 'responsable', evidence: 'evidencia', description: 'descripción', cause: 'causa', foundOn: 'hallado', dueOn: 'vence',
+    overdue: 'vencido', doneOn: 'hecho', closedOn: 'cerrado', verifiedOn: 'verificado', effective: 'eficaz', notEffective: 'no eficaz', notRead: 'modelo sin leer',
+  }),
 };
 
 export const AGENT_TOOL_MESSAGES: Readonly<Record<Locale, AgentToolMessages>> = { en, es };

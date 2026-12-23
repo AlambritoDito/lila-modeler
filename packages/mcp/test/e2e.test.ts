@@ -18,6 +18,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 
 import { asVersion3, encodeLila, processesOf, withProcesses } from '../../engine/src/project/index.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelModel } from '../../engine/test/project/fixtures/catalog-hotel.js';
+import { hotelArchive, QUALITY_FILES } from '../../engine/test/project/fixtures/quality-hotel.js';
 import { absoluteLinks } from '../src/resources.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -56,14 +57,17 @@ test('`lila mcp` sirve sus tools por stdio', async () => {
     'adopt_reference',
     'annotate_element',
     'assess_risk',
+    'compare_process_versions',
     'compare_scenarios',
     'create_catalog_object',
     'create_process',
+    'create_process_version',
     'create_project',
     'define_attribute',
     'delete_catalog_object',
     'delete_kpi_measurements',
     'delete_process',
+    'delete_process_version',
     'delete_scenario',
     'describe_process',
     'edit_process',
@@ -73,6 +77,7 @@ test('`lila mcp` sirve sus tools por stdio', async () => {
     'export_kpi_sheet',
     'export_manual',
     'export_map',
+    'export_quality_records',
     'export_results',
     'export_risk_report',
     'export_scenario_template',
@@ -87,7 +92,9 @@ test('`lila mcp` sirve sus tools por stdio', async () => {
     'get_process_outline',
     'get_process_risks',
     'get_process_sipoc',
+    'get_process_version',
     'get_project',
+    'get_quality_record',
     'get_raci_matrix',
     'get_repository_summary',
     'get_risk_control_matrix',
@@ -99,13 +106,17 @@ test('`lila mcp` sirve sus tools por stdio', async () => {
     'list_catalog',
     'list_kpi_measurements',
     'list_maps',
+    'list_process_versions',
+    'list_quality_records',
     'patch_scenario',
     'put_process_bpmn',
     'record_kpi_measurements',
+    'recover_process_version',
     'rename_process',
     'rename_scenario',
     'run_simulation',
     'update_catalog_object',
+    'update_process_version',
     'validate_bpmn',
   ]);
 }, 120_000);
@@ -414,6 +425,16 @@ test('validate_bpmn (#95): catalogWarnings for a version 3 .lila, as `lila valid
     expect(other.isError ?? false).toBe(false);
     expect(Object.keys(jsonOf(other))).toEqual(['ir', 'ignoredProcessIds', 'errors', 'warnings']);
   }
+}, 120_000);
+
+test('validate_bpmn (#1293): the warnings of quality records, as `lila validate --json`', async () => {
+  const file = join(temp, 'quality.lila');
+  writeFileSync(file, hotelArchive(QUALITY_FILES));
+  const result = await client.callTool({ name: 'validate_bpmn', arguments: { path: file, process: 'check-in' } });
+  const report = jsonOf(result);
+  expect(report.catalogWarnings.filter((w: { code: string }) => w.code === 'W-REGISTRO-AUSENTE')).toHaveLength(4);
+  const cli = JSON.parse(execFileSync(process.execPath, [lilaBin, 'validate', file, '--process', 'check-in', '--json'], { cwd: repo, encoding: 'utf8' }));
+  expect(report).toEqual(cli);
 }, 120_000);
 
 test('el servidor sobrevive a un error de tool y sigue respondiendo', async () => {

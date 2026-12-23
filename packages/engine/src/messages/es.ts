@@ -152,9 +152,20 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila process attribute define <proyecto.lila> --remove --id id|--name nombre --applies-to tipo
      lila process attribute list <proyecto.lila> [--process slug] [--json]
      lila process rename <proyecto.lila> <slug> --name nombre [--dry-run] [--json]
-     lila process delete <proyecto.lila> <slug> [--remove-references] [--dry-run] [--json]
+     lila process delete <proyecto.lila> <slug> [--remove-references] [--delete-versions] [--dry-run] [--json]
      lila process elements <proyecto.lila> [--process slug] [--out archivo.csv|archivo.xlsx] [--force]
                            [--json]
+     lila process version list <proyecto.lila> [--process slug] [--today YYYY-MM-DD] [--check] [--json]
+     lila process version show <proyecto.lila> <id> [--today YYYY-MM-DD] [--json]
+     lila process version create <proyecto.lila> --name nombre [--process slug] [--note texto] [--dry-run] [--json]
+     lila process version set <proyecto.lila> <id> [--name nombre] [--note texto] [--state draft|in-review|released|archived]
+                           [--released-on fecha] [--valid-until fecha|--clear-valid-until] [--archive-previous]
+                           [--today YYYY-MM-DD] [--dry-run] [--json]
+     lila process version delete <proyecto.lila> <id> [--dry-run] [--json]
+     lila process version recover <proyecto.lila> <id> --as draft|process [--save-draft-as nombre|--discard-draft]
+                           [--dry-run] [--json]
+     lila process version compare <proyecto.lila> <antes|draft> <despues|draft> [--visual] [--results]
+                           [--persons] [--json]
      lila scenario import <proyecto.lila> <escenario> <hoja.xlsx|hoja.csv> [--process slug]
                           [--dry-run] [--json]
      lila scenario template <proyecto.lila> <escenario> --out hoja.xlsx [--process slug] [--force]
@@ -203,9 +214,9 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--band desde=nombre ...|--clear-bands]
                          [--pool-link process=pool ...|--clear-pool-links] [--dry-run] [--json]
      lila catalog delete <proyecto.lila> <id> [--type tipo] [--base-revision n]
-                         [--replace-with id|--remove-references] [--delete-measurements]
+                         [--replace-with id|--remove-references] [--delete-measurements] [--drop-evidence]
                            [--dry-run] [--json]
-     lila catalog usages <proyecto.lila> [<id>] [--type tipo] [--json]
+     lila catalog usages <proyecto.lila> [<id>] [--type tipo] [--versions] [--json]
      lila catalog adopt <proyecto.lila> <ref> --type tipo [--name nombre] [--dry-run] [--json]
      lila catalog assess <proyecto.lila> <id del riesgo> --base-revision n [--type risk] [--scale id]
                          [--inherent L,I|--clear-inherent] [--residual L,I|--clear-residual]
@@ -213,8 +224,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila catalog export <proyecto.lila> --out archivo.xlsx|archivo.csv [--type tipo] [--force]
      lila catalog import <proyecto.lila> <hoja.xlsx|hoja.csv> [--type tipo] [--create-with-ids]
                          [--dry-run] [--json]
-     lila catalog attach <proyecto.lila> <id> --file <ruta> --base-revision n [--dry-run] [--json]
-     lila catalog detach <proyecto.lila> <id> --base-revision n [--dry-run] [--json]
+     lila catalog attach <proyecto.lila> <id> --file <ruta> --base-revision n [--drop-evidence] [--dry-run] [--json]
+     lila catalog detach <proyecto.lila> <id> --base-revision n [--drop-evidence] [--dry-run] [--json]
      lila catalog extract <proyecto.lila> <id> --out <ruta> [--force] [--json]
      lila catalog attachments <proyecto.lila> [--verify] [--prune] [--json]
                         (todo subcomando de lila catalog acepta también --locale en|es)
@@ -232,6 +243,13 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                         [--xlsx salida.xlsx [--force]] [--locale en|es] y, salvo impact, [--persons])
      lila map list <proyecto.lila|carpeta> [--json] [--locale en|es]
      lila map show <proyecto.lila|carpeta> <id de mapa> [--json] [--locale en|es]
+     lila quality list <proyecto.lila> [--type t] [--kind k] [--state s] [--overdue]
+                        [--process slug [--element id] [--version id]] [--object tipo/id]
+                        [--audit id] [--finding id]
+     lila quality show <proyecto.lila> <id de registro | tipo/id>
+     lila quality export <proyecto.lila> --out archivo.xlsx [--force]
+                        (todos los subcomandos de lila quality aceptan también [--today YYYY-MM-DD]
+                        [--json] [--persons] [--locale en|es])
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
      lila kpi export <proyecto.lila> --out archivo.xlsx|archivo.csv [--force]
      lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv> [--replace] [--dry-run]
@@ -293,6 +311,9 @@ Comandos:
   map        Solo lectura: list muestra los mapas de un .lila o de una carpeta de proyecto y
              show uno: sus nodos, conexiones, relaciones y avisos. export map lo dibuja como
              SVG. Ver docs/es/CLI.md.
+  quality    El proyecto solo se lee: list muestra los registros de calidad de un .lila
+             (auditorías, hallazgos y acciones), show uno y export los escribe todos en un libro. Son
+             notas de tu propio trabajo. No demuestran que se cumpla ninguna norma. Ver docs/es/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
 Un modelo puede ser un .bpmn o un proyecto .lila. Con un .lila, un escenario es una ruta .json o,
@@ -583,6 +604,11 @@ export const es: Catalog = {
     'W-MEDICION-CONFLICTO': (file, count, date) => `${file}: ${count} valores distintos para ${date}; no se usa ninguno hasta que se elija uno.`,
     'W-MEDICION-AMBITO': (file, count, process, element) =>
       `${file}: ${count} mediciones son de ${element === undefined ? process : `${element} (proceso ${process})`}, que no está en el repositorio; se conservan tal cual.`,
+    'W-REGISTRO-AUSENTE': (file, field, target) => `${file}: ${field} nombra ${target}, que no está en el repositorio; se conserva tal cual.`,
+    'W-REGISTRO-ESTADO': (file, field, state) => `${file}: «${field}» no corresponde al estado ${state}; se conserva tal cual.`,
+    'W-REGISTRO-ESTADO/accion': (file, state, action) => `${file}: el hallazgo está en ${state} y la acción ${action} sigue abierta.`,
+    'W-REGISTRO-FECHAS': (file, field, other) => `${file}: «${field}» es anterior a «${other}»; se conserva tal cual.`,
+    'W-REGISTRO-LIMITE': (count) => `${count} avisos más sobre registros de calidad quedan fuera (límite 1000).`,
     'W-KPI-METRICA/unidad': (kpi, unit, metric) => `kpi/${kpi}: la unidad "${unit}" no corresponde a la métrica ${metric}; no tiene valor.`,
     'W-KPI-METRICA/nivel': (kpi, metric, process, element) =>
       `kpi/${kpi}: la métrica ${metric} no aplica a ${element === undefined ? process : `${element} (proceso ${process})`}, donde está vinculado.`,
@@ -1215,7 +1241,7 @@ export const es: Catalog = {
       `Proceso "${name}" (${slug}) creado en ${newFile ? 'el archivo nuevo ' : ''}${file}: ${n(steps, 'paso', 'pasos')}, ${n(lanes, 'carril', 'carriles')}, escenario base as-is.scenario.json.`,
     processDryRun: (name, slug, file, steps, lanes, newFile) =>
       `Simulacro: se crearía el proceso "${name}" (${slug}) en ${newFile ? 'el archivo nuevo ' : ''}${file}: ${n(steps, 'paso', 'pasos')}, ${n(lanes, 'carril', 'carriles')}. No se escribió nada.`,
-    processUnknownSubcommand: (sub) => `subcomando desconocido "${sub}"; usa create, show, edit, annotate, raci, export-bpmn, import o attribute.`,
+    processUnknownSubcommand: (sub) => `subcomando desconocido "${sub}"; usa create, show, edit, annotate, raci, export-bpmn, import, attribute o version.`,
     processMissingOption: (option) => `falta ${option}.`,
     processShowHeader: (name, slug) => `Proceso "${name}" (${slug})`,
     processShowLanes: (lanes) => `Carriles: ${lanes}`,

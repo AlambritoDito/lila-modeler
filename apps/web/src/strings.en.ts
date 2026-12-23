@@ -1844,8 +1844,8 @@ export const en = {
       `E-ENLACE-ROTO: ${ruta} is a link that leads to no file, so nothing was saved. Use Save As to keep yours in another file.`,
     /** `E-GUARDADO-CORTADO` from the disk (#1031): the save lost its lock halfway. */
     errorGuardadoCortado: (ruta: string): string =>
-      `E-GUARDADO-CORTADO: another program took over ${ruta} while this save was paused, so it stopped halfway and some files are new and some old. ` +
-      'The previous copies are beside them (*.prev-*). Open it again and check, or use Save As to write yours whole elsewhere.',
+      `E-GUARDADO-CORTADO: another program took over ${ruta} while this save was paused, so it stopped halfway and some files may be new and some old. ` +
+      'Each replaced file has its previous copy beside it (*.prev-*). Open it again and check, or use Save As to write yours whole elsewhere.',
     /** `E-CAMBIO-EXTERNO` from the disk (#539): `nombre` changed outside Lila since it was last read. */
     errorCambioExterno: (nombre: string): string =>
       `E-CAMBIO-EXTERNO: ${nombre} changed or was removed outside Lila since Lila last read or saved it, so nothing was saved. ` +
@@ -2597,6 +2597,73 @@ export const en = {
     informeDe: (rol: string): string => `Role report of ${rol}`,
     informeComo: (formato: string, rol: string): string => `${formato}: role report of ${rol}`,
     formatos: { docx: 'Word', html: 'HTML' },
+  },
+  /** #968: the KPI board. */
+  tableroKpi: {
+    abrir: 'KPIs',
+    titulo: 'KPIs',
+    proceso: 'Process',
+    todos: 'All processes',
+    cerrar: 'Close',
+    pendiente: 'Reading the KPIs…',
+    error: (detalle: string): string => `The KPIs cannot be shown: ${detalle}`,
+    vacio: 'The catalog has no KPIs yet.',
+    vacioProceso: 'No KPI applies to this process.',
+    procesoSinLeer: 'This process could not be read, so which KPIs apply to it is not known.',
+    columnas: { kpi: 'KPI', lugar: 'Place', valor: 'Value', meta: 'Target', estado: 'Status', origen: 'Source', fecha: 'Date', responsable: 'Owner' },
+    estado: { met: 'Met', near: 'Near', missed: 'Missed' },
+    sinEstado: 'No status',
+    sinValor: 'No value',
+    antiguo: {
+      age: (fecha: string): string => `old (${fecha})`,
+      'model-changed': (): string => 'old: the model changed since the run',
+      'scenario-changed': (): string => 'old: the scenario changed since the run',
+    },
+    cuentas: 'Count by status',
+    antiguos: 'Old',
+    completo: 'Whole indicator',
+    completoEn: 'Whole indicator, shown for',
+    procesoAusente: (id: string): string => `${id} (process not in the repository)`,
+    elementoAusente: (lugar: string): string => `${lugar} (not in the diagram)`,
+    irA: (lugar: string): string => `Open ${lugar}`,
+    abrirKpi: (nombre: string): string => `Open ${nombre} in the catalog`,
+    fuentes: { manual: 'Manual', observed: 'Observed', simulated: 'Simulated' },
+    sinFecha: 'date not recorded',
+    corridaSinLeer: 'A saved run of this process could not be read, so this may not be the newest.',
+    /** RM-05 § 6.4, by the reason code of the engine. */
+    motivos: {
+      unreadable: 'The measurement file cannot be read',
+      'no-measurement': 'No measurement',
+      conflict: 'The last date holds values that differ',
+      'no-metric': 'The KPI has no metric',
+      'process-unreadable': 'No link was read, and a process could not be read',
+      'not-linked': 'No process or element has this KPI',
+      'wrong-level': 'The metric does not apply to where the KPI is linked',
+      'no-scenario': 'The process has no such scenario',
+      'scenario-not-chosen': 'The process has several scenarios and the KPI names none',
+      'no-run': 'No saved run',
+      'not-in-run': 'The run has no such figure for this element',
+      'no-cost': 'The scenario of the run has no costs',
+      'not-entered': 'The scenario lacks what the metric measures',
+      'no-observation': 'No case observed it',
+      'unit-mismatch': 'The unit does not fit the metric',
+      'other-unit': 'The last value is in another unit',
+      'no-target': 'The KPI has no target',
+      'no-direction': 'The KPI has no direction',
+      'no-tolerance': 'The KPI has no tolerance',
+    },
+    mas: (vistos: number, total: number): string => `Show more (${vistos} of ${total})`,
+    ilegibles: (n: number, nombres: string): string => `${n === 1 ? '1 process' : `${n} processes`} could not be read: ${nombres}`,
+    sinKpi: 'Measurements without a KPI',
+    mediciones: (n: number): string => (n === 1 ? '1 measurement' : `${n} measurements`),
+    borrar: 'Delete…',
+    borrarDe: (id: string): string => `Delete the measurements of ${id}…`,
+    confirmar: (n: number, id: string, deshacer: string): string =>
+      `Delete ${n === 1 ? 'the 1 measurement' : `the ${n} measurements`} of ${id}? «${deshacer}» brings ${n === 1 ? 'it' : 'them'} back.`,
+    borrarSi: 'Delete measurements',
+    cambiado: 'The measurements changed. Check them and confirm again.',
+    yaNoEsta: 'Nothing was deleted: the project changed and there are no such measurements without a KPI any more.',
+    avisos: (n: number): string => `Warnings (${n})`,
   },
   /** The risk register (#782): a dialog from the File menu and ⌘K, all risks or those of the process on the canvas. */
   registroRiesgos: {

@@ -3,7 +3,7 @@
 > Leer en: [English](../MCP.md)
 
 `packages/mcp` (`@lila-modeler/mcp`) es un servidor [MCP](https://modelcontextprotocol.io) por stdio sobre
-`@lila-modeler/engine`, sin lógica propia: cincuenta y cuatro tools, sobre el mismo pipeline de validación y
+`@lila-modeler/engine`, sin lógica propia: sesenta tools, sobre el mismo pipeline de validación y
 simulación que la CLI — ver [`docs/es/CLI.md`](CLI.md) para ese mismo pipeline manejado desde una
 terminal en vez de un cliente MCP.
 
@@ -29,6 +29,11 @@ bytes mientras no se edite, y ninguna herramienta lo edita (`E-MODELO-NO-UTF8`,
   proceso no se puede leer sin perder contenido. Para las [versiones guardadas](VERSIONS.md) añade además
   `W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA` y `W-VERSION-LIBERADAS`, como `lila validate`.
   `patch_scenario` se niega a escribir en la carpeta de una versión guardada (`E-VERSION`).
+  Mientras los registros de calidad están activados, `catalogWarnings` termina con los suyos
+  (`W-REGISTRO-AUSENTE`, `W-REGISTRO-ESTADO`, `W-REGISTRO-FECHAS`, `W-REGISTRO-LIMITE`), de todo el
+  repositorio.
+  Un elemento de una versión guardada se busca en su modelo congelado, aunque haya cambiado; mientras
+  falte un archivo de la versión, no da aviso.
 - **`describe_process({ path | xml, process?, scenario?, locale? })`** — parsea un `.bpmn` (por ruta o XML inline,
   uno de los dos, con la misma regla que `validate_bpmn`) y devuelve su IR (`ProcessIR`)
   junto con un resumen legible (la clave `resumen`, en el idioma que diga `locale`): conteo de
@@ -178,7 +183,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`rename_process({ project, process, name, dryRun?, locale? })`** (#634) — renombra un proceso de
   un `.lila`; su slug no cambia. Devuelve `{ file, dryRun, written, process, before, after,
   summary, notes }`.
-- **`delete_process({ project, process, removeReferences?, dryRun?, locale? })`** (#634) — borra un
+- **`delete_process({ project, process, removeReferences?, deleteVersions?, dryRun?, locale? })`** (#634) — borra un
   proceso con sus escenarios y sus corridas guardadas. Devuelve `{ file, dryRun, written, process,
   name, removedScenarios, removedRuns, slugs, detached, updatedRoles?, summary, notes }`.
 - **`rename_scenario({ project, process?, scenario, name, dryRun?, locale? })`** (#634) — renombra un
@@ -202,12 +207,12 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   [El catálogo](#el-catálogo)).
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   (#772) — fija o quita la evaluación de un riesgo. Devuelve lo mismo que `create_catalog_object`.
-- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
+- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dropEvidence?, dryRun?, locale? })`**
   (#672) — borra un objeto; uno en uso, solo con `replaceWith` o `removeReferences`, y un `kpi` con
   mediciones, solo con `deleteMeasurements`, y entonces `deletedMeasurements` dice cuántas. Devuelve lo
   mismo que `create_catalog_object`, más `maps`, los ids de los mapas reescritos, solo cuando los hay,
   y `attachmentsRemoved` en un documento con archivo adjunto.
-- **`find_usages({ project, id?, type?, locale? })`** (#672) — dice dónde se usan los objetos, sin
+- **`find_usages({ project, id?, type?, versions?, locale? })`** (#672) — dice dónde se usan los objetos, sin
   escribir nada. Devuelve `{ file, type?, id, resolved, uses }` para un id, o `{ file, uses,
   unresolved, poolLinks, duplicateProcessIds }`, más `mapUses` cuando los mapas muestran objetos.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** (#672) — convierte una
@@ -436,6 +441,54 @@ guardó el archivo; `summary` dice en una línea lo que pasó.
 { "name": "delete_scenario", "arguments": { "project": "examples/pedido.lila", "scenario": "to-be-3-cajeros", "dryRun": true } }
 ```
 
+## Versiones de un proceso
+
+Siete tools (#1231, #1232) sobre las versiones guardadas de un proceso ([`docs/es/VERSIONS.md`](VERSIONS.md)). Responden el JSON de `lila process version … --json`, con los mismos rechazos (`E-VERSION`) y sin escribir nada. Lo que devuelven, nombres, notas y textos congelados incluidos, llega al proveedor del modelo del agente.
+
+- **`list_process_versions({ project, process?, today?, check?, limit?, locale? })`** lista las fichas, la más nueva primero, con `expired`, `bytes`, `integrity` (`unchecked` salvo con `check`) y `total`; 100 salvo `limit`. Solo lectura.
+- **`get_process_version({ project, id, today?, locale? })`** da una ficha con su integridad y la de cada archivo congelado. Solo lectura.
+- **`create_process_version({ project, name, process?, note?, dryRun?, locale? })`** guarda el borrador actual de un proceso como versión: `{ id, bytes, packed, leftOut }`; con `dryRun`, el tamaño y ningún id.
+- **`update_process_version({ project, id, name?, note?, state?, releasedOn?, validUntil?, clearValidUntil?, archivePrevious?, today?, dryRun?, locale? })`** cambia nombre, nota, estado o fechas; `clearValidUntil` quita `validUntil`; `archived` lista lo que `archivePrevious` archivó; `notice` dice qué es un estado.
+- **`delete_process_version({ project, id, dryRun?, locale? })`** elimina una versión y sus archivos congelados. No se puede deshacer; una liberada se rechaza.
+- **`recover_process_version({ project, id, as, saveDraftAs?, discardDraft?, dryRun?, locale? })`** copia una versión al borrador de trabajo (`as: "draft"`, con `saveDraftAs` o `discardDraft` si ninguna versión lo tiene) o a un proceso nuevo (`as: "process"`).
+- **`compare_process_versions({ project, before, after, visual?, results?, persons?, limit?, locale? })`** dice qué cambió entre dos versiones de un proceso, o una versión y `draft`: el JSON de `lila process version compare`. 200 `items` salvo `limit`, mientras `totals` los cuenta todos; los `visual` solo con `visual`; un `before` o `after` cuyo texto JSON pasa de 2000 caracteres es una cadena con los primeros 2000 y `truncated: true`. Con `results`, las corridas guardadas de cada escenario: una corrida cuenta para una versión solo si simuló exactamente ese diagrama y ese escenario, nombres incluidos. Solo lectura.
+
+El estado es una etiqueta que cualquiera con el archivo puede cambiar; no prueba una aprobación. No pongas nombres de personas en `name` ni en `note`: viajan con cada copia del archivo.
+Con una versión guardada en el proyecto, `get_project` da además `versions` por proceso; `delete_process`
+acepta `deleteVersions` y responde `keptVersions` o `deletedVersions` (y, solo cuando las hay,
+`unreadableVersions`, que pueden ser del proceso y se quedan); `delete_catalog_object` responde
+`versionUses` (un número de versiones, no de usos) y, solo cuando las hay, `unreadableVersions`; y
+`find_usages` con `versions` (y un `id`) añade `versions`: los `uses` en versiones guardadas y las
+`unreadable`.
+
+```json
+{ "name": "create_process_version", "arguments": { "project": "examples/pedido.lila", "name": "Before the audit", "dryRun": true } }
+```
+
+```json
+{ "name": "list_process_versions", "arguments": { "project": "versions.lila", "check": true, "limit": 20 } }
+```
+
+```json
+{ "name": "compare_process_versions", "arguments": { "project": "versions.lila", "before": "version-4k9w2m7q1z8c", "after": "draft", "results": true } }
+```
+
+```json
+{ "name": "get_process_version", "arguments": { "project": "versions.lila", "id": "version-4k9w2m7q1z8c" } }
+```
+
+```json
+{ "name": "update_process_version", "arguments": { "project": "versions.lila", "id": "version-4k9w2m7q1z8c", "state": "archived", "dryRun": true } }
+```
+
+```json
+{ "name": "delete_process_version", "arguments": { "project": "versions.lila", "id": "version-4k9w2m7q1z8c", "dryRun": true } }
+```
+
+```json
+{ "name": "recover_process_version", "arguments": { "project": "versions.lila", "id": "version-4k9w2m7q1z8c", "as": "process", "dryRun": true } }
+```
+
 ## El catálogo
 
 El catálogo de un repositorio (`docs/es/REPOSITORY_CONTRACT.md`, #672) guarda los roles, unidades,
@@ -499,6 +552,10 @@ los objetos:
   que muestren el otro objeto (un nombre escrito en un nodo se queda), en la misma escritura; `maps`
   lista los mapas reescritos. Un mapa que pasaría de 2 MiB rechaza el borrado entero. Los mapas que
   esta versión no pudo leer no mantienen nada en uso y no se tocan.
+  Un documento que es evidencia de un registro de calidad ([registros de calidad](QUALITY_RECORDS.md)
+  § 5.3), o uno con archivo adjunto mientras haya un archivo de registro que no se pudo leer, se
+  rechaza después de esas comprobaciones, también en un simulacro y con los registros apagados, salvo
+  con `dropEvidence: true`. Ningún registro cambia.
 - **Archivos adjuntos** ([adjuntos](ATTACHMENTS.md)). Ninguna tool recibe una ruta para adjuntar un
   archivo ni devuelve sus bytes: adjuntar, quitar y extraer son [órdenes de la
   CLI](CLI.md#archivos-adjuntos-936). Un create o update con un miembro `attachment`, sea cual sea su
@@ -1037,6 +1094,53 @@ El id de una persona escrito donde se espera un proceso, un mapa o un objeto se 
 { "name": "export_map", "arguments": { "project": "hotel.lila", "map": "map-app1icat10n1", "saveTo": "applications.svg" } }
 ```
 
+## Registros de calidad
+
+Dos herramientas de solo lectura (`readOnlyHint: true`) sobre los
+[registros de calidad](QUALITY_RECORDS.md) de un `.lila` (auditorías, hallazgos y acciones), con las
+respuestas de `lila quality list|show --json` ([`docs/es/CLI.md`](CLI.md)), y una tercera que los
+escribe todos en un libro. Ninguna herramienta escribe un registro ni el interruptor, y `project` es
+un `.lila`: una carpeta de proyecto o su `lila-project.json` se rechazan. `name`, `description` y `cause` son texto libre, se devuelven
+tal como están escritos diga lo que diga `persons`, y llegan a tu proveedor del modelo. Un estado es
+lo que alguien anotó: no prueba nada, y un registro no demuestra que se cumpla ninguna norma.
+
+- **`list_quality_records({ project, type?, kind?, state?, overdue?, process?, element?, version?, object?, audit?, finding?, today?, persons?, offset?, limit?, locale? })`**
+  devuelve `{ file, enabled, today, counts, total, records, unreadable }`: 100 filas desde `offset`
+  salvo que se pida `limit`, 500 como máximo (un `limit` mayor da 500), y `total` cuenta todas las
+  filas que pasan los filtros. `process` es un slug, o el id de un proceso que ya no está; `element`
+  y `version` van con él; `object` es `<tipo>/<id>`. Con los registros desactivados:
+  `enabled: false`, números y ningún contenido.
+- **`get_quality_record({ project, id, today?, persons?, locale? })`** devuelve `{ file, today,
+  record, linked }`; `id` puede ser `<tipo>/<id>`. `linked` tiene 100 filas como máximo, y
+  `linkedNotListed` cuenta el resto. Se rechaza (`E-REGISTRO`) con los registros desactivados.
+
+Una respuesta tiene como máximo 1.000 referencias; una lista recortada lleva `<miembro>NotListed` al
+lado.
+
+- **`export_quality_records({ project, saveTo, overwrite?, today?, persons?, locale? })`** escribe en
+  `saveTo` el libro de `lila quality export` y devuelve `{ file, project, today, rows, leftOut,
+  unreadable }`: cuántos registros tienen fila, los que quedan fuera porque una celda supera los
+  32.767 caracteres (100 como máximo, y después `leftOutNotListed`) y cuántos archivos de registro se
+  excluyeron. Solo acepta un `.lila`, nunca lo sobrescribe, y reemplaza otro archivo solo con
+  `overwrite`. Se rechaza (`E-REGISTRO`) con los registros desactivados, y se rechaza si el libro
+  tendría más de 50.000.000 de caracteres. Los caracteres que un libro no admite se quitan de su celda
+  ([RM-03](CATALOG_TYPES.md) § 10): solo entonces la respuesta lleva además `lossy`,
+  `[{ type, id, column }]` (100 como máximo, y después `lossyNotListed`; en la hoja `unreadable` el
+  `id` es el nombre del archivo, de 200 caracteres como máximo). Mientras falte un archivo de una
+  versión guardada, o su modelo no se pueda leer, su elemento se escribe con su id.
+
+```json
+{ "name": "list_quality_records", "arguments": { "project": "hotel.lila", "state": "pending", "today": "2027-01-05" } }
+```
+
+```json
+{ "name": "get_quality_record", "arguments": { "project": "hotel.lila", "id": "quality-finding-b7x1n5t9c3ld" } }
+```
+
+```json
+{ "name": "export_quality_records", "arguments": { "project": "hotel.lila", "saveTo": "calidad.xlsx" } }
+```
+
 ## KPI
 
 Los KPI de un `.lila` y sus mediciones ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Lo que
@@ -1327,6 +1431,13 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `delete_process` | `lila process delete` | `dryRun` es `--dry-run`, `removeReferences` es `--remove-references`. |
 | `rename_scenario` | `lila scenario rename` | `dryRun` es `--dry-run`. |
 | `delete_scenario` | `lila scenario delete` | `dryRun` es `--dry-run`. |
+| `list_process_versions` | `lila process version list` | |
+| `get_process_version` | `lila process version show` | |
+| `create_process_version` | `lila process version create` | |
+| `update_process_version` | `lila process version set` | |
+| `delete_process_version` | `lila process version delete` | |
+| `recover_process_version` | `lila process version recover` | |
+| `compare_process_versions` | `lila process version compare` | `limit` y el recorte de valores largos son solo de MCP. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
 | `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`; `dependsOnRefs` es `--depends-on-ref` repetido; `roleRefs`, `positionRefs`, `poolLinks` son `--role-ref`, `--position-ref`, `--pool-link proceso=pool` repetidos; `head` es `--head`/`--no-head`; `controlRefs`, `evidenceRefs`, `componentRefs` son `--control-ref`, `--evidence-ref`, `--component-ref` repetidos; `dataFields` son `--data-field "nombre: descripción"` repetido; `relatesTo` es `--relation "id: etiqueta"` repetido; `key` es `--key`/`--no-key`; `external` es `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` son `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (un número negativo se escribe `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` son `--likelihood-level`, `--impact-level`, `--band desde=nombre` repetidos. |
@@ -1343,8 +1454,11 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `list_maps` | `lila map list` | `offset` pagina, que la CLI no necesita. |
 | `get_map` | `lila map show` | `section` y `offset` paginan, que la CLI no necesita. |
 | `export_map` | `lila export map` | `saveTo` es `--out`, `overwrite` es `--force`. |
+| `list_quality_records` | `lila quality list` | `offset` y `limit` paginan; la CLI da todas las filas y hasta 50.000 referencias. |
+| `get_quality_record` | `lila quality show` | La CLI da todas las filas de `linked` y hasta 50.000 referencias. |
+| `export_quality_records` | `lila quality export` | `saveTo` es `--out`, `overwrite` es `--force`. |
 | ninguna | `lila catalog attach`, `detach`, `extract`, `attachments` | Archivos adjuntos: el servidor MCP no recibe rutas para adjuntar ni devuelve bytes. |
-| `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. `deleteMeasurements` es `--delete-measurements`. |
+| `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. `deleteMeasurements` es `--delete-measurements`, `dropEvidence` es `--drop-evidence`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | La CLI las lista todas; `limit` es solo de MCP. |
 | `record_kpi_measurements` | `lila kpi measure` | Una fila por llamada; `process`, `replace`, `dryRun` son `--process`, `--replace`, `--dry-run`. |

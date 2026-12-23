@@ -535,6 +535,12 @@ export function lilaWriteError(error: ProjectIOError, file: string, locale: Loca
   return new Error(`${file}: ${error.code}: ${error.message}`);
 }
 
+/** The refusal of `writeLilaProject` over `editedUnreadableModel`, so a dry run can say it too. */
+export function assertModelBytesKept(input: LilaProcess, after: ProjectDocument, locale: Locale = 'en'): void {
+  const entry = editedUnreadableModel(input.document, after);
+  if (entry !== undefined) throw codedError(messages(locale).cli.lilaModelNotUtf8(input.file, entry), 'E-MODELO-NO-UTF8');
+}
+
 export async function writeLilaProject(
   input: LilaProcess,
   document: ProjectDocument,
@@ -543,8 +549,7 @@ export async function writeLilaProject(
 ): Promise<ProjectDocument> {
   const { problems: _problems, loose: _loose, ...clean } = document;
   const { onReport, ...options } = attachments;
-  const entry = editedUnreadableModel(input.document, clean);
-  if (entry !== undefined) throw codedError(messages(locale).cli.lilaModelNotUtf8(input.file, entry), 'E-MODELO-NO-UTF8');
+  assertModelBytesKept(input, clean, locale);
   return exclusive(input.file, async () => {
     try {
       // `overwrite`: the check in `beforeWrite`, against this caller's own snapshot and inside the
