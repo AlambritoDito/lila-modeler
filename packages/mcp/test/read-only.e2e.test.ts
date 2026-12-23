@@ -123,7 +123,6 @@ test('#645: the tools that only read declare readOnlyHint, and the rest do not',
   expect(readOnly).toEqual([
     'compare_process_versions',
     'describe_process',
-    'export_map',
     'find_usages',
     'get_catalog_object',
     'get_impact_report',

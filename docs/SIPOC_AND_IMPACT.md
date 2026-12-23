@@ -230,7 +230,8 @@ One engine function answers it for the whole catalog (§ 9); no view walks the t
 | --- | --- |
 | Organization chart, RACI view | A mark in words next to the unit, or to the role by its unit. Nothing is hidden, moved or counted apart. |
 | Role report (Word, HTML) | The same mark, in the document: its unit line changes when the unit is external, and only then. |
-| Positions and persons | No mark of their own, there or anywhere: a position under an external unit may perform an internal role. |
+| Repository manual (Word, HTML) | The same mark after the unit's name wherever an annex names it: the Units annex (its name and its parent unit) and the unit of a role or of a position. |
+| Positions and persons | No mark of their own, there or anywhere: a position under an external unit may perform an internal role. A unit named beside a position keeps its own mark. |
 | CSV and XLSX of the chart and of RACI | None: same bytes. |
 | `W-ACTIVIDAD-SIN-RESPONSABLE` and every other lint | None. An external role that is Responsible is a Responsible. |
 | Simulation, resource pools, `poolLinks` | None. |
@@ -764,8 +765,9 @@ These **must** stay identical, byte for byte:
 - The object card, "where used" and the repository summary of a repository without suppliers or
   customers.
 
-Two outputs change on purpose: the `unit` sheet and CSV, by the column of § 3.4, always; and the role
-report document (Word, HTML), by the mark of § 3.3, only for a role whose unit is external.
+Three outputs change on purpose: the `unit` sheet and CSV, by the column of § 3.4, always; the role
+report document (Word, HTML), by the mark of § 3.3, only for a role whose unit is external; and the
+repository manual (Word, HTML), by the same mark, only where it names an external unit.
 
 The exports of § 4.7 and § 6.8 are the same bytes on every run, machine and time zone: no clock, no
 path, no locale-dependent number, and nothing from the environment. `locale` changes messages only.

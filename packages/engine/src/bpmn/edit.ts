@@ -29,7 +29,7 @@ import { z } from 'zod';
 
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { isNCName, marcarExportador } from './ids.js';
-import { listAttributeIssues, ContentLossError, describeContentLoss, foreignPrefixUse, namespacesKept, readLossless } from './preserve.js';
+import { listAttributeIssues, ContentLossError, describeContentLoss, foreignPrefixUse, namespacesKept, readLossless, shieldIris } from './preserve.js';
 import {
   associationsOf,
   attachData,
@@ -1836,7 +1836,8 @@ export async function drawMissingDiagram(
   options: { processId?: string | undefined; locale?: Locale | undefined } = {},
 ): Promise<{ readonly xml?: string; readonly gap?: DiagramGap }> {
   const moddle = BpmnModdle(LILA_MODDLE);
-  const { rootElement, warnings } = await moddle.fromXML(xml);
+  const iris = shieldIris(xml);
+  const { rootElement, warnings } = await moddle.fromXML(iris.xml);
   const definitions = rootElement as unknown as El;
   const process = mainProcess(definitions, options.processId);
   if (process === undefined) return {};
@@ -1858,7 +1859,7 @@ export async function drawMissingDiagram(
   await relayout({ definitions, process, participant: editor.participant, pool: editor.pool, diagram: editor.diagram });
   const { xml: out } = await moddle.toXML(rootElement, { format: true });
   try {
-    return { xml: marcarExportador(await namespacesKept(moddle, out, rootElement)) };
+    return { xml: marcarExportador(await namespacesKept(moddle, iris.restore(out), rootElement)) };
   } catch (error) {
     if (!(error instanceof ContentLossError)) throw error;
     return { gap: { kind: 'unreadable', detail: describeContentLoss(error.issues, messages(options.locale ?? 'en').cli) } };

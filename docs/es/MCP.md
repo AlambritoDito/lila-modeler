@@ -1061,10 +1061,10 @@ escenarios o corridas que el proyecto no pudo leer vienen en un segundo texto,
 
 ## Mapas
 
-Tres tools de solo lectura (`readOnlyHint: true`) que responden lo mismo que
-`lila map list|show --json` y `lila export map` ([`docs/es/CLI.md`](CLI.md),
-[MAP_KINDS.md](../MAP_KINDS.md) § 14). `project` es un `.lila`, una carpeta de proyecto o su
-`lila-project.json`; ninguna tool lo escribe. `map` es el id del mapa: un mapa nunca se busca por su
+Tres tools que responden lo mismo que `lila map list|show --json` y `lila export map`
+([`docs/es/CLI.md`](CLI.md), [MAP_KINDS.md](../MAP_KINDS.md) § 14). `list_maps` y `get_map` son de
+solo lectura (`readOnlyHint: true`); `export_map` no lo declara, porque `saveTo` escribe un archivo.
+`project` es un `.lila`, una carpeta de proyecto o su `lila-project.json`; ninguna tool lo escribe. `map` es el id del mapa: un mapa nunca se busca por su
 nombre, y un id desconocido es `LILA-NO-MAP`.
 
 - **`list_maps({ project, offset?, locale? })`** — devuelve `{ file, maps, problems }`. `maps` es
