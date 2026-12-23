@@ -1350,6 +1350,15 @@ lila process: the edit was refused; nothing was changed:
   operations[1].id: cannot remove "Gateway_ANDFork": with 1 incoming and 2 outgoing flows it is not clear how to reconnect them. Remove or reconnect its flows first.
 ```
 
+## What a write of a model keeps
+
+Every command and MCP tool that writes a BPMN model keeps what the file says, the content of other
+tools included, and refuses, naming the construct, when it could not. It does not keep the file's
+layout as text: **XML comments are not kept** (one inside another tool's element may survive; do not
+count on it), a CDATA section may come out as escaped text, which means the same, and indentation and
+the order of attributes and declarations can change. A tab or line break written as a reference
+(`&#9;`, `&#13;`) stays one.
+
 ## General options
 
 Apply to every subcommand, in any position on the command line:

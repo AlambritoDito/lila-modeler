@@ -1369,6 +1369,16 @@ npx lila process edit -p examples/pedido.lila --ops examples/outline/pedido-edit
 ```
 Código de salida: `1`.
 
+## Qué conserva una escritura de un modelo
+
+Todo comando y toda herramienta MCP que escribe un modelo BPMN conserva lo que dice el archivo,
+incluido el contenido de otras herramientas, y se niega, nombrando la construcción, cuando no puede.
+No conserva la forma del archivo como texto: **los comentarios XML no se conservan** (alguno dentro de
+un elemento de otra herramienta puede sobrevivir; no cuentes con ello), una sección CDATA puede salir
+como texto escapado, que significa lo mismo, y la sangría y el orden de atributos y declaraciones
+pueden cambiar. Una tabulación o un salto de línea escritos como referencia (`&#9;`, `&#13;`) siguen
+siéndolo.
+
 ## Opciones generales
 
 Aplican a cualquier subcomando, en cualquier posición de la línea de comandos:
