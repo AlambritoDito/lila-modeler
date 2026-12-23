@@ -14,6 +14,7 @@
 
 import { BpmnModdle as createModdle } from 'bpmn-moddle';
 import { Reader } from 'moddle-xml';
+import { collapseSpace, unescapeXml } from './ids.js';
 
 /** Nodo del árbol moddle. Solo los campos que lee el parser. */
 export interface ModdleElement {
@@ -169,27 +170,15 @@ export function BpmnModdle(
   return idSafe(createModdle(packages), unicodeIds, observe);
 }
 
+/** By moddle, the new id of each one `sanitizeXmlIds` rewrote, as the reader would read the old one. */
+const renames = new WeakMap<object, ReadonlyMap<string, string>>();
+
 /**
- * The XML white space around a reference id (`<flowNodeRef>\n  Task_1\n</flowNodeRef>`,
- * `sourceRef=" Start "`) removed, and a run of it inside made one space, as `xsd:IDREF` and
- * `xsd:QName` collapse it (#1316). Only those four characters: a no-break space stays.
+ * For a moddle that reads what `sanitizeXmlIds` returned: a reference its text pass missed (white
+ * space, a comment or CDATA around the id) takes the new id too (#1316).
  */
-export function collapseSpace(text: string): string {
-  return /[ \t\r\n]/.test(text) ? (text.match(/[^ \t\r\n]+/g) ?? []).join(' ') : text;
-}
-
-let names: ReadonlySet<string> | undefined;
-
-/** Local names of the properties BPMN and BPMN DI declare as references, from the descriptors. */
-export function referenceNames(): ReadonlySet<string> {
-  names ??= new Set(
-    (createModdle().getPackages() as unknown as { types?: { properties?: { name: string; isReference?: boolean }[] }[] }[])
-      .flatMap((pkg) => pkg.types ?? [])
-      .flatMap((type) => type.properties ?? [])
-      .filter((property) => property.isReference === true)
-      .map((property) => property.name.slice(property.name.indexOf(':') + 1)),
-  );
-  return names;
+export function renameReferences(moddle: object, sanitizedToOriginal: ReadonlyMap<string, string>): void {
+  renames.set(moddle, new Map([...sanitizedToOriginal].map(([sanitized, original]) => [unescapeXml(original), sanitized])));
 }
 
 /**
@@ -229,9 +218,14 @@ export function idSafe<T extends object>(moddle: T, unicodeIds = false, observe?
     const root = rootHandler as unknown as { handleEnd: () => void };
     const end = root.handleEnd;
     root.handleEnd = function () {
-      for (const reference of (context as ReadContext).references) {
+      const { references, elementsById } = context as ReadContext;
+      const renamed = renames.get(target);
+      for (const reference of references) {
         // None for an empty element (`<incoming/>`).
-        if (typeof reference.id === 'string') reference.id = collapseSpace(reference.id);
+        if (typeof reference.id !== 'string') continue;
+        const id = collapseSpace(reference.id);
+        // An element that has the id as it is written keeps its references.
+        reference.id = elementsById[id] === undefined ? (renamed?.get(id) ?? id) : id;
       }
       end.call(this);
     };

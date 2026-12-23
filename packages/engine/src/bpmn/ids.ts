@@ -4,7 +4,6 @@
 // versión del propio paquete.
 
 import { version } from '../version.js';
-import { collapseSpace, referenceNames } from './moddle.js';
 
 /** NCName válido: XML Name sin ":" (empieza por letra/"_", sigue con letras/dígitos/"_"/"-"/"."). */
 const NCNAME_START = /^[A-Za-z_]/;
@@ -77,6 +76,22 @@ export function sanitizeIds(ids: readonly string[]): Map<string, string> {
   return sanitizedToOriginal;
 }
 
+/** Nothing but XML white space. */
+const BLANK = /^[ \t\r\n]*$/;
+const ID_NAME = /^\sid\s*=/;
+
+/**
+ * The XML white space around a reference id (`<flowNodeRef>\n  Task_1\n</flowNodeRef>`,
+ * `sourceRef=" Start "`) removed, and a run of it inside made one space, as `xsd:IDREF` and
+ * `xsd:QName` collapse it (#1316). Only those four characters: a no-break space stays.
+ */
+export function collapseSpace(text: string): string {
+  if (!/[ \t\r\n]/.test(text)) return text;
+  // No array of the words: an attribute of many megabytes must not cost gigabytes.
+  const single = text.replace(/[ \t\r\n]+/g, ' ');
+  return single.slice(single.startsWith(' ') ? 1 : 0, single.endsWith(' ') ? -1 : undefined);
+}
+
 /** Declaración de id XML con comillas dobles o simples. */
 const ID_ATTR = /\sid\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
@@ -104,8 +119,9 @@ const XML_ATTR = /(\s[A-Za-z_][A-Za-z0-9_.:-]*\s*=\s*)(?:"([^"]*)"|'([^']*)')/g;
  * junto con el mapa `idSanitizado -> idOriginal` (vacío si no había nada que sanitizar).
  *
  * A blank id (`id=""`) is rewritten only where it is declared: it is also the value of every other
- * empty attribute and the text between two tags (#1316). A reference with white space around one
- * of these ids is rewritten too, without it.
+ * empty attribute and the text between two tags (#1316). A reference this text pass misses (white
+ * space, a comment or CDATA around the id) is renamed by the reader, `renameReferences`, never here:
+ * the text cannot tell a reference from a note or from another tool's content.
  *
  * ponytail: reemplazo de texto con regex, no un recorrido XML real. Techo: no reescribe un id
  * dentro de una lista separada por espacios (p. ej. `dataInputRefs="a b c"` con `b` inválido);
@@ -125,21 +141,10 @@ export function sanitizeXmlIds(xml: string): {
   const originalToSanitized = new Map(
     [...sanitizedToOriginal].map(([sanitized, original]) => [original, sanitized]),
   );
-  const references = referenceNames();
-  /** The new id for `value`, written in the attribute or element `name` (qualified). */
-  const lookup = (value: string, name: () => string): string | undefined => {
-    const exact = originalToSanitized.get(value);
-    if (exact !== undefined) return exact;
-    const collapsed = collapseSpace(value);
-    if (collapsed === value || collapsed === '') return undefined;
-    const padded = originalToSanitized.get(collapsed);
-    return padded !== undefined && references.has(name().replace(/^.*:/, '')) ? padded : undefined;
-  };
-  let out = xml.replace(XML_ATTR, (attribute, prefix: string, doubleQuoted, singleQuoted) => {
+  let out = xml.replace(XML_ATTR, (attribute, prefix, doubleQuoted, singleQuoted) => {
     const original = (doubleQuoted ?? singleQuoted) as string;
-    const name = (): string => prefix.slice(1, prefix.indexOf('=')).trim();
-    if (collapseSpace(original) === '' && name() !== 'id') return attribute;
-    const sanitized = lookup(original, name);
+    if (BLANK.test(original) && !ID_NAME.test(prefix)) return attribute;
+    const sanitized = originalToSanitized.get(original);
     if (sanitized === undefined) return attribute;
 
     const quote = doubleQuoted === undefined ? "'" : '"';
@@ -152,18 +157,10 @@ export function sanitizeXmlIds(xml: string): {
   };
   if ([...originalToSanitized.keys()].some((original) => /[<>]/.test(original))) {
     // Only an id with `<` or `>` needs a pass of its own, and then the order of the passes counts.
-    for (const [candidate, original] of sanitizedToOriginal) replaceOne(candidate, original);
+    for (const [candidate, original] of sanitizedToOriginal) if (!BLANK.test(original)) replaceOne(candidate, original);
   } else {
     // All text contents in one pass: one pass per id took minutes with thousands of them.
-    const closing = /<\/([^\s<>]+)\s*>/y;
-    out = out.replace(/(?<=>)[^<>]*(?=<)/g, (text, offset: number, whole: string) => {
-      if (collapseSpace(text) === '') return text;
-      const name = (): string => {
-        closing.lastIndex = offset + text.length;
-        return closing.exec(whole)?.[1] ?? '';
-      };
-      return lookup(text, name) ?? text;
-    });
+    out = out.replace(/(?<=>)[^<>]*(?=<)/g, (text) => (BLANK.test(text) ? text : (originalToSanitized.get(text) ?? text)));
   }
 
   return { xml: out, sanitizedToOriginal };

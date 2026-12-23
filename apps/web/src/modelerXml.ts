@@ -1,4 +1,4 @@
-import { collapseSpace, marcarExportador, sanitizeXmlIds, undrawableIds, isDrawnKind, type El } from '@lila-modeler/engine/bpmn';
+import { collapseSpace, marcarExportador, renameReferences, sanitizeXmlIds, undrawableIds, isDrawnKind, type El } from '@lila-modeler/engine/bpmn';
 import { strings } from './i18n';
 
 const XML_ATTR = /(\s[A-Za-z_][A-Za-z0-9_.:-]*\s*=\s*)(?:"([^"]*)"|'([^']*)')/g;
@@ -129,6 +129,8 @@ export async function prepararImportacionTransaccional<T extends ImportableBpmn>
   const candidato = crearCandidato();
   try {
     await exigirIdsDibujables(preparado.xml);
+    const moddle = candidato.get?.('moddle');
+    if (moddle !== undefined) renameReferences(moddle as object, preparado.sanitizedToOriginal);
     const { warnings } = await candidato.importXML(preparado.xml);
     return {
       candidato,

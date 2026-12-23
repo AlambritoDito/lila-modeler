@@ -8,7 +8,7 @@ export * from './attributes.js';
 export * from './render-svg.js';
 export * from './annotation-holders.js';
 export * from './annotate-batch.js';
-export { collapseSpace, idSafe } from './moddle.js';
+export { idSafe, renameReferences } from './moddle.js';
 export { LILA_MODDLE } from './moddle-extensions.js';
 export { foreignPrefixUse, listAttributeIssues, PrefixInUseError, type ForeignPrefixUse } from './preserve.js';
 export * from './drawable.js';

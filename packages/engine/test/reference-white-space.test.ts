@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 
 import { annotateElement, compareModels, parseBpmn, roundTripXml, sanitizeXmlIds } from '../src/bpmn/index.js';
 import { editBpmn } from '../src/bpmn/edit.js';
+import { sequenceFlowsOf } from '../src/element-table.js';
 import { BpmnModdle } from '../src/bpmn/moddle.js';
 
 /** `{{id}}` is a reference written as text, `[[id]]` one written as an attribute. */
@@ -96,14 +97,52 @@ describe('white space around a reference id (#1316)', () => {
     expect((await BpmnModdle().fromXML(xml)).warnings.map((w) => w.message)).toEqual(['unresolved reference <undefined>']);
   });
 
-  test('padded references to an id that is rewritten for the reader', async () => {
-    const { ir, nodeLanes } = await parseBpmn(fill(TEXT['line break']!, TEXT.spaces!, '9Task'));
+  test.each(Object.keys(TEXT))('%s around references to an id that is rewritten for the reader', async (name) => {
+    const { ir, nodeLanes } = await parseBpmn(fill(TEXT[name]!, TEXT.spaces!, '9Task'));
     expect(nodeLanes).toEqual({ S: 'L', _9Task: 'L', E: 'L' });
     expect(Object.keys(ir.flows)).toEqual(['F1', 'F2']);
     expect(ir.source.warnings).toEqual([]);
-    const { xml } = sanitizeXmlIds(fill(TEXT.spaces!, TEXT.spaces!, '9Task'));
-    expect(xml).toContain('<bpmn:documentation>  9Task\n  </bpmn:documentation>');
-    expect(xml).toContain('<v:x a=" 9Task "> 9Task </v:x>');
+    expect(await roundTripXml(fill(TEXT[name]!, TEXT.spaces!, '9Task'))).toBe(await roundTripXml(fill(same, same, '9Task')));
+    expect(await compareModels(fill(same, same, '9Task'), fill(TEXT[name]!, TEXT.spaces!, '9Task'))).toEqual(
+      await compareModels(fill(same, same, '9Task'), fill(same, same, '9Task')),
+    );
+  });
+
+  test('a rewritten id changes no note, documentation, CDATA, comment or content of other tools', async () => {
+    const free = ['sourceRef', 'incoming', 'source', 'default', 'type']
+      .map((name) => `<v:${name} ${name}=" 9B "> 9B </v:${name}>`)
+      .join('');
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:v="urn:v" id="D">
+  <bpmn:process id="P">
+    <bpmn:task id="9B"><bpmn:documentation><![CDATA[<bpmn:incoming> 9B </bpmn:incoming>]]></bpmn:documentation><bpmn:extensionElements>${free}</bpmn:extensionElements></bpmn:task>
+    <!-- <bpmn:outgoing> 9B </bpmn:outgoing> -->
+    <bpmn:textAnnotation id="TA"><bpmn:text>old: sourceRef=" 9B " end</bpmn:text></bpmn:textAnnotation>
+  </bpmn:process>
+</bpmn:definitions>`;
+    expect(sanitizeXmlIds(xml).xml).toBe(xml.replace('id="9B"', 'id="_9B"'));
+    const written = await roundTripXml(xml);
+    // The CDATA section is written back escaped, as any is.
+    for (const kept of [free, '&lt;bpmn:incoming&gt; 9B &lt;/bpmn:incoming&gt;']) expect(written).toContain(kept);
+    expect(written).toContain('old: sourceRef=" 9B " end');
+  });
+
+  test('the elements table follows padded sourceRef, targetRef and default', () => {
+    const next = sequenceFlowsOf(fill(same, same));
+    expect([...next.keys()]).toEqual(['S', 'Task_1']);
+    expect(next.get('Task_1')).toEqual([{ flow: null, target: 'E', targetName: 'E', isDefault: true }]);
+    for (const name of Object.keys(TEXT).slice(0, 5)) expect(sequenceFlowsOf(fill(same, TEXT[name]!))).toEqual(next);
+  });
+
+  test('id="" written only in a comment, documentation or a value is no element, and no notice', async () => {
+    const xml = fill(same, same).replace('<bpmn:process', '<!-- id="" --><bpmn:process').replace('<bpmn:documentation>', `<bpmn:documentation> id="" `);
+    expect((await parseBpmn(xml)).ir.source.warnings).toEqual([]);
+  });
+
+  test('an empty targetRef still reaches the element with id=""', async () => {
+    const xml = fill(same, same).replace('<bpmn:endEvent id="E">', '<bpmn:endEvent id="">').replace('targetRef="E"', 'targetRef=""');
+    const { ir } = await parseBpmn(xml);
+    expect(ir.nodes[ir.flows.F2!.to]!.type).toBe('end');
   });
 
   test.each(['', '  '])('id="%s" is one notice, and no other text or attribute changes', async (id) => {
