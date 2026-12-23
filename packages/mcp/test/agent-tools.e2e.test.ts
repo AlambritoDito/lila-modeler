@@ -630,7 +630,8 @@ test('products (#1244): a create writes the bytes of the CLI; a loop of componen
   expect(text(mine, made.text)).toBe(text(cli, spawned.stdout));
   const cleared = await call('update_catalog_object', { project: 'products.lila', id: HOTEL_STAY, baseRevision: 1, componentRefs: null });
   expect((JSON.parse(cleared.text) as { object: object }).object).not.toHaveProperty('componentRefs');
-  expect((await call('get_impact_report', { project: 'products.lila', id: ROOM_NIGHT })).isError).toBe(true);
+  const impact = await call('get_impact_report', { project: 'products.lila', id: ROOM_NIGHT });
+  expect(JSON.parse(impact.text)).toMatchObject({ subject: { type: 'product', id: ROOM_NIGHT }, partial: false });
 }, 120_000);
 
 test('data entities (#1245): a create writes the bytes of the CLI; other members of an entry are kept', async () => {
@@ -658,7 +659,8 @@ test('data entities (#1245): a create writes the bytes of the CLI; other members
   const refused = await call('update_catalog_object', { project: 'entities.lila', id: BOOKING, baseRevision: 3, dataFields: [{ name: 'a\nb' }] });
   expect([refused.isError, refused.text]).toEqual([true, expect.stringContaining('"dataFields" must be a list of 1 to 100')]);
   expect(await object({ baseRevision: 3, dataFields: [] })).not.toHaveProperty('dataFields');
-  expect((await call('get_impact_report', { project: 'entities.lila', id: BOOKING })).isError).toBe(true);
+  const impact = await call('get_impact_report', { project: 'entities.lila', id: BOOKING });
+  expect(JSON.parse(impact.text)).toMatchObject({ subject: { type: 'data-entity', id: BOOKING }, partial: false });
 }, 120_000);
 
 test('relations between data entities (#1246): the bytes of the CLI, listed by find_usages; a repeat is refused', async () => {
