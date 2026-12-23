@@ -116,10 +116,10 @@ export type { MapGeometry, MapLinkPath, MapPoint, ResolvedMapTarget } from './ma
 export { renderMapSvg } from './map-render.js';
 export type { RenderMapSvgOptions } from './map-render.js';
 export { mapOutline } from './map-outline.js';
-export type { MapCategory, MapOutlineItem, MapOutlineLink, MapOutlineNode } from './map-outline.js';
+export type { MapCategory, MapOutlineItem, MapOutlineLink, MapOutlineNode, MapOutlineRelation } from './map-outline.js';
 export { mapIndex } from './map-index.js';
 export type { MapIndex, MapUnresolved, MapUse } from './map-index.js';
-export { MAP_RELATION_LIMIT, mapRelations } from './map-relations.js';
+export { MAP_RELATION_LIMIT, mapRelations, mapUsedBy } from './map-relations.js';
 export type { MapRelation, MapRelationProcess, MapRelations, MapRelationsOptions } from './map-relations.js';
 export { lintMaps } from './map-lint.js';
 export type { MapWarning, MapWarningCode } from './map-lint.js';

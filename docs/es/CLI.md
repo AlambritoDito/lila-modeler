@@ -578,11 +578,18 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `E-OBJETO-EN-USO` y la lista de sus usos, salvo con `--replace-with <id>` (otro objeto del mismo
   tipo se queda con cada referencia) o `--remove-references`. Un `kpi` con mediciones necesita además `--delete-measurements`, que borra
   su archivo de mediciones con él. `--base-revision n` se comprueba si se
-  da.
+  da. Un sistema o documento que muestran nodos de mapas también está en uso: el rechazo lista cada
+  uno como `mapa <id de mapa>/<id de nodo>`, después de los demás usos. `--remove-references`
+  convierte esos nodos en marcadores con el nombre del objeto y `--replace-with` hace que muestren el
+  otro objeto (un nombre escrito en un nodo se queda), en la misma escritura; una línea por mapa,
+  `mapa <id>: N nodos pasaron a ser marcadores` o `mapa <id>: N nodos muestran ahora <tipo>/<id>`, y
+  `maps` en `--json`, solo cuando los hay.
 - `lila catalog usages <proyecto.lila> [<id>]` es «dónde se usa» (`find_usages`): los usos de ese
   objeto, cada uno `slug elemento relación` u `objeto campo`, o, si ningún objeto tiene ese id, las
   referencias a él que no se resuelven. Sin `<id>`: los usos de cada objeto, cada referencia sin
-  resolver y los ids de proceso BPMN que declara más de un proceso.
+  resolver y los ids de proceso BPMN que declara más de un proceso. Los nodos de mapas que muestran
+  un objeto van aparte, después de sus usos (`mapUses` en `--json`, solo cuando los hay): un mapa no
+  es un uso en el índice de usos. Con un id que ningún objeto tiene, son los nodos rotos que lo nombran.
 - `lila catalog adopt <proyecto.lila> <ref> --type t` convierte una referencia escrita a mano
   (`roleRef="cajero"`, `systemRef="POS"`) en un objeto (`adopt_reference`): un valor que es un id
   válido pasa a ser el id del objeto; cualquier otro recibe uno generado, y cada referencia a él se
