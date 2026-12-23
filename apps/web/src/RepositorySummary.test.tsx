@@ -233,3 +233,17 @@ describe('rows, export and keyboard', () => {
     expect(document.activeElement).toBe(antes);
   });
 });
+
+describe('a map box whose object is missing (#1158)', () => {
+  it.each([['en', T, 'System'], ['es', ES, 'Sistema']] as const)('reads as its type and id (%s)', async (locale, S, tipo) => {
+    setLocale(locale);
+    const mapa: NonNullable<ProjectDocument['maps']>[number] = {
+      formatVersion: 1, id: 'map-gh0st0000001', name: 'Ghosts', kind: 'applications', revision: 1, links: [],
+      nodes: [{ id: 'node-000000000001', kind: 'object', x: 0, y: 0, width: 180, height: 72, target: { type: 'system', object: 'system-h0gh0st0000x' } }],
+    };
+    await montar(withMaps(hotel, [mapa]));
+    await abrir('unresolvedMapTargets');
+    expect(texto(filas('unresolvedMapTargets')[0]!.querySelector('.ficha-marca'))).toBe(S.resumenRepositorio.falta(tipo, 'system-h0gh0st0000x'));
+    expect(texto(filas('unresolvedMapTargets')[0]!)).not.toContain(S.resumenRepositorio.falta(S.resumenRepositorio.mapa, ''));
+  });
+});

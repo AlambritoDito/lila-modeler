@@ -18,6 +18,7 @@ import {
   withMaps,
   withProcesses,
   type CatalogObject,
+  type MapDocument,
   type ProcessDocument,
   type ProjectDocument,
   type RepositorySummary,
@@ -34,6 +35,7 @@ import {
   RECEPTIONIST_DAY,
   insightsHotelRepository,
 } from './fixtures/insights-hotel.js';
+import { MAP_KINDS_CATALOG, mapKindsHotel, PAYMENT_GATEWAY } from './fixtures/map-kinds-hotel.js';
 import { BACK_OFFICE_MAP, HOTEL_MAP } from './fixtures/maps-hotel.js';
 import { GUEST, BOOKING_DESK, PERSON_SUPPLIER, sipocHotelRepository, UNIT_MISSING } from './fixtures/sipoc-hotel.js';
 
@@ -283,5 +285,64 @@ describe('suppliers and customers in the summary (#1004)', () => {
       expect(listed).toContain(UNIT_MISSING);
       expect(without.unresolvedReferences.checked && without.unresolvedReferences.rows.filter((r) => 'relation' in r && r.relation === `supplier:${type}`)).toHaveLength(1);
     }
+  });
+});
+
+describe('map objects in the summary (#1158, RM-07 § 11.1)', () => {
+  const box = (id: string, target: Record<string, string>, name?: string) => ({
+    id, kind: ('process' in target ? 'process' : 'object') as 'object', x: 0, y: 0, width: 180, height: 72,
+    ...(name === undefined ? {} : { name }), target: target as never,
+  });
+  const map = (nodes: MapDocument['nodes']): MapDocument =>
+    ({ formatVersion: 1, id: 'map-gh0st0000001', name: 'Ghosts', kind: 'applications', revision: 1, nodes, links: [] });
+  const sheet = (of: RepositorySummary, name: string) => readWorkbook(repositorySummaryWorkbook(of).bytes).find((s) => s.name === name)!;
+  const targets = (of: RepositorySummary) => (of.unresolvedMapTargets.checked ? of.unresolvedMapTargets : undefined)!;
+
+  test('a missing object is a row; a type without a row is in none', async () => {
+    const of = await repositorySummary(mapKindsHotel([map([
+      box('node-000000000001', { type: 'system', object: 'system-h0gh0st0000x' }),
+      box('node-000000000002', { type: 'system', object: PAYMENT_GATEWAY }),
+      box('node-000000000003', { type: 'spaceship', object: 'spaceship-1' }),
+    ])]));
+    expect(targets(of).examined).toBe(2);
+    expect(targets(of).rows).toEqual([{
+      map: 'map-gh0st0000001', mapName: 'Ghosts', node: 'node-000000000001', nodeName: 'system-h0gh0st0000x',
+      missingObject: { type: 'system', id: 'system-h0gh0st0000x' },
+    }]);
+    expect(sheet(of, 'Unresolved map targets').rows.at(1)!.slice(4)).toEqual(['system', 'system-h0gh0st0000x']);
+  });
+
+  test('an object only on maps is unused and says on how many; else the sheet is unchanged', async () => {
+    const hotel = mapKindsHotel();
+    const plain = await repositorySummary(hotel);
+    expect(JSON.stringify(plain.unusedObjects)).not.toContain('onMaps');
+    expect(sheet(plain, 'Unused objects').rows[0]).toEqual(['Type', 'Id', 'Name']);
+    const catalog = hotel.catalog!.map((o) => {
+      if (!MAP_KINDS_CATALOG.some((k) => k.id === o.id)) return o;
+      const { dependsOnRefs: _, ...rest } = o as CatalogObject & { dependsOnRefs?: unknown };
+      return rest as CatalogObject;
+    });
+    const of = await repositorySummary({ ...hotel, catalog });
+    expect(rowsOf(of.unusedObjects)).toContainEqual({ type: 'system', id: PAYMENT_GATEWAY, name: 'Payment gateway', onMaps: 1 });
+    const rows = sheet(of, 'Unused objects').rows;
+    expect(rows[0]).toEqual(['Type', 'Id', 'Name', 'On maps']);
+    expect(rows.find((r) => r[1] === PAYMENT_GATEWAY)![3]).toBe(1);
+  });
+
+  test("a person's id reads as left out, nodeName too; a label the user typed stays", async () => {
+    const of = await repositorySummary(mapKindsHotel([map([
+      box('node-000000000001', { type: 'system', object: 'person-ana' }),
+      box('node-000000000002', { process: 'person-ana' }),
+      box('node-000000000003', { process: 'person-ana' }, 'person-ana'),
+    ])]));
+    expect(JSON.stringify(targets(of).rows)).toContain('person-ana');
+    for (const [locale, hidden] of [['en', 'a person (name left out)'], ['es', 'una persona (nombre omitido)']] as const) {
+      // A copy has lost who typed which name: there the typed one goes too.
+      expect(targets(summaryWithoutPersons(of, locale)).rows.map((r) => [r.missingObject?.id ?? r.process, r.nodeName]))
+        .toEqual([[hidden, hidden], [hidden, hidden], [hidden, 'person-ana']]);
+      const cells = JSON.stringify(readWorkbook(repositorySummaryWorkbook(of, { locale }).bytes));
+      expect(cells.split('person-ana')).toHaveLength(2);
+    }
+    expect(JSON.stringify(readWorkbook(repositorySummaryWorkbook(of, { includePersons: true }).bytes))).toContain('person-ana');
   });
 });
