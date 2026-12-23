@@ -33,17 +33,34 @@ const finished = (p) => shown(p.getByRole('status').filter({ hasText: 'Run finis
 
 // --- The ten tasks: where each starts and how it must end, the same for every interface. ---
 
+// `before` reads the start, for an end that is a change. `way` is what must have been on screen on the
+// way, looked at after every action: an end alone cannot tell it for a task that returns where it began.
+const drawn = async (p) => ({
+  ids: await p.locator('.djs-shape').evaluateAll((all) => all.map((x) => x.getAttribute('data-element-id'))),
+  connections: await p.locator('.djs-connection').count(),
+});
+const reached = (name) => ({ what: `“${name}” selected`, holds: async (p) => (await noDialog(p)) && selected(p, name) });
+const opened = (name) => ({ what: `“${name}” open`, holds: (p) => shown(role(p, 'heading', name)) });
+
 const TASKS = [
-  { id: 'T1', name: 'Add a task after another and name it', end: (p) => shown(shape(p, 'Add receipt')) },
+  // A new shape of that name, and one connection more: renaming or adding a loose task is not it.
+  { id: 'T1', name: 'Add a task after another and name it', before: drawn,
+    end: async (p, start) => {
+      const added = shape(p, 'Add receipt');
+      return (await added.count()) === 1 && !start.ids.includes(await added.getAttribute('data-element-id'))
+        && (await drawn(p)).connections > start.connections;
+    } },
   { id: 'T2', name: 'Give an activity a duration and run',
     end: async (p) => (await finished(p)) && shown(role(p, 'row', /^Review order /).getByRole('cell', { name: '7 min', exact: true })) },
   { id: 'T3', name: 'Run and read where cases wait most', end: async (p) => (await finished(p)) && shown(role(p, 'heading', 'Bottlenecks')) },
   { id: 'T4', name: 'Compare the run with another scenario, by activity', ran: true,
     end: (p) => shown(p.locator('.c5-mapa').nth(1).locator('.lila-delta')) },
   { id: 'T5', name: 'See all a role does, in every process, and open one activity', file: 'hotel.lila',
-    end: async (p) => (await noDialog(p)) && selected(p, 'Close the stay') },
+    way: [{ what: 'what “Receptionist” does', holds: async (p) => (await shown(role(p, 'heading', 'Receptionist'))) && shown(role(p, 'button', 'Close the stay')) }],
+    end: reached('Close the stay').holds },
   { id: 'T6', name: 'Visit three places where a role is used', file: 'hotel.lila',
-    end: async (p) => (await noDialog(p)) && selected(p, 'Close the stay') },
+    way: ['Greet guest', 'Verify booking', 'Close the stay'].map(reached),
+    end: reached('Close the stay').holds },
   { id: 'T7', name: 'Find the highest risk with no residual level and assess it', file: 'hotel.lila',
     end: async (p) => (await shown(role(p, 'button', 'Delete Card fraud at the desk')))
       && /^\d/.test(await chosen(p, 'Residual likelihood')) && /^\d/.test(await chosen(p, 'Residual impact'))
@@ -51,11 +68,12 @@ const TASKS = [
   // The task with nobody responsible, not its neighbour: it is the only one selected, by name.
   { id: 'T8', name: 'Find an activity with nobody responsible and give it one', file: 'hotel.lila',
     end: async (p) => (await selected(p, 'File documents')) && (await role(p, 'combobox', 'Role 1').count()) === 1
-      && (await role(p, 'combobox', 'Role 1').inputValue()) === 'Auditor' },
+      && (await role(p, 'combobox', 'Role 1').inputValue()) === 'Auditor' && (await chosen(p, 'Responsibility type 1')).startsWith('R ') },
   { id: 'T9', name: 'Open one process out of 200 by name', file: 'synthetic-org-l-1.lila',
     end: async (p) => (await noDialog(p)) && banner(p, 'Process 137') },
   { id: 'T10', name: 'From a task to its risk, to the control of that risk, and back', file: 'hotel.lila',
-    end: async (p) => (await noDialog(p)) && selected(p, 'Take payment') },
+    way: [opened('Card fraud at the desk'), opened('Card tokenisation')],
+    end: reached('Take payment').holds },
 ];
 
 // --- Steps of the classic interface: what is done, and what shows that it was. ---
@@ -74,31 +92,27 @@ const fromMenu = (name, done) => [
 const openDialog = (entry, name) => fromMenu(entry, (p) => shown(dialog(p, name)));
 const allProcesses = (surface, done) => step(surface, 'scope “All processes”', (p) => role(p, 'radio', 'All processes').check(), done);
 const run = (surface) => step(surface, 'press ⌘↩ / Ctrl+Enter', (p) => p.keyboard.press(`${MOD}+Enter`), finished);
-const elements = [
-  ...openDialog('Tables…', 'Tables'),
-  click('Tables dialog', 'tab “Elements”', (p) => role(p, 'tab', 'Elements'), (p) => shown(role(p, 'grid', 'Elements'))),
+// ⌘K is two actions: the shortcut, and the field (the typing and the Enter that picks the first row).
+const palette = (name, done) => [
+  step('⌘K', 'press ⌘K / Ctrl+K', (p) => p.keyboard.press(`${MOD}+k`), (p) => shown(dialog(p, 'Command palette'))),
+  step('⌘K', `type “${name}”, Enter`, async (p) => { await p.keyboard.type(name); await p.keyboard.press('Enter'); }, done),
 ];
-const catalogButton = (p, name) => role(dialog(p, 'Catalog'), 'navigation', 'Catalog objects').getByRole('button', { name });
 const residual = (name, index) => step('Catalog dialog', `choose the ${name.toLowerCase()}`,
   (p) => role(p, 'combobox', name).selectOption({ index }),
   async (p) => (await chosen(p, name)).startsWith(`${index} ·`));
 const shownDocumentation = (field) => click('right panel', 'tab “Documentation”', (p) => role(p, 'button', 'Documentation'), (p) => shown(field(p)));
-// A use in the catalog is named by the id of the element; the diagram names it by its label.
-const visit = (id, name) => [
-  ...openDialog('Catalog…', 'Catalog'),
-  click('Catalog dialog', 'click “Receptionist”', (p) => catalogButton(p, /^Receptionist /), (p) => shown(role(p, 'button', new RegExp(`· ${id} ·`)))),
-  click('Catalog dialog', `click the use ${id}`, (p) => role(p, 'button', new RegExp(`· ${id} ·`)), async (p) => (await noDialog(p)) && selected(p, name)),
-];
+// The card of a role lists its uses in every process; each is a link to the element.
+const card = (name, has) => palette(name, (p) => shown(role(dialog(p, 'Object card'), 'button', has)));
+const use = (name) => click('Object card', `click the use “${name}”`, (p) => role(dialog(p, 'Object card'), 'button', name), reached(name).holds);
 
-let before; // T1: shapes and connections before appending
-const drawn = async (p) => [await p.locator('.djs-shape').count(), await p.locator('.djs-connection').count()];
+let before; // T1: the diagram before appending
 const classic = {
   T1: [
     onShape('Review order'),
     step('canvas', 'click “Append task” in its context pad',
       async (p) => { before = await drawn(p); await p.locator('.djs-context-pad.open').getByTitle('Append task').click(); },
       // A new shape, connected to the one it was appended to, with its name being edited.
-      async (p) => (await shown(p.locator('.djs-direct-editing-content'))) && (await drawn(p)).every((n, i) => n > before[i])),
+      async (p) => (await shown(p.locator('.djs-direct-editing-content'))) && (await drawn(p)).ids.length > before.ids.length && (await drawn(p)).connections > before.connections),
     step('canvas', 'type the name, Enter', async (p) => { await p.keyboard.type('Add receipt'); await p.keyboard.press('Enter'); },
       async (p) => (await p.locator('.djs-direct-editing-content').count()) === 0 && shown(shape(p, 'Add receipt'))),
   ],
@@ -117,12 +131,13 @@ const classic = {
     // The second map labels each activity with the difference in waiting: no third action is needed.
     click('sub-bar', 'choose “TO-BE 3 cashiers”', (p) => role(p, 'button', /^TO-BE 3 cashiers/), (p) => shown(p.locator('.c5-mapa').nth(1).locator('.lila-delta'))),
   ],
-  T5: [
-    ...openDialog('RACI matrix…', 'RACI matrix'),
-    allProcesses('RACI dialog', (p) => shown(role(p, 'button', 'Close the stay'))),
-    click('RACI dialog', 'click “Close the stay”', (p) => role(p, 'button', 'Close the stay'), async (p) => (await noDialog(p)) && selected(p, 'Close the stay')),
+  T5: [...card('Receptionist', 'Close the stay'), use('Close the stay')],
+  // The second use is on the diagram that the first one opens: a click there is shorter than the card again.
+  T6: [
+    ...card('Receptionist', 'Greet guest'), use('Greet guest'),
+    onShape('Verify booking'),
+    ...card('Receptionist', 'Close the stay'), use('Close the stay'),
   ],
-  T6: [...visit('Task_Greet', 'Greet guest'), ...visit('Task_Verify', 'Verify booking'), ...visit('Task_Close', 'Close the stay')],
   T7: [
     ...openDialog('Risk register…', 'Risk register'),
     click('Risk register dialog', 'click “Card fraud at the desk”', (p) => role(p, 'button', 'Card fraud at the desk'),
@@ -131,11 +146,13 @@ const classic = {
     residual('Residual likelihood', 2),
     residual('Residual impact', 3),
   ],
+  // The repository summary lists the activities without a responsible, each a link to the element.
   T8: [
-    ...elements,
-    allProcesses('Tables dialog', (p) => shown(role(p, 'rowheader', 'File documents'))),
-    step('Tables dialog', 'read the empty cells of “Responsible”, double-click the row of “File documents”',
-      (p) => role(p, 'rowheader', 'File documents').dblclick(), async (p) => (await noDialog(p)) && selected(p, 'File documents')),
+    ...palette('Repository summary', (p) => shown(dialog(p, 'Repository summary'))),
+    click('Repository summary', 'open “Activities without a responsible”', (p) => role(p, 'heading', 'Activities without a responsible'),
+      (p) => shown(role(p, 'button', 'File documents'))),
+    click('Repository summary', 'click “File documents”', (p) => role(p, 'button', 'File documents'),
+      async (p) => (await noDialog(p)) && selected(p, 'File documents')),
     shownDocumentation((p) => role(p, 'button', '+ Add responsibility')),
     click('right panel', '“+ Add responsibility”', (p) => role(p, 'button', '+ Add responsibility'), (p) => shown(role(p, 'combobox', 'Role 1'))),
     step('right panel', 'type the role in its field, Enter', async (p) => {
@@ -146,25 +163,21 @@ const classic = {
       await p.keyboard.press('Enter');
     }, async (p) => (await role(p, 'combobox', 'Role 1').inputValue()) === 'Auditor'),
   ],
-  // Shorter than the process tree (8: menu, entry, four pages of scrolling, row, “Open”), which has no search.
+  // The process card picks any process by name, and each of its rows leads there. The process tree has
+  // no search and ⌘K does not list processes.
   T9: [
-    ...elements,
-    allProcesses('Tables dialog', (p) => shown(dialog(p, 'Tables').getByRole('status').filter({ hasText: /^\d{4,} rows$/ }))),
-    step('Tables dialog', 'type “process-137” in the filter', (p) => role(p, 'searchbox', 'Filter the table').fill('process-137'),
-      (p) => shown(dialog(p, 'Tables').getByRole('status').filter({ hasText: /^\d+ of \d+ rows$/ }))),
-    step('Tables dialog', 'double-click its first element', (p) => role(p, 'rowheader', 'Start').first().dblclick(),
+    ...palette('Process card', (p) => shown(role(p, 'combobox', 'Process'))),
+    step('Process card', 'choose “Process 137” in “Process”', (p) => role(p, 'combobox', 'Process').selectOption({ label: 'Process 137' }),
+      async (p) => (await chosen(p, 'Process')) === 'Process 137' && shown(role(p, 'button', 'Task 50'))),
+    click('Process card', 'click “Task 50”, one of its activities', (p) => role(p, 'button', 'Task 50').first(),
       async (p) => (await noDialog(p)) && banner(p, 'Process 137')),
   ],
   T10: [
     onShape('Take payment'),
-    shownDocumentation((p) => role(p, 'combobox', 'Risks 1')), // names the risk; it is not a link
-    ...openDialog('Catalog…', 'Catalog'),
-    scroll('Catalog dialog', 'to the risks', (p) => catalogButton(p, /^Card fraud at the desk/)),
-    click('Catalog dialog', 'click “Card fraud at the desk”', (p) => catalogButton(p, /^Card fraud at the desk/),
-      (p) => shown(role(p, 'button', 'Delete Card fraud at the desk'))),
-    click('Catalog dialog', 'click “Card tokenisation” in the list (the reference is not a link)', (p) => catalogButton(p, /^Card tokenisation /),
-      (p) => shown(role(p, 'button', 'Delete Card tokenisation'))),
-    step('Catalog dialog', 'close', (p) => p.keyboard.press('Escape'), async (p) => (await noDialog(p)) && selected(p, 'Take payment')),
+    ...card('Card fraud', 'Card tokenisation'),
+    click('Object card', 'click the control “Card tokenisation”', (p) => role(dialog(p, 'Object card'), 'button', 'Card tokenisation'),
+      (p) => opened('Card tokenisation').holds(p)),
+    step('Object card', 'close', (p) => p.keyboard.press('Escape'), reached('Take payment').holds),
   ],
 };
 // Studio's lists stay empty until the views exist (#1137).
@@ -200,11 +213,17 @@ for (const task of TASKS) {
   let page;
   try {
     page = await start(task);
-    // An end that already holds would prove nothing.
-    if (await task.end(page)) throw new Error('its end holds before the first step');
+    const before = await task.before?.(page);
+    const ends = () => task.end(page, before);
+    const missing = new Set(task.way);
+    const look = async () => { for (const point of missing) if (await point.holds(page)) missing.delete(point); };
+    // What already holds would prove nothing.
+    await look();
+    if (missing.size < (task.way?.length ?? 0) || await ends()) throw new Error('its end holds before the first step');
     const t = new Task(task.id, task.name, page);
-    for (const act of steps) await act(t);
-    await t.done(async (p) => { await until(`${task.id}: the end of the task`, () => task.end(p)); return true; });
+    for (const act of steps) { await act(t); await look(); }
+    if (missing.size > 0) throw new Error(`never on screen: ${[...missing].map((point) => point.what).join(', ')}`);
+    await t.done(async () => { await until(`${task.id}: the end of the task`, ends); return true; });
   } catch (error) {
     process.exitCode = 1;
     notCounted.push(`${task.id}  FAILED, not counted: ${error.message.split('\n')[0]}`);

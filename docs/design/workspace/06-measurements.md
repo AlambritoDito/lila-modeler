@@ -14,9 +14,9 @@ Every task is performed by a script that checks that it ended where it should, T
 
 ## 6.2 The ten tasks
 
-Actions / changes of surface / diagram covered.
+Actions / changes of surface / diagram covered. The figures of the proposal: today's are of commit `7ee7ff80` ([audit](01-audit.md)).
 
-| Task | Today | **A · Studio** | B · Library | C · Two rooms |
+| Task | Today at `7ee7ff80` | **A · Studio** | B · Library | C · Two rooms |
 |---|---:|---:|---:|---:|
 | T1 Add a task after another and name it | 3 / 0 / 0 | **3** / 0 / 0 | 4 / 1 / 0 | 3 / 0 / 0 |
 | T2 Give an activity a duration and run | 4 / 1 / 0 | **3** / 1 / 0 | 4 / 2 / 0 | 3 / 1 / 0 |
@@ -30,13 +30,32 @@ Actions / changes of surface / diagram covered.
 | T10 From a task to its risk, its control, and back | 8 / 3 / 1 | **4** / 1 / 0 | 5 / 3 / 0 | 4 / 1 / 0 |
 | **Total** | 54 / 21 / 8 | **29** / 14 / 3 | 34 / 21 / 3 | 32 / 14 / 3 |
 
+**Today, counted again** at `58f4fc60` with `measure-today.mjs`. Classic has gained shorter routes since `7ee7ff80`, so there is less for Studio to save:
+
+| Task | Today | What made the difference | A saves (at `7ee7ff80`) |
+|---|---:|---|---:|
+| T1 | 3 / 0 / 0 | — | 0 (0) |
+| T2 | 4 / 1 / 0 | — | 1 (1) |
+| T3 | 1 / 0 / 0 | — | 0 (0) |
+| T4 | 2 / 1 / 0 | — | 0 (0) |
+| T5 | 3 / 2 / 1 | the object card, from ⌘K (#1010) | 0 (1) |
+| T6 | 7 / 5 / 2 | the object card (#1010), and one click on the diagram for the second use, which the script of the proposal did not take | 2 (7) |
+| T7 | 6 / 3 / 1 | — | 2 (2) |
+| T8 | 7 / 3 / 1 | the repository summary lists the activities without a responsible (#1026) | 5 (6) |
+| T9 | 4 / 2 / 1 | the process card opens any process by name (#980) | 2 (4) |
+| T10 | 5 / 2 / 1 | the object card, where the control of a risk is a link (#1010) | 1 (4) |
+| **Total** | **42 / 19 / 7** | | **13 (25)** |
+
+The prototype scripts were not searched again for shorter routes. In B and C, the same click on the diagram may shorten T6.
+
 **These gains are targets, not results.** The prototypes have their data ready, search answers at once, and no real modeler or engine is behind them. The app proves them, or not, at the end of phases 2 and 3 with the same script.
 
 **Worse or no better in A:**
 
-- **T1, T3 and T4** take what they take today; T2 saves one action, the click on “Edit in Times”. The saving is in the repository: 44 actions to 20.
-- **T5** and **T6** cover the diagram once, with search. With the mouse from the Repository panel they take the same 3 and 5 actions and never cover it; the script measures both ways.
+- **T1, T3, T4 and T5** take what they take today (T5 took one more at `7ee7ff80`); T2 saves one action, the click on “Edit in Times”. The saving is in the repository, T5 to T10: 32 actions to 20 (44 to 20 at `7ee7ff80`).
+- **T5** and **T6** cover the diagram once, with search (today once and twice). With the mouse from the Repository panel they take the same 3 and 5 actions and never cover it; the script measures both ways.
 - **T7** changes surface as often as today.
+- **In all,** against today A takes 29 actions for 42, changes surface 14 times for 19 and covers the diagram 3 times for 7.
 - **A shape that is not among the frequent ones:** with a 720 px high window the Shapes panel shows about six shapes, so it takes a scroll or typing in its filter; today the palette shows more at once.
 - **Two docks open leave less diagram** than today at 1280 and 1440:
 
