@@ -233,6 +233,8 @@ export async function capture({ checkout, url, out, only, parallel = 2, log = co
           } catch (e) {
             failed.push(`${name}: ${e.message.split('\n')[0]}`);
             log(`failed: ${failed.at(-1)}`);
+            // What the window showed, to find out why.
+            await t?.page.screenshot({ path: join(out, `${name}.failed.png`) }).catch(() => {});
             await t?.app.context.close();
             t = undefined;
           }
