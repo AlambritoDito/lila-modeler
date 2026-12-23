@@ -637,7 +637,9 @@ export function registerAgentTools(
         '`documents`, `inputs`, `outputs`, `risks` and `controls` (each with the elements that use ' +
         'it; `resolved: false` points at no catalog object), `calls`, `calledBy` and `lastRun` (the ' +
         'last saved run, or null; a figure with no data is absent, not 0). With `unreadable` the ' +
-        'model could not be read and the lists are absent. Like `lila insights process --json`.',
+        'model could not be read and the lists are absent. `uses` and `makes` (products and data ' +
+        'entities, each with its `type`) are there only when they have an entry. Like ' +
+        '`lila insights process --json`.',
       inputSchema: z.object({ project: projectSchema, process: processSchema, persons: personsSchema, locale: localeSchema }),
       annotations: { readOnlyHint: true },
     },
@@ -656,17 +658,18 @@ export function registerAgentTools(
     {
       title: 'Get object card',
       description:
-        'Read-only. One role, unit, system, document, risk or control of a .lila: the `object`, its ' +
-        '`references`, where it is used (`processUses`, `objectUses` and, when a map shows it, ' +
+        'Read-only. One role, unit, system, document, risk, control, product or data entity of a ' +
+        '.lila: the `object`, its `references`, where it is used (`processUses`, `objectUses` and, when a map shows it, ' +
         '`mapUses` with the node and its `group`), `unreadable` processes (it ' +
         'may be used there) and, for a role, `holders` (`positions` and `personCount`; `persons` ' +
         'only with `persons: true`) and `poolLinks`; for a risk, `inherent`, `residual` and ' +
-        '`controls`. `type` is needed when objects of several types have the id. Like ' +
+        '`controls`. A `relatesTo` row of `references` or `objectUses` has the words of the ' +
+        'relation in `labels`. `type` is needed when objects of several types have the id. Like ' +
         '`lila insights object --json`.',
       inputSchema: z.object({
         project: projectSchema,
         id: z.string().describe('Id of the catalog object.'),
-        type: z.string().optional().describe('role, unit, system, document, risk or control.'),
+        type: z.string().optional().describe('role, unit, system, document, risk, control, product or data-entity.'),
         persons: personsSchema,
         locale: localeSchema,
       }),

@@ -808,12 +808,18 @@ proyecto se rechaza.
 - `lila insights process <proyecto.lila> [--process slug]`: los roles (con letras RACI), sistemas,
   documentos, entradas, salidas, riesgos y controles de un proceso con los elementos que usan cada
   uno, a qué llama, quién lo llama y su última corrida guardada. `--process` es implícito cuando el
-  proyecto tiene uno.
+  proyecto tiene uno. Lo que usa y produce (productos y entidades de datos,
+  [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 10) va después de los controles como `Usa` y
+  `Produce`, cada uno solo cuando tiene alguna entrada, con el tipo delante; `--xlsx` tiene entonces
+  una hoja para cada uno, antes de `Llamadas`.
 - `lila insights object <proyecto.lila> --id id [--type tipo]`: la ficha de un rol, unidad, sistema,
-  documento, riesgo o control: sus campos y referencias, los procesos y objetos que lo usan y, en un
+  documento, riesgo, control, producto o entidad de datos: sus campos y referencias, los procesos y objetos que lo usan y, en un
   rol, sus titulares y vínculos con pools; en un riesgo, ambas evaluaciones. `--type` hace falta
   cuando objetos de varios tipos tienen el id. Un objeto que los mapas muestran lista además esos
-  nodos (mapa, nodo, nombre y el grupo en que está), y su libro tiene una hoja `Mapas`.
+  nodos (mapa, nodo, nombre y el grupo en que está), y su libro tiene una hoja `Mapas`. Una fila
+  de una relación entre entidades de datos (`relatesTo`) termina con sus palabras, tras ` · ` y unidas
+  con `; ` (`labels` en `--json`; en el libro una última columna `Etiquetas`, solo en la hoja donde
+  alguna fila las tiene).
 - `lila insights summary <proyecto.lila>`: actividades sin responsable, referencias, llamadas,
   vínculos con pools y destinos de mapa sin resolver, objetos sin uso, riesgos sin control o sin
   evaluación y elementos con un riesgo sin control. Cada sección dice cuánto revisó, si no se revisó

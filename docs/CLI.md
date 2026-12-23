@@ -795,11 +795,17 @@ and a project folder is refused.
 - `lila insights process <project.lila> [--process slug]`: the roles (with RACI letters), systems,
   documents, inputs, outputs, risks and controls of a process with the elements that use each, what
   it calls, who calls it and its last saved run. `--process` is implicit when the project holds one.
+  What it uses and makes (products and data entities, [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md)
+  § 10) follows the controls as `Uses` and `Makes`, each only when it has an entry, with the type in
+  front; `--xlsx` then has a sheet for each, before `Calls`.
 - `lila insights object <project.lila> --id id [--type type]`: the card of a role, unit, system,
-  document, risk or control: its fields and references, the processes and objects that use it and,
+  document, risk, control, product or data entity: its fields and references, the processes and objects that use it and,
   for a role, its holders and pool links; for a risk, both assessments. `--type` is needed when
   objects of several types have the id. An object that maps show also lists those nodes (map, node,
-  name and the group it is in), and its workbook has a `Maps` sheet.
+  name and the group it is in), and its workbook has a `Maps` sheet. A row
+  of a relation between data entities (`relatesTo`) ends with its words, after ` · ` and joined by
+  `; ` (`labels` in `--json`; in the workbook a last column `Labels`, only in a sheet where some row
+  has them).
 - `lila insights summary <project.lila>`: activities without a responsible, unresolved references,
   calls, pool links and map targets, unused objects, risks without a control or an assessment and
   elements with an uncontrolled risk. Each section says how much it examined, whether it was not

@@ -37,7 +37,7 @@ import {
 } from './fixtures/insights-hotel.js';
 import { MAP_KINDS_CATALOG, mapKindsHotel, PAYMENT_GATEWAY } from './fixtures/map-kinds-hotel.js';
 import { BACK_OFFICE_MAP, HOTEL_MAP } from './fixtures/maps-hotel.js';
-import { productsHotel, withMakesAndUses } from './fixtures/products-hotel.js';
+import { entity, product, productsHotel, RELATED_BOOKING, withMakesAndUses } from './fixtures/products-hotel.js';
 import { GUEST, BOOKING_DESK, PERSON_SUPPLIER, sipocHotelRepository, UNIT_MISSING } from './fixtures/sipoc-hotel.js';
 
 const SECTIONS = [
@@ -358,5 +358,26 @@ describe('map objects in the summary (#1158, RM-07 § 11.1)', () => {
       expect(cells.split('person-ana')).toHaveLength(2);
     }
     expect(JSON.stringify(readWorkbook(repositorySummaryWorkbook(of, { includePersons: true }).bytes))).toContain('person-ana');
+  });
+});
+
+describe('products and data in the summary (#1250, RM-08 § 10)', () => {
+  const vehicle = entity('data-entity-h0veh1c1e000', 'Vehicle');
+  const spa = product('product-h0spa000000e', 'Spa');
+
+  test('the two types are unused after `control`; a relation and a composition are uses', async () => {
+    const document = withMakesAndUses(productsHotel(RELATED_BOOKING, vehicle, spa));
+    expect(document.catalog!.filter((o) => o.type === 'product')).toHaveLength(4);
+    const of = await repositorySummary(document);
+    const unused = rowsOf(of.unusedObjects);
+    expect(unused.filter((r) => r.type === 'product' || r.type === 'data-entity').map((r) => r.name)).toEqual(['Spa', 'Vehicle']);
+    expect(unused.slice(-2).map((r) => r.name)).toEqual(['Spa', 'Vehicle']);
+    const without = await repositorySummary(withMakesAndUses(productsHotel(RELATED_BOOKING)));
+    expect((of.unusedObjects as { examined: number }).examined).toBe((without.unusedObjects as { examined: number }).examined + 2);
+  });
+
+  test('a use of nothing is a reference to nothing, with its type', async () => {
+    const of = await repositorySummary(withMakesAndUses(productsHotel(), '<lilaobjects:uses type="product" ref="product-h0gh0st0000x" />'));
+    expect(rowsOf(of.unresolvedReferences)).toContainEqual(expect.objectContaining({ type: 'product', id: 'product-h0gh0st0000x', element: 'Task_Verify', relation: 'uses:product' }));
   });
 });

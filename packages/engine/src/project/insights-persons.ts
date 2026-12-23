@@ -7,7 +7,7 @@ import type { ImpactReport } from './impact.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { readableField } from './catalog.js';
 import { localizedReason } from './json-bounds.js';
-import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
+import type { CardEntry, CardObjectEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
 import type { RepositorySummary, SummaryMapTarget, SummaryReference, SummarySection } from './insights-summary.js';
 import { shownName } from './map-geometry.js';
 import type { MapNode } from './maps.js';
@@ -22,12 +22,37 @@ import { catalogKey, expectedTypeOf, isUnknownTyped, REFERENCE_FIELDS } from './
  */
 type Hidden = (type: string | undefined, id: string) => boolean;
 
+/**
+ * `Hidden`, and for what RM-08 adds (§ 17) the same with a person anywhere in the value: `inside`
+ * for a type that is text of the file, `within` for the id of a `uses` or `makes` and of the
+ * references of a product or data entity.
+ */
+type Rule = Hidden & { readonly inside: (text: string) => boolean; readonly within: (type: string, id: string) => boolean };
+
+/** Whether `person-`, or one of `persons` (ids and names), is anywhere in a text, in any letter case. */
+function personInside(persons: Iterable<string>): (text: string) => boolean {
+  // What holds `person-` is already found by it.
+  const needles = ['person-', ...[...persons].filter((text) => text.trim() !== '').map((text) => text.toLowerCase()).filter((text) => !text.includes('person-'))];
+  /** Each text is asked once, however many rows have it. */
+  const found = new Map<string, boolean>();
+  return (text) => {
+    let answer = found.get(text);
+    if (answer === undefined) {
+      const lower = text.toLowerCase();
+      found.set(text, (answer = needles.some((needle) => lower.includes(needle))));
+    }
+    return answer;
+  };
+}
+
 /** The one rule: nothing of the expected type has the id, and it is a person's or reads as one. */
-function ruleFor(persons: ReadonlySet<string>, keys: ReadonlySet<string>, ids: ReadonlySet<string>): Hidden {
-  return (type, id) =>
+function ruleFor(persons: ReadonlySet<string>, keys: ReadonlySet<string>, ids: ReadonlySet<string>, names: readonly string[] = []): Rule {
+  const inside = personInside([...persons, ...names]);
+  const hidden: Hidden = (type, id) =>
     type === undefined
       ? persons.has(id) && !ids.has(id)
       : !keys.has(catalogKey({ type, id })) && (persons.has(id) || id.startsWith('person-'));
+  return Object.assign(hidden, { inside, within: (type: string, id: string) => !keys.has(catalogKey({ type, id })) && inside(id) });
 }
 
 /** Without a document nothing is known to exist: for a card or summary that is a copy. */
@@ -38,24 +63,27 @@ const BY_PREFIX = ruleFor(new Set(), new Set(), new Set());
  * the app draws and what `--persons` prints stay as they were, and an export of the same object (the
  * app's) follows the rule with nothing to pass.
  */
-const RULES = new WeakMap<object, Hidden>();
+const RULES = new WeakMap<object, Rule>();
 
 /** The document itself, for a result that quotes a reason of the reader (`scrubber`). */
 const SOURCES = new WeakMap<object, ProjectDocument>();
 
 /** @internal The rule of `document`, for an output that is not a card or a summary (KPIs, #965). */
-export function personRule(document: ProjectDocument): Hidden {
+export function personRule(document: ProjectDocument): Rule {
   const persons = new Set<string>();
+  const names: string[] = [];
   const keys = new Set<string>();
   /** Ids of objects that are not persons. */
   const ids = new Set<string>();
   for (const object of document.catalog ?? []) {
     keys.add(catalogKey(object));
-    if (object.type === 'person') persons.add(object.id);
-    else ids.add(object.id);
+    if (object.type === 'person') {
+      persons.add(object.id);
+      names.push(object.name);
+    } else ids.add(object.id);
   }
   for (const { id } of processesOf(document)) if (id !== undefined) keys.add(catalogKey({ type: 'process', id }));
-  return ruleFor(persons, keys, ids);
+  return ruleFor(persons, keys, ids, names);
 }
 
 /**
@@ -210,9 +238,21 @@ export function processCardWithoutPersons(card: ProcessCard, locale: Locale = 'e
     const entries = card[name];
     if (entries !== undefined) lists[name] = entries.map((e) => (!e.resolved && hidden(type, e.id) ? { ...e, id: label } : e));
   }
+  /** `uses` and `makes`: only when the card has them; the type found may be a person's too (RM-08 § 17). */
+  const objects: { uses?: readonly CardObjectEntry[]; makes?: readonly CardObjectEntry[] } = {};
+  for (const kind of ['uses', 'makes'] as const) {
+    const entries = card[kind];
+    if (entries === undefined) continue;
+    objects[kind] = entries.map((e) => {
+      const known = expectedTypeOf({ kind, type: e.type }) !== undefined;
+      const type = !known && hidden.inside(e.type) ? label : e.type;
+      return { ...e, type, ...(!e.resolved && hidden.within(known ? e.type : '', e.id) ? { id: label } : {}) };
+    });
+  }
   return {
     ...card,
     ...lists,
+    ...objects,
     calls: card.calls.map((c) => (c.target === undefined && hidden('process', c.calledElement) ? { ...c, calledElement: label } : c)),
   };
 }
@@ -267,9 +307,12 @@ export function objectCardWithoutPersons(card: ObjectCard, locale: Locale = 'en'
   const label = agentToolMessages(locale).insightPersonHidden();
   const { object } = card;
   const fields = Object.hasOwn(REFERENCE_FIELDS, object.type) ? REFERENCE_FIELDS[object.type]! : {};
+  /** The references of a product or data entity: a person anywhere in one hides it (RM-08 § 17). */
+  const anywhere = object.type === 'product' || object.type === 'data-entity';
+  const lost = (type: string, id: string): boolean => hidden(type, id) || (anywhere && hidden.within(type, id));
   /** A pool link's process or pool, kept when the link resolves. */
   const linked = new Set((card.poolLinks ?? []).filter((l) => l.resolved).map((l) => JSON.stringify([l.process, l.pool])));
-  const part = (type: string, value: unknown): unknown => (typeof value === 'string' && hidden(type, value) ? label : value);
+  const part = (type: string, value: unknown): unknown => (typeof value === 'string' && lost(type, value) ? label : value);
   const poolLink = <T extends { process?: unknown; pool?: unknown }>(link: T): T =>
     linked.has(JSON.stringify([link.process, link.pool])) ? link : { ...link, process: part('process', link.process), pool: part('pool', link.pool) };
   /** A reference field holding something else (RM-07 § 5): every text in it, however deep, names what it references. */
@@ -294,11 +337,15 @@ export function objectCardWithoutPersons(card: ObjectCard, locale: Locale = 'en'
     }
     return scrubbed(value, hidden, label);
   };
-  const reference = (r: CardReference): CardReference => (!r.resolved && hidden(r.type, r.id) ? { ...r, id: label } : r);
+  /** The words of a relation are the author's: left out only when one is exactly a person's id. */
+  const labelled = <Row extends { readonly labels?: readonly string[] }>(row: Row): Row =>
+    row.labels === undefined ? row : { ...row, labels: scrubbed(row.labels, hidden, label) as string[] };
+  const reference = (r: CardReference): CardReference => labelled(!r.resolved && lost(r.type, r.id) ? { ...r, id: label } : r);
   return {
     ...card,
     object: Object.fromEntries(Object.entries(object).map(([name, value]) => [name, field(name, value)])) as ObjectCard['object'],
     references: card.references.map(reference),
+    ...(card.objectUses === undefined ? {} : { objectUses: card.objectUses.map(labelled) }),
     ...(card.controls === undefined ? {} : { controls: card.controls.map(reference) }),
     ...(card.poolLinks === undefined ? {} : { poolLinks: card.poolLinks.map(poolLink) }),
   };
@@ -337,9 +384,11 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
       const person = row.person === true && ('element' in row || row.found === 'person');
       // One of an unknown type never resolves (RM-06 § 8, RM-08 § 17): no object has the type ''.
       const unknown = 'element' in row && isUnknownTyped(row.relation);
-      const hide = row.id !== undefined && (person || hidden(unknown ? '' : row.type, row.id));
+      // What RM-08 adds is hidden with a person anywhere in it (§ 17).
+      const object = 'element' in row ? /^(uses|makes):/.test(row.relation) : row.source.type === 'product' || row.source.type === 'data-entity';
+      const hide = row.id !== undefined && (person || hidden(unknown ? '' : row.type, row.id) || (object && hidden.within(unknown ? '' : row.type, row.id)));
       // The type found is text of the file: it may be the id of a person too.
-      const typed = unknown && hidden('', row.type) ? { type: label, relation: `${row.relation.slice(0, row.relation.indexOf(':'))}:${label}` } : {};
+      const typed = unknown && (hidden('', row.type) || (object && hidden.inside(row.type))) ? { type: label, relation: `${row.relation.slice(0, row.relation.indexOf(':'))}:${label}` } : {};
       if (!('source' in row) || row.source.type !== 'person') return hide || unknown ? { ...row, ...typed, ...(hide ? { id: label } : {}) } : row;
       // `id` goes after `source`, where `--json` has always had it for these rows.
       const { id, ...rest } = row;
@@ -369,21 +418,11 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
  */
 export function impactWithoutPersons(report: ImpactReport, document: ProjectDocument, locale: Locale = 'en'): ImpactReport {
   const label = agentToolMessages(locale).insightPersonHidden();
-  const persons = [
-    'person-',
-    ...(document.catalog ?? []).flatMap((o) => (o.type === 'person' ? [o.id, o.name] : [])).filter((text) => text.trim() !== '').map((text) => text.toLowerCase()),
-  ];
-  /** By type, so that each one is compared with the persons once, however many rows have it. */
-  const types = new Map<string, string>();
+  const inside = personInside((document.catalog ?? []).flatMap((o) => (o.type === 'person' ? [o.id, o.name] : [])));
   const relation = (text: string): string => {
     if (!text.startsWith('responsibility:')) return text;
     const type = text.slice('responsibility:'.length);
-    let shown = types.get(type);
-    if (shown === undefined) {
-      const lower = type.toLowerCase();
-      types.set(type, (shown = !/^[RACI]$/.test(type) && persons.some((person) => lower.includes(person)) ? label : type));
-    }
-    return `responsibility:${shown}`;
+    return `responsibility:${!/^[RACI]$/.test(type) && inside(type) ? label : type}`;
   };
   const clean = personScrubber(document, locale);
   return {

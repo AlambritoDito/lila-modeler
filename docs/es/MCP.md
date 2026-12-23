@@ -889,13 +889,17 @@ se rechaza y no se escribe nada.
 - **`get_process_card({ project, process?, persons?, locale? })`** — devuelve `{ id?, slug, name, checked,
   unreadable?, roles, systems, documents, inputs, outputs, risks, controls, calls, calledBy,
   lastRun }`. `process` es un slug, implícito cuando el proyecto tiene uno. Con `unreadable` el
-  modelo no se pudo leer y las listas no vienen. Una cifra de `lastRun` sin datos no viene; no es 0.
+  modelo no se pudo leer y las listas no vienen. `uses` y después `makes` (`uses?, makes?`, tras
+  `controls`) listan los productos y entidades de datos que usa y produce, cada uno `{ type, id,
+  name?, resolved, uses }`; cada lista viene solo cuando tiene alguna entrada. Una cifra de `lastRun` sin datos no viene; no es 0.
 - **`get_object_card({ project, id, type?, persons?, locale? })`** — devuelve la ficha de un rol,
-  unidad, sistema, documento, riesgo o control: `{ object, references, processUses, objectUses,
+  unidad, sistema, documento, riesgo, control, producto o entidad de datos: `{ object, references, processUses, objectUses,
   unreadable }`, más `holders` y `poolLinks` en un rol e `inherent`, `residual` y `controls` en un
   riesgo. `type` hace falta cuando objetos de varios tipos tienen el id (el error los nombra).
   Un objeto que los mapas muestran tiene además `mapUses`, cada uno
   `{ map, mapName, node, nodeName, group? }`.
+  Una fila `relatesTo` de `references` u `objectUses` termina con `labels`, las palabras de la
+  relación, cuando las hay.
 - **`get_repository_summary({ project, section?, offset?, persons?, locale? })`** — devuelve
   `unreadable` y nueve secciones: `activitiesWithoutResponsible`, `unresolvedReferences`,
   `unresolvedCalls`, `unresolvedPoolLinks`, `unresolvedMapTargets`, `unusedObjects`,

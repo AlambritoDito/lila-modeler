@@ -270,8 +270,8 @@ Comandos:
              o los riesgos y controles de un proceso; --xlsx escribe el registro completo).
              Ver docs/es/CLI.md.
   insights   Solo lectura: process (la ficha de un proceso), object (la ficha de un rol, unidad,
-             sistema, documento, riesgo o control: dónde se usa), summary (lo que falta en el
-             repositorio), sipoc (proveedores, entradas, tareas, salidas y clientes de un
+             sistema, documento, riesgo, control, producto o entidad de datos: dónde se usa),
+             summary (lo que falta en el repositorio), sipoc (proveedores, entradas, tareas, salidas y clientes de un
              proceso) e impact (lo que alcanza un cambio a un objeto o un proceso, paso a
              paso). Los nombres y ids de personas se omiten salvo con --persons; son datos
              personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.

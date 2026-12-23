@@ -265,8 +265,8 @@ Commands:
              controls, and what is not covered) and register (every risk, or the risks and
              controls of one process; --xlsx writes the whole register). See docs/CLI.md.
   insights   Read only: process (the card of one process), object (the card of a role, unit,
-             system, document, risk or control: where it is used), summary (what is missing
-             in the repository), sipoc (suppliers, inputs, tasks, outputs and customers of
+             system, document, risk, control, product or data entity: where it is used),
+             summary (what is missing in the repository), sipoc (suppliers, inputs, tasks, outputs and customers of
              a process) and impact (what a change to an object or a process reaches, step by
              step). Names and ids of persons are left out unless --persons; they are
              personal data, which an agent's model provider receives. See docs/CLI.md.
