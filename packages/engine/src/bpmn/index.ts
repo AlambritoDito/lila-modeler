@@ -12,3 +12,4 @@ export { idSafe } from './moddle.js';
 export { LILA_MODDLE } from './moddle-extensions.js';
 export { foreignPrefixUse, PrefixInUseError, type ForeignPrefixUse } from './preserve.js';
 export * from './drawable.js';
+export { compareModels, type Difference, type ItemChange, type Json, type ModelComparison, type Side } from './compare-models.js';
