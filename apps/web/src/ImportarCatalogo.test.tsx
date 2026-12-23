@@ -279,6 +279,16 @@ describe('the catalog import (#825)', () => {
     expect(importar).not.toHaveBeenCalled();
   });
 
+  it('component-cycle is refused with the column and the worded reason (#1244)', async () => {
+    const { document: hotelDoc } = hotel();
+    const a = { type: 'product', id: 'product-a', name: 'Hotel stay', revision: 1, componentRefs: ['product-b'] };
+    const doc = { ...hotelDoc, catalog: [...hotelDoc.catalog!, a, { type: 'product', id: 'product-b', name: 'Room night', revision: 1 }] };
+    await montar(doc);
+    await abrirImportar();
+    await elegir('loop.xlsx', libro(doc, (poner) => { poner('product', 'product-b', { componentRefs: 'product-a' }); }));
+    expect(lineas()).toEqual([`product, row 3 | Not imported | Product Room night | Sheet product, row 3, column componentRefs: ${I.motivos.cicloComponentes}`]);
+  });
+
   it('CSV: the type is asked, preselected to the tab; «@finance; back office» round-trips as unchanged', async () => {
     const { document: doc } = hotel();
     await montar(doc);

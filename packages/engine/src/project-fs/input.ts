@@ -26,6 +26,7 @@ import {
   processSlug,
   ProjectFormatError,
   runProblem,
+  versionCardPaths,
   withProcesses,
   type ProcessDocument,
   type ProjectDocument,
@@ -36,7 +37,7 @@ import type { LilaPreserved } from '../project/index.js';
 import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { readLilaBytes, writeLilaFile, type WriteLilaOptions } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
-import { ProjectIOError, readProjectFolder, type WriteReport } from './projectIO.js';
+import { ProjectIOError, readProjectFolder, rememberLilaCards, type WriteReport } from './projectIO.js';
 import { readFile } from './read-file.js';
 
 const SCENARIO_SUFFIX = '.scenario.json';
@@ -136,6 +137,8 @@ async function readLila(
   }
   try {
     const { document, preserved } = decodeLilaArchive(bytes);
+    // Its cards are those this session read: a write may take their files out (RM-09 § 3.3).
+    rememberLilaCards(path, versionCardPaths(document));
     return { path, document, preserved, snapshot };
   } catch (error) {
     throw unreadableLila(error, path, locale);

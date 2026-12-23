@@ -152,6 +152,35 @@ function descriptor(d: Uint8Array, at: number, gap: number, packed: number): boo
 }
 
 /**
+ * The content of each entry called `name`, reading nothing else of the archive, so that whatever
+ * `readZip` would refuse in another entry does not hide it (#1056). An entry that cannot be read,
+ * or does not match its CRC-32, is left out; so is everything when the directory cannot be read.
+ */
+export function readZipEntry(d: Uint8Array, name: string): Uint8Array[] {
+  let records: readonly CentralRecord[];
+  try {
+    ({ records } = centralDirectory(d));
+  } catch {
+    return [];
+  }
+  return records.flatMap((record) => {
+    const { method, crc, packed, size, local } = record;
+    if (record.name !== name || size >= ARCHIVE_BYTES || (method !== 0 && method !== 8)) return [];
+    try {
+      if (u32(d, local) !== 0x04034b50) return [];
+      const from = dataStart(d, local);
+      const data = d.subarray(from, from + packed);
+      // Deflate grows 1032 times at most: a larger declared size is a lie, not worth allocating.
+      if (method === 8 && size > data.length * 1032) return [];
+      const content = method === 0 ? data : inflateSync(data, { out: new Uint8Array(size + 1) });
+      return content.length === size && crc32(content) === crc ? [content] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/**
  * Whether the local side of a record (its header, ZIP64 extra field included, or its data
  * descriptor, which ends at `next`) declares the two sizes the directory does. When it does not, a
  * size that does not fit may be the directory's and the content intact, so no entry is to blame.

@@ -36,7 +36,7 @@ import {
   type CatalogSheetImportResult,
   type LilaCatalogWrite,
 } from './project-fs/index.js';
-import { CATALOG_TYPES, REFERENCE_FIELDS, type CatalogObject, type CatalogUse } from './project/index.js';
+import { CATALOG_TYPES, parseEntryLine, REFERENCE_FIELDS, type CatalogObject, type CatalogUse } from './project/index.js';
 
 /** The subcommands of `lila catalog`, in the order the help lists them. */
 export const CATALOG_SUBCOMMANDS = ['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'assess', 'export', 'import', 'attach', 'detach', 'extract', 'attachments'] as const;
@@ -149,6 +149,14 @@ function fieldsOf(values: Parsed['values'], update: boolean, locale: Locale): Re
       if (kind === 'boolean') return [field, values[option] === true ? true : values[`no-${option}`] === true ? false : undefined];
       if (values[`clear-${option}s`] === true) return [field, null];
       if (kind === 'ids' || kind === 'labels') return [field, values[option]];
+      // `--data-field "<name>: <description>"`: one line of RM-08 § 4, never JSON.
+      if (kind === 'entries') {
+        const lines = values[option];
+        return [field, Array.isArray(lines) ? lines.map((line) => {
+          if (/[\r\n]/.test(String(line))) throw new Error(agentToolMessages(locale).catalogEntryLineBreak(`--${option}`));
+          return parseEntryLine(String(line).trim(), 'name', 'description');
+        }) : undefined];
+      }
       // `--band <from>=<name>`: a `from` that is not an integer stays text, for the engine to refuse.
       if (kind === 'bands') {
         return [field, pairsOf(values, option, locale)?.map(([from, name]) => ({ from: /^\d+$/.test(from) ? Number(from) : from, name }))];

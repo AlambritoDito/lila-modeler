@@ -85,6 +85,12 @@ describe('lo que se publica', () => {
     expect([...built.matchAll(/from ['"]([^'"]+)['"]/g)].map((m) => m[1])).toEqual(['./format.js', './messages/index.js']);
   });
 
+  test('the bpmn subpath exports compareModels (#1228)', async () => {
+    const bpmn = await import('@lila-modeler/engine/bpmn');
+    const empty = '<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" />';
+    expect(await bpmn.compareModels(empty, empty)).toEqual({ file: [], totals: { added: 0, removed: 0, changed: 0, visual: 0 }, items: [] });
+  });
+
   test('el bin es ejecutable y tiene shebang', () => {
     const bin = join(PACKAGE_ROOT, manifest.bin['lila'] ?? '');
     expect(readFileSync(bin, 'utf8').startsWith('#!/usr/bin/env node')).toBe(true);

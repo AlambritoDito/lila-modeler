@@ -19,12 +19,15 @@ import {
   decodeLilaArchive,
   encodeLila,
   isAttachmentEntry,
+  keepUnseenVersions,
   ProjectFormatError,
   pruneAttachments,
   readLilaPreserved,
   referredEntries,
   settleAttachments,
   sha256Hex,
+  unsupportedLilaVersion,
+  versionCardPaths,
   VERSIONS_DIR,
   withAttachments,
 } from '../project/index.js';
@@ -38,7 +41,9 @@ import {
   forgetSnapshots,
   matchesName,
   readChecked,
+  rememberLilaCards,
   rememberSnapshot,
+  seenLilaCards,
   stagedFor,
   unreadableAttachment,
   writeReport,
@@ -206,24 +211,38 @@ export async function readLilaFile(
   // A link's target too (#1042): a save through either name sees what changed since this read.
   const target = await linkTarget(file);
   if (target !== file) await rememberSnapshot(target);
+  for (const name of [file, target]) rememberLilaCards(name, versionCardPaths(document));
   return { document, problems: document.problems ?? [], loose: false, preserved };
 }
 
 /**
- * The project that is ALREADY in `file`: its `id` and the entries it keeps beside the document
- * (`LilaPreserved`, RM-01 § 1.4, #725), or `null` only when there is no file (`ENOENT`). The
- * document itself is not built (`readLilaPreserved`). Any other failure — 2 GiB or more, unreadable,
- * not a ZIP, a manifest this build cannot interpret — is thrown with its `ProjectIOError` code
- * (RM-04 § 10.1): what `writeLilaFile` does with it depends on whether the save is in place.
+ * `E-MANIFEST`: the `.lila` that a write would replace declares a format version this build cannot
+ * read, so a newer Lila Modeler may have written it. Nothing was written (#1056). Its own class so
+ * that each front end can say it in its language.
  */
-async function existingProject(file: string): Promise<ReturnType<typeof readLilaPreserved> | null> {
-  let bytes: Uint8Array;
-  try {
-    bytes = await readLilaBytes(file);
-  } catch (error) {
-    if (errorCode(error) === 'ENOENT') return null;
-    throw error;
+export class NewerLilaError extends ProjectIOError {
+  constructor(
+    /** The base name of the `.lila` left as it was. */
+    readonly file: string,
+    /** The format version its manifest declares. */
+    readonly version: number,
+  ) {
+    super(
+      'E-MANIFEST',
+      `No se escribió nada: "${file}" declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Elige otro nombre.`,
+    );
+    this.name = 'NewerLilaError';
   }
+}
+
+/**
+ * The project that is ALREADY in `file`, from its `bytes`: its `id` and the entries it keeps beside
+ * the document (`LilaPreserved`, RM-01 § 1.4, #725). The document itself is not built
+ * (`readLilaPreserved`). An archive this build cannot interpret — not a ZIP, a bad manifest — is
+ * thrown with its `ProjectIOError` code (RM-04 § 10.1): what `writeLilaFile` does with it depends on
+ * whether the save is in place.
+ */
+function existingProject(bytes: Uint8Array): ReturnType<typeof readLilaPreserved> {
   try {
     return readLilaPreserved(bytes);
   } catch (error) {
@@ -322,8 +341,8 @@ export function attachmentIndexOf(document: ProjectDocument, preserved: LilaPres
 
 /** What `writeLilaFile` with `options` would report, writing nothing: a dry run. */
 export async function planLilaWrite(file: string, document: ProjectDocument, options: WriteLilaOptions): Promise<WriteReport> {
-  const there = await existingProject(await linkTarget(file));
-  return (await settleArchive(document, options, there?.preserved ?? null, there)).report;
+  const there = existingProject(await readLilaBytes(await linkTarget(file)));
+  return (await settleArchive(document, options, there.preserved, there)).report;
 }
 
 /**
@@ -411,10 +430,20 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   await assertWritable(target);
   // Both names of a linked file keep one history, so a change is seen whichever one is used.
   const names = target === file ? [file] : [file, target];
-  let existing: Awaited<ReturnType<typeof existingProject>> = null;
+  // What is there now; `null` when there is no file or it cannot be read, with `failure` saying why.
+  let failure: unknown = null;
+  const current = await readLilaBytes(target).catch((error: unknown) => {
+    if (errorCode(error) !== 'ENOENT') failure = error;
+    return null;
+  });
+  // Before anything else, and whatever the options: a newer version's file is never replaced (#1056).
+  const newer = current === null ? null : unsupportedLilaVersion(current);
+  if (newer !== null) throw new NewerLilaError(basename(file), newer);
+  let existing: ReturnType<typeof existingProject> | null = null;
   if (options.saveAs === true || options.preserved === undefined) {
     try {
-      existing = await existingProject(target);
+      if (failure !== null) throw failure;
+      existing = current === null ? null : existingProject(current);
     } catch (error) {
       // In place, an archive that cannot be read is refused, never written over (RM-04 § 10.1). A
       // «Save as» destination that cannot be read is not this project's archive: it is replaced.
@@ -427,7 +456,12 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   await assertPathsUnchanged(names, options.overwrite === true);
   // Over the same project's archive the save is in place, `saveAs` or not (RM-04 § 9.1): its kept
   // entries are written back. Any other destination is a new copy and starts without them.
-  const preserved = options.preserved !== undefined ? options.preserved : existing?.id === document.id ? existing.preserved : null;
+  let preserved = options.preserved !== undefined ? options.preserved : existing?.id === document.id ? existing.preserved : null;
+  // Read from the disk now, it may hold cards of another program: those stay (RM-09 § 3.3).
+  if (options.preserved === undefined && preserved !== null) {
+    const seen = [...versionCardPaths(document), ...names.flatMap((name) => [...seenLilaCards(name)])];
+    preserved = keepUnseenVersions(preserved, new Set(seen));
+  }
   let bytes: Uint8Array;
   let report: WriteReport;
   try {
@@ -447,7 +481,10 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
     await unlink(tmp).catch(() => {});
     throw error;
   }
-  for (const name of names) await rememberSnapshot(name);
+  for (const name of names) {
+    await rememberSnapshot(name);
+    rememberLilaCards(name, versionCardPaths(document));
+  }
   if (!(await held())) forgetSnapshots(names);
   return report;
 }
