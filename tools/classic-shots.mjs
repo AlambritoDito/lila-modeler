@@ -15,7 +15,7 @@
  * Exit 0: every capture equal. 1: some differ (`<out>/report.html`). 2: a run did not finish, so
  * there is no verdict.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -287,7 +287,7 @@ async function main() {
   return compareFolders(sides[0][1], sides[1][1], out);
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   // Also a crash is “no verdict”, not “they differ”.
   process.exitCode = await main().catch((e) => { console.error(e); return 2; });
 }

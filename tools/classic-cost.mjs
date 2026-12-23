@@ -14,10 +14,11 @@
  * - Counts (React commits and components rendered, JavaScript files and bytes): the head may not
  *   pass the highest the base reached; bytes, by 1 %.
  *
- * `--rounds` (3). Exit 0: the head costs no more. 1: it costs more. 2: the run did not finish.
+ * `--rounds` (3, and no fewer). Exit 0: the head costs no more. 1: it costs more. 2: the run did not finish.
  * 3: too noisy for a verdict on time or memory, and no count is worse.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -94,11 +95,13 @@ async function built(checkout, port) {
   const { resolve: find } = createRequire(join(checkout, 'apps/web/package.json'));
   const vite = await import(pathToFileURL(find('vite')).href);
   const root = join(checkout, 'apps/web');
-  const result = await vite.build({ root, logLevel: 'error' });
-  const scripts = [result].flat().flatMap((r) => r.output).filter((o) => o.fileName.endsWith('.js'));
-  const bytes = scripts.reduce((sum, o) => sum + Buffer.byteLength(o.type === 'chunk' ? o.code : o.source), 0);
+  // Built in a child process: two builds left in this one take the whole past 2 GiB.
+  const code = `const v = await import(${JSON.stringify(pathToFileURL(find('vite')).href)}); const r = await v.build({ root: ${JSON.stringify(root)}, logLevel: 'error' });`
+    + `const s = [r].flat().flatMap((x) => x.output).filter((o) => o.fileName.endsWith('.js'));`
+    + `process.stdout.write('\\n@@' + JSON.stringify({ files: s.length, bytes: s.reduce((n, o) => n + Buffer.byteLength(o.type === 'chunk' ? o.code : o.source), 0) }));`;
+  const made = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n@@')[1]);
   const server = await vite.preview({ root, logLevel: 'error', preview: { port, strictPort: true, host: '127.0.0.1' } });
-  return { url: `http://127.0.0.1:${port}/`, close: () => server.close(), buildFiles: scripts.length, buildBytes: bytes };
+  return { url: `http://127.0.0.1:${port}/`, close: () => server.close(), buildFiles: made.files, buildBytes: made.bytes };
 }
 
 /**
@@ -218,7 +221,8 @@ async function main() {
   const { values } = parseArgs({ options: { base: { type: 'string' }, head: { type: 'string' }, rounds: { type: 'string', default: '3' }, port: { type: 'string', default: '5915' }, out: { type: 'string', default: 'classic-cost.json' } } });
   if (values.base === undefined || values.head === undefined) throw new Error('usage: --base <checkout> --head <checkout>');
   const rounds = Number(values.rounds);
-  if (!Number.isInteger(rounds) || rounds < 1) throw new Error('--rounds is a whole number, 1 or more');
+  // With one or two, two bases that agree say nothing about how much the head moves.
+  if (!Number.isInteger(rounds) || rounds < 3) throw new Error('--rounds is a whole number, 3 or more');
   const samples = await measure({ base: resolve(values.base), head: resolve(values.head), rounds, port: Number(values.port) });
   const { lines, code } = verdict(samples.base, samples.again, samples.head);
   writeFileSync(resolve(values.out), `${JSON.stringify({ samples, lines, code }, null, 2)}\n`);
@@ -227,6 +231,6 @@ async function main() {
   return code;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   process.exitCode = await main().catch((e) => { console.error(e); return 2; });
 }
