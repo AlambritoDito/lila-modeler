@@ -145,6 +145,35 @@ test('annotate_element and get_raci_matrix on a repository; the other process st
   expect(readFileSync(join(temp, 'repo.lila'))).toEqual(bytes);
 }, 120_000);
 
+test('annotate_element with uses and makes writes the bytes of the CLI (#1248); dryRun and refusals write nothing', async () => {
+  writeFileSync(join(temp, 'mcp-uses.lila'), productsHotelLila());
+  writeFileSync(join(temp, 'cli-uses.lila'), productsHotelLila());
+  const booking = [{ type: 'data-entity', ref: BOOKING }];
+  const request = { project: 'mcp-uses.lila', process: 'check-in', elementId: 'Task_Verify' };
+  const bytes = (file: string): Buffer => readFileSync(join(temp, file));
+  const model = (file: string): string => processesOf(decodeLila(bytes(file))).find((p) => p.slug === 'check-in')!.model.xml;
+  const original = bytes('mcp-uses.lila');
+
+  const dry = JSON.parse((await call('annotate_element', { ...request, uses: booking, makes: booking, dryRun: true })).text);
+  expect(dry).toMatchObject({ dryRun: true, changed: true, written: false, after: { uses: booking, makes: booking } });
+  expect(dry.before).not.toHaveProperty('uses');
+  const bad = await call('annotate_element', { ...request, uses: [{ type: 'document', ref: 'x' }], locale: 'es' });
+  expect(bad).toEqual({ isError: true, text: 'annotate_element: un elemento produce o usa un product o una data-entity, no "document".' });
+  const empty = await call('annotate_element', { ...request, makes: [{ type: 'product', ref: '' }] });
+  expect(empty).toEqual({ isError: true, text: 'annotate_element: a makes reference cannot be empty.' });
+  expect(bytes('mcp-uses.lila')).toEqual(original);
+
+  expect((await call('annotate_element', { ...request, uses: booking, makes: booking })).isError).toBe(false);
+  const cli = spawnSync(process.execPath, [lilaBin, 'process', 'annotate', 'cli-uses.lila', 'Task_Verify', '--process', 'check-in', '--uses', `data-entity=${BOOKING}`, '--makes', `data-entity=${BOOKING}`], { cwd: temp, encoding: 'utf8' });
+  expect(cli.status, cli.stderr).toBe(0);
+  expect(model('mcp-uses.lila')).toBe(model('cli-uses.lila'));
+  expect(model('mcp-uses.lila')).toContain(`<lilaobjects:uses type="data-entity" ref="${BOOKING}" />`);
+
+  const cleared = JSON.parse((await call('annotate_element', { ...request, makes: [] })).text);
+  expect(cleared.after).not.toHaveProperty('makes');
+  expect(cleared.after.uses).toEqual(booking);
+}, 120_000);
+
 test('export_scenario_template, then import_scenario_sheet: dry run, write, and a refused plan', async () => {
   writeFileSync(join(temp, 'sheets.lila'), readFileSync(exampleLila));
   const template = await call('export_scenario_template', { project: 'sheets.lila', scenario: 'as-is', saveTo: 'as-is.xlsx' });

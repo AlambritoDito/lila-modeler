@@ -109,12 +109,12 @@ Las tres tools de LILA-054/055 reutilizan `@lila-modeler/engine/cli-shared`, ext
 LILA-054 sin cambiar su salida: `runCommand`/`compareCommand` y las tools corren exactamente el
 mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 
-- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, saveTo?, overwrite?, locale? })`** —
+- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, version?, saveTo?, overwrite?, locale? })`** —
   dibuja el diagrama de un proceso de un `.lila` o de una carpeta de proyecto (`project`), o de un
   `.bpmn` (`path`), como SVG, con el renderizador propio del motor. Devuelve `{ process, svg }` o, con `saveTo`, `{ process, file }`.
   Con `overlay` (`"bottlenecks"` | `"heatmap"`, #669) colorea el diagrama con una corrida guardada,
   como `lila export diagram --overlay` (`docs/es/CLI.md`), y la respuesta añade el `run` usado.
-- **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`** —
+- **`export_document({ project, process?, run?, scenario?, version?, format, saveTo, overwrite?, locale? })`** —
   escribe el documento del proceso (`format`: `docx` o `html`) con los resultados de una corrida
   guardada. Devuelve `{ file, format, project, process, run, notes }`.
 - **`export_manual({ project, processes?, persons?, format, saveTo, overwrite?, locale? })`** —
@@ -142,7 +142,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   setCalledProcess) a un proceso de un `.lila`, todas o ninguna. Devuelve `{ file, slug, name, dryRun, summary, changes, removed,
   scenarioRemovals, notes, warnings, outline }`. Ver [Editar un proceso](#editar-un-proceso).
 
-- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`** —
+- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, uses?, makes?, dryRun?, locale? })`** —
   escribe la descripción, el RACI, las referencias al catálogo y los atributos extendidos de un
   elemento de un proceso de un `.lila`. Devuelve
   `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after, removedFromPools? }`.
@@ -167,8 +167,9 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`get_scenario({ project, process?, scenario, resolved?, locale? })`** (#628) — lee un escenario
   como está guardado, o resuelto por `extends`, con las notas del validador, sin escribir nada.
   Devuelve `{ file, process, entry, revision, resolved, scenario, runnable, notes }`.
-- **`get_process_bpmn({ project, process?, locale? })`** (#632) — lee el XML BPMN de un proceso
-  como está guardado, sin escribir nada. Devuelve `{ file, process, processId, revision, xml }`.
+- **`get_process_bpmn({ project, process?, version?, locale? })`** (#632) — lee el XML BPMN de un proceso
+  como está guardado, sin escribir nada. Devuelve `{ file, process, processId, revision, xml }`; con
+  `version`, `{ file, process, version, xml }` ([una versión guardada](#exportar-sin-la-app)).
 - **`put_process_bpmn({ project, process?, bpmn, mode, name?, layout?, allowUnsimulatable?, dryRun?, locale? })`**
   (#632) — añade un BPMN como proceso nuevo de un `.lila` que ya existe (`mode: "add"`) o
   reemplaza el modelo de uno (`mode: "replace"`). Devuelve `{ file, mode, slug, name, processId,
@@ -621,6 +622,13 @@ proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usa
   `export_results` admite también una carpeta de proyecto o su `lila-project.json`, como
   `lila export diagram|doc|results` (`docs/es/CLI.md`). Ningún archivo de la estructura de proyecto de la carpeta es un destino, con
   `overwrite` o sin él.
+- **Una versión guardada** ([`docs/es/VERSIONS.md`](VERSIONS.md) § 11): `export_diagram`,
+  `export_document` y `get_process_bpmn` admiten `version`, el id de una, como `lila … --version`
+  (`docs/es/CLI.md`). `process` de la respuesta es `null` cuando el proyecto ya no tiene el proceso.
+  `get_process_bpmn` con `version` devuelve siempre `{ file, process, version, xml }`, sin
+  `processId` ni `revision`. Si el contenido cambió después de crear la versión, `export_document` lo
+  dice en el documento y en `notes`, y las otras dos añaden `notes`. El texto de una versión antigua
+  llega a tu proveedor del modelo.
 - **No se sobrescribe nada.** Si ya existe un archivo en `saveTo` (o, en CSV, cualquiera de los
   suyos en el directorio), la tool devuelve `isError` y no escribe nada, salvo con
   `overwrite: true`. El proyecto (o `.bpmn`) que se exporta nunca es un destino, con `overwrite` o
@@ -915,7 +923,10 @@ se rechaza y no se escribe nada.
   `dataObjects`; las columnas no se relacionan por fila. `process` es un slug o el id del proceso
   (cuando el slug de un proceso es el id de otro, gana el id), implícito cuando el proyecto tiene
   uno. `external` en un proveedor o cliente es el id de la unidad marcada como externa más cercana,
-  y `checked: false` significa que los ids no se buscaron. No escribe archivos;
+  y `checked: false` significa que los ids no se buscaron. Una entrada de `inputs` u `outputs` es
+  `{ type?, id, name?, resolved, uses }`: un documento no tiene `type`; lo que el proceso usa va en
+  `inputs` y lo que produce en `outputs`, con `type` `product`, `data-entity` o el texto encontrado
+  ([`docs/es/PRODUCTS_AND_DATA.md`](PRODUCTS_AND_DATA.md) § 5.4). No escribe archivos;
   `lila insights sipoc` tiene `--xlsx` y `--csv`.
 
 - **`get_impact_report({ project, id, type?, section?, offset?, locale? })`** — responde «si esto
@@ -1083,7 +1094,13 @@ cambiaría y no escribe nada.
   [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) reemplazan esa lista de un proceso, nombrado él
   mismo o su pool; `[]` la vacía. Un id que el catálogo no tiene se escribe, como en `refs`; otro
   `type` se rechaza salvo que el proceso ya tenga esa entrada. Las entradas escritas a mano en el
-  pool se quitan de él y `removedFromPools` dice cuántas.
+  pool se quitan de él y `removedFromPools` dice cuántas. `uses` y `makes`
+  (`[{ "type": "product"|"data-entity", "ref": "<id>" }]`,
+  [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5) reemplazan esa lista del elemento nombrado, un
+  proceso o un pool incluidos; `[]` la vacía, y `before` y `after` traen los `uses` y `makes` del
+  elemento. Un `ref` vacío se rechaza; un id que el catálogo no tiene se escribe, como en `refs`;
+  otro `type` se rechaza salvo que el elemento ya tenga esa entrada en esa lista. Como `refs`, se
+  rechazan sobre un proceso dentro de un pool: nombra el pool.
 - **`define_attribute`** declara un atributo extendido (#633) para que `annotate_element` lo
   rellene: `get_project` lista los que define cada proceso. Se pasa siempre la definición entera:
   `name`, `type` (`text`, `number`, `list`, `date`), `appliesTo` (`task`, `gateway`, `event`,

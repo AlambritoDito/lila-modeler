@@ -114,8 +114,10 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                     [--replications n] [--json result.json] [--xlsx book.xlsx] [--all]
        lila export diagram <model.bpmn|project.lila|folder> [--process slug] [--out file.svg] [--force]
                            [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario name]
+                           [--version id]
        lila export doc <project.lila|folder> --out file.docx|file.html [--format docx|html]
                        [--process slug] [--run id|latest] [--scenario name] [--force]
+                       [--version id]
        lila export results <project.lila|folder> --out book.xlsx|directory [--format xlsx|csv]
                            [--process slug] [--run id|latest] [--scenario name] [--force]
        lila export map <project.lila|folder> <map id> [--out file.svg] [--force] [--locale en|es]
@@ -132,9 +134,11 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                              [--responsibility R|A|C|I:role ...] [--clear-responsibilities]
                              [--ref kind=id ...] [--attribute id=value ...]
                              [--supplier unit=id|role=id ...|--clear-suppliers]
-                             [--customer unit=id|role=id ...|--clear-customers] [--dry-run] [--json]
+                             [--customer unit=id|role=id ...|--clear-customers]
+                             [--uses product=id|data-entity=id ...|--clear-uses]
+                             [--makes product=id|data-entity=id ...|--clear-makes] [--dry-run] [--json]
        lila process raci <project.lila> [--process slug] [--json|--csv]
-       lila process export-bpmn -p <project.lila> [--process slug] [--out file.bpmn] [--force]
+       lila process export-bpmn -p <project.lila> [--process slug] [--version id] [--out file.bpmn] [--force]
        lila process import -p <project.lila> --bpmn <file.bpmn> [--replace] [--process slug]
                            [--name name] [--no-layout] [--allow-unsimulatable] [--dry-run] [--json]
        lila process attribute define <project.lila> --name name --type text|number|list|date
@@ -313,6 +317,9 @@ export options:
                     the document only takes a current run and goes without results when there is
                     none.
   --scenario name   With latest, the run of that scenario (needed when several have one).
+  --version id      diagram, doc: the saved version with that id, as it was frozen, instead of the
+                    working draft; not with --run, --scenario or --overlay. --process is not
+                    needed, and one that is not the version's own is refused.
   --overlay o       diagram: colours it with a stored run of the project, as the app does:
                     bottlenecks (the canvas's bottleneck cut) or heatmap (Results' heat map).
   --force           Replaces existing files; without it nothing existing is overwritten.
@@ -342,6 +349,9 @@ process annotate options:
   --supplier t=id   unit=<id> or role=<id>, repeatable; replaces the suppliers of the process
                     (name the process or its pool). --clear-suppliers removes them.
   --customer t=id   The same for its customers; --clear-customers removes them.
+  --uses t=id       product=<id> or data-entity=<id>, repeatable; replaces what the element uses.
+                    --clear-uses removes them.
+  --makes t=id      The same for what it makes; --clear-makes removes them.
   --dry-run         Shows the result without writing.
 
 process import options:
@@ -400,6 +410,12 @@ const VERSION_STATES = { draft: 'Draft', 'in-review': 'In review', released: 'Re
 export const en: Catalog = {
   versions: {
     states: VERSION_STATES,
+    savedVersion: (name, state, date) => `Saved version "${name}". State: ${VERSION_STATES[state]}. Created on ${date} (UTC).`,
+    releasedOn: (date) => `Released on ${date}.`,
+    validUntil: (date) => `Valid until ${date}.`,
+    workingDraft: () => 'Working draft, not a saved version.',
+    releasedVersion: (name) => `Released version: "${name}".`,
+    fromDrafts: () => 'Made from the working drafts, not from saved versions.',
     stateNote: () => 'The state is a label that anyone with this file can change. It does not prove an approval.',
     textNote: () => 'This text travels with every copy of the file. Leave out the names of people.',
     listNote: () => 'Versions live in this file. Two copies edited apart are not brought together on their own.',
@@ -1005,6 +1021,12 @@ export const en: Catalog = {
 
     exportNeedsLila: (file) => `${file} is not a .lila project or a project folder (one with lila-project.json): an export is read from one of them.`,
     reportNeedsLila: (file) => `${file} is not a .lila project: the manual and the risk report are exported from one.`,
+    exportVersionUnknown: (id, slug, file, versions) =>
+      `process "${slug}" of ${file} has no version "${id}"; ` + (versions === '' ? 'it has no versions.' : `its versions are: ${versions}.`),
+    exportVersionWithRun: () =>
+      'a saved version holds no run: pass --version without --run, --scenario or --overlay (`version` without `run`, `scenario` or `overlay` in MCP).',
+    exportVersionNeedsProject: () => 'a version only applies to a .lila project or a project folder.',
+    exportVersionNeedsKind: () => '--version only applies to export diagram and export doc.',
     exportRunUnknown: (id, slug, file, runs) =>
       `process "${slug}" of ${file} has no run "${id}"; ` + (runs === '' ? 'it has no stored runs.' : `its runs are: ${runs}.`),
     exportNoRun: (file, slug, scenario) =>

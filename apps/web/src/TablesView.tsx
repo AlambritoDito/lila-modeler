@@ -34,7 +34,7 @@
  */
 import { categoryOf, formatIdListCell, parseIdListCell, REF_KINDS, validateAttributeValue, type AttributeDefinition, type AttributeValue, type ElementCategory } from '@lila-modeler/engine/bpmn';
 import {
-  applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogColumns, catalogTable, CONTROL_TOKENS, formatCatalogCell, isEditableCatalogObject, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType, isSilentWhenAbsent, KPI_TOKENS,
+  applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogColumns, catalogTable, CONTROL_TOKENS, formatCatalogCell, isEditableCatalogObject, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, elementTableColumns, formatVersionOf, isKnownCatalogType, isSilentWhenAbsent, KPI_TOKENS,
   expectedTypeOf, parseEntryLines, REFERENCE_FIELDS, refOfEntry, repositoryElementTable,
   type CatalogColumn, type CatalogEdit, type ElementRefs, type CatalogEditRefusal, type CatalogEditsResult, type CatalogObject, type CatalogTable, type ElementRow, type KnownCatalogType,
   type PlannedRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
@@ -201,7 +201,7 @@ function etiqueta(S: ReturnType<typeof useStrings>, key: string): string {
 }
 
 /** The element columns the diagram owns (#807): shown, never edited in the table. */
-const DEL_DIAGRAMA = new Set(['process', 'id', 'type', 'lane', 'subprocess', 'calls', 'next']);
+const DEL_DIAGRAMA = new Set(['process', 'id', 'type', 'lane', 'subprocess', 'calls', 'next', 'uses', 'uses.name', 'makes', 'makes.name']);
 /** The multi-line columns (#807): edited in a textarea. */
 const MULTILINEA = new Set(['description', 'documentation', 'dataFields', 'relatesTo']);
 
@@ -260,7 +260,7 @@ function conProceso(tabla: RepositoryElementTable, propio: ProcesoLeido): Reposi
   const posicion = (slug: string): number => { const i = propio.orden.indexOf(slug); return i < 0 ? propio.orden.length : i; };
   const unreadable = [...tabla.unreadable.filter((u) => u.slug !== propio.slug), ...propio.tabla.unreadable]
     .sort((a, b) => posicion(a.slug) - posicion(b.slug));
-  return { ...tabla, rows, unreadable };
+  return { ...tabla, columns: elementTableColumns(rows), rows, unreadable };
 }
 
 /** The id-list columns of an element row. */
@@ -295,6 +295,19 @@ function conNombres(tabla: RepositoryElementTable, catalogo: readonly CatalogObj
       const names = refs.ids.map((id) => deTipo?.get(id) ?? `[${id}]`);
       if (names.every((n, i) => n === refs.names[i])) continue;
       (nueva ??= {})[key] = { ids: refs.ids, names };
+    }
+    // `uses` and `makes` (RM-08 § 11): each id says its type, and an unknown one is in no map.
+    for (const list of ['uses', 'makes'] as const) {
+      const refs = row[list];
+      if (refs === undefined) continue;
+      const names = refs.ids.map((id) => {
+        const at = id.indexOf('/');
+        const type = id.slice(0, at);
+        const deTipo = type === 'product' || type === 'data-entity' ? porTipo.get(type) : undefined;
+        return deTipo?.get(id.slice(at + 1)) ?? `[${id}]`;
+      });
+      if (names.every((n, i) => n === refs.names[i])) continue;
+      (nueva ??= {})[list] = { ids: refs.ids, names };
     }
     if (nueva === null) return row;
     alguna = true;

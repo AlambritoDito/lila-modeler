@@ -149,6 +149,15 @@ or that lacks a model. A scenario or run that cannot be read is left out, as in 
 the folder's project layout is ever a destination, `--force` or not; a new file in the folder is
 written as anywhere else.
 
+**A saved version** (RM-09, [`docs/VERSIONS.md`](VERSIONS.md) § 11): `diagram`, `doc` and `process
+export-bpmn` take `--version <id>` and export what that version froze instead of the working draft.
+The names of roles, systems and documents are those of today's catalog, the document has no results,
+and the process may no longer be in the project. `--process` is not needed; one that is not the
+version's own exits `1`, as do `--run`, `--scenario` and `--overlay`, and a version whose content is
+missing (`E-VERSION`). A content that changed after the version was created is said: in the document,
+and on stderr for the diagram and the `.bpmn`. Once a repository has versions, its documents also say
+which version and state they come from (`docs/VERSIONS.md` § 8).
+
 `--format` defaults to the extension of `--out` (`.docx`, `.html`, `.xlsx`). `--process` picks
 the process of a repository, as elsewhere. **Runs** are the ones the app saved in the `.lila`:
 `--run latest` (the default) is the run of the current model and scenario, `--scenario <name>`
@@ -236,6 +245,15 @@ RACI matrix:
   has that same entry. Entries written by hand on the pool of the process are removed from it, and
   the answer says how many (`removedFromPools` in `--json`, where `before` and `after` list the
   suppliers and customers of the process).
+- `--uses product=<id>|data-entity=<id>` and `--makes …` (repeatable) replace the products and data
+  entities the element uses or makes ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5);
+  `--clear-uses` and `--clear-makes` empty them. Together with the option of the same list they are
+  a usage error. Any element that takes `--ref` takes them, the process and a pool included, and
+  they are written on the element named; on a process inside a pool they are refused, as `--ref`
+  is. The text is split at the first `=`; an empty id is refused, and one the catalog does not have
+  is written (`lila validate` reports it). Another type is refused unless the element already has
+  that entry in that list. The answer lists `Uses` and `Makes` only for the lists the call writes;
+  `before` and `after` of `--json` hold the element's `uses` and `makes`.
 - `lila process raci <project.lila>` prints the RACI matrix: a row per element with
   responsibilities, in the order of the process document (`lila export doc`), a column per role.
   `--json` prints `{ file, process, roles, rows }`; `--csv` prints `id,name,lane,<roles>` as CSV.
@@ -408,7 +426,7 @@ The raw BPMN of one process of a `.lila`, out and in — the MCP tools `get_proc
 
 - `lila process export-bpmn -p <project.lila>` prints the model of the process as stored, or
   writes it to `--out file.bpmn` (an existing file is refused unless `--force`). It writes nothing
-  into the `.lila`.
+  into the `.lila`. With `--version <id>`, the model of that [saved version](#export-538).
 - `lila process import -p <project.lila> --bpmn <file.bpmn>` adds the BPMN (a Bizagi export, say)
   as a new process of the `.lila`, which must exist; a version 1 project becomes a repository.
   The slug is `--process`, or comes from `--name`, else from the pool's, the process's or the
@@ -698,7 +716,9 @@ and the element table of the processes — the MCP tools `export_catalog_sheet` 
   wouldUpgrade, written, applied, created, updated, note? }`.
 - `lila process elements <project.lila>` prints the element table (one row per element, the
   columns of RM-03 § 10) of every process, or of `--process slug`, as CSV on stdout; `--out
-  file.csv|file.xlsx` writes it instead (`--force` to replace a file). A process whose model
+  file.csv|file.xlsx` writes it instead (`--force` to replace a file). When some row uses or makes
+  a product or a data entity, the columns `uses`, `uses.name`, `makes` and `makes.name` follow
+  `output.name` ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 11). A process whose model
   cannot be read is named on stderr with the reason and the command exits `1`; the rows of the
   other processes are still printed. `--json` prints `{ file, columns, rows, unreadable }`.
 
@@ -811,7 +831,8 @@ and a project folder is refused.
 - `lila insights sipoc <project.lila> [--process slug] [--csv out.csv]`: the SIPOC table of one
   process ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): a block per `bpmn:process` of its model
   with suppliers, inputs, tasks (in reading order), outputs and customers. The columns are not
-  related by row. `--process` also takes the process id, and when the slug of one process is the id
+  related by row. Inputs also lists the products and data entities the process uses, and Outputs
+  those it makes, each with its type in front ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5.4). `--process` also takes the process id, and when the slug of one process is the id
   of another, the id wins. It says how many data objects are drawn and not listed, how many
   references are on no process and, for a project without a catalog (version 1 or 2), that ids were
   not looked up. An unreadable model prints the reason instead of a table and exits `0`, as

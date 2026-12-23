@@ -14,7 +14,7 @@ import { existsSync, lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { PARTY_LISTS, type Annotations, type AttributeDefinition, type Party, type PartyList, type Responsibility } from './bpmn/index.js';
+import { type Annotations, type AttributeDefinition, type ObjectList, type Party, type PartyList, type Responsibility } from './bpmn/index.js';
 import { readJsonFile } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import { elementTableCsv, elementTableWorkbook } from './project/index.js';
@@ -52,7 +52,7 @@ export const PROCESS_TOOL_SUBCOMMANDS = ['annotate', 'raci', 'export-bpmn', 'imp
 /** Options of `lila process` (any subcommand) that take a value, so their value is not a subcommand. */
 const PROCESS_VALUE_OPTIONS = new Set([
   '--outline', '--project', '-p', '--process', '--name',
-  '--documentation', '--responsibility', '--ref', '--attribute', '--supplier', '--customer', '--bpmn', '--out',
+  '--documentation', '--responsibility', '--ref', '--attribute', '--supplier', '--customer', '--uses', '--makes', '--bpmn', '--out',
   '--id', '--type', '--applies-to', '--option', '--default',
 ]);
 
@@ -141,6 +141,10 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
       'clear-suppliers': { type: 'boolean' },
       customer: { type: 'string', multiple: true },
       'clear-customers': { type: 'boolean' },
+      uses: { type: 'string', multiple: true },
+      'clear-uses': { type: 'boolean' },
+      makes: { type: 'string', multiple: true },
+      'clear-makes': { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       json: { type: 'boolean' },
     },
@@ -163,16 +167,16 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
   const attributes = values.attribute === undefined
     ? undefined
     : Object.fromEntries(values.attribute.map((value) => pairOf('--attribute', value, locale)));
-  const parties: Partial<Record<PartyList, Party[]>> = {};
-  for (const list of PARTY_LISTS) {
-    const option = list === 'suppliers' ? 'supplier' : 'customer';
+  /** The lists this call writes, each with the option that names its entries. */
+  const lists: Partial<Record<PartyList | ObjectList, Party[]>> = {};
+  for (const [list, option] of [['suppliers', 'supplier'], ['customers', 'customer'], ['uses', 'uses'], ['makes', 'makes']] as const) {
     const given = values[option];
     if (values[`clear-${list}`] === true) {
       if (given !== undefined) return usageError('process annotate', T.partyAndClear(`--${option}`, `--clear-${list}`), locale);
-      parties[list] = [];
+      lists[list] = [];
     } else if (given !== undefined) {
       // `type=id`, split at the first `=`: an id may hold one.
-      parties[list] = given.map((value) => {
+      lists[list] = given.map((value) => {
         const [type, ref] = pairOf(`--${option}`, value, locale);
         return { type, ref };
       });
@@ -186,7 +190,7 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
     responsibilities,
     refs,
     attributes,
-    ...parties,
+    ...lists,
     dryRun: values['dry-run'] === true,
     locale,
   });
@@ -195,12 +199,16 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
     return 0;
   }
   console.log(!result.changed ? T.noChange() : result.dryRun ? T.annotateDryRun(elementId) : T.annotated(elementId, result.file));
-  // Suppliers and customers only when this call writes them: the rest of the answer stays as it was.
-  const { suppliers, customers, ...after } = result.after;
+  // These lists only when this call writes them: the rest of the answer stays as it was.
+  const { suppliers, customers, uses, makes, ...after } = result.after;
   printAnnotations(after, locale);
-  for (const [label, list, of] of [[T.sipocSuppliers(), 'suppliers', suppliers], [T.sipocCustomers(), 'customers', customers]] as const) {
+  const written = [
+    [T.sipocSuppliers(), 'suppliers', suppliers], [T.sipocCustomers(), 'customers', customers],
+    [T.usesList(), 'uses', uses], [T.makesList(), 'makes', makes],
+  ] as const;
+  for (const [label, list, of] of written) {
     // A list this call cleared is absent from `after`: it still gets its line.
-    if (parties[list] !== undefined) console.log(`  ${label}: ${of?.map((p) => `${p.type}=${p.ref}`).join(', ') || T.riskNone()}`);
+    if (lists[list] !== undefined) console.log(`  ${label}: ${of?.map((p) => `${p.type}=${p.ref}`).join(', ') || T.riskNone()}`);
   }
   if (result.removedFromPools) console.log(T.partiesRemovedFromPools(result.removedFromPools, result.dryRun));
   return 0;
@@ -246,13 +254,20 @@ async function exportBpmnCommand(argv: readonly string[], locale: Locale): Promi
   const C = messages(locale).cli;
   const { values, positionals } = parseArgs({
     args: [...argv],
-    options: { project: { type: 'string', short: 'p' }, process: { type: 'string' }, out: { type: 'string' }, force: { type: 'boolean' } },
+    options: {
+      project: { type: 'string', short: 'p' },
+      process: { type: 'string' },
+      version: { type: 'string' },
+      out: { type: 'string' },
+      force: { type: 'boolean' },
+    },
     allowPositionals: true,
   });
   const project = positionals.length > 1 ? null : projectOf(values.project, positionals[0]);
   if (project === null) return usageError('process export-bpmn', C.expectedPositionals('<project.lila>'), locale);
   if (project === undefined) return usageError('process export-bpmn', C.processMissingOption('-p/--project <file.lila>'), locale);
-  const read = await readLilaProcessBpmn(project, { process: values.process, locale });
+  const read = await readLilaProcessBpmn(project, { process: values.process, version: values.version, locale });
+  for (const note of 'notes' in read ? (read.notes ?? []) : []) console.error(note);
   if (values.out === undefined) process.stdout.write(read.xml);
   else console.log(T.bpmnWritten(writeExportFile(values.out, read.xml, { overwrite: values.force === true, source: read.file, locale })));
   return 0;

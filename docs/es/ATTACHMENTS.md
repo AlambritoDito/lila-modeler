@@ -405,7 +405,10 @@ referencias*. El adjunto añade esto:
   Todo lo demás se conserva: una entrada a la que nada se refería al abrir (V5), un nombre fuera
   de la gramática (V6), una entrada que otro documento sigue compartiendo. **Ante cualquier duda
   la entrada se conserva** — por ejemplo, un archivo de documento que no se puede leer en el
-  paso 3: una entrada sin referencias se informa y no hace daño, un archivo perdido sí.
+  paso 3: una entrada sin referencias se informa y no hace daño, un archivo perdido sí. Un archivo
+  AppleDouble de macOS (`._<nombre>.json`, reconocido por sus primeros bytes) es binario y está lleno
+  de caracteres NUL, que impedirían toda retirada mientras siga ahí: sus NUL se ignoran y un hash
+  escrito en él sigue contando.
 - **Dos documentos que comparten una entrada:** borrar uno conserva la entrada; borrar los dos la
   quita en el siguiente guardado. Los recuentos se derivan al guardar y nunca se almacenan.
 - **Deshacer antes del siguiente guardado** restaura el campo; los bytes nunca salieron de la

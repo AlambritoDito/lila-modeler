@@ -213,7 +213,7 @@ export function versionCardText(card: VersionCard): string {
 }
 
 /** `true` when both hold the same JSON value, whatever the order of the keys. Iterative: a card may nest deeply. */
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   const pairs: [unknown, unknown][] = [[a, b]];
   while (pairs.length > 0) {
     const [x, y] = pairs.pop()!;

@@ -69,12 +69,12 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   revision, so its saved runs stay current (#627). `dryRun: true` validates the same way and
   writes nothing (`written: false`, with a note). For a `.lila` it is `lila scenario patch`.
 
-- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, saveTo?, overwrite?, locale? })`**
+- **`export_diagram({ project | path, process?, overlay?, run?, scenario?, version?, saveTo?, overwrite?, locale? })`**
   draws the diagram of a process of a `.lila` or project folder (`project`), or of a `.bpmn`
   (`path`), as SVG with the engine's own renderer. Returns `{ process, svg }`, or with `saveTo` `{ process, file }`. With `overlay`
   (`"bottlenecks"` | `"heatmap"`, #669) it colours the diagram with a stored run, as `lila export
   diagram --overlay` does (`docs/CLI.md`), and the answer adds the `run` it used.
-- **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`**
+- **`export_document({ project, process?, run?, scenario?, version?, format, saveTo, overwrite?, locale? })`**
   writes the process document (`format`: `docx` or `html`) with the results of a stored run.
   Returns `{ file, format, project, process, run, notes }`.
 - **`export_manual({ project, processes?, persons?, format, saveTo, overwrite?, locale? })`** writes
@@ -102,7 +102,7 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   process of a `.lila`, all or none. Returns `{ file, slug, name, dryRun, summary, changes, removed,
   scenarioRemovals, notes, warnings, outline }`. See [Editing a process](#editing-a-process).
 
-- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`**
+- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, uses?, makes?, dryRun?, locale? })`**
   writes the description, RACI, catalog references and extended attributes of one element of a
   `.lila` process. Returns `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after, removedFromPools? }`.
 - **`define_attribute({ project, process?, id?, name?, type?, appliesTo?, options?, default?, remove?, dryRun?, locale? })`**
@@ -125,8 +125,9 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
 - **`get_scenario({ project, process?, scenario, resolved?, locale? })`** reads one scenario as
   stored, or resolved through `extends`, with the validator's notes, writing nothing. Returns
   `{ file, process, entry, revision, resolved, scenario, runnable, notes }`.
-- **`get_process_bpmn({ project, process?, locale? })`** reads the BPMN XML of one process as
-  stored, writing nothing. Returns `{ file, process, processId, revision, xml }`.
+- **`get_process_bpmn({ project, process?, version?, locale? })`** reads the BPMN XML of one process as
+  stored, writing nothing. Returns `{ file, process, processId, revision, xml }`; with `version`,
+  `{ file, process, version, xml }` ([a saved version](#app-free-exports)).
 - **`put_process_bpmn({ project, process?, bpmn, mode, name?, layout?, allowUnsimulatable?, dryRun?, locale? })`**
   adds a BPMN as a new process of an existing `.lila` (`mode: "add"`) or replaces the model of
   one (`mode: "replace"`). Returns `{ file, mode, slug, name, processId, revision, dryRun,
@@ -605,6 +606,13 @@ dry run answers (abridged):
   `export_results` also takes a project folder or its `lila-project.json`, as
   `lila export diagram|doc|results` does (`docs/CLI.md`). No
   file of the folder's project layout is a destination, with `overwrite` or not.
+- **A saved version** ([`docs/VERSIONS.md`](VERSIONS.md) § 11): `export_diagram`,
+  `export_document` and `get_process_bpmn` take `version`, the id of one, as `lila … --version` does
+  (`docs/CLI.md`). `process` of the answer is `null` when the project no longer has the process.
+  `get_process_bpmn` with `version` always returns `{ file, process, version, xml }`, without
+  `processId` and `revision`. When the content changed after the version was created, `export_document`
+  says it in the document and in `notes`, and the other two add `notes`. The text of an old version
+  reaches your model provider.
 - **Nothing is overwritten.** An existing file at `saveTo` (or, for CSV, any of its files in
   the directory) is `isError` and nothing is written, unless `overwrite: true`. The project (or
   `.bpmn`) being exported is never a destination, with `overwrite` or not. Writes are atomic
@@ -899,7 +907,10 @@ is refused and nothing is written.
   `dataObjects`; the columns are not related by row. `process` is a slug or the process id (when
   the slug of one process is the id of another, the id wins), implicit when the project holds one.
   `external` on a supplier or customer is the id of the nearest unit marked external, and
-  `checked: false` means ids were not looked up. No file is written; `lila insights sipoc` has
+  `checked: false` means ids were not looked up. An entry of `inputs` or `outputs` is
+  `{ type?, id, name?, resolved, uses }`: a document has no `type`; what the process uses is in
+  `inputs` and what it makes in `outputs`, with `type` `product`, `data-entity` or the text found
+  ([`docs/PRODUCTS_AND_DATA.md`](PRODUCTS_AND_DATA.md) § 5.4). No file is written; `lila insights sipoc` has
   `--xlsx` and `--csv`.
 
 - **`get_impact_report({ project, id, type?, section?, offset?, locale? })`** answers "if this
@@ -1064,7 +1075,13 @@ written. `dryRun: true` answers what would change and writes nothing.
   [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) replace that list of a process, named by itself
   or by its pool; `[]` clears it. An id the catalog does not have is written, as in `refs`; another
   `type` is refused unless the process already has that entry. Entries written by hand on the pool
-  are removed from it and `removedFromPools` says how many.
+  are removed from it and `removedFromPools` says how many. `uses` and `makes`
+  (`[{ "type": "product"|"data-entity", "ref": "<id>" }]`,
+  [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5) replace that list of the element named, a
+  process or a pool included; `[]` clears it, and `before` and `after` hold the element's `uses`
+  and `makes`. An empty `ref` is refused; an id the catalog does not have is written, as in `refs`;
+  another `type` is refused unless the element already has that entry in that list. As `refs`, they
+  are refused on a process inside a pool: name the pool.
 - **`define_attribute`** declares an extended attribute (#633), so `annotate_element` can fill it
   in: `get_project` lists what a process defines. Pass the whole definition every time: `name`,
   `type` (`text`, `number`, `list`, `date`), `appliesTo` (`task`, `gateway`, `event`,
