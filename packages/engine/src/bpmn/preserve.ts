@@ -52,6 +52,8 @@ export type ContentLossIssue =
   | { readonly kind: 'listAttribute'; readonly tag: string; readonly id: string; readonly line: number }
   /** A prefix of one of Lila's namespaces is bound to another one too, and an element would change its namespace. */
   | { readonly kind: 'reboundPrefix'; readonly prefix: string; readonly namespace: string }
+  /** A namespace IRI uses an entity other than XML's five (a DOCTYPE's), which the output does not define (#1148). */
+  | { readonly kind: 'iriEntity'; readonly entity: string; readonly line: number }
   /** What this module has no words for: bpmn-moddle's own text. */
   | { readonly kind: 'other'; readonly detail: string };
 
@@ -98,6 +100,8 @@ export function describeContentLoss(issues: readonly ContentLossIssue[], C: CliM
           return C.lossListAttribute(issue.tag, issue.id, issue.line);
         case 'reboundPrefix':
           return C.prefixInUse(issue.prefix, issue.namespace);
+        case 'iriEntity':
+          return C.lossIriEntity(issue.entity, issue.line);
         default:
           return C.lossOther(issue.detail);
       }
@@ -199,6 +203,90 @@ function declared(tag: Tag): Map<string, string> {
     else if (name.startsWith('xmlns:')) result.set(name.slice(6), value);
   }
   return result;
+}
+
+/* ------------------------------------------------------------------------------------------- */
+/* Namespace IRIs that need escaping                                                             */
+/* ------------------------------------------------------------------------------------------- */
+
+// Nearly every file fails this: no declaration with a reference, a `<`, or a `"` in its value.
+const ESCAPED_IRI = /\sxmlns(?::[^\s=<>"']*)?\s*=\s*(?:"[^"&<]*[&<]|'[^'&<"]*[&<"])/;
+
+/** A reference to an entity other than the five of XML: only a DOCTYPE can have defined it. */
+const OWN_ENTITY = /&(?!(?:lt|gt|quot|apos|amp);)[^\s&;#<]+;/;
+
+/** The value XML reads from an attribute written as `raw`: line breaks and tabs are spaces, references are not. */
+const attributeValue = (raw: string): string => unescapeXml(raw.replace(/\r\n|[\r\n\t]/g, ' '));
+
+interface Shielded {
+  /** The file as bpmn-moddle is to read it. */
+  readonly xml: string;
+  /** What was written from it, with the IRIs as the file had them; `ContentLossError` when one cannot be. */
+  readonly restore: (out: string) => string;
+}
+
+/**
+ * bpmn-moddle writes the value of a namespace declaration as it read it: decoded and not escaped, so
+ * `&amp;` came out as `&`, and the file was no longer XML (#1148). Every namespace with a declaration
+ * written that way goes through the read and the write under a stand-in, in all its declarations, and
+ * `restore` puts back what the file had. The namespaces bpmn-moddle knows are left to it: it writes
+ * those from its own descriptors.
+ */
+export function shieldIris(xml: string): Shielded {
+  const none: Shielded = { xml, restore: (out) => out };
+  if (!ESCAPED_IRI.test(xml)) return none;
+  const known = new Set(['http://www.w3.org/XML/1998/namespace', 'http://www.w3.org/2001/XMLSchema-instance']);
+  for (const { uri } of BpmnModdle(LILA_MODDLE).getPackages()) known.add(uri);
+  const declarations: { readonly tag: Tag; readonly value: string; readonly raw: string }[] = [];
+  const shielded = new Set<string>();
+  for (const tag of tags(xml)) {
+    for (const [name, raw] of tag.attrs) {
+      if (name !== 'xmlns' && !name.startsWith('xmlns:')) continue;
+      const value = attributeValue(raw);
+      declarations.push({ tag, value, raw });
+      if (/[&<"]/.test(raw) && !known.has(value)) shielded.add(value);
+    }
+  }
+  if (shielded.size === 0) return none;
+
+  // A stand-in nothing in the file holds: `urn:lila-modeler:iri<n>:<index>:`, with a free `<n>`.
+  const taken = new Set([...xml.matchAll(/urn:lila-modeler:iri(\d+):/g)].map((match) => match[1]!));
+  let free = 0;
+  while (taken.has(String(free))) free += 1;
+  const base = `urn:lila-modeler:iri${free}`;
+  const standIns = new Map<string, number>();
+  const raws: string[] = [];
+  const touched = new Set<Tag>();
+  let entity: ContentLossIssue | undefined;
+  for (const { tag, value, raw } of declarations) {
+    if (!shielded.has(value)) continue;
+    touched.add(tag);
+    const found = OWN_ENTITY.exec(raw)?.[0];
+    if (found !== undefined) entity ??= { kind: 'iriEntity', entity: found, line: lineOf(lineStarts(xml), tag.start) };
+    if (standIns.has(value)) continue;
+    standIns.set(value, raws.length);
+    // Quotes and `<` are escaped so that the value stands in either kind of quote.
+    raws.push(raw.replace(/["'<]/g, (c) => (c === '"' ? '&quot;' : c === "'" ? '&apos;' : '&lt;')));
+  }
+  const edits = [...touched].map(
+    (tag): TextEdit => ({
+      from: tag.start,
+      to: tag.end,
+      text: xml.slice(tag.start, tag.end).replace(ATTRIBUTE, (whole, name: string, double?: string, single?: string) => {
+        if (name !== 'xmlns' && !name.startsWith('xmlns:')) return whole;
+        const n = standIns.get(attributeValue(double ?? single ?? ''));
+        return n === undefined ? whole : `${name}="${base}:${n}:"`;
+      }),
+    }),
+  );
+  const standIn = new RegExp(`${base}:(\\d+):`, 'g');
+  return {
+    xml: applyEdits(xml, edits),
+    restore: (out) => {
+      if (entity !== undefined) throw new ContentLossError([entity]);
+      return out.replace(standIn, (_, n) => raws[Number(n)]!);
+    },
+  };
 }
 
 /* ------------------------------------------------------------------------------------------- */
@@ -305,7 +393,7 @@ export async function prefixesFirst<T>(xml: string, write: () => Promise<T>, loc
  * its namespace, also where that prefix is bound again to another one bpmn-moddle knows: there the
  * element would change namespace without a word. Only prefixes of Lila's namespaces are looked at.
  */
-export async function namespacesKept(moddle: Moddle, xml: string, root: ModdleElement): Promise<string> {
+export async function namespacesKept(moddle: Moddle, xml: string, root: ModdleElement, asRead = (iri: string): string => iri): Promise<string> {
   const lila = new Set(LILA_NAMESPACES.values());
   /** The namespace of each prefix; the one of Lila's once it had one. */
   const bound = new Map<string, string>();
@@ -321,7 +409,9 @@ export async function namespacesKept(moddle: Moddle, xml: string, root: ModdleEl
   const left = new Map<string, number>();
   for (const { $type } of contained(root)) left.set($type, (left.get($type) ?? 0) + 1);
   for (const { $type } of contained((await moddle.fromXML(xml)).rootElement)) left.set($type, (left.get($type) ?? 0) - 1);
-  if ([...left.values()].some((count) => count > 0)) throw new ContentLossError([{ kind: 'reboundPrefix', ...rebound }]);
+  if ([...left.values()].some((count) => count > 0)) {
+    throw new ContentLossError([{ kind: 'reboundPrefix', prefix: rebound.prefix, namespace: unescapeXml(asRead(rebound.namespace)) }]);
+  }
   return xml;
 }
 
@@ -851,16 +941,18 @@ export function namedListCrash(xml: string, error: unknown): never {
  * `readOnly`, for a caller that never calls `write`: an id outside ASCII is read, not refused
  * (#1072). Everything else refuses as for a writer, since its element or text is not in the tree.
  */
-export async function readLossless(xml: string, { readOnly = false } = {}): Promise<LosslessBpmn> {
+export async function readLossless(source: string, { readOnly = false } = {}): Promise<LosslessBpmn> {
   const moddle = BpmnModdle(LILA_MODDLE, { unicodeIds: readOnly });
+  // From here on `xml` is the file with stand-ins for the IRIs that need escaping (#1148).
+  const { xml, restore: restoreIris } = shieldIris(source);
   let read = await moddle.fromXML(xml);
   // The common case, and the only one before #724: nothing to carry, bpmn-moddle's output as it is.
   if (read.warnings.length === 0) {
     const root = read.rootElement;
     const write = async (): Promise<string> => {
-      assertPrefixesFree(xml);
-      const out = await moddle.toXML(root, { format: true }).catch((error: unknown) => namedListCrash(xml, error));
-      return namespacesKept(moddle, out.xml, root);
+      assertPrefixesFree(source);
+      const out = await moddle.toXML(root, { format: true }).catch((error: unknown) => namedListCrash(source, error));
+      return namespacesKept(moddle, restoreIris(out.xml), root);
     };
     return { moddle, root, reserved: new Set(), holds: () => false, write };
   }
@@ -902,23 +994,23 @@ export async function readLossless(xml: string, { readOnly = false } = {}): Prom
     reserved,
     holds: (element) => element.$attrs?.[`${mark.prefix}:at`] !== undefined,
     write: async (options = {}) => {
-      assertPrefixesFree(xml);
+      assertPrefixesFree(source);
       const removed = new Set(options.removed ?? []);
       const restore = standIn(danglings, root, removed);
       let out: string;
       try {
-        out = await namespacesKept(moddle, (await moddle.toXML(root, { format: true })).xml, root);
+        out = await namespacesKept(moddle, (await moddle.toXML(root, { format: true })).xml, root, restoreIris);
       } catch (error) {
-        namedListCrash(xml, error);
+        namedListCrash(source, error);
       } finally {
         restore();
       }
-      if (fragments.length === 0) return out;
+      if (fragments.length === 0) return restoreIris(out);
       const ids = new Set<string>();
       for (const element of contained(root)) if (typeof element.id === 'string') ids.add(element.id);
       // The drawing of a removed element is removed with it.
       const gone = (anchor: string): boolean => removed.has(anchor) || removed.has(drawn.get(anchor) ?? '');
-      return putBack(out, fragments, mark, gone, ids);
+      return restoreIris(putBack(out, fragments, mark, gone, ids));
     },
   };
 }

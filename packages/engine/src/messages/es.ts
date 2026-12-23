@@ -1273,6 +1273,8 @@ export const es: Catalog = {
       `"${element}" hace referencia a "${ref}" (${property}), un id que ningún elemento tiene, y lo que este cambio hace de "${element}" no tiene sitio para esa referencia; quita antes la referencia del modelo, o deja "${element}" fuera del cambio`,
     lossListAttribute: (tag, id, line) =>
       `línea ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} escribe su lista "options" como atributo XML, que no se puede conservar; pon dentro un elemento <lila:option value="…"/> por cada opción`,
+    lossIriEntity: (entity, line) =>
+      `línea ${line}: un IRI de espacio de nombres usa la entidad "${entity}", que no es de las propias de XML y una escritura no conserva; escribe el IRI completo en esa declaración`,
     lossOther: (detail) => `${detail} (el lector BPMN descartaría este contenido; quítalo o corrígelo en el archivo)`,
     prefixInUse: (prefix, iri) => `este archivo usa el prefijo "${prefix}" para ${iri}, así que no se puede escribir.`,
     unreadableContentMissing: () => 'el contenido de esta versión no está en esta copia.',
