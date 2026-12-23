@@ -382,7 +382,8 @@ function writeDataFields(base: CatalogObject, out: Record<string, unknown>): voi
   type Entry = Record<string, unknown>;
   const isEntry = (entry: unknown): entry is Entry => typeof entry === 'object' && entry !== null && !Array.isArray(entry);
   const value = out['dataFields'];
-  if (base.type !== 'data-entity' || !Array.isArray(value) || !value.every(isEntry)) return;
+  // A longer list is refused by the field rules: no work over it first.
+  if (base.type !== 'data-entity' || !Array.isArray(value) || value.length > 100 || !value.every(isEntry)) return;
   const before: unknown[] = Array.isArray(base['dataFields']) ? base['dataFields'] : [];
   const ordered = (entry: Entry): Entry =>
     Object.fromEntries([
@@ -400,7 +401,8 @@ function writeDataFields(base: CatalogObject, out: Record<string, unknown>): voi
   }
   // As stored: nothing to check or to match.
   if (JSON.stringify(value) === JSON.stringify(base['dataFields'])) return;
-  if (texts.some(tooDeep)) refuse();
+  // Within the list, as the JSON of a sheet cell has it: what is written here must import back.
+  if (texts.some((text) => tooDeep(`[${text}]`))) refuse();
   const stored = before.filter(isEntry);
   const free = new Set(stored);
   const queues = (key: (entry: Entry) => string): Map<string, Entry[]> => {

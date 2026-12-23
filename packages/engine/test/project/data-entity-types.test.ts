@@ -128,6 +128,14 @@ describe('the members this build does not know (§ 3.4)', () => {
     for (let at = 0; at < 100_000; at++) deep = [deep];
     expect(() => update(start(), [{ name: 'a', deep }])).toThrow(/nested too deeply/);
   });
+
+  test('the deepest member a write takes comes back from a sheet as nothing to do', () => {
+    const nest = (levels: number): unknown => (levels === 0 ? 1 : [nest(levels - 1)]);
+    expect(() => update(start(), [{ name: 'a', deep: nest(63) }])).toThrow(/nested too deeply/);
+    const document = update(start(), [{ name: 'a', deep: nest(62) }]).document;
+    const plan = planCatalogImport(document, readCatalogSheets('c.xlsx', catalogWorkbook(document, ['data-entity']).bytes), { format: 'xlsx' });
+    expect([plan.refused, plan.rows.filter((r) => r.action !== 'nothing')]).toEqual([[], []]);
+  });
 });
 
 describe('ids and names `constructor` and `__proto__` (#762)', () => {
