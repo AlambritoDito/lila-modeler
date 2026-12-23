@@ -2,7 +2,7 @@
  * The cards of saved versions on disk (#1222, RM-09 §§ 2.1, 2.4; RM-04 § 9.1): the folder reader and
  * writer and every copy between a folder and a `.lila`. The archive half: `project/versions.test.ts`.
  */
-import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
@@ -193,13 +193,17 @@ describe('the folder writer', () => {
   it('removes the card that left the document and its files, and no other file of its folder', async () => {
     const root = await folderOf();
     await put(root, frozenEntry(ARCHIVED, 'notes.txt'), 'mine');
-    await put(root, frozenEntry(ARCHIVED, 'As-is.scenario.json'), 'another spelling');
+    // A disk that ignores case (macOS, Windows) has one file for both spellings, the frozen one, so
+    // only a disk that tells them apart can hold a second file. Asked of the disk, not of the platform.
+    const spelled = frozenEntry(ARCHIVED, 'As-is.scenario.json');
+    const apart = await stat(join(root, spelled)).then(() => false, () => true);
+    if (apart) await put(root, spelled, 'another spelling');
     const { document } = await readProjectFolder(root);
     await writeProjectFolder(root, without(document, ARCHIVED));
     expect(records(await filesUnder(root))).toEqual({
       ...filesWithout(hotel, ARCHIVED),
       [frozenEntry(ARCHIVED, 'notes.txt')]: 'mine',
-      [frozenEntry(ARCHIVED, 'As-is.scenario.json')]: 'another spelling',
+      ...(apart && { [spelled]: 'another spelling' }),
     });
   });
 
@@ -461,13 +465,17 @@ describe('a frozen folder', () => {
     await symlink(folder, link);
     const { document } = await readProjectFolder(root);
     const before = await everything(root);
+    // The repository is named as the path was given. Only the link does not show it, so there it is
+    // where the link leads, which also resolves a temporary folder behind a link (macOS `/var`).
+    const behind = await realpath(root);
     for (const path of [folder, `${folder}/`, link]) {
-      await expect(readProjectFolder(path), path).rejects.toMatchObject(frozenError(root));
+      const repository = path === link ? behind : root;
+      await expect(readProjectFolder(path), path).rejects.toMatchObject(frozenError(repository));
       for (const model of ['model.bpmn', 'Model.bpmn']) await expect(readProjectFolder(path, model)).rejects.toMatchObject({ reason: 'frozen' });
       await expect(writeProjectFolder(path, document)).rejects.toMatchObject({ reason: 'frozen' });
       await expect(writeProjectFolder(path, document, { diagramOnly: true })).rejects.toMatchObject({ reason: 'frozen' });
       await expect(openExportSource(path), path).rejects.toMatchObject({ reason: 'frozen' });
-      await expect(openReadableProject(join(path, 'lila-project.json'), { locale: 'es' })).rejects.toThrow(`E-VERSION: este archivo es de una versión guardada de ${root}; abre el repositorio.`);
+      await expect(openReadableProject(join(path, 'lila-project.json'), { locale: 'es' })).rejects.toThrow(`E-VERSION: este archivo es de una versión guardada de ${repository}; abre el repositorio.`);
       for (const file of ['as-is.scenario.json', 'new.scenario.json']) {
         await expect(writeProjectFolderScenario(join(path, file), {})).rejects.toMatchObject({ reason: 'frozen' });
       }
