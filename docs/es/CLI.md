@@ -940,16 +940,19 @@ proyecto se rechaza.
   dos conteos, así que el comando los imprime.
 - `lila insights impact <proyecto.lila> --id id [--type tipo] [--csv salida.csv]`: «si esto cambia,
   ¿a qué llega?» ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 6), de un objeto del catálogo que no
-  sea una persona, una posición, un producto ni una entidad de datos, o de un proceso (`--type process`, por su id o slug; cuando el
+  sea una persona ni una posición, o de un proceso (`--type process`, por su id o slug; cuando el
   slug de un proceso es el id de otro, gana el id). `--type` solo hace falta cuando el id es de
   objetos de dos tipos, procesos incluidos, y el error los nombra. Lista los objetos, elementos,
   procesos y nodos de mapa alcanzados, directos e indirectos por separado. Un sistema alcanza a los
-  sistemas que dependen de él (`dependsOnRefs`), nunca a aquellos de los que depende. Un nodo de mapa
+  sistemas que dependen de él (`dependsOnRefs`), nunca a aquellos de los que depende. Un producto alcanza a los
+  productos que lo contienen (`componentRefs`), nunca a sus componentes; las entidades que se
+  relacionan con una entidad de datos (`relatesTo`), y los productos y entidades de un rol, se listan y
+  no se siguen ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 10). Un nodo de mapa
   muestra un proceso alcanzado o un objeto ([MAP_KINDS.md](../MAP_KINDS.md) § 11.3): el sujeto, o un
-  sistema o documento que el informe sigue, no uno que solo se lista porque un rol es su dueño. En
+  sistema, documento o producto que el informe sigue, no uno que solo se lista porque un rol es su dueño. En
   `--json` esa fila tiene `object` (`{ type, id }`) en lugar de `process`; en el CSV y en el libro su
-  `process` queda vacío y `through` lleva `<type>/<id>`. Después van los ciclos, de llamadas, unidades
-  o sistemas, y
+  `process` queda vacío y `through` lleva `<type>/<id>`. Después van los ciclos, de llamadas, unidades,
+  sistemas o productos, y
   cuántos procesos se leyeron, cuántas llamadas no resuelven a ningún proceso y cuántas ambiguas
   podrían alcanzar también el informe. Con un proceso ilegible dice primero que el informe es parcial
   y lo nombra; si no alcanza nada, `No se encontró nada en N procesos.` `--json` imprime el informe,

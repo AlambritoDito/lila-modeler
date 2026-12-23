@@ -764,11 +764,12 @@ export function registerAgentTools(
     {
       title: 'Get impact report',
       description:
-        'Read-only. "If this changes, what does it reach?" for one catalog object (not a person, a ' +
-        'position, a product or a data entity) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
+        'Read-only. "If this changes, what does it reach?" for one catalog object (not a person or a ' +
+        'position) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
         '`find_usages` (one step, ids only) and `get_object_card` (what the object is and where it ' +
         'is used, one step), it follows every step: units to their units and roles, documents to ' +
-        'controls, controls to risks, systems to the systems that depend on them, objects to elements ' +
+        'controls, controls to risks, systems to the systems that depend on them, products to the products that contain ' +
+        'them, objects to elements ' +
         'and processes to their callers. `maps` lists the nodes that show a reached process (`process`) ' +
         'or the subject or a followed object (`object`). ' +
         'Answers `subject`, `partial`, `processesRead`, `unresolvedCalls`, `ambiguousCalls` and the lists ' +

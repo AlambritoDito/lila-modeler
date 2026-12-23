@@ -266,9 +266,16 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   se leyó o se escribió en la sesión y el documento ya no la tiene, y una copia no los lleva. Todo lo
   demás se queda: un archivo que la ficha no nombra, y todos los de una ficha que la sesión nunca
   leyó, que también se conserva.
+- Los registros de calidad, `records/quality-audit/`, `records/quality-finding/` y
+  `records/quality-action/` con un `<id>.json` por registro, y su interruptor, `records/quality.json`,
+  son parte del documento ([su contrato](QUALITY_RECORDS.md) § 2): un repositorio con uno es versión 3.
+  Un archivo con algo no válido se explica en `problems`, se conserva byte a byte y nunca se escribe
+  encima (`E-DOCUMENTO` en una carpeta, `LILA-DOCUMENT` en un `.lila`, y los dos nombran el archivo).
+  Un archivo sin cambios conserva los bytes con que se leyó. En una carpeta, un guardado trata cada uno
+  como un archivo de mediciones.
 
 Las entradas se escriben manifiesto, procesos (como en la versión 2), objetos de catálogo ordenados
-por tipo y luego por id, los archivos de mapas y de mediciones, y al final las entradas que se conservan tal como estaban (abajo) ordenadas
+por tipo y luego por id, y al final los archivos de mapas, de mediciones, de fichas de versión y de registros de calidad con las entradas que se conservan tal como estaban (abajo), todo ordenado
 por nombre, con la misma fecha fija: dos guardados del mismo repositorio siguen dando los mismos bytes.
 
 ## Versiones
@@ -360,8 +367,9 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   no es el que declara su documento y un nombre que no es el de un adjunto se conservan y se avisan. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
   [adjuntos](ATTACHMENTS.md), `records/kpi-observation/` [las mediciones de
   KPI](KPI_MEASUREMENTS.md), las fichas de `records/process-version/` [versiones](VERSIONS.md) y los
-  registros de calidad [su contrato](QUALITY_RECORDS.md). Los archivos de mapas y de mediciones y las
-  fichas de versión que esta versión sabe leer son parte del documento; cualquier otro de esas
+  registros de calidad [su contrato](QUALITY_RECORDS.md). Los archivos de mapas y de mediciones, las
+  fichas de versión y los registros de calidad con su interruptor que esta versión sabe leer son parte
+  del documento; cualquier otro de esas
   carpetas, también uno que no se pudo leer, se conserva.
 - La basura del sistema operativo (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) y los restos de los propios
   escritores (`*.tmp-*`, `*.prev-*`, `*.lock`) se descartan sin avisar.

@@ -918,15 +918,18 @@ and a project folder is refused.
   them.
 - `lila insights impact <project.lila> --id id [--type type] [--csv out.csv]`: "if this changes, what
   does it reach?" ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 6), for a catalog object other than
-  a person, a position, a product or a data entity, or a process (`--type process`, by its id or slug; when the slug of one
+  a person or a position, or a process (`--type process`, by its id or slug; when the slug of one
   process is the id of another, the id wins). `--type` is needed only when the id belongs to objects
   of two types, processes included, and the error names them. It lists the objects, elements,
   processes and map nodes reached, direct and indirect apart. A system reaches the systems that
-  depend on it (`dependsOnRefs`), never the ones it depends on. A map node shows a reached process or
-  an object ([MAP_KINDS.md](MAP_KINDS.md) § 11.3): the subject, or a system or document the report
-  follows, not one that is only listed because a role owns it. In `--json` such a row has `object`
+  depend on it (`dependsOnRefs`), never the ones it depends on. A product reaches the products that
+  contain it (`componentRefs`), never its components; the entities that relate to a data entity
+  (`relatesTo`), and the products and entities a role owns, are listed and not followed
+  ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 10). A map node shows a reached process or
+  an object ([MAP_KINDS.md](MAP_KINDS.md) § 11.3): the subject, or a system, document or product the
+  report follows, not one that is only listed because a role owns it. In `--json` such a row has `object`
   (`{ type, id }`) instead of `process`; in the CSV and the workbook its `process` is empty and
-  `through` holds `<type>/<id>`. Then come the loops, of calls, units or systems, and how many processes
+  `through` holds `<type>/<id>`. Then come the loops, of calls, units, systems or products, and how many processes
   were read, how many calls resolve to no process and how many ambiguous ones could also reach the
   report. With an unreadable process it says first that the report is partial and names it; with
   nothing reached, `Nothing found in N processes.` `--json` prints the report, which is also what
