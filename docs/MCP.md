@@ -33,6 +33,10 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   process's model cannot be read without losing content. For [saved versions](VERSIONS.md) it also adds
   `W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA` and `W-VERSION-LIBERADAS`, as `lila validate` does.
   `patch_scenario` refuses to write in the folder of a saved version (`E-VERSION`).
+  While the quality records are on, `catalogWarnings` ends with theirs (`W-REGISTRO-AUSENTE`,
+  `W-REGISTRO-ESTADO`, `W-REGISTRO-FECHAS`, `W-REGISTRO-LIMITE`), of the whole repository.
+  An element of a saved version is looked for in its frozen model, a changed one included; while a file
+  of the version is missing, it gives no warning.
 - **`describe_process({ path | xml, process?, scenario?, locale? })`** returns the IR and a readable
   `resumen`: node counts, gateway outputs, lanes, flattened subprocesses, ignored processes
   and validation status. An optional scenario path resolves `extends` and adds referenced
@@ -156,7 +160,7 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   [The catalog](#the-catalog)).
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   sets or clears the assessment of a risk. Returns what `create_catalog_object` returns.
-- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
+- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dropEvidence?, dryRun?, locale? })`**
   deletes an object; one in use only with `replaceWith` or `removeReferences`, and a `kpi` with
   measurements only with `deleteMeasurements`, and then `deletedMeasurements` says how many. Returns what
   `create_catalog_object` returns, plus `maps`, the ids of the maps rewritten, only when there are any,
@@ -522,6 +526,9 @@ exactly as given, without checking them against the catalog. These eight tools m
   show the other object (a name typed on a node stays), in the same write; `maps` lists the maps
   rewritten. A map that would pass 2 MiB refuses the whole delete. Maps this build could not read
   keep nothing in use and are not touched.
+  A document that is evidence of a quality record ([quality records](QUALITY_RECORDS.md) § 5.3), or
+  one with an attached file while a record file could not be read, is refused after those checks,
+  also on a dry run and with the records turned off, unless `dropEvidence: true`. No record changes.
 - **Attached files** ([attachments](ATTACHMENTS.md)). No tool takes a path to attach a file or
   returns its bytes: attaching, detaching and extracting are [CLI commands](CLI.md#attached-files-936).
   A create or update with an `attachment` member, whatever its value (`null` and the stored field
@@ -1384,7 +1391,7 @@ answer with a summary unless `detail: "full"`).
 | `get_map` | `lila map show` | `section` and `offset` page, which the CLI does not need. |
 | `export_map` | `lila export map` | `saveTo` is `--out`, `overwrite` is `--force`. |
 | none | `lila catalog attach`, `detach`, `extract`, `attachments` | Attached files: the MCP server takes no path to attach and returns no bytes. |
-| `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. `deleteMeasurements` is `--delete-measurements`. |
+| `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. `deleteMeasurements` is `--delete-measurements`, `dropEvidence` is `--drop-evidence`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | The CLI lists all; `limit` is MCP only. |
 | `record_kpi_measurements` | `lila kpi measure` | One row per call; `process`, `replace`, `dryRun` are `--process`, `--replace`, `--dry-run`. |

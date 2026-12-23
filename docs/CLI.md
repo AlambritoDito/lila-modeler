@@ -645,6 +645,11 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   object (a name typed on a node stays), in the same write; one line per map, `map <id>: N nodes
   became placeholders` or `map <id>: N nodes now show <type>/<id>`, and `maps` in `--json`, only when
   there are any.
+- A document that is **evidence of a quality record** ([quality records](QUALITY_RECORDS.md) § 5.3)
+  is not lost in silence: `catalog delete`, `detach`, and `attach` of other bytes over its file are
+  refused with `document/<id>: nothing was changed.` and why, unless `--drop-evidence`, also with
+  `--dry-run` and with the records turned off. While a record file could not be read, the same holds
+  for every document with a file. No record changes.
 - `lila catalog usages <project.lila> [<id>]` is "where used" (`find_usages`): the uses of that
   object, each `slug element relation` or `object field`, or, when no object has that id, the
   references to it that do not resolve. Without `<id>`: the uses of every object, every unresolved
@@ -1344,6 +1349,14 @@ processes have more than one released version (`W-VERSION-LIBERADAS`), for the w
 whatever `--process` says; these stay when the process's model cannot be read. The folder of a saved
 version, `records/process-version/<id>/`, is not a project: opening or saving it as one is refused
 (`E-VERSION`). `validate`, `run` and `export diagram` still take its `model.bpmn`.
+
+**Quality records (#1293).** While the [quality records](QUALITY_RECORDS.md) of the repository are on,
+`validate` also lists their warnings, after every other one and whatever `--process` says: a reference
+that does not resolve (`W-REGISTRO-AUSENTE`), a date that does not fit the state or a finding that is
+not open with an open action (`W-REGISTRO-ESTADO`), dates out of order (`W-REGISTRO-FECHAS`) and, past
+1,000, how many are left out (`W-REGISTRO-LIMITE`). Each entry is `{ code, file, field, message }`, the
+last one `{ code, count, message }`. An element of a saved version is looked for in its frozen
+model, a changed one included; while a file of the version is missing, it gives no warning.
 
 The MCP tools accept a `.lila` the same way, and `patch_scenario` can write a scenario back into
 one (`docs/MCP.md`).

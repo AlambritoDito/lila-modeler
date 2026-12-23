@@ -1480,7 +1480,10 @@ export function registerAgentTools(
         'of types this build does not know are not seen). Returns what ' +
         '`create_catalog_object` returns; `object` is the deleted one. Deleting a document with an ' +
         'attached file also removes the file when nothing else refers to it, and `attachmentsRemoved` ' +
-        'lists what goes (on a dry run, what would). Uses in saved versions never refuse it and no ' +
+        'lists what goes (on a dry run, what would). A document that is evidence of a quality record ' +
+        '(or, with an attached file, may be: a record file could not be read) is refused, on a dry run ' +
+        'too, unless `dropEvidence: true`; no record is changed. ' +
+        'Uses in saved versions never refuse it and no ' +
         'version changes: when the project has a version, `versionUses` is the number of versions the ' +
         'object appears in (not of uses; `find_usages` with `versions` lists those), and ' +
         '`unreadableVersions`, only when there are some, the versions that could not be read, which are ' +
@@ -1493,15 +1496,16 @@ export function registerAgentTools(
         replaceWith: z.string().optional().describe('The id of an object of the same type that takes over every reference.'),
         removeReferences: z.boolean().optional().describe('Remove every reference to the object, then delete it.'),
         deleteMeasurements: z.boolean().optional().describe('For a `kpi` with measurements: delete them with it; without this it is refused.'),
+        dropEvidence: z.boolean().optional().describe('For a `document` that is evidence of a quality record: delete it anyway.'),
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
       annotations: { destructiveHint: true },
     },
-    async ({ project, id, type, baseRevision, replaceWith, removeReferences, deleteMeasurements, dryRun, locale }): Promise<CallToolResult> => {
+    async ({ project, id, type, baseRevision, replaceWith, removeReferences, deleteMeasurements, dropEvidence, dryRun, locale }): Promise<CallToolResult> => {
       try {
         return textResult(
-          await deleteLilaCatalogObject({ file: project, id, type, baseRevision, replaceWith, removeReferences, deleteMeasurements, dryRun, locale: localeOf(locale) }),
+          await deleteLilaCatalogObject({ file: project, id, type, baseRevision, replaceWith, removeReferences, deleteMeasurements, dropEvidence, dryRun, locale: localeOf(locale) }),
         );
       } catch (error) {
         return failure('delete_catalog_object', error);

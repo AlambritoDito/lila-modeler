@@ -421,7 +421,8 @@ describe('the lila commands', () => {
       ['catalog', 'adopt', file, 'rol-legacy', '--type', 'role'],
       ['catalog', 'assess', file, OVERBOOKING, '--base-revision', '1', '--inherent', '3,3'],
       ['catalog', 'delete', file, KEY_CARD_AUDIT],
-      ['catalog', 'delete', file, PHOTO],
+      // PHOTO is evidence, and `bad.json` could name anything (RM-10 § 5.3).
+      ['catalog', 'delete', file, PHOTO, '--drop-evidence'],
       ['catalog', 'delete', file, 'role-spare'],
       ['kpi', 'measure', file, 'kpi-a', '--date', '2026-11-30', '--value', '4', '--source', 'manual'],
       ['kpi', 'export', file, '--out', at('kpi.csv')],
@@ -484,6 +485,12 @@ describe('the lila commands', () => {
       answers.usageIndex = JSON.stringify(usageIndex(document));
       seen[kind] = answers;
     }
+    // § 10: `catalogWarnings` may differ, by the warnings of § 9.1 and nothing else.
+    const validate = 'validate --process check-in --json';
+    const report = JSON.parse(seen.on![validate]!.slice(2)) as { catalogWarnings: { code: string }[] };
+    const others = report.catalogWarnings.filter((w) => !w.code.startsWith('W-REGISTRO-'));
+    expect(report.catalogWarnings).toHaveLength(others.length + 4);
+    seen.on![validate] = `0\n${JSON.stringify({ ...report, catalogWarnings: others }, null, 2)}`;
     for (const [what, answer] of Object.entries(seen.none!)) {
       expect(seen.on![what] === answer, `${what}, on`).toBe(true);
       expect(seen.off![what] === answer, `${what}, off`).toBe(true);

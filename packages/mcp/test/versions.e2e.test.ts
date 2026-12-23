@@ -13,6 +13,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
+import { versionsQualityLila } from '../../engine/test/project/fixtures/quality-versions.js';
 import { BILLING_2026, cardEntry, frozenEntry, GONE, RELEASED, versionsHotel, versionsHotelLila } from '../../engine/test/project/fixtures/versions-hotel.js';
 
 const lilaBin = join(fileURLToPath(new URL('../../../', import.meta.url)), 'packages/engine/bin/lila.js');
@@ -48,6 +49,16 @@ test('validate_bpmn warns about the changed content of a version', async () => {
   expect(catalogWarnings.filter((w) => w.code.startsWith('W-VERSION'))).toEqual([
     { code: 'W-VERSION-CAMBIADA', file: cardEntry(RELEASED), version: RELEASED, message: `${cardEntry(RELEASED)}: model.bpmn cambió después de crear la versión.` },
   ]);
+}, 60_000);
+
+test('validate_bpmn gives the two absent elements of the quality records over saved versions (#1293)', async () => {
+  const path = join(scratch, 'quality.lila');
+  writeFileSync(path, await versionsQualityLila());
+  const answer = await call('validate_bpmn', { path, process: 'check-in' });
+  const { catalogWarnings } = JSON.parse(answer.text) as { catalogWarnings: { code: string; message: string }[] };
+  expect(catalogWarnings.filter((w) => w.code.startsWith('W-REGISTRO')).map((w) => w.message.replace(/^.*?: about names |, which .*$/g, ''))).toEqual(
+    ['__proto__', 'toString'].map((element) => `${element} (process process-h1chk1n0a2b3)`),
+  );
 }, 60_000);
 
 test('patch_scenario writes nothing in the folder of a saved version', async () => {

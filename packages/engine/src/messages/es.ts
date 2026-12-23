@@ -211,7 +211,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--band desde=nombre ...|--clear-bands]
                          [--pool-link process=pool ...|--clear-pool-links] [--dry-run] [--json]
      lila catalog delete <proyecto.lila> <id> [--type tipo] [--base-revision n]
-                         [--replace-with id|--remove-references] [--delete-measurements]
+                         [--replace-with id|--remove-references] [--delete-measurements] [--drop-evidence]
                            [--dry-run] [--json]
      lila catalog usages <proyecto.lila> [<id>] [--type tipo] [--versions] [--json]
      lila catalog adopt <proyecto.lila> <ref> --type tipo [--name nombre] [--dry-run] [--json]
@@ -221,8 +221,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila catalog export <proyecto.lila> --out archivo.xlsx|archivo.csv [--type tipo] [--force]
      lila catalog import <proyecto.lila> <hoja.xlsx|hoja.csv> [--type tipo] [--create-with-ids]
                          [--dry-run] [--json]
-     lila catalog attach <proyecto.lila> <id> --file <ruta> --base-revision n [--dry-run] [--json]
-     lila catalog detach <proyecto.lila> <id> --base-revision n [--dry-run] [--json]
+     lila catalog attach <proyecto.lila> <id> --file <ruta> --base-revision n [--drop-evidence] [--dry-run] [--json]
+     lila catalog detach <proyecto.lila> <id> --base-revision n [--drop-evidence] [--dry-run] [--json]
      lila catalog extract <proyecto.lila> <id> --out <ruta> [--force] [--json]
      lila catalog attachments <proyecto.lila> [--verify] [--prune] [--json]
                         (todo subcomando de lila catalog acepta también --locale en|es)
@@ -578,6 +578,11 @@ export const es: Catalog = {
     'W-MEDICION-CONFLICTO': (file, count, date) => `${file}: ${count} valores distintos para ${date}; no se usa ninguno hasta que se elija uno.`,
     'W-MEDICION-AMBITO': (file, count, process, element) =>
       `${file}: ${count} mediciones son de ${element === undefined ? process : `${element} (proceso ${process})`}, que no está en el repositorio; se conservan tal cual.`,
+    'W-REGISTRO-AUSENTE': (file, field, target) => `${file}: ${field} nombra ${target}, que no está en el repositorio; se conserva tal cual.`,
+    'W-REGISTRO-ESTADO': (file, field, state) => `${file}: «${field}» no corresponde al estado ${state}; se conserva tal cual.`,
+    'W-REGISTRO-ESTADO/accion': (file, state, action) => `${file}: el hallazgo está en ${state} y la acción ${action} sigue abierta.`,
+    'W-REGISTRO-FECHAS': (file, field, other) => `${file}: «${field}» es anterior a «${other}»; se conserva tal cual.`,
+    'W-REGISTRO-LIMITE': (count) => `${count} avisos más sobre registros de calidad quedan fuera (límite 1000).`,
     'W-KPI-METRICA/unidad': (kpi, unit, metric) => `kpi/${kpi}: la unidad "${unit}" no corresponde a la métrica ${metric}; no tiene valor.`,
     'W-KPI-METRICA/nivel': (kpi, metric, process, element) =>
       `kpi/${kpi}: la métrica ${metric} no aplica a ${element === undefined ? process : `${element} (proceso ${process})`}, donde está vinculado.`,

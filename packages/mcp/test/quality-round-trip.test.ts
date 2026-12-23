@@ -82,7 +82,8 @@ test('every tool that writes keeps the switch, the three folders and an excluded
     ['assess_risk', { id: OVERBOOKING, baseRevision: 1, inherent: { likelihood: 3, impact: 3 } }],
     ['import_catalog_sheet', { sheet: at('catalog.csv'), type: 'unit' }],
     ['delete_catalog_object', { id: KEY_CARD_AUDIT }],
-    ['delete_catalog_object', { id: PHOTO }],
+    // PHOTO is evidence, and `bad.json` could name anything (RM-10 § 5.3).
+    ['delete_catalog_object', { id: PHOTO, dropEvidence: true }],
     ['delete_catalog_object', { id: 'role-spare' }],
     ['record_kpi_measurements', { kpi: 'kpi-a', measurements: [{ ...measurement, value: 4, source: 'manual' }] }],
     ['export_kpi_sheet', { format: 'csv', saveTo: at('kpi.csv') }],
@@ -134,7 +135,8 @@ test('every tool that reads or exports answers the same with the records, the sw
       ['get_catalog_object', { project, id: RECEPTIONIST }],
       ['find_usages', { project }],
       ['delete_process', { project, process, dryRun: true }],
-      ['delete_catalog_object', { project, id: PHOTO, dryRun: true }],
+      // With the records, PHOTO is evidence and is refused without `dropEvidence` (RM-10 § 5.3).
+      ['delete_catalog_object', { project, id: PHOTO, dropEvidence: true, dryRun: true }],
       ['export_document', { project, process, format: 'html', saveTo: join(dir, 'doc.html') }],
       ['export_manual', { project, format: 'html', saveTo: join(dir, 'manual.html') }],
       ['export_risk_report', { project, format: 'docx', saveTo: join(dir, 'risks.docx') }],
@@ -150,6 +152,13 @@ test('every tool that reads or exports answers the same with the records, the sw
     seen.push(...outputs.map((name) => `${name}: ${readFileSync(join(dir, name)).toString('base64')}`));
     answers[kind] = seen;
   }
+  // § 10: `catalogWarnings` may differ, by the warnings of § 9.1 and nothing else.
+  const prefix = 'validate_bpmn: ';
+  const report = JSON.parse(answers.on![0]!.slice(prefix.length)) as { catalogWarnings: { code: string }[] };
+  const others = report.catalogWarnings.filter((w) => !w.code.startsWith('W-REGISTRO-'));
+  expect(report.catalogWarnings).toHaveLength(others.length + 4);
+  // The text as the server writes it, so the rest compares raw.
+  answers.on![0] = `${prefix}${JSON.stringify({ ...report, catalogWarnings: others }, null, 2)}`;
   expect(answers.on).toEqual(answers.none);
   expect(answers.off).toEqual(answers.none);
 }, 120_000);
