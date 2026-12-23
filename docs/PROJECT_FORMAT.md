@@ -377,6 +377,14 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   manifest this build cannot interpret) is refused with that failure's code and writes nothing; a
   «Save as» onto such a file replaces it (#814), except one of a newer version (#1056). In a folder the writer only touches the files it
   owns, so they stay on disk untouched and are not reported (except a symlink, or what a copy could not carry: see below).
+- **So are the records another program added.** A save that overwrites a `.lila` keeps each catalog
+  object, map, measurement file, quality record (and the switch) and version card in it that the
+  session never read or wrote, as a folder keeps its file. One the session read or wrote and the
+  document no longer has is deleted, also when another program changed it meanwhile; one both changed
+  is written as the document has it. Without «overwrite» the changed file is still refused with
+  `E-CAMBIO-EXTERNO`. A record that another program changed into one this build cannot read is
+  not deleted: it is a kept entry. Scenarios, runs and whole processes added by another program are
+  not covered: the overwrite drops them from a `.lila`.
 - **Every copy carries them, byte for byte, in both directions**: `.lila` → `.lila`, `.lila` →
   folder, folder → folder and folder → `.lila`. A copy also writes every catalog object that was not
   changed in the session with the bytes it was read from. The engine is given them: `preserved`
