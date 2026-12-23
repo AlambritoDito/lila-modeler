@@ -1214,5 +1214,13 @@ sección `Avisos del catálogo (N):` de la salida de texto, cuando los hay, y en
 exactamente lo mismo que antes, y también se omiten cuando el modelo del proceso no se puede leer
 sin perder contenido ([SEMANTICS.md § 17](SEMANTICS.md#17-catálogo-de-errores-y-avisos)).
 
+**Registros de calidad (#1293).** Mientras los [registros de calidad](QUALITY_RECORDS.md) del
+repositorio están activados, `validate` también lista sus avisos, después de todos los demás y diga lo
+que diga `--process`: una referencia que no se resuelve (`W-REGISTRO-AUSENTE`), una fecha que no
+corresponde al estado o un hallazgo que no está abierto con una acción abierta (`W-REGISTRO-ESTADO`),
+fechas en desorden (`W-REGISTRO-FECHAS`) y, pasados 1000, cuántos quedan fuera (`W-REGISTRO-LIMITE`).
+Cada entrada es `{ code, file, field, message }`, la última `{ code, count, message }`. Un elemento de
+una versión guardada todavía no se comprueba.
+
 Las tools MCP aceptan un `.lila` de la misma forma, y `patch_scenario` puede escribir un escenario
 dentro de uno (`docs/MCP.md`).

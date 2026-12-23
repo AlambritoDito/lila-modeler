@@ -1211,5 +1211,12 @@ change the exit code; a `.bpmn` and a version 1 or 2 project print exactly what 
 and they are also left out when the process's model cannot be read without losing content
 ([SEMANTICS.md § 17](SEMANTICS.md#17-error-and-warning-catalog)).
 
+**Quality records (#1293).** While the [quality records](QUALITY_RECORDS.md) of the repository are on,
+`validate` also lists their warnings, after every other one and whatever `--process` says: a reference
+that does not resolve (`W-REGISTRO-AUSENTE`), a date that does not fit the state or a finding that is
+not open with an open action (`W-REGISTRO-ESTADO`), dates out of order (`W-REGISTRO-FECHAS`) and, past
+1,000, how many are left out (`W-REGISTRO-LIMITE`). Each entry is `{ code, file, field, message }`, the
+last one `{ code, count, message }`. An element of a saved version is not checked yet.
+
 The MCP tools accept a `.lila` the same way, and `patch_scenario` can write a scenario back into
 one (`docs/MCP.md`).

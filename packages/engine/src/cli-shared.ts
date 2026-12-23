@@ -37,7 +37,7 @@ import type { EventLogRow, RunResult } from './core/result.js';
 import { eventLogCsvWriter } from './csv.js';
 import type { BaseTimeUnit } from './format.js';
 import { messages, type Locale } from './messages/index.js';
-import { lintCatalog, measurementWarnings, poolLinkWarnings, type CatalogWarning } from './project/catalog-lint.js';
+import { lintCatalog, measurementWarnings, poolLinkWarnings, qualityWarnings, type CatalogWarning } from './project/catalog-lint.js';
 import { poolLinkUses } from './project/pool-links.js';
 import { withProcesses } from './project/repository.js';
 import { formatVersionOf } from './project/upgrade.js';
@@ -219,8 +219,8 @@ export function targetScenarios(
  * #95: the catalog warnings of the process of a `.lila` (`lintCatalog`), for `lila validate` and
  * `validate_bpmn`. Only that process is read: its references resolve against the catalog alone, so
  * the other processes' models cannot change the answer, and a broken one cannot break it.
- * The pool links of roles and the KPI measurements are the exception (RM-03 § 8.2, RM-05 § 9.2):
- * they may name any process, so they are linted against the whole repository, where a broken model
+ * The pool links of roles, the KPI measurements and the quality records are the exception (RM-03 § 8.2,
+ * RM-05 § 9.2, RM-10 § 9.1): they may name any process, so they are linted against the whole repository, where a broken model
  * says nothing about its elements.
  * `undefined`, so the report keeps its shape byte for byte, for a `.bpmn` or inline XML, a version
  * 1 or 2 project (RM-01 § 3.4), and a model the lint cannot read (content bpmn-moddle would lose,
@@ -232,12 +232,13 @@ export async function lilaCatalogWarnings(
 ): Promise<CatalogWarning[] | undefined> {
   if (lila === undefined || formatVersionOf(lila.document) !== 3) return undefined;
   try {
-    const { measurements: _measurements, ...document } = lila.document;
+    const { measurements: _measurements, qualityRecords: _records, ...document } = lila.document;
     const warnings = await lintCatalog(withProcesses(document, [lila.process]), undefined, { locale });
     return [
       ...warnings.filter((w) => w.code !== 'W-ENLACE-POOL'),
       ...poolLinkWarnings(lila.document, poolLinkUses(lila.document), locale),
       ...(await measurementWarnings(lila.document, { locale })),
+      ...(await qualityWarnings(lila.document, { locale })),
     ];
   } catch {
     return undefined;

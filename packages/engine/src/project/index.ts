@@ -175,10 +175,25 @@ export { externalUnits } from './external-units.js';
 export { impactReport } from './impact.js';
 export type { ImpactCycle, ImpactElement, ImpactMap, ImpactObject, ImpactProcess, ImpactReport } from './impact.js';
 export { impactReportCsv, impactReportWorkbook } from './impact-exports.js';
-export { lintCatalog, measurementWarnings, objectWarnings } from './catalog-lint.js';
+export { lintCatalog, measurementWarnings, objectWarnings, qualityWarnings } from './catalog-lint.js';
+export { isOverdue, qualityList, qualityShow, recordModels } from './quality-list.js';
+export type {
+  QualityAnswerOptions,
+  QualityCounts,
+  QualityDetail,
+  QualityFilters,
+  QualityList,
+  QualityListOptions,
+  QualityReference,
+  QualityRow,
+  QualityShow,
+  QualityShowOptions,
+  QualityTarget,
+  RecordModels,
+} from './quality-list.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
-export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning } from './catalog-lint.js';
+export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning, RecordCatalogWarning, RecordLimitCatalogWarning } from './catalog-lint.js';
 export {
   assessRisk,
   DEFAULT_SCALE_LABELS,

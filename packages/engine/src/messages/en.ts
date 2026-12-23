@@ -495,6 +495,11 @@ export const en: Catalog = {
     'W-MEDICION-CONFLICTO': (file, count, date) => `${file}: ${count} different values for ${date}; none is used until one is chosen.`,
     'W-MEDICION-AMBITO': (file, count, process, element) =>
       `${file}: ${count} measurements are of ${element === undefined ? process : `${element} (process ${process})`}, which is not in the repository; they are kept as they are.`,
+    'W-REGISTRO-AUSENTE': (file, field, target) => `${file}: ${field} names ${target}, which is not in the repository; it is kept as it is.`,
+    'W-REGISTRO-ESTADO': (file, field, state) => `${file}: "${field}" does not fit the state ${state}; it is kept as it is.`,
+    'W-REGISTRO-ESTADO/accion': (file, state, action) => `${file}: the finding is ${state} and the action ${action} is still open.`,
+    'W-REGISTRO-FECHAS': (file, field, other) => `${file}: "${field}" is before "${other}"; it is kept as it is.`,
+    'W-REGISTRO-LIMITE': (count) => `${count} more warnings about quality records are left out (limit 1,000).`,
     'W-KPI-METRICA/unidad': (kpi, unit, metric) => `kpi/${kpi}: the unit "${unit}" does not fit the metric ${metric}; it has no value.`,
     'W-KPI-METRICA/nivel': (kpi, metric, process, element) =>
       `kpi/${kpi}: the metric ${metric} does not apply to ${element === undefined ? process : `${element} (process ${process})`}, where it is linked.`,

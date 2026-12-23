@@ -1594,6 +1594,12 @@ version 1 or 2 project: a warning never makes validation fail.
   element). The entry is `{ code, file, process?, element?, date?, count, message }`, last of all, by
   file. They look at the whole repository, whichever process is validated; a model that cannot be read
   says nothing about its elements. Every measurement is kept.
+- `W-REGISTRO-AUSENTE`, `W-REGISTRO-ESTADO`, `W-REGISTRO-FECHAS` and `W-REGISTRO-LIMITE` (#1293): the
+  quality records ([quality records](QUALITY_RECORDS.md) § 9.1), only while they are on: a reference
+  that does not resolve (one per distinct one), a date or `effective` that does not fit the state or a
+  finding that is not open with an open action, and `closedOn` before `foundOn` or `verifiedOn` before
+  `doneOn`. The entry is `{ code, file, field, message }`, after every other catalog warning, by file.
+  Past 1,000 there is one last `{ code, count, message }`. Every record is kept as it is.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task (of any kind), sub-process (event sub-processes,
   transactions and ad hoc ones included) or call activity with no `lila:responsibility type="R"`
   (an uppercase `R`, as written by the app and `annotate_element`), whether or not its role
@@ -1622,6 +1628,11 @@ W-MEDICION-SIN-KPI: <file>: no KPI <id> in the catalog; its <n> measurements are
 W-MEDICION-DUPLICADA: <file>: <n> equal entries for <date>; they count once.
 W-MEDICION-CONFLICTO: <file>: <n> different values for <date>; none is used until one is chosen.
 W-MEDICION-AMBITO: <file>: <n> measurements are of <place>, which is not in the repository; they are kept as they are.
+W-REGISTRO-AUSENTE: <file>: <field> names <target>, which is not in the repository; it is kept as it is.
+W-REGISTRO-ESTADO: <file>: "<field>" does not fit the state <state>; it is kept as it is.
+W-REGISTRO-ESTADO: <file>: the finding is <state> and the action <id> is still open.
+W-REGISTRO-FECHAS: <file>: "<field>" is before "<other>"; it is kept as it is.
+W-REGISTRO-LIMITE: <n> more warnings about quality records are left out (limit 1,000).
 ```
 
 ```

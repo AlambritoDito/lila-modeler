@@ -1600,6 +1600,13 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
 - `W-RIESGO-EVALUACION-INCOMPLETA` (#771): un par con un solo valor, o valores sin `scaleRef`. Las
   dos entradas son `{ code, object, field, message }`, después de los avisos de referencia del mismo
   objeto. Un riesgo cuyo `scaleRef` no coincide con ninguna escala recibe solo `W-REF-SIN-CATALOGO`.
+- `W-REGISTRO-AUSENTE`, `W-REGISTRO-ESTADO`, `W-REGISTRO-FECHAS` y `W-REGISTRO-LIMITE` (#1293): los
+  registros de calidad ([registros de calidad](QUALITY_RECORDS.md) § 9.1), solo mientras están
+  activados: una referencia que no se resuelve (un aviso por cada una distinta), una fecha o `effective`
+  que no corresponde al estado o un hallazgo que no está abierto con una acción abierta, y `closedOn`
+  anterior a `foundOn` o `verifiedOn` anterior a `doneOn`. La entrada es `{ code, file, field, message }`,
+  después de todos los demás avisos de catálogo, por archivo. Pasados 1000 queda una última
+  `{ code, count, message }`. Cada registro se conserva tal cual.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: una tarea (de cualquier tipo), un subproceso (incluidos los
   subprocesos de evento, los de transacción y los ad hoc) o una call activity sin ningún
   `lila:responsibility type="R"` (una `R` mayúscula, como la escriben la app y `annotate_element`),
@@ -1634,6 +1641,11 @@ W-MEDICION-SIN-KPI: <file>: no hay ningún KPI <id> en el catálogo; sus <n> med
 W-MEDICION-DUPLICADA: <file>: <n> entradas iguales para <date>; cuentan una vez.
 W-MEDICION-CONFLICTO: <file>: <n> valores distintos para <date>; no se usa ninguno hasta que se elija uno.
 W-MEDICION-AMBITO: <file>: <n> mediciones son de <place>, que no está en el repositorio; se conservan tal cual.
+W-REGISTRO-AUSENTE: <file>: <field> nombra <target>, que no está en el repositorio; se conserva tal cual.
+W-REGISTRO-ESTADO: <file>: «<field>» no corresponde al estado <state>; se conserva tal cual.
+W-REGISTRO-ESTADO: <file>: el hallazgo está en <state> y la acción <id> sigue abierta.
+W-REGISTRO-FECHAS: <file>: «<field>» es anterior a «<other>»; se conserva tal cual.
+W-REGISTRO-LIMITE: <n> avisos más sobre registros de calidad quedan fuera (límite 1000).
 ```
 
 Como en todo este apartado, el código viaja en su propio campo y el `message` es el texto que
