@@ -147,7 +147,7 @@ export const en = {
   },
   /** #951: an archive entry that does not match its CRC-32 (`E-ARCHIVO-DANADO`). */
   archivoDanado: (entrada: string) =>
-    `The .lila file is damaged: ${entrada} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again.`,
+    `The .lila file is damaged: ${entrada} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again. To rescue the other files: unzip a copy, remove from the folder that file and any other that unzip reports as damaged, and open the folder as a project (if it does not open, try each folder inside "processes").`,
   /** #977: a write to a folder on Windows refused for its names; `list` is quoted names. */
   nombresWindows: (list: string, more: number) =>
     `Nothing was written. Windows cannot use these names in a folder: ${list}${more > 0 ? ` and ${more} more` : ''} (reserved names such as CON or NUL, a final dot or space, or < > : " | ? *). Rename them, or save the project as a .lila file, which keeps them.`,

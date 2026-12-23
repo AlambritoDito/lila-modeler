@@ -3,7 +3,7 @@
 > Leer en: [English](../MCP.md)
 
 `packages/mcp` (`@lila-modeler/mcp`) es un servidor [MCP](https://modelcontextprotocol.io) por stdio sobre
-`@lila-modeler/engine`, sin lógica propia: cincuenta y una tools, sobre el mismo pipeline de validación y
+`@lila-modeler/engine`, sin lógica propia: cincuenta y cuatro tools, sobre el mismo pipeline de validación y
 simulación que la CLI — ver [`docs/es/CLI.md`](CLI.md) para ese mismo pipeline manejado desde una
 terminal en vez de un cliente MCP.
 
@@ -963,6 +963,44 @@ escenarios o corridas que el proyecto no pudo leer vienen en un segundo texto,
 { "name": "get_repository_summary", "arguments": { "project": "hotel.lila", "section": "unusedObjects", "offset": 500 } }
 ```
 
+## Mapas
+
+Tres tools de solo lectura (`readOnlyHint: true`) que responden lo mismo que
+`lila map list|show --json` y `lila export map` ([`docs/es/CLI.md`](CLI.md),
+[MAP_KINDS.md](../MAP_KINDS.md) § 14). `project` es un `.lila`, una carpeta de proyecto o su
+`lila-project.json`; ninguna tool lo escribe. `map` es el id del mapa: un mapa nunca se busca por su
+nombre, y un id desconocido es `LILA-NO-MAP`.
+
+- **`list_maps({ project, offset?, locale? })`** — devuelve `{ file, maps, problems }`. `maps` es
+  `{ total, rows }` con como máximo 500 filas, por nombre y después por id, cada una `{ id, name,
+  kind?, description?, revision, nodes, links, warnings }` (las tres últimas son números);
+  `problems` lista los archivos de mapa que no se cargaron.
+- **`get_map({ project, map, section?, offset?, locale? })`** — devuelve `{ file, map, unreadable,
+  notListed, nodes, links, relations, warnings }`. Las cuatro listas son `{ total, rows }` con como
+  máximo 500 filas: pide las siguientes con `section` + `offset` (la respuesta trae entonces solo
+  esa lista). Vienen menos filas cuando una página sería demasiado grande. `notListed` es el número
+  de relaciones por encima del límite de 4000, que `total` no cuenta. Los nodos no traen geometría;
+  qué procesos usan un objeto está en `find_usages`.
+- **`export_map({ project, map, saveTo?, overwrite?, locale? })`** — devuelve `{ map, svg }`, los
+  mismos bytes que imprime `lila export map`, o `{ map, file }` con `saveTo`. Un archivo que ya
+  existe se rechaza sin `overwrite`, y uno del proyecto siempre. Un SVG de más de 9 MB se rechaza:
+  pasa `saveTo`.
+
+El id de una persona escrito donde se espera un proceso, un mapa o un objeto se lee
+`una persona (nombre omitido)`, como en la CLI.
+
+```json
+{ "name": "list_maps", "arguments": { "project": "hotel.lila" } }
+```
+
+```json
+{ "name": "get_map", "arguments": { "project": "hotel.lila", "map": "map-app1icat10n1", "section": "relations", "offset": 500 } }
+```
+
+```json
+{ "name": "export_map", "arguments": { "project": "hotel.lila", "map": "map-app1icat10n1", "saveTo": "applications.svg" } }
+```
+
 ## KPI
 
 Los KPI de un `.lila` y sus mediciones ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Lo que
@@ -1260,6 +1298,9 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `get_repository_summary` | `lila insights summary` | `persons` es `--persons`; `section` y `offset` paginan, cosa que la CLI no necesita; `--xlsx` es solo de la CLI. |
 | `get_process_sipoc` | `lila insights sipoc` | `persons` es `--persons`; `--xlsx` y `--csv` son solo de la CLI. |
 | `get_impact_report` | `lila insights impact` | `section` y `offset` paginan, que la CLI no necesita; `--xlsx` y `--csv` son solo de la CLI. |
+| `list_maps` | `lila map list` | `offset` pagina, que la CLI no necesita. |
+| `get_map` | `lila map show` | `section` y `offset` paginan, que la CLI no necesita. |
+| `export_map` | `lila export map` | `saveTo` es `--out`, `overwrite` es `--force`. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. `deleteMeasurements` es `--delete-measurements`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | La CLI las lista todas; `limit` es solo de MCP. |

@@ -61,6 +61,9 @@ import {
   lilaProcessSipoc,
   lilaImpactReport,
   lilaRepositorySummary,
+  lilaMapList,
+  lilaMapShow,
+  lilaMapSvg,
   lilaUsages,
   updateLilaCatalogObject,
   type CatalogFieldSpec,
@@ -187,6 +190,26 @@ function impactPage(
   }
   // Not even the header fits: the bound on every answer refuses it (`answer-size.ts`).
   return answer(lists);
+}
+
+/** Rows per list of one `list_maps` or `get_map` answer. */
+const MAP_PAGE = 500;
+const MAP_SECTIONS = ['nodes', 'links', 'relations', 'warnings'] as const;
+
+/**
+ * `answer` with each list in `names` as `{ total, rows }`, at most `MAP_PAGE` rows from `offset`
+ * (RM-07 § 14). As `summaryPage`, a page too big for the wire is halved.
+ */
+function mapPage(answer: object, names: readonly string[], offset: number): CallToolResult {
+  for (let limit = MAP_PAGE; ; limit >>= 1) {
+    const lists = names.map((name) => {
+      const all = (answer as Record<string, readonly unknown[]>)[name]!;
+      return [name, { total: all.length, rows: all.slice(offset, offset + limit) }];
+    });
+    const result = textResult({ ...answer, ...Object.fromEntries(lists) });
+    // Not even one row fits: the bound on every answer refuses it (`answer-size.ts`).
+    if (limit <= 1 || fits(result)) return result;
+  }
 }
 
 /** Registers the tools on `server`; `localeOf` turns a call's `locale` into the one to answer in. */
@@ -757,6 +780,101 @@ export function registerAgentTools(
         return impactPage(report, problems, section, offset ?? 0);
       } catch (error) {
         return failure('get_impact_report', error);
+      }
+    },
+  );
+
+  const mapProjectSchema = z.string().describe('Path of a .lila, of a project folder or of its lila-project.json.');
+  const mapSchema = z.string().describe('Id of the map (`list_maps` gives it). A map is never found by its name.');
+
+  server.registerTool(
+    'list_maps',
+    {
+      title: 'List maps',
+      description:
+        'Read-only. The maps of a .lila or project folder: `file`, `maps` and `problems` (the map ' +
+        `files that were not loaded). \`maps\` is \`{ total, rows }\` with at most ${MAP_PAGE} rows, ` +
+        'by name then id (page with `offset`), each with `id`, `name`, `kind` (absent for a process ' +
+        'map), `description`, `revision` and the numbers of `nodes`, `links` and `warnings`. Like ' +
+        '`lila map list --json`, which has no `total` and every row.',
+      inputSchema: z.object({
+        project: mapProjectSchema,
+        offset: z.number().int().min(0).optional().describe('First map to return (default 0).'),
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, offset, locale }): Promise<CallToolResult> => {
+      try {
+        return mapPage(await lilaMapList({ file: project, locale: localeOf(locale) }), ['maps'], offset ?? 0);
+      } catch (error) {
+        return failure('list_maps', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_map',
+    {
+      title: 'Get map',
+      description:
+        'Read-only. One map of a .lila or project folder: `map`, `nodes` (in file order, with `name` ' +
+        'as the box shows it, `parent`, `target` and, for an object, `usedBy`, the number of ' +
+        'processes that use it), `links` (drawn by hand), `relations` (`depends-on` and `uses`, ' +
+        'derived from the catalog and the processes; `from` and `to` are node ids), `warnings`, ' +
+        '`unreadable` (processes that could not be read: `usedBy` and `relations` are then a ' +
+        'minimum) and `notListed` (relations over the limit of 4000). The four lists are ' +
+        `\`{ total, rows }\` with at most ${MAP_PAGE} rows; \`total\` does not count \`notListed\`. Page ` +
+        'with `section` + `offset`; fewer rows come when the page would be too large. No geometry: ' +
+        'that is `export_map`. Which processes use an object is in `find_usages`. Like ' +
+        '`lila map show --json`, which has no `total` and every row.',
+      inputSchema: z.object({
+        project: mapProjectSchema,
+        map: mapSchema,
+        section: z.enum(MAP_SECTIONS).optional().describe('Return only this list.'),
+        offset: z.number().int().min(0).optional().describe('First row of `section` to return (default 0).'),
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, map, section, offset, locale }): Promise<CallToolResult> => {
+      try {
+        if (offset !== undefined && section === undefined) throw new Error(agentToolMessages(localeOf(locale)).insightOffsetNeedsSection());
+        const answer: Record<string, unknown> = { ...(await lilaMapShow({ file: project, map, locale: localeOf(locale) })) };
+        if (section !== undefined) for (const name of MAP_SECTIONS) if (name !== section) delete answer[name];
+        return mapPage(answer, section === undefined ? MAP_SECTIONS : [section], offset ?? 0);
+      } catch (error) {
+        return failure('get_map', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'export_map',
+    {
+      title: 'Export map',
+      description:
+        'Read-only. One map of a .lila or project folder as SVG, paper look, with its relations and ' +
+        'uses: `{ map, svg }`, or `{ map, file }` with `saveTo`. An existing file is refused unless ' +
+        '`overwrite`, and a file of the project always. An SVG over 9 MB needs `saveTo`. Like ' +
+        '`lila export map`.',
+      inputSchema: z.object({
+        project: mapProjectSchema,
+        map: mapSchema,
+        saveTo: z.string().optional().describe('Path of the .svg to write.'),
+        overwrite: z.boolean().optional().describe('Replace an existing file. Default false.'),
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, map, saveTo, overwrite, locale }): Promise<CallToolResult> => {
+      const language = localeOf(locale);
+      try {
+        const picture = await lilaMapSvg({ file: project, map, locale: language });
+        if (saveTo === undefined) return textResult({ map: picture.map, svg: picture.svg });
+        return textResult({ map: picture.map, file: writeExportFile(saveTo, picture.svg, { overwrite, source: picture.file, locale: language }) });
+      } catch (error) {
+        return failure('export_map', error);
       }
     },
   );

@@ -3,6 +3,7 @@
  * `.lila`, `.lila` → folder, folder → folder, folder → `.lila` — and the two saves in place. Each
  * row checks the kept entries byte for byte (a folder's foreign `notes.md` is left behind by a copy,
  * as the contract says), the bytes of a hand-formatted unchanged object, and `problems` on reopening.
+ * #1222 adds a version card formatted by hand and a frozen file of it.
  * #775 adds maps: the two Hotel maps (one hand-formatted) keep their bytes on every row,
  * and #1154 the application map of RM-07 § 8.
  */
@@ -40,6 +41,8 @@ const MANIFEST = {
   processes: [{ id: 'process-4k9w2m7q1z8c', slug: 'front-desk', name: 'Front desk', model: { id: 'Process_FrontDesk', name: 'model.bpmn', revision: 1 }, scenarioRevisions: {} }],
 };
 const APPLICATIONS_MAP_ENTRY = `maps/${APPLICATIONS_MAP_ID}.json`;
+const CARD = 'records/process-version/constructor.json';
+const FROZEN = 'records/process-version/constructor/model.bpmn';
 /** The source of `d12.mjs` (#769) plus a hand-formatted object and an unreadable scenario. */
 const FILES: Record<string, Uint8Array> = {
   'lila-project.json': strToU8(`${JSON.stringify(MANIFEST, null, 2)}\n`),
@@ -52,11 +55,15 @@ const FILES: Record<string, Uint8Array> = {
   [HOTEL_MAP_ENTRY]: strToU8(HOTEL_MAP),
   [BACK_OFFICE_MAP_ENTRY]: strToU8(BACK_OFFICE_MAP),
   [APPLICATIONS_MAP_ENTRY]: strToU8(APPLICATIONS_MAP),
+  [CARD]: strToU8(
+    `{"id":"constructor","type":"process-version","formatVersion":1,"process":"process-4k9w2m7q1z8c","processName":"Front desk","name":"1.0","createdAt":"2026-12-02T09:30:00.000Z","state":"draft","files":[{"name":"model.bpmn","size":${strToU8(BPMN).length},"sha256":"${sha(strToU8(BPMN))}"}]}\n`,
+  ),
+  [FROZEN]: strToU8(BPMN),
 };
 /** The maps (RM-02): loaded, and written back with the bytes they were read from. */
 const MAPS = [HOTEL_MAP_ENTRY, BACK_OFFICE_MAP_ENTRY, APPLICATIONS_MAP_ENTRY];
 /** The kept entries of both containers; `notes.md` is one only in an archive. */
-const KEPT = [ATT, 'maps/m.json', BROKEN];
+const KEPT = [ATT, 'maps/m.json', BROKEN, FROZEN];
 
 let dir: string;
 beforeEach(async () => {
@@ -143,7 +150,8 @@ describe('every kept entry survives every engine save path (RM-04 § 9.1, #816)'
     expect(Object.hasOwn(out.files, 'notes.md')).toBe(notesTravel);
     if (from === 'folder') expect(sha((await folderFiles(src))['notes.md']!)).toBe(sha(FILES['notes.md']!));
     expect(Buffer.from(out.files[ROLE]!).equals(Buffer.from(HAND))).toBe(true);
-    for (const name of MAPS) expect(sha(out.files[name] ?? new Uint8Array()), name).toBe(sha(FILES[name]!));
+    for (const name of [...MAPS, CARD]) expect(sha(out.files[name] ?? new Uint8Array()), name).toBe(sha(FILES[name]!));
+    expect(out.document.versions?.map((v) => v.id)).toEqual(['constructor']);
     expect(out.document.maps?.map((m) => m.id)).toEqual([APPLICATIONS_MAP_ID, 'map-b4ck0ff1c3x9', 'map-h0t3lm4pr00t']);
     const problems = out.problems.map((p) => p.file).sort();
     // `maps/m.json` holds no map (#775): explained on every open, and kept like the other entries.
