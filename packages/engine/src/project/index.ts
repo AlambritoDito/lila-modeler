@@ -20,6 +20,8 @@ export {
   attachmentPath,
   attachmentProblem,
   attachmentReferences,
+  catalogTextOf,
+  referredEntries,
   checkNewAttachment,
   DEFAULT_LIMITS,
   detachFile,
