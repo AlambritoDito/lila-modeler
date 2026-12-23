@@ -310,6 +310,27 @@ describe('a very long word in a scenario or result table (#1083)', () => {
     }
   });
 
+  test.each([['a full-width name', '\u6F22'.repeat(1500)], ['a name of tabs', `a${'\t'.repeat(500)}b`]])(
+    '%s goes on more rows of the result tables, all of it written (#1214)', async (_, name) => {
+      const input = await pedido(true);
+      const ir = { ...input.ir, nodes: { ...input.ir.nodes, Task_TomarPedido: { ...input.ir.nodes['Task_TomarPedido']!, name } } };
+      const { scenario, result } = input;
+      const doc = buildProcessDocument({ ir, annotations: await readAnnotations(xml), title: 'Pedido', date: '2026-09-26', scenario, result });
+      const word = strFromU8(parts(toDocx(doc))['word/document.xml']!);
+      const tables = [...word.matchAll(/<w:tbl>.*?<\/w:tbl>/g)].map(([table]) => [...table.matchAll(/<w:tr>.*?<\/w:tr>/g)].map(([row]) =>
+        [...row.matchAll(/<w:tc>.*?<\/w:tc>/g)].map(([cell]) =>
+          [...cell.matchAll(/<w:t xml:space="preserve">([^<]*)<\/w:t>|<w:(tab)\/>/g)].map((m) => m[1] ?? '\t').join(''))));
+      const model = doc.blocks.flatMap((b) => (b.kind === 'table' ? [b.rows] : []));
+      const named = model.flatMap((rows, at) => (rows.some((row) => row.includes(name)) ? [at] : []));
+      expect(named.length).toBeGreaterThan(0);
+      for (const at of named) {
+        expect(tables[at]!.length).toBeGreaterThan(model[at]!.length + 1);
+        const column = model[at]!.find((row) => row.includes(name))!.indexOf(name);
+        const all = tables[at]!.map((cells) => cells[column]!).join('');
+        expect(all.replace(/\s/g, '')).toContain(name.replace(/\s/g, ''));
+      }
+    });
+
   test.each([['101 letters', 'x'.repeat(101)], ['51 full-width', '漢'.repeat(51)], ['long prose', 'word '.repeat(300)]])(
     'where no row nears a page (%s), equal columns as before', async (_, name) => {
       for (const { widths, fixed } of await grids(name)) {

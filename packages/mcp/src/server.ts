@@ -11,7 +11,7 @@
  * `isError` y los problemas que devuelve el motor) sale del catálogo: `createServer({ locale })`
  * fija el idioma por defecto del servidor y cada tool acepta `locale` para una llamada suelta.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 
 import { validateBpmnXml, type TargetingScenario, type ValidateBpmnReport, type ValidationResult } from '@lila-modeler/engine/bpmn';
@@ -65,6 +65,7 @@ import {
   type JsonPatchOp,
   type LilaProcess,
 } from '@lila-modeler/engine/project-fs';
+import { isUtf8 } from '@lila-modeler/engine/project';
 import { runResultSchema } from '@lila-modeler/engine/result-schema';
 import {
   resolveExtends,
@@ -591,7 +592,12 @@ function existingJson(file: string, locale: Locale): unknown {
 /** `scenario` over `file`; in a project folder, with the revisions of `lila-project.json` (#997). */
 async function writeScenario(file: string, scenario: unknown, locale: Locale, sources: ScenarioSources): Promise<{ file: string; notes: string[] }> {
   const { written, note } = await writeProjectFolderScenario(file, scenario, locale, {}, sources);
-  return { file: written ? file : writeJsonAtomic(file, scenario, locale), notes: note === undefined ? [] : [note] };
+  // #1361: a patch merges what it extends, and a new scenario takes the name of its parent: U+FFFD from one that is not UTF-8 is said.
+  const lossy = JSON.stringify(scenario).includes('\uFFFD') && [...sources.keys()].some((source) => existsSync(source) && !isUtf8(readFileSync(source)));
+  return {
+    file: written ? file : writeJsonAtomic(file, scenario, locale),
+    notes: [...(note === undefined ? [] : [note]), ...(lossy ? [messages(locale).cli.scenarioHoldsUnreadable(file)] : [])],
+  };
 }
 
 interface PatchScenarioInput {

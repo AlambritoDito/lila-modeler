@@ -395,6 +395,7 @@ dos destinos, y quien llama siempre dice cuál.
 1. **El borrador ya está guardado** solo cuando alguna versión de ese proceso tiene sus resúmenes **y los archivos
    congelados de esa versión, leídos en ese momento, están `ok`** (de las entradas conservadas o de
    `versionContents`). Una ficha sola nunca cuenta: una versión `missing` o `changed` ya no contiene el borrador.
+   Ninguna versión contiene tampoco un borrador cuyo modelo tiene U+FFFD o con un escenario que no es UTF-8.
    Entonces no se pregunta nada, y las dos opciones del paso 2 no hacen nada.
 2. Si no, quien llama debe decir una de estas: `saveDraftAs: <nombre>`, que primero crea una versión como dice
    § 3.1; o `discardDraft: true`. Sin ninguna, se rechaza (`draft-not-saved`) y nada cambia. Cuando esa versión no se

@@ -392,7 +392,8 @@ There are two destinations, and the caller always says which.
 
 1. **The draft is saved already** only when some version of that process has its digests **and the frozen
    files of that version, read now, are `ok`** (from the kept entries or from `versionContents`). A card
-   alone never counts: a `missing` or `changed` version no longer holds the draft. Then nothing is asked,
+   alone never counts: a `missing` or `changed` version no longer holds the draft. Nor does any version
+   hold a draft whose model has U+FFFD or with a scenario that is not UTF-8. Then nothing is asked,
    and both options of step 2 do nothing.
 2. Otherwise the caller must say one of: `saveDraftAs: <name>`, which first creates a version as § 3.1
    says; or `discardDraft: true`. With neither, it is refused (`draft-not-saved`) and nothing changes.

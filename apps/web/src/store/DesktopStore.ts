@@ -20,7 +20,7 @@ import type {
   ScenarioDocument,
   StoredRun,
 } from './ProjectStore';
-import { processesOf } from '@lila-modeler/engine/project';
+import { AttachmentError, processesOf, type AttachmentEntry, type AttachmentRef, type AttachmentRefusal } from '@lila-modeler/engine/project';
 import { strings } from '../i18n';
 import { nombreArchivo } from '../exportarDiagrama';
 
@@ -49,8 +49,9 @@ function requireWindowLila(): LilaBridge {
 function toProjectDocument(
   raw: LilaProjectDocument,
 ): { document: ProjectDocument; problems: readonly ProjectProblem[] } {
-  // `occupiedSlugs` describes the folder, not the project: it stays in this store (#498).
-  const { problems, occupiedSlugs: _occupied, ...rest } = raw;
+  // `occupiedSlugs` and `attachments` describe the container, not the project: they stay in this
+  // store (#498, #938) and are never part of a saved document.
+  const { problems, occupiedSlugs: _occupied, attachments: _attachments, ...rest } = raw;
   const runs: StoredRun[] = rest.runs.map((run) => ({ ...run, result: run.result as RunResult }));
   return { document: { ...rest, runs, problems }, problems };
 }
@@ -73,6 +74,8 @@ export class DesktopStore implements ProjectSessionStore {
   private activeLoose = false;
   /** Folders under `processes/` of the active folder, plus every slug saved there since (#498). */
   private occupied = new Set<string>();
+  /** `attachments` of the last read (#938); a new repository has none. */
+  private present: readonly AttachmentEntry[] = [];
 
   constructor(bridge: LilaBridge = requireWindowLila()) {
     this.bridge = bridge;
@@ -95,6 +98,7 @@ export class DesktopStore implements ProjectSessionStore {
     if (dir === null) return null;
     await this.bridge.writeProject(dir, document, { saveAs: true }).catch((error: unknown) => traducirOcupada(error, dir));
     this.occupied = new Set();
+    this.present = [];
     this.activeDir = dir;
     this.activeDocument = document;
     this.problems = [];
@@ -110,6 +114,7 @@ export class DesktopStore implements ProjectSessionStore {
     const { document, problems } = toProjectDocument(raw);
     this.anterior = this.estado();
     this.occupied = new Set(raw.occupiedSlugs ?? []);
+    this.present = raw.attachments ?? [];
     this.activeDir = dir;
     this.activeDocument = document;
     this.problems = problems;
@@ -233,7 +238,7 @@ export class DesktopStore implements ProjectSessionStore {
   /** The active project as `openProject`/`openRecent` found it, for `undoOpen` (QA of #593). */
   private anterior: ReturnType<DesktopStore['estado']> | null = null;
   private estado() {
-    return { dir: this.activeDir, document: this.activeDocument, problems: this.problems, modelFile: this.activeModelFile, loose: this.activeLoose, occupied: this.occupied };
+    return { dir: this.activeDir, document: this.activeDocument, problems: this.problems, modelFile: this.activeModelFile, loose: this.activeLoose, occupied: this.occupied, present: this.present };
   }
 
   /**
@@ -246,7 +251,7 @@ export class DesktopStore implements ProjectSessionStore {
     if (a === null) return;
     this.anterior = null;
     this.activeDir = a.dir; this.activeDocument = a.document; this.problems = a.problems;
-    this.activeModelFile = a.modelFile; this.activeLoose = a.loose; this.occupied = a.occupied;
+    this.activeModelFile = a.modelFile; this.activeLoose = a.loose; this.occupied = a.occupied; this.present = a.present;
     if (a.dir === null) this.bridge.forgetProject?.();
     else this.bridge.watchProject?.(a.dir, a.loose ? a.modelFile : undefined);
   }
@@ -254,11 +259,31 @@ export class DesktopStore implements ProjectSessionStore {
   forget(): void {
     this.bridge.forgetProject?.(); // #539: nothing on disk to watch any more.
     this.occupied = new Set();
+    this.present = [];
     this.activeDir = null;
     this.activeDocument = null;
     this.problems = [];
     this.activeModelFile = undefined;
     this.activeLoose = false;
+  }
+
+  presentEntries(): readonly AttachmentEntry[] {
+    return this.present;
+  }
+
+  /** #938: `dir` is this store's, `null` while `project` was never saved. */
+  async stage(project: string, id: string): Promise<AttachmentRef | null> {
+    if (this.bridge.stageAttachment === undefined) return null;
+    const dir = this.activeDocument?.id === project ? this.activeDir : null;
+    try {
+      return await this.bridge.stageAttachment({ project, dir, id });
+    } catch (error) {
+      // Only the message crosses IPC: the reason travels in it (`attachments.ts`).
+      const found = error instanceof Error ? /E-ADJUNTO \(([a-z-]+)(?: (\d+))?\)/.exec(error.message) : null;
+      if (found === null) throw error;
+      const [, reason, limit] = found;
+      throw new AttachmentError({ reason: reason as AttachmentRefusal, ...(limit === undefined ? {} : { limit: Number(limit) }) });
+    }
   }
 
   /**
@@ -298,6 +323,7 @@ export class DesktopStore implements ProjectSessionStore {
     const { document, problems } = toProjectDocument(raw);
     this.anterior = this.estado();
     this.occupied = new Set(raw.occupiedSlugs ?? []);
+    this.present = raw.attachments ?? [];
     this.activeDir = dir;
     this.activeDocument = document;
     this.problems = problems;

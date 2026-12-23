@@ -9,10 +9,10 @@ import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { isDate } from '../project/catalog-values.js';
 import { comparisonWithoutPersons } from '../project/insights-persons.js';
 import { processesOf } from '../project/repository.js';
-import type { ProjectDocument } from '../project/types.js';
+import type { ProcessDocument, ProjectDocument } from '../project/types.js';
 import { asVersion3 } from '../project/upgrade.js';
 import { compareVersions, type VersionComparison } from '../project/version-compare.js';
-import { createVersion, deleteVersion, recoverVersion, updateVersion, versionSize } from '../project/version-ops.js';
+import { createVersion, deleteVersion, notUtf8Scenarios, recoverVersion, updateVersion, versionSize } from '../project/version-ops.js';
 import {
   isExpired,
   readVersion,
@@ -194,9 +194,29 @@ export async function lilaVersionShow(request: LilaVersionTarget & { readonly id
   });
 }
 
-/** The warning of a model held with U+FFFD, whose original bytes no version keeps (#726). */
-const notUtf8 = (xml: string, locale: Locale): { warnings?: string[] } =>
-  xml.includes('\uFFFD') ? { warnings: [agentToolMessages(locale).versionModelNotUtf8()] } : {};
+/** The warnings of a model held with U+FFFD (#726) and of the scenarios that were not UTF-8 (#1361): no version keeps their original bytes. */
+function notUtf8(document: ProjectDocument, process: ProcessDocument, locale: Locale): string[] {
+  const T = agentToolMessages(locale);
+  const scenarios = notUtf8Scenarios(document, process);
+  return [
+    ...(process.model.xml.includes('\uFFFD') ? [T.versionModelNotUtf8()] : []),
+    ...(scenarios.length > 0 ? [T.versionScenariosNotUtf8(scenarios.join(', '))] : []),
+  ];
+}
+
+/**
+ * #1361: a warning for each scenario file `after` gives process `slug` with U+FFFD in it and that did not
+ * say so in `before`: the version froze it that way, and what was there before is not in it.
+ */
+function unreadableRecovered(before: ProjectDocument, after: ProjectDocument, slug: string, locale: Locale): string[] {
+  const was = processesOf(before).find((p) => p.slug === slug)?.scenarios ?? {};
+  return Object.entries(processesOf(after).find((p) => p.slug === slug)!.scenarios)
+    .filter(([name, scenario]) => JSON.stringify(scenario).includes('\uFFFD') && !(Object.hasOwn(was, name) && sameValue(was[name], scenario)))
+    .map(([name]) => messages(locale).cli.scenarioHoldsUnreadable(`processes/${slug}/${name}`));
+}
+
+/** `warnings`, when there is any. */
+const warned = (warnings: string[]): { warnings?: string[] } => (warnings.length > 0 ? { warnings } : {});
 
 export async function lilaVersionCreate(
   request: Writing & { readonly name: string; readonly process?: string | undefined; readonly note?: string | undefined },
@@ -229,7 +249,7 @@ export async function lilaVersionCreate(
       packed,
       leftOut: made.leftOut,
       ...(wouldUpgrade ? { wouldUpgrade, note: agentToolMessages(locale).versionUpgradeNote() } : {}),
-      ...notUtf8(process.model.xml, locale),
+      ...warned(notUtf8(upgraded, process, locale)),
     };
   });
 }
@@ -314,6 +334,7 @@ export async function lilaVersionRecover(
     const saved =
       result.savedAs === undefined ? undefined : await createVersion(document, read, result.process, { name: saveDraftAs!, createdAt });
     const draft = saved === undefined ? undefined : processesOf(document).find((p) => p.id === result.process)!;
+    const { slug } = processesOf(result.document).find((p) => p.id === result.process)!;
     return {
       file,
       dryRun,
@@ -321,16 +342,17 @@ export async function lilaVersionRecover(
       id: request.id,
       as,
       // A dry run makes no new ids to name.
-      process: processesOf(result.document).find((p) => p.id === result.process)!.slug,
+      process: slug,
       ...(dryRun ? {} : { processId: result.process }),
       ...(saved === undefined ? {} : { savesDraftAs: saveDraftAs!.trim(), draftLeftOut: saved.leftOut }),
       ...(dryRun || result.savedAs === undefined ? {} : { savedAs: result.savedAs }),
       leftOut: result.leftOut,
-      ...(draft === undefined ? {} : notUtf8(draft.model.xml, locale)),
-      // A new process overwrites no draft, so neither option of § 5 step 2 does anything.
-      ...(as === 'process' && (saveDraftAs !== undefined || request.discardDraft === true)
-        ? { warnings: [agentToolMessages(locale).versionDraftOptionUnused()] }
-        : {}),
+      ...warned([
+        ...(draft === undefined ? [] : notUtf8(document, draft, locale)),
+        // A new process overwrites no draft, so neither option of § 5 step 2 does anything.
+        ...(as === 'process' && (saveDraftAs !== undefined || request.discardDraft === true) ? [agentToolMessages(locale).versionDraftOptionUnused()] : []),
+        ...unreadableRecovered(document, result.document, slug, locale),
+      ]),
     };
   });
 }

@@ -281,10 +281,12 @@ export async function putLilaProcessBpmn(request: PutLilaProcessBpmnRequest): Pr
   // #1311: a dry run refuses what the write would refuse.
   if (dryRun) assertModelBytesKept(opened, next, locale);
   if (!dryRun) {
-    const written = await writeLilaProject(opened, next, locale);
-    if (current !== undefined) slug = lilaWritten(opened, written).slug;
-    name = processesOf(written).find((p) => p.slug === slug)?.name ?? name;
-    slugs = processesOf(written).map((p) => p.slug);
+    // Written with the slug it had, as `deleteLilaProcess` does: a new process id does not say which one it was (#1361).
+    const kept = next.process === undefined && document.process !== undefined ? { ...next, process: document.process } : next;
+    await writeLilaProject(opened, kept, locale);
+    if (current !== undefined) slug = lilaWritten(opened, next).slug;
+    name = processesOf(next).find((p) => p.slug === slug)?.name ?? name;
+    slugs = processesOf(next).map((p) => p.slug);
   }
   return {
     file: path,

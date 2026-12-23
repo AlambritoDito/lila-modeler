@@ -1066,6 +1066,8 @@ export const en: Catalog = {
       `"${entry}" in ${file} is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Replace every unreadable character in the same change, or unzip the .lila, convert that file to UTF-8 and zip it again.`,
     scenarioNotUtf8: (file) =>
       `"${file}" is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Convert that file to UTF-8, or replace every unreadable character in the same change.`,
+    scenarioHoldsUnreadable: (file) =>
+      `"${file}" holds unreadable characters (U+FFFD): what it was made from has them in place of the original ones, which are not in this file. Correct them by hand.`,
     lilaModelNotUtf8: (file, entry) =>
       `"${entry}" in ${file} is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Convert that model to UTF-8 and import it again with "lila process import --replace", or open the project in the app, correct the names and save.`,
     lilaReadOnly: (file) =>
@@ -1264,6 +1266,10 @@ export const en: Catalog = {
       `line ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} writes its list "options" as an XML attribute, which cannot be kept; put one <lila:option value="…"/> element inside it for each option`,
     lossIriEntity: (entity, line) =>
       `line ${line}: a namespace IRI uses the entity "${entity}", which is not one of XML's own and a write does not keep; put the IRI in full in that declaration`,
+    lossName: (name) =>
+      `"${name}" would be lost when the file is written; see whether it stands where BPMN does not allow it, or twice where it allows one`,
+    lossNamespaces: (name, iri) =>
+      `${name === undefined ? 'the namespaces of this file cannot be kept by a write' : `"${name}" (${iri || 'no namespace'}) would not keep its namespace in a write`}; declare each namespace once, with its own prefix, on the root element`,
     lossOther: (detail) => `${detail} (the BPMN reader would drop this content; remove or correct it in the file)`,
     prefixInUse: (prefix, iri) => `this file uses the prefix "${prefix}" for ${iri}, so it cannot be written.`,
     unreadableContentMissing: () => 'the content of this version is not in this copy.',

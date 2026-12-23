@@ -1226,7 +1226,7 @@ export async function withDiagram(
     const { xml: drawn, gap } = await drawMissingDiagram(xml, { processId, locale });
     if (drawn !== undefined) return { xml: drawn, laidOut: true };
     if (gap === undefined) return { xml, laidOut: false };
-    return { xml, laidOut: false, note: gap.kind === 'partial' ? T.diagramPartial(gap.missing) : gap.kind === 'prefix-in-use' ? T.diagramRefused(gap.detail) : T.diagramUnreadable(gap.detail) };
+    return { xml, laidOut: false, note: gap.kind === 'partial' ? T.diagramPartial(gap.missing) : gap.kind === 'prefix-in-use' || gap.kind === 'unwritable' ? T.diagramRefused(gap.detail) : T.diagramUnreadable(gap.detail) };
   } catch (error) {
     if (!(error instanceof LayoutError)) throw error;
     return { xml, laidOut: false, note: T.diagramLayoutFailed(error.message) };

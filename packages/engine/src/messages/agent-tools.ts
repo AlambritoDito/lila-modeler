@@ -358,6 +358,8 @@ export interface AgentToolMessages {
   // `lila process version` (RM-09 § 11)
   versionUpgradeNote: () => string;
   versionModelNotUtf8: () => string;
+  /** #1361: the same for the scenarios `names`. */
+  versionScenariosNotUtf8: (names: string) => string;
   versionBothValidUntil: () => string;
   versionBothDraftOptions: () => string;
   versionListHeader: (file: string, count: number, today: string) => string;
@@ -1217,6 +1219,7 @@ const en: AgentToolMessages = {
     'This change saves the file as repository version 3 (it adds a version of a process). Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
   versionModelNotUtf8: () =>
     'The model was not UTF-8: the version froze it with replacement characters (U+FFFD), not the original bytes.',
+  versionScenariosNotUtf8: (names) => `These scenarios were not UTF-8: the version froze them with replacement characters (U+FFFD), not the original bytes: ${names}.`,
   versionBothValidUntil: () => 'give a "valid until" date or clear it, not both.',
   versionBothDraftOptions: () => 'save the current draft as a version or discard it, not both.',
   versionListHeader: (file, count, today) => `${file}: ${count} ${count === 1 ? 'version' : 'versions'} (today: ${today})${count === 0 ? '.' : ':'}`,
@@ -1930,6 +1933,7 @@ const es: AgentToolMessages = {
     'Este cambio guarda el archivo como repositorio versión 3 (agrega una versión de un proceso). Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no lo pueden abrir; la actualización no se puede deshacer.',
   versionModelNotUtf8: () =>
     'El modelo no estaba en UTF-8: la versión lo congeló con caracteres de reemplazo (U+FFFD), no con los bytes originales.',
+  versionScenariosNotUtf8: (names) => `Estos escenarios no estaban en UTF-8: la versión los congeló con caracteres de reemplazo (U+FFFD), no con los bytes originales: ${names}.`,
   versionBothValidUntil: () => 'indica una fecha «válida hasta» o quítala, no las dos cosas.',
   versionBothDraftOptions: () => 'guarda el borrador actual como versión o descártalo, no las dos cosas.',
   versionListHeader: (file, count, today) => `${file}: ${count} ${count === 1 ? 'versión' : 'versiones'} (hoy: ${today})${count === 0 ? '.' : ':'}`,

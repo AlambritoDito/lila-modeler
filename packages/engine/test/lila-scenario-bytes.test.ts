@@ -2,9 +2,9 @@
  * #1361: a `.lila` or project folder with a scenario that is not UTF-8. It is warned about, a save
  * that does not edit it writes back the bytes it had, and a write that would edit it refuses.
  */
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { unzipSync, zipSync } from 'fflate';
@@ -58,16 +58,15 @@ describe('the archive', () => {
     }
   });
 
-  it.each([2, 3])('version %i: through unfolding, a copy of the process, a rename of its slug and folding', (version) => {
+  it.each([2, 3])('version %i: through unfolding and folding; the process it is copied to gets the text', (version) => {
     const { document, preserved } = decodeLilaArchive(archive());
     const two = duplicated(version === 3 ? asVersion3(document) : document);
     const first = encodeLila(two, preserved);
-    expect(held(first)).toEqual({ [`processes/a/${NAME}`]: original, [`processes/b/${NAME}`]: original });
+    expect(held(first)[`processes/a/${NAME}`]).toBe(original);
+    expect(isText(held(first)[`processes/b/${NAME}`])).toBe(true);
     const read = decodeLilaArchive(first);
-    expect(read.document.problems).toEqual([problem(`processes/a/${NAME}`), problem(`processes/b/${NAME}`)]);
-    const renamed = withProcesses(read.document, processesOf(read.document).map((p) => (p.slug === 'a' ? { ...p, slug: 'c' } : p)));
-    expect(held(encodeLila(renamed, read.preserved))[`processes/c/${NAME}`]).toBe(original);
-    const folded = withProcesses(read.document, [processesOf(read.document)[1]!], { repository: true });
+    expect(read.document.problems).toEqual([problem(`processes/a/${NAME}`)]);
+    const folded = withProcesses(read.document, [processesOf(read.document)[0]!], { repository: true });
     expect(Object.values(held(encodeLila(folded, read.preserved)))).toEqual([original]);
   });
 
@@ -116,49 +115,6 @@ describe('a scenario takes no bytes of another one that reads the same', () => {
     const { lila, bytes } = twins(which);
     for (const { document, preserved } of [decodeLilaArchive(lila), { ...decodeLilaArchive(lila), preserved: readLilaPreserved(lila).preserved }]) {
       expect(held(encodeLila({ ...document, name: 'Other' }, preserved))).toEqual(bytes);
-      for (const of of ['a', 'b']) {
-        // A copy of either, or a process that moved: which bytes are its own cannot be told.
-        const made = held(encodeLila(copied(document, of, 'c'), preserved));
-        expect(made).toMatchObject(bytes);
-        expect(isText(made[`processes/c/${NAME}`])).toBe(true);
-      }
-    }
-  });
-
-  it.each(TWINS)('a folder and its copies, version $version, damaged in $damaged, the twin $twin', async (which) => {
-    const { lila, bytes } = twins(which);
-    const folder = folderOf(lila);
-    const inFolder = (at: string): Record<string, string> => Object.fromEntries(Object.keys(bytes).map((entry) => [entry, onDisk(join(at, entry))]));
-    const { document, kept } = await readProjectFolder(folder);
-    await writeProjectFolder(folder, { ...document, name: 'Other' });
-    expect(inFolder(folder)).toEqual(bytes);
-    const copy = join(dir, 'copy');
-    mkdirSync(copy);
-    await writeProjectFolder(copy, document, { saveAs: true, kept: keptFromFolder(folder, kept) });
-    expect(inFolder(copy)).toEqual(bytes);
-    const file = join(dir, 'copy.lila');
-    await writeLilaFile(file, document, { saveAs: true, preserved: await preservedFromFolder(folder, kept, document) });
-    expect(held(readFileSync(file))).toEqual(bytes);
-    const source = await readLilaFile(file);
-    const back = join(dir, 'back');
-    mkdirSync(back);
-    await writeProjectFolder(back, source.document, { saveAs: true, kept: keptFromPreserved(source.preserved) });
-    expect(inFolder(back)).toEqual(bytes);
-    await writeProjectFolder(folder, copied({ ...document, name: 'Other' }, 'b', 'c'));
-    expect(inFolder(folder)).toEqual(bytes);
-    expect(isText(onDisk(join(folder, 'processes/c', NAME)))).toBe(true);
-  });
-
-  it.each(['a', 'b'])('folding back to %s, it takes the bytes of where it was', async (stays) => {
-    const { lila, bytes } = twins({ version: 2, damaged: stays, twin: 'damaged' });
-    for (const damaged of ['a', 'b']) {
-      const { document, preserved } = decodeLilaArchive(lila);
-      const one = withProcesses(document, processesOf(document).filter((p) => p.slug === damaged), { repository: true });
-      expect(held(encodeLila(one, preserved))).toEqual({ [NAME]: bytes[`processes/${damaged}/${NAME}`] });
-      const folder = folderOf(lila, `fold-${damaged}`);
-      const read = await readProjectFolder(folder);
-      await writeProjectFolder(folder, withProcesses(read.document, processesOf(read.document).filter((p) => p.slug === damaged), { repository: true }));
-      expect(onDisk(join(folder, NAME))).toBe(bytes[`processes/${damaged}/${NAME}`]);
     }
   });
 
@@ -175,7 +131,9 @@ describe('a scenario takes no bytes of another one that reads the same', () => {
       expect(held(readFileSync(file))).toEqual(bytes);
       expect(await main(['process', 'version', 'create', file, '--process', 'b', '--name', 'v1'])).toBe(0);
       const [version] = decodeLilaArchive(readFileSync(file)).document.versions!;
+      const said = vi.mocked(console.log).mockClear();
       expect(await main(['process', 'version', 'recover', file, version!.id, '--as', 'process'])).toBe(0);
+      expect(said.mock.calls.flat().join('\n')).toMatch(/"processes\/b-v1\/as-is\.scenario\.json" holds unreadable characters/);
       const after = held(readFileSync(file));
       expect(after).toMatchObject(bytes);
       const made = Object.keys(after).filter((entry) => !(entry in bytes) && !entry.startsWith('records/'));
@@ -227,19 +185,6 @@ describe('a project folder', () => {
     expect(onDisk(join(back, NAME))).toBe(original);
   });
 
-  it.each([2, 3])('version %i: a repository, with a process copied and one moved to another folder', async (version) => {
-    const { document, preserved } = decodeLilaArchive(archive());
-    const one = duplicated(version === 3 ? asVersion3(document) : document, ['a']);
-    const folder = folderOf(encodeLila(version === 3 ? one : duplicated(document, ['a', 'z']), preserved));
-    const read = await readProjectFolder(folder);
-    expect(read.problems).toContainEqual(problem(`processes/a/${NAME}`));
-    const [a, ...rest] = processesOf(read.document);
-    const next = withProcesses(read.document, [{ ...a!, slug: 'c' }, { ...a!, ...(a!.id === undefined ? {} : { id: 'p-d' }), slug: 'd', name: 'd', model: { ...a!.model, id: 'm_d' } }, ...rest]);
-    await writeProjectFolder(folder, next);
-    expect(onDisk(join(folder, 'processes/c', NAME))).toBe(original);
-    expect(onDisk(join(folder, 'processes/d', NAME))).toBe(original);
-  });
-
   it('a file that is no longer JSON is written over by an overwrite, as before', async () => {
     const folder = folderOf(archive());
     const { document } = await readProjectFolder(folder);
@@ -248,12 +193,173 @@ describe('a project folder', () => {
     expect(onDisk(join(folder, NAME))).toContain('"version"');
   });
 
-  it('unfolding a one-process folder moves the bytes with the scenario', async () => {
+  it('unfolding a one-process folder moves the bytes with the first process; the one copied from it gets the text', async () => {
     const folder = folderOf(archive());
     const { document } = await readProjectFolder(folder);
     await writeProjectFolder(folder, duplicated(document));
-    for (const slug of ['a', 'b']) expect(onDisk(join(folder, 'processes', slug, NAME))).toBe(original);
+    expect(onDisk(join(folder, 'processes/a', NAME))).toBe(original);
+    expect(isText(onDisk(join(folder, 'processes/b', NAME)))).toBe(true);
   });
+});
+
+/** A project of `files` opened as the app and the CLI do, in either container, and its two ways out. */
+const opened = async (container: 'lila' | 'folder', lila: Uint8Array) => {
+  const at = join(dir, `${container}-${++n}`);
+  if (container === 'lila') writeFileSync(at, lila);
+  else folderOf(lila, basename(at));
+  const lilaRead = container === 'lila' ? await readLilaFile(at) : undefined;
+  const folderRead = container === 'folder' ? await readProjectFolder(at) : undefined;
+  const entriesOf = (path: string): Record<string, string> => {
+    if (statSync(path).isFile()) return held(readFileSync(path));
+    const names = readdirSync(path, { recursive: true, encoding: 'utf8' }).map((name) => name.split(sep).join('/'));
+    return Object.fromEntries(names.filter((name) => name.endsWith(NAME)).map((name) => [name, onDisk(join(path, name))]));
+  };
+  return {
+    document: (lilaRead ?? folderRead)!.document,
+    /** Saved in place, with nothing told to the writer but the document. */
+    save: async (next: ProjectDocument) => {
+      if (container === 'lila') await writeLilaFile(at, next);
+      else await writeProjectFolder(at, next);
+      return entriesOf(at);
+    },
+    copy: async (to: 'lila' | 'folder', next: ProjectDocument) => {
+      const target = join(dir, `copy-${++n}`);
+      if (to === 'lila') {
+        const preserved = lilaRead?.preserved ?? (await preservedFromFolder(at, folderRead!.kept, next));
+        await writeLilaFile(target, next, { saveAs: true, preserved });
+      } else {
+        mkdirSync(target);
+        await writeProjectFolder(target, next, { saveAs: true, kept: lilaRead === undefined ? keptFromFolder(at, folderRead!.kept) : keptFromPreserved(lilaRead.preserved) });
+      }
+      return entriesOf(target);
+    },
+  };
+};
+
+/** What the twin `a` of the damaged `b` holds: nothing alike, the same bytes, others that read the same, or its text. */
+const TWIN_KINDS = {
+  absent: Buffer.from(JSON.stringify(scenario)),
+  identical: cp1252,
+  'other bytes': cp1252.map((byte) => (byte === 0xe9 ? 0xe8 : byte)),
+  'valid UTF-8': Buffer.from(JSON.stringify(JSON.parse(Buffer.from(cp1252).toString()))),
+} as const;
+
+/**
+ * #1361: every way a scenario gets a path. A process keeps its bytes wherever its layout puts them, and
+ * a scenario that did not come from a file (a copy) gets the text, never the bytes of one that reads alike.
+ */
+describe.each([2, 3])('version %i: whose bytes a scenario takes', (version) => {
+  const { document, preserved } = decodeLilaArchive(archive());
+  const skeleton = unzipSync(encodeLila(duplicated(version === 3 ? asVersion3(document) : document), preserved));
+  const [A, B, C] = ['a', 'b', 'c'].map((slug) => `processes/${slug}/${NAME}`) as [string, string, string];
+  const list = processesOf;
+
+  for (const container of ['lila', 'folder'] as const) {
+    describe.each(Object.keys(TWIN_KINDS) as (keyof typeof TWIN_KINDS)[])(`from a ${container}, twin: %s`, (kind) => {
+      const lila = zipSync({ ...skeleton, [A]: TWIN_KINDS[kind], [B]: cp1252 });
+      const a = Buffer.from(TWIN_KINDS[kind]).toString('latin1');
+      const saves = [
+        ['in place', (p: Awaited<ReturnType<typeof opened>>, next: ProjectDocument) => p.save(next)],
+        ['copied to a .lila', (p: Awaited<ReturnType<typeof opened>>, next: ProjectDocument) => p.copy('lila', next)],
+        ['copied to a folder', (p: Awaited<ReturnType<typeof opened>>, next: ProjectDocument) => p.copy('folder', next)],
+      ] as const;
+      /** A UTF-8 file that was not edited may be written as the app writes JSON. */
+      const same = (now: string | undefined, before: string): void => {
+        if (isText(before)) expect([isText(now), JSON.parse(now!)]).toEqual([true, JSON.parse(before)]);
+        else expect(now).toBe(before);
+      };
+
+      it.each(saves)('%s: unchanged, renamed, in another order', async (_how, save) => {
+        for (const change of [
+          (d: ProjectDocument) => ({ ...d, name: 'Other' }),
+          (d: ProjectDocument) => withProcesses(d, list(d).map((p) => ({ ...p, name: `${p.name} 2` }))),
+          (d: ProjectDocument) => withProcesses(d, list(d).reverse()),
+        ]) {
+          const project = await opened(container, lila);
+          const after = await save(project, change(project.document));
+          same(after[A], a);
+          expect(after[B]).toBe(original);
+        }
+      });
+
+      // Without `repository`, as the app saves it: only the model id says which process stayed.
+      it.each(saves)('%s: the other process deleted, folding a version 2 project', async (_how, save) => {
+        for (const options of [{}, { repository: true }]) {
+          for (const stays of ['a', 'b']) {
+            const project = await opened(container, lila);
+            const after = await save(project, withProcesses(project.document, list(project.document).filter((p) => p.slug === stays), options));
+            same(after[version === 2 ? NAME : `processes/${stays}/${NAME}`], stays === 'a' ? a : original);
+          }
+        }
+      });
+
+      it.each(saves)('%s: a process copied from either', async (_how, save) => {
+        for (const of of ['a', 'b']) {
+          const project = await opened(container, lila);
+          const after = await save(project, copied(project.document, of, 'c'));
+          same(after[A], a);
+          expect(after[B]).toBe(original);
+          expect(isText(after[C])).toBe(true);
+        }
+      });
+
+      it.each(saves)('%s: a process added from another project, and one that is copied from a deleted one', async (_how, save) => {
+        const other = decodeLilaArchive(archive(cp1252.map((byte) => (byte === 0xe9 ? 0xea : byte)))).document;
+        const project = await opened(container, lila);
+        const [, b] = list(project.document);
+        const added = { ...list(other)[0]!, ...(version === 3 ? { id: 'p-c' } : {}), slug: 'c', name: 'c' };
+        const after = await save(project, withProcesses(project.document, [added, b!]));
+        expect(after[B]).toBe(original);
+        expect(isText(after[C])).toBe(true);
+      });
+
+      it.each(saves)('%s: a scenario copied or renamed to another file name', async (_how, save) => {
+        const project = await opened(container, lila);
+        const next = withProcesses(project.document, list(project.document).map((p) => ({ ...p, scenarios: { ...p.scenarios, [`x-${NAME}`]: p.scenarios[NAME]! } })));
+        const after = await save(project, next);
+        expect(after[B]).toBe(original);
+        for (const slug of ['a', 'b']) expect(isText(after[`processes/${slug}/x-${NAME}`])).toBe(true);
+      });
+    });
+
+    it.each(['in place', 'lila', 'folder'] as const)(`a one-process ${container} that grows, %s: the first process takes them with it`, async (how) => {
+      const project = await opened(container, archive());
+      const next = duplicated(version === 3 ? asVersion3(project.document) : project.document);
+      const after = await (how === 'in place' ? project.save(next) : project.copy(how, next));
+      expect(after[A]).toBe(original);
+      expect(isText(after[B])).toBe(true);
+    });
+  }
+
+  // Version 3 never folds.
+  it.runIf(version === 2)('two processes with one model id: the slug says which one stayed, and without it the text is written', async () => {
+    const lila = zipSync({ ...skeleton, [A]: TWIN_KINDS['other bytes'], [B]: cp1252, 'lila-project.json': Buffer.from(new TextDecoder().decode(skeleton['lila-project.json']).replaceAll('"m_a"', '"m_b"')) });
+    for (const container of ['lila', 'folder'] as const) {
+      for (const repository of [true, false]) {
+        const project = await opened(container, lila);
+        const after = await project.save(withProcesses(project.document, [list(project.document)[1]!], { repository }));
+        if (repository) expect(after[NAME]).toBe(original);
+        else expect(isText(after[NAME])).toBe(true);
+      }
+    }
+  });
+});
+
+it('#1361: 50 processes copied at once, among 100, read no other scenario again', () => {
+  const { document, preserved } = decodeLilaArchive(archive());
+  const elements = Object.fromEntries(Array.from({ length: 34 }, (_, i) => [`T${i}`, { processingTime: { type: 'constant', value: 60 } }]));
+  const big = { ...document, scenarios: { [NAME]: { version: 1, name: 'x', description: 'Caf\uFFFD', elements } }, scenarioRevisions: {}, runs: [] };
+  const written = encodeLila(duplicated(big, Array.from({ length: 100 }, (_, i) => `s${i}`)), preserved);
+  const read = decodeLilaArchive(zipSync({ ...unzipSync(written), [`processes/s7/${NAME}`]: latin({ ...big.scenarios[NAME], description: 'Café' }) }));
+  expect(read.document.problems).toHaveLength(1);
+  const parse = vi.spyOn(JSON, 'parse');
+  try {
+    const all = processesOf(read.document);
+    encodeLila(withProcesses(read.document, [...all, ...all.slice(0, 50).map((p, i) => ({ ...p, slug: `c${i}` }))]), read.preserved);
+    expect(parse.mock.calls.length).toBeLessThan(10);
+  } finally {
+    parse.mockRestore();
+  }
 });
 
 describe('commands and tools', () => {
@@ -322,10 +428,73 @@ describe('commands and tools', () => {
     expect(held(readFileSync(file), child)).toEqual({});
   });
 
+  it('a version recovered after its scenario was repaired or deleted takes no byte of another process, and says what it lacks', async () => {
+    for (const gone of ['repaired', 'deleted']) {
+      const { lila, bytes } = twins({ version: 3, damaged: 'a', twin: 'damaged' });
+      writeFileSync(file, lila);
+      expect(await main(['process', 'version', 'create', file, '--process', 'b', '--name', 'v1'])).toBe(0);
+      expect(out.join('\n')).toContain('These scenarios were not UTF-8');
+      const [version] = decodeLilaArchive(readFileSync(file)).document.versions!;
+      if (gone === 'deleted') expect(await main(['process', 'delete', file, 'b'])).toBe(0);
+      else await patchLilaScenario({ file, process: 'b', scenario: 'as-is', patch: [{ op: 'replace', path: '/description', value: 'Café' }] });
+      out.length = 0;
+      expect(await main(['process', 'version', 'recover', file, version!.id, '--as', 'process'])).toBe(0);
+      const after = held(readFileSync(file));
+      expect(after[`processes/a/${NAME}`]).toBe(bytes[`processes/a/${NAME}`]);
+      expect(isText(after[`processes/b-v1/${NAME}`])).toBe(true);
+      expect(out.join('\n')).toContain(`"processes/b-v1/${NAME}" holds unreadable characters`);
+      if (gone === 'deleted') continue;
+      // Over the repaired draft too, once somebody asks for it.
+      out.length = 0;
+      expect(await main(['process', 'version', 'recover', file, version!.id, '--as', 'draft', '--discard-draft', '--lang', 'es'])).toBe(0);
+      expect(out.join('\n')).toContain(`"processes/b/${NAME}" tiene caracteres ilegibles`);
+    }
+  }, 60_000);
+
+  it('a version does not save a draft whose scenario is not UTF-8: recovering another one over it has to be asked for', async () => {
+    writeFileSync(file, twins({ version: 3, damaged: 'b', twin: 'UTF-8' }).lila);
+    for (const name of ['v1', 'v2']) {
+      expect(await main(['process', 'version', 'create', file, '--process', 'b', '--name', name])).toBe(0);
+      if (name === 'v1') expect(await main(['scenario', 'rename', file, 'to-be-3-cajeros', '--process', 'b', '--name', 'Three'])).toBe(0);
+    }
+    const first = decodeLilaArchive(readFileSync(file)).document.versions!.find((v) => v.name === 'v1')!;
+    const before = readFileSync(file);
+    expect(await main(['process', 'version', 'recover', file, first.id, '--as', 'draft'])).toBe(1);
+    expect(readFileSync(file).equals(before)).toBe(true);
+    // The scenario says what the version says, so it keeps its bytes, and nothing is lost to tell.
+    out.length = 0;
+    expect(await main(['process', 'version', 'recover', file, first.id, '--as', 'draft', '--discard-draft'])).toBe(0);
+    expect(held(readFileSync(file))[`processes/b/${NAME}`]).toBe(original);
+    expect(out.join('\n')).not.toContain('unreadable');
+  }, 60_000);
+
+  it('a new scenario that takes unreadable characters from it says so, and one that takes none does not', async () => {
+    writeFileSync(file, archive(latin({ ...scenario, name: 'Café' })));
+    const patch = [{ op: 'replace' as const, path: '/run/seed', value: 7 }];
+    expect((await patchLilaScenario({ file, scenario: 'as-is', patch, saveTo: 'copy' })).notes).toContainEqual(expect.stringContaining('"copy.scenario.json" holds unreadable'));
+    const named = await patchLilaScenario({ file, scenario: 'as-is', patch, saveTo: 'named', name: 'Coffee' });
+    expect(named.notes.join()).not.toContain('unreadable');
+  });
+
+  it('replacing the model of a repository of one process keeps them, whatever the new process id', async () => {
+    const { document, preserved } = decodeLilaArchive(archive());
+    const two = unzipSync(encodeLila(duplicated(document), preserved));
+    const manifest = JSON.parse(new TextDecoder().decode(two['lila-project.json'])) as { processes: unknown[] };
+    const one = Object.fromEntries(Object.entries(two).filter(([name]) => !name.startsWith('processes/b/')));
+    writeFileSync(file, zipSync({ ...one, 'lila-project.json': Buffer.from(JSON.stringify({ ...manifest, processes: manifest.processes.slice(0, 1) })) }));
+    const model = join(dir, 'new.bpmn');
+    const xml = new TextDecoder().decode(entries['model.bpmn']);
+    const id = /<(?:\w+:)?process\b[^>]*?\sid="([^"]+)"/.exec(xml)![1]!;
+    writeFileSync(model, xml.replaceAll(`"${id}"`, '"Process_New"'));
+    expect(await main(['process', 'import', '-p', file, '--bpmn', model, '--replace']), err.join('\n')).toBe(0);
+    expect(decodeLilaArchive(readFileSync(file)).document.model.id).toBe('Process_New');
+    expect(held(readFileSync(file))).toEqual({ [NAME]: original });
+  });
+
   it('a process holding it can be deleted', async () => {
     const { document, preserved } = decodeLilaArchive(archive());
     writeFileSync(file, encodeLila(duplicated(document), preserved));
-    expect(await main(['process', 'delete', file, 'a']), err.join('\n')).toBe(0);
+    expect(await main(['process', 'delete', file, 'b']), err.join('\n')).toBe(0);
     expect(Object.values(held(readFileSync(file)))).toEqual([original]);
   });
 
