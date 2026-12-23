@@ -1055,6 +1055,7 @@ One answer holds at most 1,000 references; a list that is cut has `<member>NotLi
   characters. Characters a workbook cannot hold are dropped from their cell
   ([RM-03](CATALOG_TYPES.md) § 10): only then the answer also has `lossy`, `[{ type, id, column }]`
   (100 at most, then `lossyNotListed`; on the `unreadable` sheet `id` is the name of the file, 200 characters at most).
+  While a file of a saved version is missing, or its model cannot be read, its element is written by its id.
 
 ```json
 { "name": "list_quality_records", "arguments": { "project": "hotel.lila", "state": "pending", "today": "2027-01-05" } }
