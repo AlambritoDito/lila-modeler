@@ -981,6 +981,57 @@ async function webFiles(s) {
   await s.step('Control+s in its window', () => s.app.panel.keyboard.press('Control+s'), { expect: both(events('wrote mine.lila'), saved) });
   await s.step('dock it', () => s.page.click('button.desacoplar:visible'));
   await disk('the end', 'mine.lila');
+
+  // A project with no file to write back to, where only the catalog, or only a map, changes (#1386).
+  const noFile = async (why) => {
+    await s.page.evaluate(() => { window.__openPicker = window.showOpenFilePicker; delete window.showOpenFilePicker; });
+    await choose(`open the Hotel with no file for ${why}`, async () => {
+      await s.menu('Open');
+      const discard = s.page.locator('dialog[open] button:text-is("Discard")');
+      if (await discard.count() > 0) await discard.click();
+    }, 'hotel.lila', { expect: both(has('Greet guest'), saved) });
+    await s.page.evaluate(() => { window.showOpenFilePicker = window.__openPicker; });
+  };
+  const closed = async (what) => {
+    await s.step(`close the save picker after ${what}`, save, { expect: both(events('a file picker, closed'), unsaved) });
+    await s.step(`New after ${what}`, () => s.menu('New'), { expect: both(events(), question) });
+    await s.step(`back from New after ${what}`, answer('Cancel'), { expect: both(answered, unsaved) });
+  };
+  await set({ save: null });
+  await noFile('the catalog');
+  await s.step('create a role and nothing else', async () => {
+    await catalog.open(s);
+    await s.page.selectOption('dialog[open] select[aria-label="Type of the new object"]', 'role');
+    await s.page.fill('dialog[open] input[aria-label="Name of the new object"]', 'Porter');
+    await s.button('Create');
+    await catalog.close(s);
+  }, { expect: both(answered, unsaved) });
+  await closed('a change to the catalog');
+  await noFile('a map');
+  // Its name, not a box: a box only gets its new revision in the file, and would stay Unsaved by that alone.
+  await s.step('rename a map and nothing else', async () => {
+    await s.map('Hotel');
+    await s.page.click('button[aria-label^="Rename map"]');
+    await s.page.fill('dialog[open] input', 'Seaside');
+    await s.page.click('dialog[open] button.primario');
+  }, { expect: both(answered, unsaved) });
+  await closed('a change to a map');
+
+  // A launched file waits for the chooser that is open, and then opens.
+  await noFile('a launch');
+  await s.step('launch a file while the import chooser is open', async () => { await s.menu('Import BPMN…'); await launch('one.lila')(); }, { expect: both(events('file chooser'), has('Greet guest')) });
+  await s.step('the launched file once the chooser is closed', () => s.app.chooser.element().dispatchEvent('cancel'), { expect: both(events(), has('Second'), saved) });
+
+  // One export at a time: the first is held while its picture is made.
+  await s.page.evaluate(() => {
+    const { toBlob } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.toBlob = function held(...args) {
+      window.__release = () => { HTMLCanvasElement.prototype.toBlob = toBlob; toBlob.apply(this, args); };
+    };
+  });
+  await s.step('an export that is still running', async () => { await s.menu('Export process document (Word)'); await s.page.waitForFunction(() => window.__release !== undefined); }, { expect: events() });
+  await s.step('a second export meanwhile', () => s.menu('Export process document (HTML)'), { expect: both(events(), says('still running')) });
+  await s.step('the first export ends', () => s.save(() => s.page.evaluate(() => window.__release())), { expect: both(events('download Check-in.docx'), (a) => !a.status.includes('still running') || 'the notice is still there') });
 }
 
 /** Moving between processes and maps: the way back, the outline, what a map does not let one do. */
