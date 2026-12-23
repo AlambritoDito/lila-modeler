@@ -33,15 +33,29 @@ const finished = (p) => shown(p.getByRole('status').filter({ hasText: 'Run finis
 
 // --- The ten tasks: where each starts and how it must end, the same for every interface. ---
 
-// `before` reads the start, for an end that is a change. `way` is what must have been on screen on the
-// way, in this order, looked at after every action: an end alone cannot tell it for a task that returns
-// where it began.
+// `before` reads the start, for an end that is a change. `way` is what must have been reached on the way,
+// by whatever route, looked at after every action: an end alone cannot tell where a name was read (6.1),
+// or a task that returns where it began. It follows the order of the task's own words; what they leave
+// open, a list inside it, is taken in any order.
 const drawn = async (p) => ({
   ids: await p.locator('.djs-shape').evaluateAll((all) => all.map((x) => x.getAttribute('data-element-id'))),
   connections: await p.locator('.djs-connection').count(),
 });
 const reached = (name) => ({ what: `“${name}” selected`, holds: async (p) => (await noDialog(p)) && selected(p, name) });
-const opened = (name) => ({ what: `“${name}” open`, holds: (p) => shown(role(p, 'heading', name)) });
+// Its card, or its form in the catalog.
+const opened = (name) => ({ what: `“${name}” open`, holds: async (p) => (await shown(role(p, 'heading', name))) || shown(role(p, 'button', `Delete ${name}`)) });
+// The names as what the task asks for: links or rows of a list, all at once. The shapes of the canvas are neither.
+const listed = (what, ...names) => ({ what, holds: async (p) => {
+  for (const name of names) if (!(await shown(role(p, 'button', name).or(role(p, 'rowheader', name)).filter({ visible: true })))) return false;
+  return true;
+} });
+const USES = ['Greet guest', 'Verify booking', 'Close the stay'];
+// The catalog gives the uses by their id.
+const uses = listed('the uses of “Receptionist” in every process', /Greet guest|Task_Greet/, /Verify booking|Task_Verify/, /Close the stay|Task_Close/);
+const anyUse = async (p) => { for (const name of USES) if (await reached(name).holds(p)) return true; return false; };
+const riskListed = listed('the risk with its task', 'Card fraud at the desk', /Take payment|Task_Payment/);
+const riskOfTask = { what: 'the risk of “Take payment”', holds: async (p) => (await riskListed.holds(p))
+  || ((await shown(role(p, 'combobox', 'Risks 1'))) && (await role(p, 'combobox', 'Risks 1').inputValue()) === 'Card fraud at the desk') };
 
 const TASKS = [
   // A new shape of that name, and one connection more: renaming or adding a loose task is not it.
@@ -57,23 +71,25 @@ const TASKS = [
   { id: 'T4', name: 'Compare the run with another scenario, by activity', ran: true,
     end: (p) => shown(p.locator('.c5-mapa').nth(1).locator('.lila-delta')) },
   { id: 'T5', name: 'See all a role does, in every process, and open one activity', file: 'hotel.lila',
-    way: [{ what: 'what “Receptionist” does', holds: async (p) => (await shown(role(p, 'heading', 'Receptionist'))) && shown(role(p, 'button', 'Close the stay')) }],
-    end: reached('Close the stay').holds },
+    way: [uses],
+    end: anyUse },
   { id: 'T6', name: 'Visit three places where a role is used', file: 'hotel.lila',
-    way: ['Greet guest', 'Verify booking', 'Close the stay'].map(reached),
-    end: reached('Close the stay').holds },
+    way: [uses, USES.map(reached)],
+    end: anyUse },
   { id: 'T7', name: 'Find the highest risk with no residual level and assess it', file: 'hotel.lila',
+    way: [listed('“Card fraud at the desk” in a list of risks', 'Card fraud at the desk')],
     end: async (p) => (await shown(role(p, 'button', 'Delete Card fraud at the desk')))
       && /^\d/.test(await chosen(p, 'Residual likelihood')) && /^\d/.test(await chosen(p, 'Residual impact'))
       && !(await shown(p.getByText('Residual not assessed'))) },
   // The task with nobody responsible, not its neighbour: it is the only one selected, by name.
   { id: 'T8', name: 'Find an activity with nobody responsible and give it one', file: 'hotel.lila',
+    way: [listed('“File documents” in a list of activities', 'File documents')],
     end: async (p) => (await selected(p, 'File documents')) && (await role(p, 'combobox', 'Role 1').count()) === 1
       && (await role(p, 'combobox', 'Role 1').inputValue()) === 'Auditor' && (await chosen(p, 'Responsibility type 1')).startsWith('R ') },
   { id: 'T9', name: 'Open one process out of 200 by name', file: 'synthetic-org-l-1.lila',
     end: async (p) => (await noDialog(p)) && banner(p, 'Process 137') },
   { id: 'T10', name: 'From a task to its risk, to the control of that risk, and back', file: 'hotel.lila',
-    way: [reached('Take payment'), opened('Card fraud at the desk'), opened('Card tokenisation')],
+    way: [reached('Take payment'), riskOfTask, opened('Card fraud at the desk'), opened('Card tokenisation')],
     end: reached('Take payment').holds },
 ];
 
@@ -133,13 +149,13 @@ const classic = {
     click('sub-bar', 'choose “TO-BE 3 cashiers”', (p) => role(p, 'button', /^TO-BE 3 cashiers/), (p) => shown(p.locator('.c5-mapa').nth(1).locator('.lila-delta'))),
   ],
   T5: [...card('Receptionist', 'Close the stay'), use('Close the stay')],
-  // The card has said where the three are: the second is on the diagram that the first one opens, and the
-  // third one tab away. Both are shorter than the card again.
+  // The card has said where the three are, so the other two are one tab away: shorter than the card again.
+  // Starting with “Greet guest” takes as many actions and one change of surface more.
   T6: [
-    ...card('Receptionist', 'Greet guest'), use('Greet guest'),
+    ...card('Receptionist', 'Close the stay'), use('Close the stay'),
+    click('process tabs', 'tab “Check-in”', (p) => role(p, 'button', 'Check-in'), async (p) => banner(p, 'Check-in') && shown(shape(p, 'Greet guest'))),
+    onShape('Greet guest'),
     onShape('Verify booking'),
-    click('process tabs', 'tab “Check-out”', (p) => role(p, 'button', 'Check-out'), async (p) => banner(p, 'Check-out') && shown(shape(p, 'Close the stay'))),
-    onShape('Close the stay'),
   ],
   T7: [
     ...openDialog('Risk register…', 'Risk register'),
@@ -178,7 +194,7 @@ const classic = {
   // The name of the risk is read in the task, not known beforehand (6.1).
   T10: [
     onShape('Take payment'),
-    documentation(async (p) => (await shown(role(p, 'combobox', 'Risks 1'))) && (await role(p, 'combobox', 'Risks 1').inputValue()) === 'Card fraud at the desk'),
+    documentation(riskOfTask.holds),
     ...card('Card fraud', 'Card tokenisation'),
     click('Object card', 'click the control “Card tokenisation”', (p) => role(dialog(p, 'Object card'), 'button', 'Card tokenisation'),
       (p) => opened('Card tokenisation').holds(p)),
@@ -220,14 +236,21 @@ for (const task of TASKS) {
     page = await start(task);
     const before = await task.before?.(page);
     const ends = () => task.end(page, before);
-    const missing = [...task.way ?? []];
-    const look = async () => { while (missing.length > 0 && await missing[0].holds(page)) missing.shift(); };
+    const missing = (task.way ?? []).map((points) => new Set([points].flat()));
+    const look = async () => {
+      for (; missing.length > 0; missing.shift()) {
+        for (const point of missing[0]) if (await point.holds(page)) missing[0].delete(point);
+        if (missing[0].size > 0) return;
+      }
+    };
+    const left = () => missing.flatMap((points) => [...points]);
+    const all = left().length;
     // What already holds would prove nothing.
     await look();
-    if (missing.length < (task.way?.length ?? 0) || await ends()) throw new Error('its end holds before the first step');
+    if (left().length < all || await ends()) throw new Error('its end holds before the first step');
     const t = new Task(task.id, task.name, page);
     for (const act of steps) { await act(t); await look(); }
-    if (missing.length > 0) throw new Error(`never on screen, or not in order: ${missing.map((point) => point.what).join(', ')}`);
+    if (missing.length > 0) throw new Error(`not reached on the way: ${left().map((point) => point.what).join('; ')}`);
     await t.done(async () => { await until(`${task.id}: the end of the task`, ends); return true; });
   } catch (error) {
     process.exitCode = 1;
