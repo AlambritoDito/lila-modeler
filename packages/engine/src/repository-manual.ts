@@ -576,11 +576,11 @@ async function catalogParts(
       }
     }
   }
-  // A KPI with a value is listed whether or not anything refers to it (#989). An unreadable
-  // measurement file may hold values: its KPI is listed too, and says so.
+  // A KPI with a value is listed whether or not anything refers to it (#989). Entries in conflict
+  // are values too, and an unreadable measurement file may hold some: both are listed, and say so.
   const kpis = of('kpi');
   const readings = kpis.length === 0 ? [] : await kpiReadings({ ...document, catalog: kpis }, index, { today: options.date });
-  const valued = new Set(readings.flatMap((r) => (r.value !== null || r.reason === 'unreadable' ? [r.kpi] : [])));
+  const valued = new Set(readings.flatMap((r) => (r.value !== null || r.reason === 'conflict' || r.reason === 'unreadable' ? [r.kpi] : [])));
   for (const kpi of kpis) if (valued.has(kpi.id)) reach(kpi);
   // Iterative, and each object once: a cycle of units ends.
   for (let at = 0; at < queue.length; at++) {

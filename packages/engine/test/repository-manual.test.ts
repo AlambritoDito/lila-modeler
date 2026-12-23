@@ -842,7 +842,7 @@ describe('KPI values in the manual (#989)', () => {
     expect(await omitted(document)).not.toContain('KPI');
   });
 
-  test('values of processes left out list the KPI; only future ones do not; an unreadable file does', async () => {
+  test('values of processes left out list the KPI; only future ones do not; a conflict or an unreadable file does', async () => {
     // Measured and simulated, linked from check-in only: a manual of billing lists both.
     const { dom } = await html(await measured(), { processes: ['billing'] });
     const listed = names(dom, 'KPIs');
@@ -857,6 +857,11 @@ describe('KPI values in the manual (#989)', () => {
     const value = { date: '2027-01-01', value: 90, unit: '%', source: 'manual' as const };
     const future = { ...document, measurements: [{ ...MEASUREMENTS, id: GUEST_SATISFACTION, measurements: [value] }] };
     expect(names((await html(future)).dom, 'KPIs')).not.toContain('Guest satisfaction');
+    // Two entries of the newest date that differ are values, although none is the reading's.
+    const two = [{ ...value, date: '2026-12-01' }, { ...value, date: '2026-12-01', value: 80 }];
+    const conflicting = { ...document, measurements: [{ ...MEASUREMENTS, id: GUEST_SATISFACTION, measurements: two }] };
+    expect(annexValues((await html(conflicting)).dom, '2026-12-22').find((row) => row.KPI === 'Guest satisfaction')!.Value)
+      .toBe(agentToolMessages('en').kpiNoValue(agentToolMessages('en').kpiReasons().conflict!));
     const broken = { ...document, problems: [{ file: measurementPath(GUEST_SATISFACTION), message: 'cut' }] } as ProjectDocument;
     const T = agentToolMessages('en');
     expect(annexValues((await html(broken)).dom, '2026-12-22').find((row) => row.KPI === 'Guest satisfaction')!.Value)

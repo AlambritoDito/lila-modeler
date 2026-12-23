@@ -183,8 +183,9 @@ lila export risk-report <repo.lila> --out f.docx|f.html [--format docx|html] [--
 
 - `manual` escribe un capítulo por proceso (diagrama, descripciones de los elementos, riesgos y
   controles) y anexos con los objetos del catálogo que usan y con todo KPI que tenga un valor, lo use
-  algo o no. `--process`, repetible, elige los capítulos; quedan en el orden del proyecto, y un slug
-  desconocido es un error que lo nombra.
+  algo o no; las mediciones en conflicto cuentan como valores, las solo futuras no, y un KPI cuyo
+  archivo de mediciones no se puede leer también se lista. `--process`, repetible, elige los
+  capítulos; quedan en el orden del proyecto, y un slug desconocido es un error que lo nombra.
 - `risk-report` escribe el registro de riesgos, la matriz riesgo × control, los controles y lo que
   no está cubierto. Necesita un repositorio de versión 3.
 - El HTML lleva los diagramas. El Word del manual va **sin ninguno** (no hay rasterizador).
