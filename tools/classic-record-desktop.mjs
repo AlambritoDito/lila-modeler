@@ -177,7 +177,11 @@ class Desk {
       try {
         const info = statSync(path);
         const bytes = readFileSync(path);
-        found.set(name, { bytes, mark: `${info.ino} ${info.mtimeMs} ${createHash('sha256').update(bytes).digest('hex')}` });
+        // The window's place is saved whenever the system moves it: only the rest of `estado.json` counts.
+        const mark = name === 'data/estado.json'
+          ? JSON.stringify(Desk.content(name, bytes))
+          : `${info.ino} ${info.mtimeMs} ${createHash('sha256').update(bytes).digest('hex')}`;
+        found.set(name, { bytes, mark });
       } catch (e) { if (e.code !== 'ENOENT') throw e; }
     };
     walk(this.files);
