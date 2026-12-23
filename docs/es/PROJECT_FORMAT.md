@@ -69,15 +69,24 @@ Un `*.scenario.json` también es UTF-8. De uno que no lo es, en un `.lila` o en 
 proyecto, se avisa igual, nombrando el archivo. Un guardado que no cambia lo que dice el escenario (el
 valor JSON, sea cual sea su formato o el orden de sus claves) vuelve a escribir los bytes que tenía:
 desde la CLI, MCP o la aplicación, en el mismo sitio o como copia a un `.lila` o a una carpeta, también
-cuando el proyecto pasa de un proceso a un repositorio o al revés. Un escenario nunca toma los bytes de
-otro archivo que solo se lee igual. Uno nuevo (un proceso duplicado, una versión recuperada como
-proceso) toma los bytes del archivo del que se copió cuando se sabe cuál es, o cuando todos los
-archivos con ese nombre que dicen lo mismo tienen los mismos bytes; si no, se escribe en UTF-8, con
-los U+FFFD, y los archivos de los que puede venir conservan los suyos. Las herramientas de la CLI y de MCP rechazan un
-cambio que dejaría U+FFFD en él (`E-ESCENARIO-NO-UTF8`): sustituye en ese cambio todos los caracteres
-ilegibles, o convierte el archivo a UTF-8 (en un `.lila`, descomprímelo, convierte el archivo y
-comprímelo de nuevo). Se aceptan escribir sobre él un escenario sin U+FFFD y borrarlo. La aplicación
-escribe en UTF-8 un escenario que edites, con los U+FFFD que tenga.
+cuando el proyecto pasa de un proceso a un repositorio o al revés.
+
+Un escenario toma los bytes de su propio archivo y de ningún otro: el que tiene ese nombre en la carpeta
+de su proceso, que se busca por el `slug` (en un proyecto versión 1, la raíz, que es el primer proceso
+cuando el proyecto pasa a ser un repositorio). Cuando un repositorio versión 2 vuelve a un solo proceso y
+el programa que lo guarda no dice cuál quedó, lo dice el id del modelo, si solo un proceso lo tiene. Dos
+archivos que se leen igual pueden tener bytes distintos, así que lo que dice un escenario nunca decide.
+Uno que no viene de un archivo propio (un proceso copiado con otro slug, una versión recuperada como
+proceso, un escenario con otro nombre de archivo) se escribe en UTF-8, con los U+FFFD, y el archivo del que se copió
+conserva sus bytes. Al recuperar una versión con U+FFFD en un escenario, y cuando lo que escriben
+`patch_scenario` o `lila scenario patch` toma U+FFFD de un escenario que no es UTF-8, la respuesta lo
+dice y nombra el archivo.
+
+Las herramientas de la CLI y de MCP rechazan un cambio que dejaría U+FFFD en un escenario así
+(`E-ESCENARIO-NO-UTF8`): sustituye en ese cambio todos los caracteres ilegibles, o convierte el archivo a
+UTF-8 (en un `.lila`, descomprímelo, convierte el archivo y comprímelo de nuevo). Se aceptan escribir
+sobre él un escenario sin U+FFFD y borrarlo. La aplicación escribe en UTF-8 un escenario que edites, con
+los U+FFFD que tenga.
 
 ### Cuándo se guardó una corrida
 

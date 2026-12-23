@@ -23,6 +23,7 @@ import {
 import { applyJsonPatch, buildPatchDelta, type JsonPatchOp } from '../json-patch.js';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import type { ProjectDocument, ScenarioDocument } from '../project/index.js';
+import { notUtf8Scenarios } from '../project/version-ops.js';
 import { parseScenario, schemaIssueLines, scenarioErrors, validateScenario, type ResolvedScenario } from '../scenario.js';
 import {
   findLilaScenario,
@@ -201,7 +202,10 @@ export async function patchLilaScenario(request: PatchLilaScenarioRequest): Prom
   // same, with what it would have written.
   const unchanged = (target: string, resolvedScenario: ResolvedScenario, notes: string[]): PatchLilaScenarioResult =>
     ({ scenario: resolvedScenario, file: lila.file, process: lila.process.slug, entry: target, written: false, dryRun, notes });
-  const write = async (target: string, resolvedScenario: ResolvedScenario, stored: ScenarioDocument, notes: string[]): Promise<PatchLilaScenarioResult> => {
+  const write = async (target: string, resolvedScenario: ResolvedScenario, stored: ScenarioDocument, linted: string[]): Promise<PatchLilaScenarioResult> => {
+    // #1361: a patch merges what it extends, and a new scenario takes the name of its parent: U+FFFD from one that is not UTF-8 is said.
+    const lossy = notUtf8Scenarios(lila.document, lila.process).length > 0 && JSON.stringify(stored).includes('\uFFFD');
+    const notes = lossy ? [messages(locale).cli.scenarioHoldsUnreadable(target), ...linted] : linted;
     if (dryRun) return unchanged(target, resolvedScenario, [agentToolMessages(locale).patchDryRun(target), ...notes]);
     const document = await writeLilaScenario(lila, target, stored, locale);
     return written(target, resolvedScenario, notes, document);

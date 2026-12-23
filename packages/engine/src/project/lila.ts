@@ -462,76 +462,50 @@ export function isUtf8(raw: Uint8Array): boolean {
   }
 }
 
-/** #726, #1361: a `.lila` is UTF-8; a model or scenario that is not is read as before, with a problem saying so. */
-function noteEncoding(file: string, raw: Uint8Array, { problems }: Extras): boolean {
-  if (isUtf8(raw)) return false;
+/**
+ * #726, #1361: a `.lila` is UTF-8; a model or scenario that is not is read as before, with a problem
+ * saying so, and its bytes are kept: its text does not give them back (#1147).
+ */
+function noteEncoding(file: string, raw: Uint8Array, { problems, objects }: Extras): void {
+  if (isUtf8(raw)) return;
+  objects[file] = raw;
   const message = 'is not UTF-8, as a .lila requires; unreadable characters were replaced. Check names before saving.';
   problems.push({ file, message, encoding: { kind: 'replaced', readAs: 'UTF-8' } });
-  return true;
 }
 
 function modelText(file: string, raw: Uint8Array, extras: Extras): string {
-  if (noteEncoding(file, raw, extras)) extras.objects[file] = raw; // #1147: its text does not give these bytes back
+  noteEncoding(file, raw, extras);
   return textOf(file, raw);
 }
 
-const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
-
 /**
- * #1361: of the scenarios `read` (entry and bytes), those a writer has to remember: the ones that are
- * not UTF-8 and, beside them, every other one of the same file name, so that it is known to have had
- * content of its own. None when all are UTF-8.
+ * #1361: `raw`, what the file of a scenario held, when it is not UTF-8 and `scenario` still says what it
+ * says (`sameValue`): the bytes to write back. The caller passes the file that scenario was read from
+ * (`scenarioSource`), never another that reads the same: decoding is lossy, equal values are not equal bytes.
  */
-export function scenarioBytesToKeep(read: readonly (readonly [string, Uint8Array])[]): (readonly [string, Uint8Array])[] {
-  const damaged = new Set(read.filter(([, bytes]) => !isUtf8(bytes)).map(([path]) => fileName(path)));
-  return damaged.size === 0 ? [] : read.filter(([path]) => damaged.has(fileName(path)));
-}
-
-/**
- * #1361: the bytes that are not UTF-8 to write as scenario entry `path`, from those `objects` holds
- * (`scenarioBytesToKeep`), while `scenario` still says what they say (`sameValue`). A path that had
- * content of its own only takes its own. A new one (moved or copied) takes those of `source`, when
- * the caller knows where it comes from; otherwise those of its file name, and only when every one
- * that says the same has the same bytes: decoding is lossy, and equal values are not equal bytes.
- */
-export function scenarioOriginals(
-  objects: Iterable<readonly [string, Uint8Array]>,
-): (path: string, scenario: unknown, source?: string) => Uint8Array | undefined {
-  const byPath = new Map<string, Uint8Array>();
-  const byName = new Map<string, Uint8Array[]>();
-  for (const [path, bytes] of objects) {
-    if (!path.endsWith(SCENARIO_SUFFIX)) continue;
-    byPath.set(path, bytes);
-    const same = byName.get(fileName(path));
-    if (same === undefined) byName.set(fileName(path), [bytes]);
-    else same.push(bytes);
+export function scenarioOriginal(raw: Uint8Array | null | undefined, scenario: unknown): Uint8Array | undefined {
+  if (raw === null || raw === undefined || isUtf8(raw)) return undefined;
+  try {
+    return sameValue(readScenarioEntry(raw), scenario) ? raw : undefined;
+  } catch {
+    return undefined; // a file of a folder that is not a scenario by now
   }
-  const read = new Map<Uint8Array, unknown>();
-  const says = (bytes: Uint8Array, scenario: unknown): boolean => {
-    if (!read.has(bytes)) {
-      try {
-        read.set(bytes, readScenarioEntry(bytes));
-      } catch {
-        read.set(bytes, undefined); // a file of a folder that is not a scenario by now says nothing
-      }
-    }
-    return sameValue(read.get(bytes), scenario);
-  };
-  const equal = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((byte, i) => byte === b[i]);
-  return (path, scenario, source) => {
-    let found = byPath.get(path) ?? (source === undefined ? undefined : byPath.get(source));
-    if (found === undefined) {
-      const [first, ...others] = (byName.get(fileName(path)) ?? []).filter((bytes) => says(bytes, scenario));
-      if (first === undefined || !others.every((bytes) => equal(bytes, first))) return undefined;
-      found = first;
-    }
-    return !isUtf8(found) && says(found, scenario) ? found : undefined;
-  };
 }
 
-/** #1361: adds `scenarioBytesToKeep` of the scenario entries `names` to what is written back. */
-function keepScenarioEntries(names: readonly string[], entries: Readonly<Record<string, Uint8Array>>, { objects }: Extras): void {
-  for (const [name, bytes] of scenarioBytesToKeep(names.map((name) => [name, entries[name]!] as const))) objects[name] = bytes;
+/**
+ * #1361: the folder (`''` or `processes/<slug>/`) that process `slug` (`null` for the one of a version 1
+ * project) had in the project `from` was read from, or `undefined` when it was not there. A slug is
+ * the identity of a process and never changes, so only the layout moves it: the process of a version 1
+ * project becomes the `first` of a repository, and the `survivor` of a repository goes to the root.
+ */
+export function scenarioSource(
+  slug: string | null,
+  from: Pick<LilaPreserved, 'slugs'>,
+  to: { readonly first: string | undefined; readonly survivor: string | undefined },
+): string | undefined {
+  if (from.slugs.length === 0) return slug === null || slug === to.first ? '' : undefined;
+  const was = slug ?? to.survivor;
+  return was !== undefined && from.slugs.includes(was) ? `${PROCESSES_DIR}/${was}/` : undefined;
 }
 
 function preservedOf(extras: Extras): LilaPreserved {
@@ -772,10 +746,11 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
   assertNotSkipped(preserved);
   const valid = readProjectDocument(document);
   const { files, put } = archiveFiles();
-  // #1361: a scenario that was not UTF-8 and that still says the same keeps its bytes.
-  const originalScenario = scenarioOriginals(Object.entries(preserved?.objects ?? {}));
+  let slugs: string[] = [];
   /** One process's version 1 layout under `prefix` (`''` for a version 1 archive). */
   const putProcess = (prefix: string, process: Pick<ProcessDocument, 'model' | 'scenarios' | 'runs'>, movedFrom?: string): void => {
+    const slug = prefix === '' ? null : prefix.slice(PROCESSES_DIR.length + 1, -1);
+    const source = preserved === null ? undefined : scenarioSource(slug, preserved, { first: slugs[0], survivor: survivorOf(valid, preserved) });
     // #1147: a model that was not UTF-8 and whose text is unchanged keeps its bytes.
     const original = [`${prefix}${MODEL_FILE}`, movedFrom]
       .map((name) => (name === undefined ? undefined : preserved?.objects[name]))
@@ -788,9 +763,9 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
           `scenario names must be a flat "<name>${SCENARIO_SUFFIX}"; got ${JSON.stringify(name)}.`,
         );
       }
-      // Unfolded or folded, it comes from where its process was, as the model.
-      const source = movedFrom === undefined ? undefined : `${movedFrom.slice(0, -MODEL_FILE.length)}${name}`;
-      put(`${prefix}${name}`, originalScenario(`${prefix}${name}`, process.scenarios[name], source) ?? json(process.scenarios[name]));
+      // #1361: a scenario that was not UTF-8 and that still says the same keeps its bytes.
+      const own = source === undefined ? undefined : scenarioOriginal(preserved?.objects[`${source}${name}`], process.scenarios[name]);
+      put(`${prefix}${name}`, own ?? json(process.scenarios[name]));
     }
     for (const run of [...process.runs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
       const name = `${RUNS_DIR}/${run.id}${RUN_SUFFIX}`;
@@ -804,7 +779,6 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
   /** Where the first process of a version 1 archive was, once it moves to `processes/<slug>/`. */
   const unfolded = (i: number): string | undefined => (i === 0 && preserved?.slugs.length === 0 ? MODEL_FILE : undefined);
   const version = formatVersionOf(valid);
-  let slugs: string[] = [];
   if (version === 1) {
     put(MANIFEST_FILE, json(manifestOf(valid)));
     // Folded back from a repository (#725), its process was under `processes/<slug>/`.
@@ -1411,7 +1385,6 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
   const catalog = finishCatalog(extras);
   checkVersionFolders(extras);
   checkAttachments(extras, catalog);
-  keepScenarioEntries(Object.keys(scenarios), entries, extras);
 
   const process = projectModelOf(
     { model: { id: manifest.model.id, name: manifest.model.name, xml: modelText(MODEL_FILE, modelRaw, extras), revision: manifest.model.revision }, scenarios },
@@ -1482,8 +1455,6 @@ export function readLilaPreserved(bytes: Uint8Array): {
     // #1147: the writer keeps the bytes of an unchanged model that is not UTF-8.
     if (inLayout(name) === MODEL_FILE && !isUtf8(entries[name]!)) extras.objects[name] = entries[name]!;
   }
-  /** The scenario entries that were read. */
-  const scenarios: string[] = [];
   for (const name of Object.keys(entries).filter((n) => !skipped(n)).sort()) {
     const raw = entries[name] as Uint8Array;
     const rest = inLayout(name);
@@ -1491,7 +1462,7 @@ export function readLilaPreserved(bytes: Uint8Array): {
       try {
         if (isScenarioEntry(rest)) {
           readScenarioEntry(raw);
-          scenarios.push(name);
+          if (!isUtf8(raw)) extras.objects[name] = raw; // #1361, as a model's
         } else readRunEntry(raw);
       } catch (error) {
         keepUnreadable(name, raw, error, extras);
@@ -1500,7 +1471,6 @@ export function readLilaPreserved(bytes: Uint8Array): {
     }
     readOtherEntry(name, raw, extras);
   }
-  keepScenarioEntries(scenarios, entries, extras);
   return { id: parsed.id, preserved: preservedOf(extras), damaged };
 }
 
@@ -1660,7 +1630,6 @@ function decodeRepository(
   const catalog = finishCatalog(extras);
   checkVersionFolders(extras);
   checkAttachments(extras, catalog);
-  keepScenarioEntries([...byPrefix].flatMap(([prefix, { scenarios }]) => Object.keys(scenarios).map((name) => `${prefix}${name}`)), entries, extras);
 
   const processes: ProcessDocument[] = [...byPrefix].map(([prefix, { manifest, scenarios, runs }]) => projectModelOf({
     ...(manifest.id !== undefined ? { id: manifest.id } : {}),

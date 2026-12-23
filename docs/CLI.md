@@ -573,7 +573,8 @@ lila process version compare <project.lila> <before|draft> <after|draft> [--visu
 - `recover --as draft` overwrites the working draft of the process: when no version holds it, say
   `--save-draft-as name` or `--discard-draft`. `--as process` creates a new process. `leftOut` names the
   scenarios that could not be read; `draftLeftOut` those the saved draft lacks.
-- A model that was not UTF-8 is frozen with replacement characters, not its original bytes; the answer warns.
+- A model or a scenario that was not UTF-8 is frozen with replacement characters, not its original bytes;
+  the answer warns. `recover` warns about each scenario file it writes with them.
 - `compare` says what changed from `before` to `after`, two versions of one process; `draft` is the working
   draft, and a version whose id is `draft` is written `version:draft`. Items are added, removed, changed or
   only moved or redrawn (`visual`: counted, and listed with `--visual`); scenarios are compared apart. A side

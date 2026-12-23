@@ -318,6 +318,48 @@ describe('every copy direction carries the kept entries (#817, RM-04 § 9.1)', (
   });
 });
 
+describe('a repository goes back to one process whose scenario is not UTF-8 (#1361)', () => {
+  const NAME = 'as-is.scenario.json';
+  const scenario = (e: number): Uint8Array => Uint8Array.from(Buffer.from('{"version":1,"name":"Caf\u00e9"}', 'latin1'), (b) => (b === 0xe9 ? e : b));
+  /** `modelIds`: the BPMN process id of each, which two processes may share. */
+  const repository = (modelIds: readonly [string, string]): Record<string, Uint8Array> => ({
+    'lila-project.json': json({
+      version: 2, id: 'p2', name: 'Hotel',
+      processes: ['a', 'b'].map((slug, i) => ({ slug, name: slug, model: { id: modelIds[i], name: 'model.bpmn', revision: 1 }, scenarioRevisions: {} })),
+    }),
+    ...Object.fromEntries(['a', 'b'].map((slug) => [`processes/${slug}/model.bpmn`, strToU8(BPMN)])),
+    [`processes/a/${NAME}`]: scenario(0xe8),
+    [`processes/b/${NAME}`]: scenario(0xe9),
+  });
+
+  it.each([
+    ['folder', ['m_a', 'm_b'], false],
+    ['.lila', ['m_a', 'm_b'], false],
+    ['folder', ['m', 'm'], true], // as `App.tsx` sends it
+    ['.lila', ['m', 'm'], true],
+  ] as const)('%s, model ids %j, slug sent %s: in place, saved again, and as a copy', async (container, ids, told) => {
+    const path = join(dir, container === 'folder' ? 'hotel' : 'hotel.lila');
+    if (container === 'folder') await writeFolder(path, repository(ids));
+    else await writeFile(path, zipSync(repository(ids)));
+    const { document, problems } = await readProjectKeeping(sources, path);
+    expect(problems).toHaveLength(2);
+    // What the app sends once `a` is deleted (`snapshotConRevision`): version 1, the process at the top.
+    const { process: _process, processes, ...rest } = document;
+    const { slug, name, ...left } = processes![0]!;
+    const sent: ProjectDocument = { ...rest, ...left, ...(told ? { process: { slug, name } } : {}) };
+    const read = async (at: string): Promise<Uint8Array | undefined> => (at.endsWith('.lila') ? unzipSync(new Uint8Array(await readFile(at)))[NAME] : new Uint8Array(await readFile(join(at, NAME))));
+    for (let save = 0; save < 2; save++) {
+      await writeProjectKeeping(sources, path, sent, {});
+      expect(await read(path)).toEqual(scenario(0xe9));
+    }
+    for (const copy of ['copy.lila', 'copy']) {
+      if (copy === 'copy') await mkdir(join(dir, copy));
+      await writeProjectKeeping(sources, join(dir, copy), sent, { saveAs: true });
+      expect(await read(join(dir, copy))).toEqual(scenario(0xe9));
+    }
+  });
+});
+
 describe('a copy the source folder refuses (#816 round 2, #817)', () => {
   const ODD = 'maps/a\\b.json'; // A name with `\`: a folder holds it, no copy can carry it.
   let fsrc: string;
