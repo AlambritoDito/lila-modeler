@@ -162,8 +162,10 @@ export {
   versionFileReader,
   versionsOf,
 } from './versions.js';
-export { createVersion, deleteVersion, updateVersion, versionSize } from './version-ops.js';
-export type { VersionChange, VersionFields } from './version-ops.js';
+export { createVersion, deleteProcessVersions, deleteVersion, recoverVersion, updateVersion, versionSize } from './version-ops.js';
+export type { RecoverOptions, VersionChange, VersionFields } from './version-ops.js';
+export { versionUses } from './version-uses.js';
+export type { VersionUse, VersionUses } from './version-uses.js';
 export { compareVersions, versionRuns } from './version-compare.js';
 export type { ComparedSide, ScenarioChange, ScenarioResults, VersionComparison } from './version-compare.js';
 export type { ReadVersionFile, VersionCard, VersionContent, VersionErrorReason, VersionFile, VersionIntegrity, VersionRead, VersionState } from './versions.js';
