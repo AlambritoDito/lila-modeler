@@ -229,6 +229,10 @@ class Desk {
   /** What the desktop adds to the state of the window. */
   async more() {
     const { dirty } = await this.quiet();
+    // Where the focus is after a save depends on how long the save took (the window is inert
+    // meanwhile): it is not compared there, and it is let go so the next step starts the same.
+    const focus = this.saving ? { focus: 'not compared after a save' } : {};
+    if (this.saving) await this.app.page.evaluate(() => document.activeElement?.blur?.());
     const main = await this.main(({ BrowserWindow, Menu }) => {
       const items = (menu, path) => menu.items.flatMap((i) => (i.type === 'separator' ? [] : [
         `${path}${i.label}${i.enabled ? '' : ' (off)'}${i.sublabel ? ` [${i.sublabel}]` : ''}`,
@@ -255,7 +259,7 @@ class Desk {
     const menu = JSON.stringify(main.menu);
     this.menuNow = menu;
     if (menu === this.menuSeen) delete main.menu;
-    return { ...main, dirty, welcome, written, removed, tree: [...found.keys()].sort() };
+    return { ...main, ...focus, dirty, welcome, written, removed, tree: [...found.keys()].sort() };
   }
 
   /** Every step starts with nothing asked and compares the disk with how the last one left it. */
@@ -296,6 +300,7 @@ async function step(s, name, action, { answers = [], expect, busy } = {}) {
   const desk = s.desk;
   // What the script itself wrote since the last step is not the app's.
   desk.disk = desk.scan();
+  desk.saving = answers.includes('Save');
   await desk.begin(answers);
   const check = (after, before) => {
     if (after.asked.some((a) => a.answered === 'NOTHING WAS PREPARED')) return 'a dialog the step does not expect';
@@ -312,7 +317,7 @@ async function step(s, name, action, { answers = [], expect, busy } = {}) {
 // --- what a step does and expects ------------------------------------------------------------------
 
 /** Clicks an item of the native menu, by its labels. */
-const menu = (s, ...labels) => () => s.desk.main(({ Menu }, path) => {
+const menu = (s, ...labels) => () => (s.desk.saving ||= labels.at(-1).startsWith('Save'), s.desk.main(({ Menu }, path) => {
   let items = Menu.getApplicationMenu().items;
   let item;
   for (const label of path) {
@@ -322,7 +327,7 @@ const menu = (s, ...labels) => () => s.desk.main(({ Menu }, path) => {
   }
   if (!item.enabled) throw new Error(`the menu item ${path.join(' › ')} is off`);
   item.click();
-}, labels);
+}, labels));
 const file = (s, label) => menu(s, 'File', label);
 const save = (s) => file(s, 'Save project');
 const saveAs = (s) => file(s, 'Save as…');
@@ -512,7 +517,7 @@ async function lilaFile(desk) {
   await step(s, 'Reload from the error', () => s.page.click('footer .error button:text-is("Reload")'), { expect: all(has('Outside two'), saved) });
   await rename(s, 'Mine again');
   await step(s, 'changed outside again', async () => outside(desk.path('other.lila'), retitle('Outside two', 'Outside three')), { expect: all(said('changed outside'), has('Mine again')) });
-  await step(s, 'Reload from the notice', () => s.page.click('footer .cambio-externo button:text-is("Reload")'), { expect: all(has('Outside three'), saved, notAsked) });
+  await step(s, 'Reload from the notice', () => s.page.click('footer .cambio-externo button:text-is("Reload")'), { expect: all(has('Outside three'), saved, notAsked, (a) => a.focus.startsWith('svg') || `the focus is on ${a.focus}`) });
 }
 
 /** Every door to another project: each with its dialog closed, its question and its failures. */
