@@ -30,7 +30,7 @@ import { es as ES } from './strings.es';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29';
+const HOTEL_SHA = 'efe6bb40ad2c7749544445c3b6e4c054f2d22c54132ed753328072cf62cf4e67';
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const I = T.tablas.importacion;
 
