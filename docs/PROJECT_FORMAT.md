@@ -234,9 +234,15 @@ catalog/<type>/<id>.json       one file per catalog object
   in a folder, `LILA-DOCUMENT` in a `.lila`, both naming the file). As in the archive, a
   catalog or a non-empty folder of a reserved name (`maps/`…) found in a version 1 or 2 folder is
   read as version 3, and the next save writes it.
+- The quality records, `records/quality-audit/`, `records/quality-finding/` and
+  `records/quality-action/` with one `<id>.json` per record, and their switch, `records/quality.json`,
+  are part of the document ([their contract](QUALITY_RECORDS.md) § 2): a repository with one is
+  version 3. A file with anything invalid is explained in `problems`, kept byte for byte and never
+  written over (`E-DOCUMENTO` in a folder, `LILA-DOCUMENT` in a `.lila`, both naming the file). An unchanged file
+  keeps the bytes it was read with. In a folder a save treats each as it does a measurement file.
 
 Entries are written manifest, processes (as in version 2), catalog objects sorted by type and then
-id, map and measurement files, and last the entries kept as they were (below) sorted by name, with the same fixed timestamp:
+id, and last the files of maps, measurements and quality records with the entries kept as they were (below), all sorted by name, with the same fixed timestamp:
 two saves of the same repository are still the same bytes.
 
 ## Versioning
@@ -322,7 +328,7 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   the one its document declares, and a name that is not an attachment's are kept and reported. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
   by [attachments](ATTACHMENTS.md), `records/kpi-observation/` by [KPI
   measurements](KPI_MEASUREMENTS.md) and the quality records by [their contract](QUALITY_RECORDS.md). The files of maps and measurements this build can read are part
-  of the document; every other file of those folders, one it could not read included, is kept.
+  of the document, and so are the quality records and their switch; every other file of those folders, one it could not read included, is kept.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
 - An unreadable scenario or run belongs to its process and moves with it when the project goes

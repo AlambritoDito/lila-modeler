@@ -11,6 +11,7 @@ import { validateBpmnModel } from '../../src/bpmn/index.js';
 import { simulate } from '../../src/index.js';
 import { decodeLila, encodeLila, processesOf } from '../../src/project/index.js';
 import { lilaScenarioView, readProjectFolder, writeLilaFile, writeProjectFolder } from '../../src/project-fs/index.js';
+import { QUALITY_FILES, QUALITY_RECORDS } from './fixtures/quality-hotel.js';
 import { version } from '../../src/version.js';
 import type { ProcessDocument, ProjectDocument } from '../../src/project/index.js';
 import { parseScenario, resolveExtends, validateScenario } from '../../src/scenario.js';
@@ -82,6 +83,22 @@ async function runScenario(process: ProcessDocument, file: string) {
   const run = { ...scenario.run!, seed: 42, replications: 2 };
   return simulate(model.ir, { ...scenario, model: scenario.model, run }, { log: false });
 }
+
+test.each(['v1.lila', 'v2-two-processes.lila'] as const)('%s with quality records added by hand opens, and is saved as version 3 with them (#1291)', (name) => {
+  const added = rezip(fixture(name), (entries) => {
+    for (const [entry, text] of Object.entries(QUALITY_FILES)) entries[entry] = strToU8(text);
+  });
+  const plain = decodeLila(fixture(name));
+  const document = decodeLila(added);
+  expect(document.qualityRecords).toEqual(QUALITY_RECORDS);
+  expect(processesOf(document).map((p) => p.model.xml)).toEqual(processesOf(plain).map((p) => p.model.xml));
+  const saved = unzipSync(encodeLila(document));
+  expect(json(saved['lila-project.json']).version).toBe(3);
+  for (const [entry, text] of Object.entries(QUALITY_FILES)) expect(strFromU8(saved[entry]!), entry).toBe(text);
+  // Without them, nothing here is version 3.
+  expect(plain).not.toHaveProperty('qualityRecords');
+  expect(json(unzipSync(encodeLila(plain))['lila-project.json']).version).not.toBe(3);
+});
 
 async function expectEveryScenarioRuns(document: ProjectDocument): Promise<void> {
   for (const process of processesOf(document)) {

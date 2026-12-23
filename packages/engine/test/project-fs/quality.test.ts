@@ -344,13 +344,12 @@ describe('the lila commands', () => {
     const file = await lilaOf(hotel(all));
     const at = (name: string): string => join(dir, name);
     const make = async (name: string, value: unknown): Promise<string> => { await writeFile(at(name), JSON.stringify(value)); return at(name); };
-    const patch = await make('patch.json', [{ op: 'replace', path: '/run/replications', value: 2 }]);
+    const patch = await make('patch.json', [{ op: 'replace', path: '/resources/receptionist/capacity', value: 3 }]);
     const ops = await make('ops.json', [{ op: 'rename', id: 'Task_Verify', name: 'Verify' }]);
     const outline = fileURLToPath(new URL('../../../../examples/outline/credit-application.json', import.meta.url));
     const bpmn = fileURLToPath(new URL('../../../../examples/pedido/model.bpmn', import.meta.url));
-    expect(await run('scenario', 'template', file, 'as-is', '--process', 'check-in', '--out', at('scenario.csv'))).toBe(0);
-    await writeFile(at('scenario.csv'), (await readFile(at('scenario.csv'), 'utf8')).replace('Receptionists', 'Front desk'));
-    await writeFile(at('kpi.csv'), 'type,name\nkpi,No shows\n');
+    expect(await run('scenario', 'template', file, 'as-is', '--process', 'check-in', '--out', at('scenario.xlsx'))).toBe(0);
+    await writeFile(at('catalog.csv'), 'id,name\n,Pool bar\n');
     let last = await readFile(file);
     for (const args of [
       ['process', 'annotate', file, 'Task_Verify', '--process', 'check-in', '--documentation', 'Checks the booking.'],
@@ -358,7 +357,9 @@ describe('the lila commands', () => {
       ['process', 'create', '--outline', outline, '-p', file],
       ['process', 'import', '-p', file, '--bpmn', bpmn, '--name', 'Imported'],
       ['process', 'attribute', 'define', file, '--name', 'SLA', '--type', 'number', '--applies-to', 'task', '--process', 'check-in'],
+      ['catalog', 'import', file, at('catalog.csv'), '--type', 'unit'],
       ['scenario', 'patch', file, 'as-is', '--process', 'check-in', '--patch', patch],
+      ['scenario', 'import', file, 'as-is', at('scenario.xlsx'), '--process', 'check-in'],
       ['scenario', 'rename', file, 'to-be', '--name', 'Later', '--process', 'check-in'],
       ['run', file, 'as-is', '--process', 'check-in', '--replications', '1', '--save'],
       ['scenario', 'delete', file, 'to-be', '--process', 'check-in'],
@@ -370,14 +371,16 @@ describe('the lila commands', () => {
       ['catalog', 'delete', file, PHOTO],
       ['catalog', 'delete', file, 'role-spare'],
       ['kpi', 'measure', file, 'kpi-a', '--date', '2026-11-30', '--value', '4', '--source', 'manual'],
+      ['kpi', 'export', file, '--out', at('kpi.csv')],
       ['kpi', 'unmeasure', file, 'kpi-a', '--date', '2026-11-30'],
+      ['kpi', 'import', file, at('kpi.csv')],
       ['process', 'rename', file, 'check-in', '--name', 'Arrival'],
       ['process', 'delete', file, 'check-in'],
     ]) {
       const code = await run(...args);
       expect(code, `${args.join(' ')}: ${out.join('\n')}`).toBe(0);
       const now = await readFile(file);
-      expect(now.equals(last), `${args.join(' ')} wrote nothing`).toBe(false);
+      expect(now.equals(last), `${args.join(' ')} wrote nothing`).toBe(args[1] === 'export');
       last = now;
       const written = Object.fromEntries(Object.entries(await recordsOf(file)).filter(([name]) => name.startsWith('records/quality')));
       expect(written, args.join(' ')).toEqual(latin(all));
