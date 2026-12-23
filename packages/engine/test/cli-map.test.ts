@@ -24,6 +24,7 @@ import {
   type ProjectDocument,
 } from '../src/project/index.js';
 import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from './project/fixtures/map-kinds-hotel.js';
+import { DATA_MAP_ID, productMapsHotel } from './project/fixtures/product-maps-hotel.js';
 
 let scratch: string;
 let stdout: string[];
@@ -125,6 +126,23 @@ test('list and show, of a .lila and of its folder, which keep their bytes', asyn
   for (const entry of Object.keys(unzipSync(before)).filter((e) => !e.endsWith('/'))) {
     expect(readFileSync(join(root, entry)).equals(readFileSync(join(after, entry))), entry).toBe(true);
   }
+});
+
+test('a product and a data entity have `madeBy` before `usedBy`, in the JSON and in both texts (#1251)', async () => {
+  const file = lila('products.lila', productMapsHotel());
+  const show = await json('map', 'show', file, DATA_MAP_ID);
+  expect(show['nodes'][1]).toMatchObject({ madeBy: 1, usedBy: 1 });
+  expect(Object.keys(show['nodes'][1]).slice(-2)).toEqual(['madeBy', 'usedBy']);
+  expect(show['relations'].map((r: { relation: string }) => r.relation)).toEqual(['uses', 'makes', 'relates-to']);
+  const text = (await run('map', 'show', file, DATA_MAP_ID)).out;
+  expect(text).toContain('[Data entity] Booking');
+  expect(text).toContain('Made by 1 process · Used by 1 process');
+  expect(text).toContain('Made by no process · Used by no process');
+  expect(text).toContain('Booking relates to Guest (made by)');
+  const spanish = (await run('map', 'show', file, DATA_MAP_ID, '--locale', 'es')).out;
+  expect(spanish).toContain('Lo produce 1 proceso · Lo usa 1 proceso');
+  expect(spanish).toContain('No lo produce ningún proceso · No lo usa ningún proceso');
+  expect(spanish).toContain('Check-in produce Booking');
 });
 
 test('a project without maps lists none; a map is never found by name', async () => {

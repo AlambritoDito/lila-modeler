@@ -707,6 +707,44 @@ lila catalog delete: E-OBJETO-EN-USO: role/role-4k9w2m7q1z8c está en uso (1 uso
 Desde la CLI: --replace-with <id> (un objeto del mismo tipo) o --remove-references.
 ```
 
+### Archivos adjuntos (#936)
+
+Un objeto `document` puede llevar un archivo ([adjuntos](ATTACHMENTS.md)). El servidor MCP no puede
+adjuntar, extraer ni leer ninguno: son órdenes solo de la CLI.
+
+- `lila catalog attach <proyecto.lila> <id> --file <ruta> --base-revision n` guarda el archivo bajo
+  `attachments/` y pone el `attachment` del documento, sustituyendo el que tuviera. Se admiten `pdf`,
+  `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `txt`, `md`, `csv`, `png`, `jpg`, `jpeg`, `gif`,
+  `webp` y `svg`, de hasta 20 MB cada uno y 200 MB en total salvo que los `limits` del proyecto digan
+  otra cosa. Un enlace simbólico se sigue; el nombre guardado es el del propio enlace.
+- `lila catalog detach <proyecto.lila> <id> --base-revision n` quita el campo. Una entrada a la que
+  ya nada se refiere sale del archivo en la misma escritura.
+- `lila catalog extract <proyecto.lila> <id> --out <ruta>` comprueba el archivo contra su hash y lo
+  escribe. Si `--out` es una carpeta, escribe dentro una versión segura del nombre guardado. Un
+  archivo existente exige `--force`; el propio `.lila` nunca se sobrescribe. `--json` imprime
+  `{ file, bytes }`.
+- `lila catalog attachments <proyecto.lila>` lista los documentos con campo `attachment` y su estado
+  (`present`, `missing`, `damaged`, `invalid`), las entradas a las que nada se refiere y los nombres
+  bajo `attachments/` que no son entradas. `--verify` además calcula el hash de cada archivo,
+  `--prune` quita las entradas sin referencias y nada más. `--json` imprime `{ file, entries, bytes,
+  documents, missing, damaged, unreferenced, foreign, removed? }` (`missing` y `damaged` son ids de
+  documentos).
+
+`attach` y `detach` admiten `--dry-run` y `--json` (el resultado de `create` más
+`attachmentsWritten` y `attachmentsRemoved`). Un rechazo sale con `1`, `E-ADJUNTO: <motivo>`, y no
+escribe nada.
+
+`show` añade `attachmentState` en un documento con archivo, `delete` de un documento así quita la
+entrada cuando nada más se refiere a ella e informa `attachmentsRemoved` (con `--dry-run`, lo que
+quitaría), y `project show` añade una línea (`attachments: { count, bytes, missing, unreferenced }`
+con `--json`) cuando el repositorio tiene adjuntos.
+
+```bash
+npx lila catalog attach hotel.lila document-x9d2k7m4q1wa --file "Check-in form.pdf" --base-revision 1
+npx lila catalog extract hotel.lila document-x9d2k7m4q1wa --out .
+npx lila catalog attachments hotel.lila --verify
+```
+
 ## `catalog export|import` y `process elements` (#823)
 
 El catálogo como hoja de cálculo, ida y vuelta ([`docs/es/CATALOG_SHEETS.md`](CATALOG_SHEETS.md),
@@ -831,12 +869,18 @@ proyecto se rechaza.
 - `lila insights process <proyecto.lila> [--process slug]`: los roles (con letras RACI), sistemas,
   documentos, entradas, salidas, riesgos y controles de un proceso con los elementos que usan cada
   uno, a qué llama, quién lo llama y su última corrida guardada. `--process` es implícito cuando el
-  proyecto tiene uno.
+  proyecto tiene uno. Lo que usa y produce (productos y entidades de datos,
+  [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 10) va después de los controles como `Usa` y
+  `Produce`, cada uno solo cuando tiene alguna entrada, con el tipo delante; `--xlsx` tiene entonces
+  una hoja para cada uno, antes de `Llamadas`.
 - `lila insights object <proyecto.lila> --id id [--type tipo]`: la ficha de un rol, unidad, sistema,
-  documento, riesgo o control: sus campos y referencias, los procesos y objetos que lo usan y, en un
+  documento, riesgo, control, producto o entidad de datos: sus campos y referencias, los procesos y objetos que lo usan y, en un
   rol, sus titulares y vínculos con pools; en un riesgo, ambas evaluaciones. `--type` hace falta
   cuando objetos de varios tipos tienen el id. Un objeto que los mapas muestran lista además esos
-  nodos (mapa, nodo, nombre y el grupo en que está), y su libro tiene una hoja `Mapas`.
+  nodos (mapa, nodo, nombre y el grupo en que está), y su libro tiene una hoja `Mapas`. Una fila
+  de una relación entre entidades de datos (`relatesTo`) termina con sus palabras, tras ` · ` y unidas
+  con `; ` (`labels` en `--json`; en el libro una última columna `Etiquetas`, solo en la hoja donde
+  alguna fila las tiene).
 - `lila insights summary <proyecto.lila>`: actividades sin responsable, referencias, llamadas,
   vínculos con pools y destinos de mapa sin resolver, objetos sin uso, riesgos sin control o sin
   evaluación y elementos con un riesgo sin control. Cada sección dice cuánto revisó, si no se revisó
@@ -859,16 +903,19 @@ proyecto se rechaza.
   dos conteos, así que el comando los imprime.
 - `lila insights impact <proyecto.lila> --id id [--type tipo] [--csv salida.csv]`: «si esto cambia,
   ¿a qué llega?» ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 6), de un objeto del catálogo que no
-  sea una persona, una posición, un producto ni una entidad de datos, o de un proceso (`--type process`, por su id o slug; cuando el
+  sea una persona ni una posición, o de un proceso (`--type process`, por su id o slug; cuando el
   slug de un proceso es el id de otro, gana el id). `--type` solo hace falta cuando el id es de
   objetos de dos tipos, procesos incluidos, y el error los nombra. Lista los objetos, elementos,
   procesos y nodos de mapa alcanzados, directos e indirectos por separado. Un sistema alcanza a los
-  sistemas que dependen de él (`dependsOnRefs`), nunca a aquellos de los que depende. Un nodo de mapa
+  sistemas que dependen de él (`dependsOnRefs`), nunca a aquellos de los que depende. Un producto alcanza a los
+  productos que lo contienen (`componentRefs`), nunca a sus componentes; las entidades que se
+  relacionan con una entidad de datos (`relatesTo`), y los productos y entidades de un rol, se listan y
+  no se siguen ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 10). Un nodo de mapa
   muestra un proceso alcanzado o un objeto ([MAP_KINDS.md](../MAP_KINDS.md) § 11.3): el sujeto, o un
-  sistema o documento que el informe sigue, no uno que solo se lista porque un rol es su dueño. En
+  sistema, documento o producto que el informe sigue, no uno que solo se lista porque un rol es su dueño. En
   `--json` esa fila tiene `object` (`{ type, id }`) en lugar de `process`; en el CSV y en el libro su
-  `process` queda vacío y `through` lleva `<type>/<id>`. Después van los ciclos, de llamadas, unidades
-  o sistemas, y
+  `process` queda vacío y `through` lleva `<type>/<id>`. Después van los ciclos, de llamadas, unidades,
+  sistemas o productos, y
   cuántos procesos se leyeron, cuántas llamadas no resuelven a ningún proceso y cuántas ambiguas
   podrían alcanzar también el informe. Con un proceso ilegible dice primero que el informe es parcial
   y lo nombra; si no alcanza nada, `No se encontró nada en N procesos.` `--json` imprime el informe,
@@ -891,7 +938,10 @@ no viene en el JSON. Los escenarios o corridas que no se pudieron leer son aviso
 **Personas.** Por defecto la salida (texto, JSON y libro) no lleva el nombre de ninguna persona: los
 titulares de un rol son sus posiciones y cuántas personas las ocupan, y una fila del resumen sobre
 una persona no tiene nombre ni id. El id de una persona escrito donde se espera otra cosa (un
-riesgo cuyo dueño es una persona) se lee `una persona (nombre omitido)`. `--persons` los añade. Son datos personales: un agente que lee
+riesgo cuyo dueño es una persona) se lee `una persona (nombre omitido)`. En las fichas y el resumen, en las referencias de productos y datos
+(`uses`, `makes` y los campos de un producto o una entidad de datos), la que no resuelve a nada, y
+un tipo desconocido, se leen así con el id o el nombre de una persona, o `person-`, en cualquier
+parte y en cualquier combinación de mayúsculas. `--persons` los añade. Son datos personales: un agente que lee
 esta salida los envía al proveedor de su modelo
 ([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) § 4.3).
 
@@ -918,11 +968,13 @@ Ningún comando escribe el proyecto.
 - `lila map show <proyecto.lila> <id de mapa> [--json]`: un mapa. `--json` imprime `{ file, map,
   unreadable, notListed, nodes, links, relations, warnings }`: `nodes` en el orden del archivo, sin
   geometría, con `name` como lo muestra la caja, `parent`, `target` (`type`, `id`, `slug` si es un
-  proceso, `resolved`) y, en un objeto, `usedBy`, el número de procesos que lo usan; `relations`
-  (`depends-on`, `uses`) se leen del catálogo y de los procesos, nunca del mapa, y nombran ids de
+  proceso, `resolved`) y, en un objeto, `usedBy`, el número de procesos que lo usan, después de
+  `madeBy`, el número de los que lo producen, solo en un producto o una entidad de datos
+  ([RM-08](PRODUCTS_AND_DATA.md) § 8); `relations`
+  (`depends-on`, `uses`, `has-component`, `makes`, `relates-to`) se leen del catálogo y de los procesos, nunca del mapa, y nombran ids de
   nodo. Se listan como máximo 4000; `notListed` cuenta el resto, y el texto dice
   `N relaciones quedan fuera (límite 4000).` Un proceso que no se puede leer está en `unreadable`, y
-  entonces `usedBy` y `relations` son un mínimo.
+  entonces `madeBy`, `usedBy` y `relations` son un mínimo.
 - `lila export map <proyecto.lila> <id de mapa> [--out archivo.svg] [--force]`: el mapa como SVG,
   con aspecto de papel, con sus relaciones y usos. Sin `--out` imprime el SVG por stdout, sin
   añadir nada. Con él, un archivo que ya existe no se reemplaza sin `--force`, y uno del proyecto

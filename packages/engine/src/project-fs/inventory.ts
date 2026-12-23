@@ -19,6 +19,7 @@ import { scrubbedMessages } from '../project/insights-persons.js';
 import { checkScenario, type LilaTarget } from './agent-tools.js';
 import { attributeDefinitionsOf } from './attributes.js';
 import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openLilaProcess, openLilaProject, type LilaProcess } from './input.js';
+import { attachmentSummaryOf, type LilaAttachmentSummary } from './attachments.js';
 import { readFileSync } from './read-file.js';
 
 export interface LilaScenarioSummary {
@@ -75,6 +76,8 @@ export interface LilaProjectInventory {
    * entry outside the layout. None of them is in `processes`, and every write keeps them as they are.
    */
   readonly problems: readonly ProjectProblem[];
+  /** Only when the repository has an `attachment` field or a name under `attachments/` (RM-04 § 13). */
+  readonly attachments?: LilaAttachmentSummary;
 }
 
 function runSummary(lila: LilaProcess, run: StoredRun): LilaRunSummary {
@@ -124,6 +127,7 @@ export async function lilaProjectInventory(target: Omit<LilaTarget, 'process'>):
       attributes: await attributeDefinitionsOf(process.model.xml),
     });
   }
+  const attachments = attachmentSummaryOf(project.document, project.preserved);
   return {
     file: project.file,
     name: project.document.name,
@@ -131,6 +135,7 @@ export async function lilaProjectInventory(target: Omit<LilaTarget, 'process'>):
     processes,
     // No `persons` option here: a reason never quotes a person id (#1061).
     problems: scrubbedMessages(project.document.problems ?? [], project.document, false, target.locale),
+    ...(attachments === undefined ? {} : { attachments }),
   };
 }
 

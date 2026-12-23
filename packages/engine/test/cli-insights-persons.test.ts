@@ -27,6 +27,7 @@ import { RECEPTIONIST } from './project/fixtures/hotel.js';
 import { mapKindsHotel } from './project/fixtures/map-kinds-hotel.js';
 import { BEN_CARTER, INSIGHTS_CATALOG, insightsHotelRepository } from './project/fixtures/insights-hotel.js';
 import { leakyHotelRepository } from './project/fixtures/insights-leaky.js';
+import { BOOKING, entity, GUEST, HOTEL_STAY, product, productsHotel, RELATED_BOOKING, withMakesAndUses } from './project/fixtures/products-hotel.js';
 import { CARD_FRAUD } from './project/fixtures/risk-hotel.js';
 
 let scratch: string;
@@ -136,4 +137,37 @@ test('the card and the summary of an object on a map, as text (#1158)', async ()
   writeFileSync(file, await encodeLila(mapKindsHotel()));
   expect(await insights('object', file, '--id', 'system-h0pms00000a1'))
     .toContain('Applications (map-app1icat10n1) · Property system (node-pms000000001) · Group: Front office');
+});
+
+test.each([BEN_CARTER, 'person-ben-carter'])('products and data: %s in no new reference, alone, glued, behind a prefix or as a type (#1250)', async (person) => {
+  const name = 'Ben Carter';
+  const glued = [person, `x${person}y`, `data-entity/${person}`, `to ${name.toUpperCase()}`, 'old-person-zz', 'constructor'];
+  const uses = glued.flatMap((ref) => [`<lilaobjects:uses type="product" ref="${ref}" />`, `<lilaobjects:makes type="${ref}" ref="${ref}" />`]).join('');
+  const booking: CatalogObject = { ...RELATED_BOOKING, ownerRef: `by-${person}`, relatesTo: [...glued.map((ref) => ({ ref })), { ref: GUEST, label: person }] };
+  const stay = product(HOTEL_STAY, 'Hotel stay', glued, { ownerRef: name });
+  const guest = entity(GUEST, 'Guest', undefined);
+  const document = withMakesAndUses(productsHotel(booking, stay, guest, { type: 'person', id: person, name, revision: 1 }), uses);
+  const file = join(scratch, 'products.lila');
+  writeFileSync(file, await encodeLila(document));
+  const commands = [
+    ['summary', file],
+    ['process', file, '--process', 'check-in'],
+    ...[BOOKING, GUEST, HOTEL_STAY].map((id) => ['object', file, '--id', id]),
+  ];
+  // `constructor` is no person: it is written as it is.
+  const leak = new RegExp(`${person}|old-person-zz|${name}`, 'i');
+  for (const [at, command] of commands.entries()) {
+    for (const locale of ['en', 'es']) {
+      const out = join(scratch, `${at}-${locale}.xlsx`);
+      for (const flags of [[], ['--json']]) expect(await insights(...command, '--locale', locale, ...flags), command.join(' ')).not.toMatch(leak);
+      await insights(...command, '--locale', locale, '--xlsx', out);
+      expect(cells(readFileSync(out)), command.join(' ')).not.toMatch(leak);
+    }
+  }
+  expect(await insights('process', file, '--process', 'check-in')).toContain('product [constructor] (not found)');
+  for (const command of commands.slice(0, 2)) expect(await insights(...command, '--persons')).toContain('old-person-zz');
+  // The app's export of the card it shows.
+  const check = processesOf(document).find((p) => p.slug === 'check-in')!;
+  expect(cells(processCardWorkbook(await processCard(document, check.id!)).bytes)).not.toMatch(leak);
+  expect(cells(objectCardWorkbook(await objectCard(document, 'data-entity', BOOKING)).bytes)).not.toMatch(leak);
 });

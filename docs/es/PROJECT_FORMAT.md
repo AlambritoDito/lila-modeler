@@ -21,10 +21,12 @@ conserva esa misma disposición dentro de `processes/<slug>/` (ver [Versión 2](
 Un repositorio con objetos de catálogo —roles, unidades, sistemas y documentos, y los del contrato
 de [los tipos de catálogo](CATALOG_TYPES.md)— es la versión 3 (ver [Versión
 3](#versión-3-el-catálogo)), tal como la define [el contrato del
-repositorio](REPOSITORY_CONTRACT.md). El resto de la ADR-029 —mapas, adjuntos, un almacén por
-objeto— todavía no forma parte del formato: los mapas están especificados en [el formato de
-mapas](MAPS_FORMAT.md) (RM-02) y los adjuntos en [adjuntos](ATTACHMENTS.md) (RM-04), y ninguno está
-construido; el [roadmap organizacional](ROADMAP.md) dice en qué orden está planeado.
+repositorio](REPOSITORY_CONTRACT.md). Los mapas están especificados en [el formato de
+mapas](MAPS_FORMAT.md) (RM-02) y los archivos adjuntos en [adjuntos](ATTACHMENTS.md) (RM-04): un
+objeto `document` puede llevar un archivo, guardado bajo `attachments/`, que manejan `lila catalog
+attach|detach|extract` ([CLI](CLI.md#archivos-adjuntos-936)); la app todavía no tiene una pantalla
+para ello. El resto de la ADR-029, un almacén por objeto, no forma parte del formato; el [roadmap
+organizacional](ROADMAP.md) dice en qué orden está planeado.
 
 ## Disposición
 

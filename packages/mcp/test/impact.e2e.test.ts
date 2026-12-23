@@ -13,6 +13,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { mapKindsHotelArchive, PAYMENT_GATEWAY } from '../../engine/test/project/fixtures/map-kinds-hotel.js';
+import { GUEST, productsHotelLila, RELATED_BOOKING, ROOM_NIGHT } from '../../engine/test/project/fixtures/products-hotel.js';
 import { sipocHotelRepository } from '../../engine/test/project/fixtures/sipoc-hotel.js';
 import { syntheticId, syntheticOrg } from '../../engine/test/fixtures/synthetic-org.js';
 
@@ -75,6 +76,16 @@ test('a system dependency and the nodes that show the objects, as the engine giv
   expect(answer.objects.rows).toEqual(plain(report.objects));
   expect(answer.maps).toEqual({ total: 3, rows: plain(report.maps) });
   expect(answer.maps.rows.map((row) => Object.keys(row).filter((key) => key === 'process' || key === 'object'))).toEqual([['process'], ['object'], ['object']]);
+}, 60_000);
+
+test('a product and a data entity: the engine lists (#1252)', async () => {
+  writeFileSync(file, productsHotelLila(RELATED_BOOKING));
+  for (const [type, id] of [['product', ROOM_NIGHT], ['data-entity', GUEST]] as const) {
+    const report = await impactReport(decodeLila(readFileSync(file)), { type, id });
+    const answer = await json({ id });
+    expect(answer.objects).toEqual({ total: 1, rows: plain(report.objects) });
+    expect(answer.elements).toEqual({ total: report.elements.length, rows: plain(report.elements) });
+  }
 }, 60_000);
 
 test('20,000 uses of one role: the pages add up to the total, and no answer is over the limit', async () => {

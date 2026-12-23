@@ -185,12 +185,19 @@ describe('object nodes (RM-07 §§ 3, 4.2, 7.1; #1154)', () => {
     id: 'node-o', kind: 'object', x: 0, y: 0, width: 180, height: 72, ...(name !== undefined ? { name } : {}), ...(target ? { target } : {}),
   });
 
-  it('the registry: the rows of § 7.1, looked up as own keys (#762)', () => {
+  it('the registry: the rows of § 7.1 and of RM-08 § 8, looked up as own keys (#762)', () => {
     expect(Object.entries(MAP_KINDS).map(([token, row]) => [token, row.names.en, row.names.es, row.objectTypes])).toEqual([
       ['documents', 'Document map', 'Mapa de documentos', ['document']],
       ['applications', 'Application map', 'Mapa de aplicaciones', ['system']],
+      ['products', 'Product map', 'Mapa de productos', ['product']],
+      ['data', 'Data map', 'Mapa de datos', ['data-entity']],
     ]);
-    expect(Object.entries(MAP_OBJECT_TYPES).map(([type, row]) => [type, row.names.en, row.names.es])).toEqual([['document', 'Document', 'Documento'], ['system', 'System', 'Sistema']]);
+    expect(Object.entries(MAP_OBJECT_TYPES).map(([type, row]) => [type, row.names.en, row.names.es])).toEqual([
+      ['document', 'Document', 'Documento'],
+      ['system', 'System', 'Sistema'],
+      ['product', 'Product', 'Producto'],
+      ['data-entity', 'Data entity', 'Entidad de datos'],
+    ]);
     for (const table of [MAP_KINDS, MAP_OBJECT_TYPES]) for (const token of ['constructor', '__proto__', 'toString']) expect(table[token]).toBeUndefined();
   });
 
