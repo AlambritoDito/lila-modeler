@@ -8,7 +8,7 @@ const ids = ['check-in', 'constructor', '__proto__', 'toString', 'a%b', 'a?b', '
 const select = (ref: Ref): Selection => ({ primary: ref, items: [ref] });
 
 describe('addresses (#1103)', () => {
-  it('reads back one of each kind, each of the ten types and any id', () => {
+  it('reads back one of each kind, each of the eleven types and any id', () => {
     const all: Address[] = [
       ...ids.flatMap((id): Address[] => [
         { doc: 'process', process: id, facet: 'diagram' }, { doc: 'process', process: id, facet: 'text' },
@@ -20,7 +20,7 @@ describe('addresses (#1103)', () => {
       ...(['home', 'elements', 'raci', 'process-tree', 'org', 'register', 'heatmap', 'risk-control', 'import'] as const)
         .map((view): Address => ({ doc: 'view', view })),
     ];
-    expect(CATALOG_TYPES).toHaveLength(10);
+    expect(CATALOG_TYPES).toHaveLength(11);
     for (const a of all) {
       expect(addressOf(hashOf(a)), hashOf(a)).toEqual(a);
       // What a browser does to a fragment on the way through a URL.

@@ -253,6 +253,13 @@ export interface AgentToolMessages {
   catalogInUse: (key: string, count: number, uses: string) => string;
   catalogUseInProcess: (slug: string, element: string, relation: string) => string;
   catalogUseInObject: (object: string, field: string) => string;
+  /** A map node that shows the object (RM-07 § 10.3). */
+  catalogUseInMap: (map: string, node: string) => string;
+  /** The heading of the map nodes in `catalog usages`, apart from the uses. */
+  catalogShownOnMaps: (count: number) => string;
+  /** A map a delete rewrote: `now` is the `<type>/<id>` its nodes show instead, `null` for placeholders. */
+  catalogMapRewritten: (map: string, count: number, now: string | null) => string;
+  catalogRewrittenMapTooLarge: (map: string) => string;
   catalogUnknownType: (type: string, accepted: string) => string;
   catalogReadOnly: (key: string) => string;
   catalogReadOnlyField: (key: string) => string;
@@ -944,6 +951,11 @@ const en: AgentToolMessages = {
     `${key} is in use (${count} ${count === 1 ? 'use' : 'uses'}: ${uses}). Nothing was written; delete it with replaceWith (another object of the same type) or removeReferences.`,
   catalogUseInProcess: (slug, element, relation) => `${slug} ${element} ${relation}`,
   catalogUseInObject: (object, field) => `${object} ${field}`,
+  catalogUseInMap: (map, node) => `map ${map}/${node}`,
+  catalogShownOnMaps: (count) => `shown on maps (${count}):`,
+  catalogMapRewritten: (map, count, now) => `map ${map}: ${count} nodes ${now === null ? 'became placeholders' : `now show ${now}`}`,
+  catalogRewrittenMapTooLarge: (map) =>
+    `map ${map} would be larger than it may be (2 MiB) once its nodes of the object are rewritten. Give the object a shorter name, or remove some of those nodes, and delete again. Nothing was written.`,
   catalogUnknownType: (type, accepted) => `"${type}" is not a catalog type this build can create; accepted: ${accepted}.`,
   catalogReadOnly: (key) => `${key} is of a type this build does not know: it is read-only.`,
   catalogReadOnlyField: (key) => `${key} has a field this build cannot read (see the project's problems); it is read-only until the file is fixed.`,
@@ -1501,6 +1513,11 @@ const es: AgentToolMessages = {
     `${key} está en uso (${count} ${count === 1 ? 'uso' : 'usos'}: ${uses}). No se escribió nada; bórralo con replaceWith (otro objeto del mismo tipo) o removeReferences.`,
   catalogUseInProcess: (slug, element, relation) => `${slug} ${element} ${relation}`,
   catalogUseInObject: (object, field) => `${object} ${field}`,
+  catalogUseInMap: (map, node) => `mapa ${map}/${node}`,
+  catalogShownOnMaps: (count) => `en mapas (${count}):`,
+  catalogMapRewritten: (map, count, now) => `mapa ${map}: ${count} nodos ${now === null ? 'pasaron a ser marcadores' : `muestran ahora ${now}`}`,
+  catalogRewrittenMapTooLarge: (map) =>
+    `el mapa ${map} pasaría de su tamaño máximo (2 MiB) al reescribir sus nodos del objeto. Ponle un nombre más corto al objeto, o quita algunos de esos nodos, y bórralo de nuevo. No se escribió nada.`,
   catalogUnknownType: (type, accepted) => `"${type}" no es un tipo de catálogo que esta versión pueda crear; se aceptan: ${accepted}.`,
   catalogReadOnly: (key) => `${key} es de un tipo que esta versión no conoce: es de solo lectura.`,
   catalogReadOnlyField: (key) => `${key} tiene un campo que esta versión no puede leer (ver los problemas del proyecto); es de solo lectura hasta que se corrija el archivo.`,

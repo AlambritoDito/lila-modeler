@@ -2387,6 +2387,8 @@ export const en = {
       detalle: (nombre: string): string => `Details of ${nombre}`,
       nombre: 'Name',
       nombreVacio: 'A name cannot be empty: the previous one is kept.',
+      /** #1044: a close held by a draft the editor would drop. */
+      sinGuardar: (campos: string, nombre: string): string => `Your edit of ${campos} of ${nombre} is not saved. Close again to discard it.`,
       id: 'Id',
       tipoCampo: 'Type',
       descripcion: 'Description',
@@ -2430,6 +2432,11 @@ export const en = {
         juntos: { inherent: 'Not saved yet: it is saved with the inherent assessment; complete that one.', residual: 'Not saved yet: it is saved with the residual assessment; complete that one.' },
         fecha: 'Assessed on',
         sinFecha: 'Undated',
+        /** #1044: under a date that stays in the field and is not in the file. */
+        fechaRetenida: {
+          entera: 'Not saved yet: press Enter in this field to save it, or to see what it needs first.',
+          aMedias: 'Not saved yet: complete the date or clear it, then press Enter in this field.',
+        },
         rechazo: {
           revision: (nombre: string): string => `${nombre} changed meanwhile: choose again.`,
           noExiste: 'This risk is no longer in the catalog.',
@@ -2520,6 +2527,7 @@ export const en = {
       /** One use in a process: the process, the BPMN element and how it refers to the object. */
       usoProceso: (proceso: string, elemento: string, relacion: string): string => `${proceso} · ${elemento} · ${relacion}`,
       usoObjeto: (objeto: string, campo: string): string => `${objeto} · ${campo}`,
+      usoMapa: (mapa: string, nodo: string): string => `map ${mapa}/${nodo}`,
       irAUso: (texto: string): string => `Go to ${texto}`,
       relaciones: {
         'responsibility:R': 'Responsible (R)', 'responsibility:A': 'Accountable (A)', 'responsibility:C': 'Consulted (C)', 'responsibility:I': 'Informed (I)',

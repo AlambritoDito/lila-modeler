@@ -14,6 +14,10 @@ Además de las tools, el servidor ofrece esa guía, los formatos del esquema y d
 Schema del escenario como recursos, y el flujo de la guía como el prompt `interview-to-process`; ver
 [Recursos y prompt](#recursos-y-prompt).
 
+Un `.lila` es UTF-8: un modelo suyo que no lo es se anota en los problemas del proyecto, conserva sus
+bytes mientras no se edite, y ninguna herramienta lo edita (`E-MODELO-NO-UTF8`,
+[PROJECT_FORMAT.md](PROJECT_FORMAT.md#disposición)).
+
 - **`validate_bpmn({ path | xml, process?, locale? })`** — parsea y valida un `.bpmn` y devuelve exactamente el mismo
   JSON que `lila validate --json` (el IR, `ignoredProcessIds`, `errors` y `warnings`). Se pasa
   `path` **o** `xml`, nunca los dos: pasar ambos es un error de la tool, no una precedencia
@@ -194,10 +198,10 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
   (#672) — borra un objeto; uno en uso, solo con `replaceWith` o `removeReferences`, y un `kpi` con
   mediciones, solo con `deleteMeasurements`, y entonces `deletedMeasurements` dice cuántas. Devuelve lo
-  mismo que `create_catalog_object`.
+  mismo que `create_catalog_object`, más `maps`, los ids de los mapas reescritos, solo cuando los hay.
 - **`find_usages({ project, id?, type?, locale? })`** (#672) — dice dónde se usan los objetos, sin
   escribir nada. Devuelve `{ file, type?, id, resolved, uses }` para un id, o `{ file, uses,
-  unresolved, poolLinks, duplicateProcessIds }`.
+  unresolved, poolLinks, duplicateProcessIds }`, más `mapUses` cuando los mapas muestran objetos.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** (#672) — convierte una
   referencia escrita a mano en un objeto del catálogo. Devuelve lo mismo que `create_catalog_object`.
 - **`export_catalog_sheet({ project, type?, format, saveTo, overwrite?, locale? })`** (#823) —
@@ -470,13 +474,20 @@ los objetos:
   `removeReferences: true`. No hay un borrado forzado que deje referencias rotas. Las referencias
   que guardan objetos de tipos que esta versión no conoce no se ven, como
   acepta RM-01 § 3.4. Un reemplazo que repetiría una referencia que el elemento ya tiene se escribe
-  una sola vez, y un objeto nunca pasa a ser su propio padre o dueño.
+  una sola vez, y un objeto nunca pasa a ser su propio padre o dueño. Un sistema o documento que
+  muestran nodos de mapas también está en uso, cada nodo listado como `mapa <id de mapa>/<id de
+  nodo>`: `removeReferences` los convierte en marcadores con el nombre del objeto y `replaceWith` hace
+  que muestren el otro objeto (un nombre escrito en un nodo se queda), en la misma escritura; `maps`
+  lista los mapas reescritos. Un mapa que pasaría de 2 MiB rechaza el borrado entero. Los mapas que
+  esta versión no pudo leer no mantienen nada en uso y no se tocan.
 - **`find_usages`** con `id` lista los usos de ese objeto, cada uno `{ process, slug, element,
   relation }` (`relation` es `responsibility:R`, `systemRef`, `documentRef`, `input`, `output`…;
   `process` es el id del proceso, ausente en un archivo de versión 1 o 2) o `{ object, field }`. Si ningún objeto tiene ese id, responde `resolved: false` con las referencias
   sin resolver a él. Sin `id` devuelve el índice entero: `uses` por `<tipo>/<id>`, cada referencia
   `unresolved`, `poolLinks` (los vínculos de cada rol con pools de recursos, `{ role, process, pool, resolved }`) y `duplicateProcessIds`, los ids de proceso BPMN que declara más de un proceso. El
-  índice se deriva de los modelos en cada llamada y nunca se guarda.
+  índice se deriva de los modelos en cada llamada y nunca se guarda. Los nodos de mapas que muestran
+  un objeto van aparte, en `mapUses`, solo cuando los hay: con `id` una lista de `{ map, node }` (con
+  `resolved: false`, los nodos rotos que nombran el id), sin él un objeto por `<tipo>/<id>`.
 - **`adopt_reference`** convierte en objeto una referencia escrita a mano antes de que existiera el
   catálogo. Un valor que es un id válido (minúsculas, dígitos y guiones, como mucho 64, como
   `cajero`), que no es un nombre reservado de Windows (`con`, `nul`…) ni el id de otro objeto pasa a

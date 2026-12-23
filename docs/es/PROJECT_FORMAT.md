@@ -38,6 +38,17 @@ construido; el [roadmap organizacional](ROADMAP.md) dice en qué orden está pla
 Las entradas se escriben en un orden canónico —manifiesto, modelo, escenarios por nombre, corridas
 por id— y con una fecha fija, así que guardar dos veces el mismo proyecto produce los mismos bytes.
 
+Un `model.bpmn` es UTF-8. Uno que no lo es (un archivo hecho a mano o por otra herramienta) se abre
+con U+FFFD en lugar de lo que no se puede leer, y cada comando de `lila` que abre su proceso lo dice
+por stderr. Mientras su texto no cambie, una escritura del `.lila` desde la CLI o MCP vuelve a
+escribir los bytes que tenía. Las herramientas de la CLI y de MCP que editarían ese modelo se niegan
+(`E-MODELO-NO-UTF8`): conviértelo a UTF-8 e impórtalo de nuevo (`lila process import --replace`).
+
+La aplicación no los conserva para el diagrama que tiene abierto: vuelve a escribirlo, así que al
+guardar, aunque no hayas editado nada, los bytes se sustituyen por UTF-8 con los caracteres de
+sustitución. Solo los conservan los procesos que no se abrieron. «Guardar como» en una carpeta de
+proyecto también escribe los caracteres de sustitución; el `.lila` de origen no se toca.
+
 ### Cuándo se guardó una corrida
 
 Una corrida puede llevar `savedAt`, el momento en que se guardó, tal como lo escribe

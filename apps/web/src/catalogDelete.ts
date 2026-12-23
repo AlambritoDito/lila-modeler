@@ -18,6 +18,7 @@ import {
   type CatalogObject,
   type CatalogOperationResult,
   type CatalogUse,
+  type MapUse,
   type ProcessDocument,
   type ProjectDocument,
   type UnresolvedReference,
@@ -35,7 +36,7 @@ export type DeleteChoice = ({ readonly replaceWith: string } | { readonly remove
 
 /** Why a delete was refused: the object is in use, has measurements, or their file cannot be read. */
 export type DeleteRefusal =
-  | { readonly state: 'in-use'; readonly uses: readonly CatalogUse[] }
+  | { readonly state: 'in-use'; readonly uses: readonly (CatalogUse | MapUse)[] }
   | { readonly state: 'has-measurements'; readonly count: number }
   | { readonly state: 'unreadable'; readonly file: string };
 

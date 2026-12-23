@@ -201,9 +201,16 @@ function printObject(object: CatalogObject, locale: Locale, names?: ReadonlyMap<
 /**
  * What a write prints without `--json`: what happened, the object (not for a delete), the other
  * objects whose reference fields it changed, the models it rewrote, and the upgrade note.
- * `removed`: the references were removed (`--remove-references`), not rewritten.
+ * `removed`: the references were removed (`--remove-references`), not rewritten. `rewritten`: what
+ * a delete says of the maps in `result.maps`.
  */
-function printWrite(kind: 'create' | 'update' | 'delete' | 'adopt', result: LilaCatalogWrite, locale: Locale, removed = false): void {
+function printWrite(
+  kind: 'create' | 'update' | 'delete' | 'adopt',
+  result: LilaCatalogWrite,
+  locale: Locale,
+  removed = false,
+  rewritten?: { readonly nodes: ReadonlyMap<string, number>; readonly now: string | null },
+): void {
   const T = agentToolMessages(locale);
   const state = !result.changed ? 'no-change' : result.dryRun ? 'dry-run' : 'written';
   const key = `${result.object.type}/${result.object.id}`;
@@ -213,6 +220,7 @@ function printWrite(kind: 'create' | 'update' | 'delete' | 'adopt', result: Lila
   for (const other of result.created) if (other !== key) console.log(T.catalogAlsoCreated(other));
   for (const other of result.updated) if (other !== key) console.log(T.catalogAlsoUpdated(other));
   for (const { slug, references } of result.processes) console.log(T.catalogRewritten(slug, references, removed));
+  for (const map of result.maps ?? []) console.log(T.catalogMapRewritten(map, rewritten!.nodes.get(map)!, rewritten!.now));
   if (result.note !== undefined) console.log(`${messages(locale).cli.warningLabel()} ${result.note}`);
 }
 
@@ -357,6 +365,7 @@ async function deleteCommand(argv: readonly string[], locale: Locale): Promise<n
   if (replaceWith !== undefined && removeReferences) return usageError('delete', T.catalogEitherOption('--replace-with', '--remove-references'), lang);
   const [file, id] = positionals as [string, string];
   let result: LilaCatalogWrite;
+  let mapNodes: ReadonlyMap<string, number> = new Map();
   try {
     result = await deleteLilaCatalogObject({
       file,
@@ -368,6 +377,7 @@ async function deleteCommand(argv: readonly string[], locale: Locale): Promise<n
       deleteMeasurements: values['delete-measurements'] === true,
       dryRun: values['dry-run'] === true,
       locale: lang,
+      onMapNodes: (nodes) => { mapNodes = nodes; },
     });
   } catch (error) {
     // The refusal names MCP's arguments; say what they are on the command line.
@@ -376,7 +386,8 @@ async function deleteCommand(argv: readonly string[], locale: Locale): Promise<n
     console.error(T.catalogInUseHint());
     return 1;
   }
-  return output(values.json === true, result, () => printWrite('delete', result, lang, removeReferences));
+  const now = replaceWith === undefined ? null : `${result.object.type}/${replaceWith}`;
+  return output(values.json === true, result, () => printWrite('delete', result, lang, removeReferences, { nodes: mapNodes, now }));
 }
 
 async function usagesCommand(argv: readonly string[], locale: Locale): Promise<number> {
@@ -392,11 +403,18 @@ async function usagesCommand(argv: readonly string[], locale: Locale): Promise<n
       const key = usages.type === undefined ? usages.id : `${usages.type}/${usages.id}`;
       console.log(usages.resolved ? T.catalogUses(key, usages.uses.length) : T.catalogUnresolvedUses(usages.id, usages.uses.length));
       for (const use of usages.uses) console.log(`  ${useText(use, lang)}`);
+      if (usages.mapUses !== undefined) console.log(T.catalogShownOnMaps(usages.mapUses.length));
+      for (const use of usages.mapUses ?? []) console.log(`  ${T.catalogUseInMap(use.map, use.node)}`);
       return;
     }
     for (const [key, uses] of Object.entries(usages.uses)) {
       console.log(T.catalogUses(key, uses.length));
       for (const use of uses) console.log(`  ${useText(use, lang)}`);
+    }
+    // Apart from the uses: a map is not a reason for an object to exist (RM-07 § 10.1).
+    for (const [key, nodes] of Object.entries(usages.mapUses ?? {})) {
+      console.log(`${key}: ${T.catalogShownOnMaps(nodes.length)}`);
+      for (const use of nodes) console.log(`  ${T.catalogUseInMap(use.map, use.node)}`);
     }
     console.log(T.catalogIndexUnresolved(usages.unresolved.length));
     for (const reference of usages.unresolved) console.log(`  ${reference.type}/${reference.id}: ${useText(reference, lang)}`);
