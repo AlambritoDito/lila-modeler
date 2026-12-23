@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 
 import { strFromU8, unzipSync } from 'fflate';
-import { beforeAll, describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 
 import {
   processSipoc,
@@ -309,9 +309,12 @@ describe('exports', () => {
     for (const tz of ['UTC', 'Asia/Kolkata', 'Asia/Kolkata']) {
       globalThis.process.env['TZ'] = tz;
       const sipoc = await of(document, 'check-in');
-      // The zip entries, not the bytes: `FIXED_MTIME` is fixed when the module loads, so only a new process shows a zone.
-      const book = processSipocWorkbook(sipoc).bytes;
-      expect(processSipocWorkbook(sipoc).bytes).toEqual(book);
+      // The writer pins its date when its module is loaded: load it again in this zone.
+      vi.resetModules();
+      const fresh = await import('../../src/project/sipoc.js');
+      // The zip entries, not the bytes.
+      const book = fresh.processSipocWorkbook(sipoc).bytes;
+      expect(fresh.processSipocWorkbook(sipoc).bytes).toEqual(book);
       out.push([processSipocCsv(sipoc).text, everything(book)]);
     }
     if (zone === undefined) delete globalThis.process.env['TZ'];
