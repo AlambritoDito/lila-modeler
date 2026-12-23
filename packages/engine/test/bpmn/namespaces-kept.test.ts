@@ -157,3 +157,46 @@ describe("an attribute with the prefix of another tool's element", () => {
     expect(await readCatalogReferences(out)).toEqual(await readCatalogReferences(xml));
   });
 });
+
+/** The check runs on each of these (an unused default namespace); the writer's other form of a name is no loss. */
+describe('an element of the schema under its other name', () => {
+  const file = (body: string, after = ''): string => `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns="urn:unused" xmlns:bpmn="${BPMN}" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="D" targetNamespace="urn:t">
+  <bpmn:process id="P">${body}<bpmn:task id="W"/></bpmn:process>${after}
+</bpmn:definitions>`;
+  const behaviour = (inner: string): string =>
+    `<bpmn:task id="T"><bpmn:multiInstanceLoopCharacteristics><bpmn:complexBehaviorDefinition>${inner}</bpmn:complexBehaviorDefinition></bpmn:multiInstanceLoopCharacteristics></bpmn:task>`;
+
+  it.each([
+    [
+      'formalExpression where an expression goes',
+      '<bpmn:userTask id="T"><bpmn:potentialOwner><bpmn:resourceAssignmentExpression><bpmn:formalExpression>john</bpmn:formalExpression></bpmn:resourceAssignmentExpression></bpmn:potentialOwner></bpmn:userTask>',
+      '<bpmn:expression xsi:type="bpmn:tFormalExpression">john</bpmn:expression>',
+    ],
+    [
+      'formalExpression where a condition goes',
+      '<bpmn:startEvent id="T"><bpmn:conditionalEventDefinition><bpmn:formalExpression>x</bpmn:formalExpression></bpmn:conditionalEventDefinition></bpmn:startEvent>',
+      '<bpmn:condition xsi:type="bpmn:tFormalExpression">x</bpmn:condition>',
+    ],
+    ['a property written by the name of its type', behaviour('<bpmn:condition>x</bpmn:condition>'), '<bpmn:formalExpression>x</bpmn:formalExpression>'],
+    ['a name with a capital', '<bpmn:Task id="T"/>', '<bpmn:task id="T" />'],
+  ])('is written: %s', async (_name, body, written) => {
+    await expect(annotateElement(file(body), 'W', { documentation: 'd' })).resolves.toContain(written);
+  });
+
+  it('is written: a point of an edge as di:waypoint', async () => {
+    const edge = '<bpmndi:BPMNDiagram id="G"><bpmndi:plane id="Pl" bpmnElement="P"><bpmndi:BPMNEdge id="E" bpmnElement="F"><dc:Point x="1" y="2"/><dc:Point x="3" y="2"/></bpmndi:BPMNEdge></bpmndi:plane></bpmndi:BPMNDiagram>';
+    const xml = file('<bpmn:sequenceFlow id="F" sourceRef="W" targetRef="W"/>', edge);
+    await expect(annotateElement(xml, 'W', { documentation: 'd' })).resolves.toContain('<di:waypoint x="1" y="2" />');
+  });
+
+  it('keeps the refusal of one that stands twice where the format allows one, without blaming a namespace', async () => {
+    const xml = file('<bpmn:sequenceFlow id="F" sourceRef="W" targetRef="W"><bpmn:conditionExpression o:p="1" xmlns:o="urn:o"/><bpmn:conditionExpression>x</bpmn:conditionExpression></bpmn:sequenceFlow>');
+    const error = await editBpmn(xml, [{ op: 'rename', id: 'W', name: 'R' }]).then(
+      () => expect.fail('written'),
+      (e: unknown) => e as Error,
+    );
+    expect(error.message).toContain('"bpmn:conditionExpression" would be lost');
+    expect(error.message).not.toContain('namespace');
+  });
+});

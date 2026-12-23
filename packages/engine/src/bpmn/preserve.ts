@@ -56,6 +56,8 @@ export type ContentLossIssue =
   | { readonly kind: 'iriEntity'; readonly entity: string; readonly line: number }
   /** A write would move or drop an element or attribute of the file by its namespace (#1174); no `name` when the writer cannot say which. */
   | { readonly kind: 'namespaces'; readonly name?: string; readonly namespace?: string }
+  /** A write would drop `name`, for no fault of its namespace: one the format allows once, say, stands twice. */
+  | { readonly kind: 'lostName'; readonly name: string }
   /** What this module has no words for: bpmn-moddle's own text. */
   | { readonly kind: 'other'; readonly detail: string };
 
@@ -104,6 +106,8 @@ export function describeContentLoss(issues: readonly ContentLossIssue[], C: CliM
           return C.prefixInUse(issue.prefix, issue.namespace);
         case 'iriEntity':
           return C.lossIriEntity(issue.entity, issue.line);
+        case 'lostName':
+          return C.lossName(issue.name);
         case 'namespaces':
           return C.lossNamespaces(issue.name, issue.namespace);
         default:
@@ -466,7 +470,16 @@ function plainNamespaces(moddle: Moddle, xml: string): boolean {
   return true;
 }
 
+/** BPMN DI and the two it draws with: the writer names a shape of one by the property of another. */
+const DIAGRAM_NS: ReadonlySet<string> = new Set(['http://www.omg.org/spec/BPMN/20100524/DI', 'http://www.omg.org/spec/DD/20100524/DI', 'http://www.omg.org/spec/DD/20100524/DC']);
+
 interface Name {
+  /**
+   * What the name is counted with. An element bpmn-moddle reads by its schema may come out under
+   * another name (`formalExpression` as `expression xsi:type`, `dc:Point` as `di:waypoint`), so it
+   * counts with all of its namespace; everything else only with its own name.
+   */
+  readonly group: string;
   count: number;
   /** The first one, as written. */
   readonly name: string;
@@ -498,16 +511,23 @@ function* resolved(xml: string): Generator<readonly [Tag, (name: string) => stri
   }
 }
 
-/** The elements and prefixed attributes of `xml`, counted by namespace and local name. `xsi:` ones are the writer's. */
-function expandedNames(xml: string): Map<string, Name> {
+/** The elements and prefixed attributes of `xml`, by namespace and local name. `xsi:` ones are the writer's. */
+function expandedNames(moddle: Moddle, xml: string): Map<string, Name> {
+  const known = new Set(ownPrefixes(moddle).values());
   const names = new Map<string, Name>();
+  /** Where the outermost element of another tool around here ends: all in it is read as its content. */
+  let foreignEnd = 0;
   for (const [tag, namespaceOf] of resolved(xml)) {
+    const element = namespaceOf(tag.name);
+    if (tag.start >= foreignEnd && !known.has(element)) foreignEnd = elementEnd(xml, tag);
+    const bySchema = tag.start >= foreignEnd;
     const count = (kind: string, name: string): void => {
       const namespace = namespaceOf(name);
       if (kind === '@' && namespace === XSI_NS) return;
       const key = `${kind}${local(name)} ${namespace}`;
       const held = names.get(key);
-      if (held === undefined) names.set(key, { count: 1, name, namespace });
+      const group = kind === '' && bySchema ? (DIAGRAM_NS.has(namespace) ? 'diagram' : namespace) : key;
+      if (held === undefined) names.set(key, { group, count: 1, name, namespace });
       else held.count += 1;
     };
     count('', tag.name);
@@ -570,14 +590,24 @@ function namesGained(moddle: Moddle, before: Map<string, Name>, after: Map<strin
 
 /** `namesGained`, and also when something of `before` is not in `after`: for a write that removes nothing. */
 function namesChanged(moddle: Moddle, before: Map<string, Name>, after: Map<string, Name>): ContentLossError | undefined {
-  for (const [key, name] of before) if (name.count > (after.get(key)?.count ?? 0)) return moved(name);
+  const left = new Map<string, number>();
+  for (const { group, count } of before.values()) left.set(group, (left.get(group) ?? 0) + count);
+  for (const { group, count } of after.values()) left.set(group, (left.get(group) ?? 0) - count);
+  // Elements first: an attribute usually goes because its element did.
+  for (const [key, name] of [...before].sort(([a], [b]) => Number(a.startsWith('@')) - Number(b.startsWith('@')))) {
+    const now = after.get(key)?.count ?? 0;
+    if (left.get(name.group)! <= 0 || name.count <= now) continue;
+    // In another namespace now, or nowhere: an element of the schema that stands once too often.
+    const elsewhere = [...after].some(([other, held]) => other.startsWith(`${key.slice(0, key.indexOf(' '))} `) && held.count > (before.get(other)?.count ?? 0));
+    return elsewhere ? moved(name) : new ContentLossError([{ kind: 'lostName', name: name.name }]);
+  }
   return namesGained(moddle, before, after);
 }
 
 /** Throws when a write of `source` that removes nothing gave an `out` with other namespaces (#1174). */
 export function assertNamespacesKept(moddle: Moddle, source: string, out: string): void {
   if (plainNamespaces(moddle, source)) return;
-  const error = namesChanged(moddle, expandedNames(source), expandedNames(out));
+  const error = namesChanged(moddle, expandedNames(moddle, source), expandedNames(moddle, out));
   if (error !== undefined) throw error;
 }
 
@@ -1139,15 +1169,15 @@ export async function readLossless(source: string, { readOnly = false } = {}): P
   /** `write`, refused too when it would not keep the namespaces of the file (#1174). */
   const guarded = async (write: LosslessBpmn['write']): Promise<LosslessBpmn['write']> => {
     if (readOnly || plainNamespaces(moddle, source)) return write;
-    const before = expandedNames(source);
+    const before = expandedNames(moddle, source);
     // Asked now, of the model as read, so that what a change removes later is not taken for lost.
     const asRead = await write().then(
-      (out) => namesChanged(moddle, before, expandedNames(out)),
+      (out) => namesChanged(moddle, before, expandedNames(moddle, out)),
       (error: unknown) => error,
     );
     return async (options) => {
       const out = await write(options);
-      const error = asRead ?? namesGained(moddle, before, expandedNames(out));
+      const error = asRead ?? namesGained(moddle, before, expandedNames(moddle, out));
       if (error !== undefined) throw error;
       return out;
     };

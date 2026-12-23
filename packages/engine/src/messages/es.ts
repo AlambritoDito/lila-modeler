@@ -1275,6 +1275,8 @@ export const es: Catalog = {
       `línea ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} escribe su lista "options" como atributo XML, que no se puede conservar; pon dentro un elemento <lila:option value="…"/> por cada opción`,
     lossIriEntity: (entity, line) =>
       `línea ${line}: un IRI de espacio de nombres usa la entidad "${entity}", que no es de las propias de XML y una escritura no conserva; escribe el IRI completo en esa declaración`,
+    lossName: (name) =>
+      `"${name}" se perdería al escribir el archivo; mira si está donde BPMN no lo permite, o dos veces donde admite uno`,
     lossNamespaces: (name, iri) =>
       `${name === undefined ? 'una escritura no puede conservar los espacios de nombres de este archivo' : `"${name}" (${iri || 'sin espacio de nombres'}) no conservaría su espacio de nombres al escribir`}; declara cada espacio de nombres una sola vez, con un prefijo propio, en el elemento raíz`,
     lossOther: (detail) => `${detail} (el lector BPMN descartaría este contenido; quítalo o corrígelo en el archivo)`,
