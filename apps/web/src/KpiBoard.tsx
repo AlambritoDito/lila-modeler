@@ -7,9 +7,8 @@
  * canvas process read live), the warnings `measurementWarnings` and `kpiWarnings`. The one write,
  * deleting the measurements of a KPI that does not exist, is `onBorrar`'s.
  */
-import { annotatableElements } from '@lila-modeler/engine/bpmn';
 import {
-  kpiReadings, kpiSeriesPlace, kpiWarnings, measurementWarnings, processesOf, processIds, usageOfReadable,
+  kpiReadings, kpiWarnings, measurementWarnings, processesOf, usageOfReadable,
   type CatalogObject, type KpiPlace, type KpiReading, type ProjectDocument, type UsageIndex,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -18,38 +17,13 @@ import type { OrphanAttempt, OrphanStatement } from './catalogDelete';
 import { AvisoConfirmacion, sinDobleClic, type Aviso } from './confirmacion';
 import { useLocale, useStrings } from './i18n';
 import { numero } from './KpiLine';
+import { corridaSinLeer, fechaDeLectura, fechaLocal, motivoDeLectura, nombresDeElementos, serieDeLectura, texto } from './KpiList';
 import { kpiSheet } from './kpiSheets';
 import { KpiStatusMark } from './KpiStatusMark';
 import { BotonMas, devolverFoco, useFocoDentro } from './ProcessCard';
 import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
 
-/** The device's calendar date of `instant`: "today", and the date of a simulated value. */
-export function fechaLocal(instant: Date | string): string {
-  const d = new Date(instant);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-/** A text of the user's: only an unbroken run longer than any word (an id, a URL) may be cut. */
-export const texto = (t: string): React.ReactNode => t.split(/(\S{31,})/).map((s, i) => (i % 2 === 1 ? <span key={i} className="kpi-corrido">{s}</span> : s));
-
-/** By process id, the names of the elements of those in `procesos`; no entry when its model cannot be read. */
-export async function nombresDeElementos(documento: ProjectDocument, procesos: ReadonlySet<string>, vigente: () => boolean): Promise<ReadonlyMap<string, ReadonlyMap<string, string>>> {
-  const elementos = new Map<string, ReadonlyMap<string, string>>();
-  for (const p of processesOf(documento)) {
-    if (p.id === undefined || !procesos.has(p.id)) continue;
-    await ceder();
-    if (!vigente()) break;
-    try {
-      const roots = new Set(processIds(p.model.xml));
-      elementos.set(p.id, new Map(Object.entries(await annotatableElements(p.model.xml)).flatMap(([id, e]) => (roots.has(id) ? [] : [[id, e.name] as const]))));
-    } catch { /* Unreadable: the board lists it; whether an element is there is not known. */ }
-  }
-  return elementos;
-}
-
-/** A run that could not be read may have been the newest one (as `lila kpi status`). */
-export const corridaSinLeer = (documento: ProjectDocument, slug: string | undefined): boolean =>
-  slug !== undefined && (documento.problems ?? []).some((p) => /(^|\/)runs\//.test(p.file) && (p.file.startsWith(`processes/${slug}/runs/`) || p.file.startsWith('runs/')));
+export { corridaSinLeer, fechaLocal, nombresDeElementos, texto };
 
 interface Leido {
   readonly revision: unknown;
@@ -228,18 +202,13 @@ export function KpiBoard({ leer, revision, apertura, mostrarIds, onIr, onAbrirKp
     return entero ? <>{K.completoEn} {boton}</> : boton;
   }
 
-  /** The series a row shows: a row of a process without a value names the place asked about, not the series read. */
-  const serieDe = (r: KpiReading, kpi: CatalogObject): KpiPlace | null => (r.at === undefined || r.value !== null || kpi['source'] === 'simulated'
-    ? r.place
-    : kpiSeriesPlace(documento!, { kpi: r.kpi, ...r.at, today: actual!.today }));
-
   function fila(r: KpiReading, i: number): React.JSX.Element {
     const kpi: CatalogObject = kpis.get(r.kpi)!;
     const { value } = r;
     const owner = typeof kpi['ownerRef'] === 'string' ? kpi['ownerRef'] : undefined;
     const target = typeof kpi['target'] === 'number' ? <>{numero(kpi['target'])}{typeof kpi['unit'] === 'string' && <> {texto(kpi['unit'])}</>}</> : '—';
-    const fecha = value === null ? '' : value.date === null ? K.sinFecha : value.source === 'simulated' ? fechaLocal(value.date) : value.date;
-    const porque = r.reason === undefined ? '' : (Object.hasOwn(K.motivos, r.reason) ? K.motivos[r.reason as keyof typeof K.motivos] : r.reason);
+    const fecha = fechaDeLectura(r, K);
+    const porque = motivoDeLectura(r, K);
     const at = r.at ?? r.place;
     const slug = at === null ? undefined : porId.get(at.process)?.slug;
     const sinLeer = kpi['source'] === 'simulated' && corridaSinLeer(documento!, slug);
@@ -249,7 +218,7 @@ export function KpiBoard({ leer, revision, apertura, mostrarIds, onIr, onAbrirKp
     return (
       <tr key={`${r.kpi} ${i}`}>
         <th scope="row">
-          <button type="button" className="catalogo-uso" title={K.abrirKpi(kpi.name)} onClick={() => onAbrirKpi(kpi.id, serieDe(r, kpi))}>{conId(kpi.name, kpi.id)}</button>
+          <button type="button" className="catalogo-uso" title={K.abrirKpi(kpi.name)} onClick={() => onAbrirKpi(kpi.id, serieDeLectura(documento!, actual!.today, r, kpi))}>{conId(kpi.name, kpi.id)}</button>
         </th>
         {celda(undefined, 'lugar', lugar(r))}
         {celda('kpi-valor', 'valor', <>

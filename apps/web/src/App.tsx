@@ -1730,6 +1730,16 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const revisionDeKpis = useMemo(() => ({}), [revisionDelRepositorio, revision, runs]);
   /** #735: what «Called process» offers; nothing in a loose diagram or a one-process project. */
   const llamables = useMemo(() => (suelto ? undefined : procesosLlamables(procesos, activo)), [suelto, procesos, activo]);
+  /** #972: the canvas process alone, read live without parsing it, for the KPI readings of the panel. */
+  async function procesoDelLienzo(): Promise<ProjectDocument> {
+    const xml = await modelador!.exportar({ aceptarPerdida: true });
+    // #973, as `procesoActual`: with another document on the canvas the XML and the rest would mix.
+    if (carga !== cargaRef.current) throw new Error(S.app.errorModeloCambio);
+    const yo = procesos[activo];
+    const id = yo !== undefined ? yo.id : idSinLista.current;
+    return withProcesses({ ...documentoDelCatalogo(), problems: projectProblems }, [{ ...(id !== undefined ? { id } : {}), slug: yo?.slug ?? processSlug(projectName), name: yo?.name ?? projectName,
+      model: { id: procesoId, name: archivo, xml, revision: revisionRef.current }, scenarios: escenarios, scenarioRevisions, runs }], { repository: true });
+  }
   /** #94: the repository as a save would write it (the canvas process read live), and the canvas process's slug. */
   async function leerParaRaci(): Promise<{ documento: ProjectDocument; enLienzo: string }> {
     const { doc, enLienzo } = await snapshotConRevision();
@@ -4139,7 +4149,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       />}
       {fichaAbierta && <ProcessCard
         leer={leerParaRaci}
-        revision={revisionDelRepositorio}
+        revision={revisionDeKpis}
+        apertura={apertura}
+        onKpi={(kpi, lugar) => setKpiVisto({ kpi, lugar })}
         mostrarIds={avanzado}
         onExportar={(datos, proceso) => exportarRaci('xlsx', datos, `${S.fichaProceso.archivo} ${proceso}`)}
         inicial={fichaDeProceso}
@@ -4926,6 +4938,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
             avanzado={avanzado}
             catalogo={catalogoPanel}
             llamables={llamables}
+            kpis={suelto ? undefined : { leer: procesoDelLienzo, revision: revisionDeKpis, clave: `${apertura}:${carga}:${procesos[activo]?.slug ?? ''}`,
+              onAbrir: (kpi, lugar) => setKpiVisto({ kpi, lugar }) }}
             simulacion={{
               datos: (id) => {
                 const { resuelto, error } = escenarioResuelto(escenarioId, escenarios);
