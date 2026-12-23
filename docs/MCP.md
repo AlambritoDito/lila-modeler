@@ -119,7 +119,8 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
 - **`get_project({ project, locale? })`** lists what a `.lila` holds, writing nothing: its
   processes, their scenarios and their saved runs, current or stale. `project` must be a `.lila`
   file, as in `patch_scenario`. Returns
-  `{ file, name, formatVersion, processes, problems }`.
+  `{ file, name, formatVersion, processes, problems }`, plus `attachments` when the repository has
+  attached files.
 - **`get_scenario({ project, process?, scenario, resolved?, locale? })`** reads one scenario as
   stored, or resolved through `extends`, with the validator's notes, writing nothing. Returns
   `{ file, process, entry, revision, resolved, scenario, runnable, notes }`.
@@ -142,18 +143,21 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
 - **`list_catalog({ project, type?, locale? })`** lists the catalog objects of a `.lila`, writing
   nothing. Returns `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** reads one catalog object, writing
-  nothing. Returns `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+  nothing. Returns `{ file, object }`, plus `attachmentState` for a document with an attached file.
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, attachment?, dryRun?, locale? })`**
   creates a role, unit, system, document, position, person, risk scale, risk, control or KPI. Returns `{ file, dryRun, changed, written, object,
   created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, attachment?, dryRun?, locale? })`**
   renames an object or changes its fields. Returns what `create_catalog_object` returns.
+  `attachment`, in either tool, is declared only to be refused (see
+  [The catalog](#the-catalog)).
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   sets or clears the assessment of a risk. Returns what `create_catalog_object` returns.
 - **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
   deletes an object; one in use only with `replaceWith` or `removeReferences`, and a `kpi` with
   measurements only with `deleteMeasurements`, and then `deletedMeasurements` says how many. Returns what
-  `create_catalog_object` returns, plus `maps`, the ids of the maps rewritten, only when there are any.
+  `create_catalog_object` returns, plus `maps`, the ids of the maps rewritten, only when there are any,
+  and `attachmentsRemoved` for a document with an attached file.
 - **`find_usages({ project, id?, type?, locale? })`** says where objects are used, writing nothing.
   Returns `{ file, type?, id, resolved, uses }` for one id, or `{ file, uses, unresolved,
   poolLinks, duplicateProcessIds }`, plus `mapUses` when maps show the objects.
@@ -457,6 +461,15 @@ exactly as given, without checking them against the catalog. These eight tools m
   show the other object (a name typed on a node stays), in the same write; `maps` lists the maps
   rewritten. A map that would pass 2 MiB refuses the whole delete. Maps this build could not read
   keep nothing in use and are not touched.
+- **Attached files** ([attachments](ATTACHMENTS.md)). No tool takes a path to attach a file or
+  returns its bytes: attaching, detaching and extracting are [CLI commands](CLI.md#attached-files-936).
+  A create or update with an `attachment` member, whatever its value (`null` and the stored field
+  included), is refused with `"attachment" is set with attach and removed with detach; leave it out.`;
+  leave it out when you send back what `get_catalog_object` returned. `get_catalog_object` adds
+  `attachmentState` (`present`, `missing`, `damaged` or `invalid`) and `get_project` adds
+  `attachments: { count, bytes, missing, unreferenced }`. `delete_catalog_object` of a document
+  removes its file in the same write when nothing else refers to it and lists it in
+  `attachmentsRemoved`; a dry run lists what would go.
 - **`find_usages`** with `id` lists the uses of that object, each `{ process, slug, element,
   relation }` (`relation` is `responsibility:R`, `systemRef`, `documentRef`, `input`, `output`…;
   `process` is the process id, absent in a version 1 or 2 file) or `{ object, field }`. When no object has that id it answers `resolved: false` with the unresolved
@@ -1277,6 +1290,7 @@ answer with a summary unless `detail: "full"`).
 | `list_maps` | `lila map list` | `offset` pages, which the CLI does not need. |
 | `get_map` | `lila map show` | `section` and `offset` page, which the CLI does not need. |
 | `export_map` | `lila export map` | `saveTo` is `--out`, `overwrite` is `--force`. |
+| none | `lila catalog attach`, `detach`, `extract`, `attachments` | Attached files: the MCP server takes no path to attach and returns no bytes. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. `deleteMeasurements` is `--delete-measurements`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | The CLI lists all; `limit` is MCP only. |

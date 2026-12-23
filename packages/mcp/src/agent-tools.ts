@@ -995,7 +995,8 @@ export function registerAgentTools(
         '`attributes` (the definitions `annotate_element` can fill in, with `appliesTo` and ' +
         '`options`; null when the model cannot be read back whole), plus `problems`: the entries ' +
         'it could not use (an unreadable scenario or run, a file outside the layout), each ' +
-        '`{ file, message }`, which every write keeps as they are. Call it first on an existing ' +
+        '`{ file, message }`, which every write keeps as they are. A repository with attached files ' +
+        'also gets `attachments`: `{ count, bytes, missing, unreferenced }`. Call it first on an existing ' +
         'file. Like `lila project show --json`.',
       inputSchema: z.object({ project: projectSchema, locale: localeSchema }),
       annotations: { readOnlyHint: true },
@@ -1266,6 +1267,8 @@ export function registerAgentTools(
         return [field, removable ? value.nullable().optional() : value.optional()];
       }),
     );
+  // Declared only so that the engine's refusal, and its text, is reached whatever the value (RM-04 § 4.2).
+  const attachmentSchema = z.unknown().optional().describe('Always refused: attach and detach are CLI commands.');
   const personalData = '`person` objects are personal data that travels with every copy of the file.';
 
   server.registerTool(
@@ -1299,7 +1302,9 @@ export function registerAgentTools(
       title: 'Get catalog object',
       description:
         'One catalog object of a .lila by id, whole, with its `revision`: pass that revision as ' +
-        '`baseRevision` to `update_catalog_object`. An unknown id is an error. Read-only. ' + personalData,
+        '`baseRevision` to `update_catalog_object`. A document with an attached file also gets ' +
+        '`attachmentState`: present, missing, damaged or invalid. No tool returns the bytes. An unknown id is an error. Read-only. ' +
+        personalData,
       inputSchema: z.strictObject({ project: catalogProjectSchema, id: idSchema, type: optionalTypeSchema, locale: localeSchema }),
       annotations: { readOnlyHint: true },
     },
@@ -1329,6 +1334,7 @@ export function registerAgentTools(
         description: descriptionSchema.optional(),
         attributes: attributesSchema.optional(),
         ...fieldMembers(false),
+        attachment: attachmentSchema,
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
@@ -1362,6 +1368,7 @@ export function registerAgentTools(
         description: descriptionSchema.nullable().optional(),
         attributes: attributesSchema.nullable().optional(),
         ...fieldMembers(true),
+        attachment: attachmentSchema,
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
@@ -1431,7 +1438,9 @@ export function registerAgentTools(
         'placeholder with the object\'s name; `maps` lists the maps rewritten, only when there are ' +
         'any. There is no forced delete that leaves broken references (references held by objects ' +
         'of types this build does not know are not seen). Returns what ' +
-        '`create_catalog_object` returns; `object` is the deleted one.',
+        '`create_catalog_object` returns; `object` is the deleted one. Deleting a document with an ' +
+        'attached file also removes the file when nothing else refers to it, and `attachmentsRemoved` ' +
+        'lists what goes (on a dry run, what would).',
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
         id: idSchema,

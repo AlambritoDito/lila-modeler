@@ -319,7 +319,8 @@ npx lila scenario import project.lila as-is as-is.xlsx
 What a `.lila` holds, read without writing anything — no write, no revision change:
 
 - `lila project show <project.lila>` prints the project's name and format version (2 for a
-  repository of several processes, 1 otherwise) and, per process, its slug, name, `bpmn:process`
+  repository of several processes, 1 otherwise), its [attached files](#attached-files-936) when it
+  has any, and, per process, its slug, name, `bpmn:process`
   id, model revision and number of flow nodes, its scenarios (entry, name, revision, `extends`)
   and its saved runs (id, scenario, replications, simulated start, and whether the run is
   **current** or **stale**: stale when the model or the scenario changed after it). A `.lila`
@@ -661,6 +662,41 @@ The first delete is refused while the role is in use:
 ```text
 lila catalog delete: E-OBJETO-EN-USO: role/role-4k9w2m7q1z8c is in use (1 use: check-in Task_1 responsibility:R). Nothing was written; delete it with replaceWith (another object of the same type) or removeReferences.
 From the CLI: --replace-with <id> (an object of the same type) or --remove-references.
+```
+
+### Attached files (#936)
+
+A `document` object may carry one file ([attachments](ATTACHMENTS.md)). The MCP server cannot
+attach, extract or read one: these are CLI commands only.
+
+- `lila catalog attach <project.lila> <id> --file <path> --base-revision n` stores the file under
+  `attachments/` and sets the document's `attachment`, replacing one it had. Accepted: `pdf`,
+  `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `txt`, `md`, `csv`, `png`, `jpg`, `jpeg`, `gif`,
+  `webp` and `svg`, up to 20 MB each and 200 MB together unless the project's `limits` say
+  otherwise. A symbolic link is followed; the name stored is the link's own.
+- `lila catalog detach <project.lila> <id> --base-revision n` removes the field. An entry that
+  nothing else refers to leaves the file in the same write.
+- `lila catalog extract <project.lila> <id> --out <path>` checks the file against its hash and
+  writes it. A folder as `--out` gets a safe version of the stored name inside it. An existing file
+  needs `--force`; the `.lila` itself is never written over. `--json` prints `{ file, bytes }`.
+- `lila catalog attachments <project.lila>` lists the documents with an `attachment` field and their
+  state (`present`, `missing`, `damaged`, `invalid`), the entries nothing refers to and the names
+  under `attachments/` that are not entries. `--verify` also hashes each file, `--prune` removes the
+  unreferenced entries and nothing else. `--json` prints `{ file, entries, bytes, documents,
+  missing, damaged, unreferenced, foreign, removed? }` (`missing` and `damaged` are document ids).
+
+`attach` and `detach` take `--dry-run` and `--json` (`create`'s result plus `attachmentsWritten` and
+`attachmentsRemoved`). A refusal exits `1` with `E-ADJUNTO: <reason>` and writes nothing.
+
+`show` adds `attachmentState` for a document with a file, `delete` of such a document removes the
+entry when nothing else refers to it and reports `attachmentsRemoved` (with `--dry-run`, what it
+would remove), and `project show` adds a line (`attachments: { count, bytes, missing, unreferenced }`
+in `--json`) when the repository has attachments.
+
+```bash
+npx lila catalog attach hotel.lila document-x9d2k7m4q1wa --file "Check-in form.pdf" --base-revision 1
+npx lila catalog extract hotel.lila document-x9d2k7m4q1wa --out .
+npx lila catalog attachments hotel.lila --verify
 ```
 
 ## `catalog export|import` and `process elements` (#823)

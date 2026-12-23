@@ -15,6 +15,8 @@ import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import {
   adoptReference,
   assessRisk,
+  AttachmentError,
+  type AttachmentState,
   DEFAULT_SCALE_LABELS,
   type AssessRiskRequest,
   CATALOG_TYPES,
@@ -39,9 +41,11 @@ import {
   type UnresolvedReference,
   type UsageIndex,
 } from '../project/index.js';
+import type { LilaPreserved } from '../project/index.js';
 import { catalogFieldsOfType } from './catalog-fields.js';
 import { openLilaProject, writeLilaProject } from './input.js';
-import { CATALOG_CODES } from './lilaFile.js';
+import { attachmentIndexOf, CATALOG_CODES, planLilaWrite } from './lilaFile.js';
+import type { WriteReport } from './projectIO.js';
 
 /** The `.lila` a catalog tool works on. */
 export interface LilaCatalogTarget {
@@ -70,6 +74,11 @@ export function localized(error: unknown, file: string, locale: Locale): unknown
   // A delete whose placeholders would take a map past its bounds (RM-07 § 10.3).
   if (error instanceof MapError && error.code === 'LILA-MAP-INVALID') {
     return new MapError(error.code, T.catalogRewrittenMapTooLarge(error.details.map!), error.details);
+  }
+  if (error instanceof AttachmentError) {
+    const { reason, limit } = error.problem;
+    const code = 'E-ADJUNTO';
+    return Object.assign(new Error(`${code}: ${T.attachmentRefused(reason, limit)}`), { code });
   }
   if (!(error instanceof CatalogError)) return error;
   const p = error.problem;
@@ -147,7 +156,7 @@ export function localized(error: unknown, file: string, locale: Locale): unknown
   return code === null ? new Error(message) : Object.assign(new Error(`${code}: ${message}`), { code });
 }
 
-async function guarded<T>(file: string, locale: Locale, work: () => Promise<T>): Promise<T> {
+export async function guarded<T>(file: string, locale: Locale, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
@@ -174,10 +183,18 @@ export async function lilaCatalogList(target: LilaCatalogTarget & { readonly typ
 /** One object of `file`'s catalog, by id (and type, when several types share the id). */
 export async function lilaCatalogObject(
   target: LilaCatalogTarget & { readonly id: string; readonly type?: string | undefined },
-): Promise<{ readonly file: string; readonly object: CatalogObject }> {
+): Promise<{ readonly file: string; readonly object: CatalogObject; readonly attachmentState?: AttachmentState }> {
   const locale = target.locale ?? 'en';
   const project = await openLilaProject(target.file, { locale });
-  return guarded(project.file, locale, async () => ({ file: project.file, object: getCatalogObject(project.document, target) }));
+  return guarded(project.file, locale, async () => {
+    const object = getCatalogObject(project.document, target);
+    // Only a document with the field has a state (RM-04 § 2.6, V7).
+    const state =
+      object.type === 'document' && object['attachment'] !== undefined
+        ? attachmentIndexOf({ ...project.document, catalog: [object] }, project.preserved).documents.get(object.id)?.state
+        : undefined;
+    return { file: project.file, object, ...(state === undefined ? {} : { attachmentState: state }) };
+  });
 }
 
 /** The uses of one id: the object's when it is in the catalog, else the unresolved references to it. */
@@ -246,29 +263,47 @@ export interface LilaCatalogWrite extends CatalogChange {
   readonly note?: string;
   /** With `deleteMeasurements`: how many measurements go (or would) with the KPI. */
   readonly deletedMeasurements?: number;
+  /** `attach` and `detach`, and a delete of a document with a file: the entries the save adds or replaces. */
+  readonly attachmentsWritten?: readonly string[];
+  /** Those it removes (RM-04 § 4.3). */
+  readonly attachmentsRemoved?: readonly string[];
 }
 
-/** Runs `operation` on the document of `target.file` and writes the result unless `dryRun`. */
-async function writeOperation(
+/**
+ * Runs `operation` on the document of `target.file` and writes the result unless `dryRun`, with the
+ * attachment entries it put in `staged`. The save is in place: the entries of the documents as they
+ * were read that nothing refers to any more go (RM-04 § 4.3). `report` says which, on a dry run too.
+ * @internal shared with `attachments.ts`.
+ */
+export async function writeOperation(
   target: LilaCatalogTarget & { readonly dryRun?: boolean | undefined },
-  operation: (document: ProjectDocument) => Promise<CatalogOperationResult>,
-): Promise<LilaCatalogWrite> {
+  operation: (document: ProjectDocument, preserved: LilaPreserved) => Promise<CatalogOperationResult>,
+  staged: ReadonlyMap<string, Uint8Array> = new Map(),
+): Promise<{ write: LilaCatalogWrite; report: WriteReport }> {
   const locale = target.locale ?? 'en';
   const project = await openLilaProject(target.file, { locale });
-  const result = await guarded(project.file, locale, () => operation(project.document));
+  const result = await guarded(project.file, locale, () => operation(project.document, project.preserved));
   const dryRun = target.dryRun === true;
   const written = result.changed && !dryRun;
+  const attachments = { staged, baseline: project.document };
+  let report: WriteReport = { attachmentsWritten: [], attachmentsRemoved: [], attachmentsNotIncluded: [], attachmentsDamaged: [] };
   // `processes[0]` carries the file and the snapshot taken when it was read: the write is refused
   // if the file changed since (`E-CAMBIO-EXTERNO`).
-  if (written) await writeLilaProject(project.processes[0]!, result.document, locale);
+  if (written) await writeLilaProject(project.processes[0]!, result.document, locale, { ...attachments, onReport: (done) => (report = done) });
+  else if (result.changed && (staged.size > 0 || project.document.catalog?.some((o) => o['attachment'] !== undefined))) {
+    report = await planLilaWrite(project.file, result.document, attachments);
+  }
   return {
-    file: project.file,
-    dryRun,
-    changed: result.changed,
-    written,
-    object: result.object,
-    ...result.change,
-    ...(result.change.wouldUpgrade ? { note: agentToolMessages(locale).catalogUpgradeNote() } : {}),
+    write: {
+      file: project.file,
+      dryRun,
+      changed: result.changed,
+      written,
+      object: result.object,
+      ...result.change,
+      ...(result.change.wouldUpgrade ? { note: agentToolMessages(locale).catalogUpgradeNote() } : {}),
+    },
+    report,
   };
 }
 
@@ -277,7 +312,7 @@ export async function createLilaCatalogObject(
   request: LilaCatalogTarget & CatalogFields & { readonly type: string; readonly dryRun?: boolean | undefined },
 ): Promise<LilaCatalogWrite> {
   const { file: _file, locale: _locale, dryRun: _dryRun, ...fields } = request;
-  return writeOperation(request, async (document) => createCatalogObject(document, fields));
+  return (await writeOperation(request, async (document) => createCatalogObject(document, fields))).write;
 }
 
 /** `update_catalog_object`: rename or change fields; `baseRevision` is the revision read (RM-01 § 5.4). */
@@ -286,7 +321,7 @@ export async function updateLilaCatalogObject(
     CatalogFields & { readonly id: string; readonly type?: string | undefined; readonly baseRevision: number; readonly dryRun?: boolean | undefined },
 ): Promise<LilaCatalogWrite> {
   const { file: _file, locale: _locale, dryRun: _dryRun, ...fields } = request;
-  return writeOperation(request, async (document) => updateCatalogObject(document, fields));
+  return (await writeOperation(request, async (document) => updateCatalogObject(document, fields))).write;
 }
 
 /**
@@ -299,7 +334,7 @@ export async function assessLilaRisk(
     Omit<AssessRiskRequest, 'defaultScaleLabels'> & { readonly type?: string | undefined; readonly dryRun?: boolean | undefined },
 ): Promise<LilaCatalogWrite> {
   const { file: _file, locale, dryRun: _dryRun, type, ...assessment } = request;
-  return writeOperation(request, async (document) => {
+  const { write } = await writeOperation(request, async (document) => {
     const T = agentToolMessages(locale ?? 'en');
     if (type !== undefined && type !== 'risk') throw new Error(T.catalogAssessOnlyRisk(type));
     try {
@@ -311,6 +346,7 @@ export async function assessLilaRisk(
       throw new Error(T.catalogDefaultScaleRange(p.field, p.level, p.levels));
     }
   });
+  return write;
 }
 
 /** `delete_catalog_object`: refused while in use unless `replaceWith` or `removeReferences` (RM-01 § 3.4). */
@@ -330,7 +366,7 @@ export async function deleteLilaCatalogObject(
 ): Promise<LilaCatalogWrite> {
   const { file: _file, locale: _locale, dryRun: _dryRun, onMapNodes, ...options } = request;
   let measured = 0;
-  const result = await writeOperation(request, async (document) => {
+  const { write, report } = await writeOperation(request, async (document) => {
     const done = await deleteCatalogObject(document, options);
     if (done.mapNodes !== undefined) onMapNodes?.(done.mapNodes);
     if (options.deleteMeasurements === true && done.object.type === 'kpi') {
@@ -338,7 +374,11 @@ export async function deleteLilaCatalogObject(
     }
     return done;
   });
-  return measured === 0 ? result : { ...result, deletedMeasurements: measured };
+  return {
+    ...write,
+    ...(measured === 0 ? {} : { deletedMeasurements: measured }),
+    ...(write.object.type === 'document' && write.object['attachment'] !== undefined ? { attachmentsRemoved: report.attachmentsRemoved } : {}),
+  };
 }
 
 /** `adopt_reference`: a hand-typed reference becomes an object (RM-01 § 2.3). */
@@ -346,5 +386,5 @@ export async function adoptLilaReference(
   request: LilaCatalogTarget & { readonly type: string; readonly ref: string; readonly name?: string | undefined; readonly dryRun?: boolean | undefined },
 ): Promise<LilaCatalogWrite> {
   const { file: _file, locale: _locale, dryRun: _dryRun, ...options } = request;
-  return writeOperation(request, (document) => adoptReference(document, options));
+  return (await writeOperation(request, (document) => adoptReference(document, options))).write;
 }

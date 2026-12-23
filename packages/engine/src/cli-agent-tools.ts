@@ -652,6 +652,10 @@ function printInventory(inventory: LilaProjectInventory, locale: Locale): void {
     console.log(T.projectShowAttributes(process.attributes === null ? null : process.attributes.length));
     printDefinitions(process.attributes ?? [], '    ', locale);
   }
+  if (inventory.attachments !== undefined) {
+    const { count, bytes, missing, unreferenced } = inventory.attachments;
+    console.log(T.projectShowAttachments(count, bytes, missing, unreferenced));
+  }
   if (inventory.problems.length > 0) {
     console.log(T.projectShowProblems(inventory.problems.length));
     for (const problem of inventory.problems) console.log(`  ${problem.file}: ${problem.message}`);
