@@ -7,7 +7,7 @@ export { isProcessSlug, processesOf, processIds, processSlug, withProcesses } fr
 export { ProjectFormatError, readProjectDocument, runProblem } from './document.js';
 export type { ProjectErrorCode } from './document.js';
 export { JSON_CHARS_PER_VALUE, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason } from './json-bounds.js';
-export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, unsupportedLilaVersion, version3ManifestOf } from './lila.js';
+export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, keepUnseenVersions, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, unsupportedLilaVersion, version3ManifestOf } from './lila.js';
 export type { DecodedLila, LilaPreserved, ProcessManifest, RepositoryManifest } from './lila.js';
 export {
   ATTACHMENT_TYPES,
@@ -109,15 +109,20 @@ export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiV
 export {
   compareVersionCards,
   isVersionCard,
+  isVersionCardPath,
   newVersionId,
   readVersionCardBytes,
   sameVersionCardBytes,
   versionCardBytes,
+  versionCardPaths,
   versionCardText,
   versionPath,
   VERSIONS_DIR,
+  deletedVersionFiles,
+  versionContentFiles,
+  withoutSavedVersionContents,
 } from './versions.js';
-export type { VersionCard, VersionFile, VersionState } from './versions.js';
+export type { VersionCard, VersionContent, VersionFile, VersionState } from './versions.js';
 export { MAP_KINDS, MAP_OBJECT_TYPES, MAP_RELATIONS } from './map-registry.js';
 export type { MapKindRow, MapObjectTypeRow, MapRegistryNames, MapRelationFact, MapRelationRow, MapRelationSource } from './map-registry.js';
 export { MapError } from './map-error.js';
