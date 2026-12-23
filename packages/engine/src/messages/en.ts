@@ -213,10 +213,10 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                           [--force]] [--locale en|es] and, but for impact, [--persons])
        lila map list <project.lila|folder> [--json] [--locale en|es]
        lila map show <project.lila|folder> <map id> [--json] [--locale en|es]
-       lila quality list <project.lila|folder> [--type t] [--kind k] [--state s] [--overdue]
+       lila quality list <project.lila> [--type t] [--kind k] [--state s] [--overdue]
                           [--process slug [--element id] [--version id]] [--object type/id]
                           [--audit id] [--finding id]
-       lila quality show <project.lila|folder> <record id | type/id>
+       lila quality show <project.lila> <record id | type/id>
                           (every lila quality subcommand also takes [--today YYYY-MM-DD]
                           [--json] [--persons] [--locale en|es])
        lila kpi status <project.lila> [--process slug] [--today YYYY-MM-DD]
@@ -274,8 +274,9 @@ Commands:
              personal data, which an agent's model provider receives. See docs/CLI.md.
   map        Read only: list the maps of a .lila or a project folder, or show one: its nodes,
              links, relations and warnings. export map draws it as SVG. See docs/CLI.md.
-  quality    Read only: list the quality records of a .lila or a project folder (audits, findings
-             and actions), or show one. They are notes of your own work. See docs/CLI.md.
+  quality    Read only: list the quality records of a .lila (audits, findings and actions), or
+             show one. They are notes of your own work. They do not show that a standard is met.
+             See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.
 
 A model can be a .bpmn or a .lila project. With a .lila, a scenario is a .json path or, when no

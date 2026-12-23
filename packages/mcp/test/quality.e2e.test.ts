@@ -14,6 +14,7 @@ import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
 import { createServer } from '../src/server.js';
+import { agentToolMessages } from '../../engine/src/messages/index.js';
 import { ACTION_DONE, ACTION_VERIFIED, AUDIT_DONE, CHECK_IN, entryOf, fileText, FINDING, QUALITY_FILES, QUALITY_RECORDS, SWITCH_ENTRY } from '../../engine/test/project/fixtures/quality-hotel.js';
 import { qualityHotelLila } from '../../engine/test/project/fixtures/quality-hotel-lila.js';
 
@@ -114,29 +115,33 @@ test('persons (§ 11) and get_project problems: left out unless asked', async ()
   expect((await answer('get_quality_record', { id: FINDING, persons: true })).record.owner.id).toBe('person-ana');
 });
 
-test('a project folder with an excluded file, hidden ids and a long message: as the CLI', async () => {
-  const folder = join(scratch, 'folder');
+test('an excluded file, hidden ids and a long message: as the CLI', async () => {
   const about = [{ process: CHECK_IN, element: 'person-x' }, { object: { type: 'person', id: 'ana' } }];
-  const files = {
+  await write({
     ...QUALITY_FILES,
     ...Object.fromEntries([entry({ ...record(FINDING), about })]),
     [entryOf('quality-audit', 'bad')]: `{"formatVersion": "${'x'.repeat(500)}"}`,
-  };
-  for (const [name, bytes] of Object.entries(unzipSync(await qualityHotelLila(files)))) {
+  });
+  for (const persons of [false, true]) {
+    const flags = persons ? ['--persons'] : [];
+    const listed = await answer('list_quality_records', { today: TODAY, persons });
+    expect(listed).toEqual(cli('list', project, '--today', TODAY, ...flags));
+    expect([listed.counts.unreadable, listed.unreadable.length]).toEqual([1, 1]);
+    expect(await answer('get_quality_record', { id: FINDING, today: TODAY, persons })).toEqual(cli('show', project, FINDING, '--today', TODAY, ...flags));
+  }
+});
+
+test('a project folder and its lila-project.json are refused (§ 7.4)', async () => {
+  const folder = join(scratch, 'folder');
+  for (const [name, bytes] of Object.entries(unzipSync(await qualityHotelLila()))) {
     mkdirSync(dirname(join(folder, name)), { recursive: true });
     writeFileSync(join(folder, name), bytes);
   }
-  for (const persons of [false, true]) {
-    const listed = await answer('list_quality_records', { project: folder, today: TODAY, persons });
-    expect(listed).toEqual(cli('list', folder, '--today', TODAY, ...(persons ? ['--persons'] : [])));
-    expect([listed.counts.unreadable, listed.unreadable.length]).toEqual([1, 1]);
-    expect(await answer('get_quality_record', { project: folder, id: FINDING, today: TODAY, persons })).toEqual(
-      cli('show', folder, FINDING, '--today', TODAY, ...(persons ? ['--persons'] : [])),
-    );
+  for (const given of [folder, join(folder, 'lila-project.json')]) {
+    const refused = `${given.replaceAll('\\', '/')} is not a .lila file.`;
+    expect(await call('list_quality_records', { project: given })).toEqual({ isError: true, text: `list_quality_records: ${refused}` });
+    expect(await call('get_quality_record', { project: given, id: FINDING })).toEqual({ isError: true, text: `get_quality_record: ${refused}` });
   }
-  expect((await call('get_quality_record', { project: folder, id: 'bad' })).text).toBe(
-    `get_quality_record: E-REGISTRO: ${entryOf('quality-audit', 'bad')} could not be read; fix it by hand first.`,
-  );
 });
 
 test('the descriptions say where the texts go and what a state is worth', async () => {
@@ -147,5 +152,12 @@ test('the descriptions say where the texts go and what a state is worth', async 
     expect(tool.annotations?.readOnlyHint).toBe(true);
     expect(tool.description).toContain('reach your model provider');
     expect(tool.description).toContain('it proves nothing');
+    expect(tool.description).toContain(agentToolMessages('en').qualityOwnNotes());
+    expect(JSON.stringify(tool).replace(agentToolMessages('en').qualityOwnNotes(), '')).not.toMatch(/compli|certif|\bconform|standard is met/i);
+  }
+  for (const locale of ['en', 'es']) {
+    for (const [name, args] of [['list_quality_records', {}], ['get_quality_record', { id: FINDING }]] as const) {
+      expect((await call(name, { ...args, locale })).text).not.toMatch(/compli|certif|\bconform|cumple|cumplimiento|conforme/i);
+    }
   }
 });

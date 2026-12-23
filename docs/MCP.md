@@ -979,8 +979,9 @@ A person's id written where a process, a map or an object is expected reads
 ## Quality records
 
 Two read-only tools (`readOnlyHint: true`) over the [quality records](QUALITY_RECORDS.md) of a
-`.lila` or a project folder (audits, findings and actions), with the answers of `lila quality list|show --json`
-([`docs/CLI.md`](CLI.md)). No tool writes a record or the switch. `name`, `description` and `cause`
+`.lila` (audits, findings and actions), with the answers of `lila quality list|show --json`
+([`docs/CLI.md`](CLI.md)). No tool writes a record or the switch, and `project` is a `.lila`: a
+project folder or its `lila-project.json` is refused. `name`, `description` and `cause`
 are free text, returned as written whatever `persons` says, and reach your model provider. A state is
 what somebody wrote down: it proves nothing, and a record does not show that a standard is met.
 

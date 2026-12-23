@@ -224,8 +224,9 @@ const QUALITY_LINKED = 100;
 /** Said by both quality tools (§ 11). */
 const QUALITY_TEXTS =
   '`name`, `description` and `cause` are free text, answered as written whatever `persons` says, and reach your ' +
-  'model provider. A state is what somebody wrote down: it proves nothing, and a record does not show that a ' +
-  'standard is met.';
+  'model provider. A state is what somebody wrote down: it proves nothing. ' +
+  // The note of § 3.3.
+  'They are notes of your own work. They do not show that a standard is met.';
 
 /** Registers the tools on `server`; `localeOf` turns a call's `locale` into the one to answer in. */
 export function registerAgentTools(
@@ -808,20 +809,19 @@ export function registerAgentTools(
     );
   const qualityToday = z.string().optional().describe('YYYY-MM-DD, the day `overdue` is read on; default the local date of the server.');
   const filter = z.string().optional();
-  const qualityProjectSchema = z.string().describe('Path of a .lila, of a project folder or of its lila-project.json.');
 
   server.registerTool(
     'list_quality_records',
     {
       title: 'List quality records',
       description:
-        'Read-only. The quality records of a .lila or project folder (audits, findings and actions): `file`, `enabled`, `today`, ' +
+        'Read-only. The quality records of a .lila (audits, findings and actions): `file`, `enabled`, `today`, ' +
         '`counts` of the whole repository, `total` after the filters, `records` (pending first, by due date) and ' +
         `\`unreadable\` files. ${QUALITY_PAGE} rows from \`offset\` unless \`limit\`, ${QUALITY_PAGE_MAX} at most, with at most ` +
         `${QUALITY_REFERENCES} references; \`<member>NotListed\` counts the rest. While the records are turned off: numbers ` +
         `and no content. ${QUALITY_TEXTS} Like \`lila quality list --json\`, which gives every row.`,
       inputSchema: z.strictObject({
-        project: qualityProjectSchema,
+        project: projectSchema,
         type: filter.describe('quality-audit, quality-finding or quality-action.'),
         kind: filter.describe('The kind of a finding or of an action.'),
         state: filter.describe('A state; `pending` is the pending state of each type.'),
@@ -864,12 +864,12 @@ export function registerAgentTools(
     {
       title: 'Get quality record',
       description:
-        'Read-only. One audit, finding or action of a .lila or project folder: `file`, `today`, `record` (its row plus `description`, ' +
+        'Read-only. One audit, finding or action of a .lila: `file`, `today`, `record` (its row plus `description`, ' +
         '`cause` and, for an action, `through`: what it concerns by its findings) and `linked`: the findings of an ' +
         `audit or the actions of a finding, ${QUALITY_LINKED} at most with \`linkedNotListed\`. Refused while the records ` +
         `are turned off. ${QUALITY_TEXTS} Like \`lila quality show --json\`.`,
       inputSchema: z.strictObject({
-        project: qualityProjectSchema,
+        project: projectSchema,
         id: z.string().describe('Id of the record, or `<type>/<id>` when records of several types have it.'),
         today: qualityToday,
         persons: qualityPersons,

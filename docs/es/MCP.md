@@ -997,10 +997,10 @@ El id de una persona escrito donde se espera un proceso, un mapa o un objeto se 
 ## Registros de calidad
 
 Dos herramientas de solo lectura (`readOnlyHint: true`) sobre los
-[registros de calidad](QUALITY_RECORDS.md) de un `.lila` o de una carpeta de proyecto (auditorías,
-hallazgos y acciones), con las
+[registros de calidad](QUALITY_RECORDS.md) de un `.lila` (auditorías, hallazgos y acciones), con las
 respuestas de `lila quality list|show --json` ([`docs/es/CLI.md`](CLI.md)). Ninguna herramienta
-escribe un registro ni el interruptor. `name`, `description` y `cause` son texto libre, se devuelven
+escribe un registro ni el interruptor, y `project` es un `.lila`: una carpeta de proyecto o su
+`lila-project.json` se rechazan. `name`, `description` y `cause` son texto libre, se devuelven
 tal como están escritos diga lo que diga `persons`, y llegan a tu proveedor del modelo. Un estado es
 lo que alguien anotó: no prueba nada, y un registro no demuestra que se cumpla ninguna norma.
 
