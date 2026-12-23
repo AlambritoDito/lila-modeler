@@ -807,6 +807,37 @@ npx lila catalog extract hotel.lila document-x9d2k7m4q1wa --out .
 npx lila catalog attachments hotel.lila --verify
 ```
 
+## `project copy` y `project limits` (#937)
+
+- `lila project copy <proyecto.lila> --out <copia.lila>` escribe una copia que lleva cada entrada con
+  su contenido byte a byte: versiones guardadas, mapas, archivos adjuntos, los que nadie usa y las
+  entradas que esta versión no entiende. La basura del sistema operativo y los restos de escrituras
+  se quedan, como en cualquier guardado. La entrada solo se lee. `--without-attachments` deja fuera
+  todo lo que está bajo `attachments/` y nada más: cada documento conserva su campo `attachment` y
+  muestra el archivo como `missing`; adjuntar el mismo archivo otra vez lo restaura.
+- `--out` debe llamarse `.lila`. Un archivo existente necesita `--force` y se reemplaza entero, sin
+  mezclarse. El propio proyecto se rechaza incluso con `--force`, con cualquier nombre (otra grafía,
+  un enlace duro, un enlace simbólico). Un enlace simbólico en `--out` se reemplaza, no se escribe a
+  través de él. Una carpeta, un archivo de solo lectura y un `.lila` de un formato más nuevo no se
+  reemplazan.
+- Cada adjunto al que un documento se refiere se comprueba contra su hash. El que no coincide se
+  copia tal cual y se imprime. `--json` imprime `{ file, attachmentsNotIncluded, attachmentsDamaged }`
+  (nombres de entrada): los archivos que un documento nombra y la copia no tiene, y los que no son lo
+  que dice su documento.
+- `lila project limits <proyecto.lila>` imprime los límites vigentes, en bytes: `attachmentBytes` (un
+  archivo, 20 MiB si no se fija) y `repositoryBytes` (todos, 200 MiB). `--attachment-bytes n` y
+  `--repository-bytes n` los escriben en el manifiesto; cada uno es un número entero de 1 a
+  1073741824 (1 GiB). Un límite solo se aplica a lo que se adjunte después: no quita nada.
+  `--dry-run` no escribe. `--json` imprime `{ file, limits, dryRun, changed, written, wouldUpgrade }`.
+- Solo el repositorio versión 3 tiene límites, así que fijar uno en un archivo versión 1 o 2 lo
+  actualiza (la salida lo dice; `wouldUpgrade` en `--json`), y Lila 1.0.0-beta.28 y anteriores no
+  pueden abrirlo. Imprimir no cambia nada.
+
+```bash
+npx lila project copy hotel.lila --out para-enviar.lila --without-attachments
+npx lila project limits hotel.lila --attachment-bytes 52428800
+```
+
 ## `catalog export|import` y `process elements` (#823)
 
 El catálogo como hoja de cálculo, ida y vuelta ([`docs/es/CATALOG_SHEETS.md`](CATALOG_SHEETS.md),

@@ -17,9 +17,10 @@ import { parseArgs } from 'node:util';
 import { type Annotations, type AttributeDefinition, type ObjectList, type Party, type PartyList, type Responsibility } from './bpmn/index.js';
 import { readJsonFile } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
-import { elementTableCsv, elementTableWorkbook } from './project/index.js';
+import { elementTableCsv, elementTableWorkbook, MAX_LIMIT } from './project/index.js';
 import {
   annotateLilaElement,
+  copyLilaProject,
   createLilaProject,
   defineLilaAttribute,
   deleteLilaProcess,
@@ -29,6 +30,7 @@ import {
   lilaAttributeList,
   lilaElementTable,
   lilaProjectInventory,
+  lilaProjectLimits,
   versionsOfDeletedProcesses,
   lilaRaciMatrix,
   lilaScenarioTemplate,
@@ -745,13 +747,75 @@ async function projectCreateCommand(argv: readonly string[], locale: Locale): Pr
   return 0;
 }
 
-/** `lila project show` (#628): what a `.lila` holds, writing nothing; `lila project create` (#635). */
+/** `lila project copy` (#937). */
+async function projectCopyCommand(argv: readonly string[], locale: Locale): Promise<number> {
+  const T = agentToolMessages(locale);
+  const C = messages(locale).cli;
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    options: { out: { type: 'string' }, 'without-attachments': { type: 'boolean' }, force: { type: 'boolean' }, json: { type: 'boolean' } },
+    allowPositionals: true,
+  });
+  if (positionals.length !== 1) return usageError('project copy', C.expectedPositionals('<project.lila>'), locale);
+  if (values.out === undefined) return usageError('project copy', C.processMissingOption('--out <file.lila>'), locale);
+  const result = await copyLilaProject({
+    file: positionals[0]!,
+    out: values.out,
+    withoutAttachments: values['without-attachments'] === true,
+    overwrite: values.force === true,
+    locale,
+  });
+  if (values.json === true) {
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+  console.log(T.projectCopied(result.file));
+  for (const entry of result.attachmentsNotIncluded) console.log(T.projectCopyNotIncluded(entry));
+  for (const entry of result.attachmentsDamaged) console.log(T.projectCopyDamaged(entry));
+  return 0;
+}
+
+/** A `--attachment-bytes`/`--repository-bytes` value: digits only, 1 to `MAX_LIMIT` (RM-04 § 2.5). */
+function limitOf(option: string, value: string | undefined, locale: Locale): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^[1-9][0-9]*$/.test(value) || Number(value) > MAX_LIMIT) throw new Error(agentToolMessages(locale).badLimit(option, value, MAX_LIMIT));
+  return Number(value);
+}
+
+/** `lila project limits` (#937). */
+async function projectLimitsCommand(argv: readonly string[], locale: Locale): Promise<number> {
+  const T = agentToolMessages(locale);
+  const C = messages(locale).cli;
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    options: { 'attachment-bytes': { type: 'string' }, 'repository-bytes': { type: 'string' }, 'dry-run': { type: 'boolean' }, json: { type: 'boolean' } },
+    allowPositionals: true,
+  });
+  if (positionals.length !== 1) return usageError('project limits', C.expectedPositionals('<project.lila>'), locale);
+  const attachmentBytes = limitOf('--attachment-bytes', values['attachment-bytes'], locale);
+  const repositoryBytes = limitOf('--repository-bytes', values['repository-bytes'], locale);
+  const result = await lilaProjectLimits({ file: positionals[0]!, attachmentBytes, repositoryBytes, dryRun: values['dry-run'] === true, locale });
+  if (values.json === true) {
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+  if (attachmentBytes !== undefined || repositoryBytes !== undefined) {
+    console.log(!result.changed ? T.limitsNoChange() : result.dryRun ? T.limitsDryRun(result.file) : T.limitsSaved(result.file));
+  }
+  console.log(T.limits(result.limits.attachmentBytes, result.limits.repositoryBytes));
+  if (result.wouldUpgrade) console.log(T.limitsUpgradeNote());
+  return 0;
+}
+
+/** `lila project show` (#628): what a `.lila` holds, writing nothing; `create` (#635), `copy` and `limits` (#937). */
 export async function dispatchProjectTools(argv: readonly string[], locale: Locale): Promise<number> {
   if (wantsHelp(argv)) return help(locale);
   const C = messages(locale).cli;
   const [sub, ...rest] = argv;
   if (sub === 'create') return projectCreateCommand(rest, locale);
-  if (sub !== 'show') return usageError('project', agentToolMessages(locale).processToolUnknown(sub ?? '', 'show, create'), locale);
+  if (sub === 'copy') return projectCopyCommand(rest, locale);
+  if (sub === 'limits') return projectLimitsCommand(rest, locale);
+  if (sub !== 'show') return usageError('project', agentToolMessages(locale).processToolUnknown(sub ?? '', 'show, create, copy, limits'), locale);
   const { values, positionals } = parseArgs({ args: rest, options: { json: { type: 'boolean' } }, allowPositionals: true });
   if (positionals.length !== 1) return usageError('project show', C.expectedPositionals('<project.lila>'), locale);
   const inventory = await lilaProjectInventory({ file: positionals[0]!, locale });

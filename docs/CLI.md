@@ -781,6 +781,36 @@ npx lila catalog extract hotel.lila document-x9d2k7m4q1wa --out .
 npx lila catalog attachments hotel.lila --verify
 ```
 
+## `project copy` and `project limits` (#937)
+
+- `lila project copy <project.lila> --out <copy.lila>` writes a copy that carries every entry with
+  its content byte for byte: saved versions, maps, attached files, unreferenced ones and entries
+  this version does not understand. Operating-system litter and writers' leftovers stay behind, as
+  in every save. The input is only read. `--without-attachments` leaves out everything under
+  `attachments/` and nothing else: each document keeps its `attachment` field and shows the file as
+  `missing`; attaching the same file again restores it.
+- `--out` must be named `.lila`. An existing file needs `--force` and is replaced whole, never
+  merged. The project itself is refused even with `--force`, under any name (another spelling, a hard
+  link, a symbolic link). A symbolic link at `--out` is replaced, not written through. A folder, a
+  read-only file and a `.lila` of a newer format are not replaced.
+- Each attached file a document refers to is checked against its hash. One that does not match is
+  copied as found and printed. `--json` prints `{ file, attachmentsNotIncluded, attachmentsDamaged }`
+  (entry names): the files a document names that the copy does not hold, and those that are not what
+  their document says.
+- `lila project limits <project.lila>` prints the limits in effect, in bytes: `attachmentBytes` (one
+  file, 20 MiB unless set) and `repositoryBytes` (all files, 200 MiB). `--attachment-bytes n` and
+  `--repository-bytes n` write them into the manifest; each is a whole number from 1 to 1073741824
+  (1 GiB). A limit only applies to what is attached afterwards: it removes nothing. `--dry-run`
+  writes nothing. `--json` prints `{ file, limits, dryRun, changed, written, wouldUpgrade }`.
+- Only repository version 3 has limits, so setting one in a version 1 or 2 file upgrades it (the
+  output says so; `wouldUpgrade` in `--json`), and Lila 1.0.0-beta.28 and older cannot open it.
+  Printing changes nothing.
+
+```bash
+npx lila project copy hotel.lila --out to-send.lila --without-attachments
+npx lila project limits hotel.lila --attachment-bytes 52428800
+```
+
 ## `catalog export|import` and `process elements` (#823)
 
 The catalog as a spreadsheet and back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHEETS.md), RM-03 § 10),
