@@ -13,6 +13,7 @@ import {
   type CatalogObject, type KpiReading, type ProjectDocument, type UsageIndex,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { OrphanAttempt, OrphanStatement } from './catalogDelete';
 import { AvisoConfirmacion, sinDobleClic, type Aviso } from './confirmacion';
 import { useLocale, useStrings } from './i18n';
@@ -26,6 +27,9 @@ export function fechaLocal(instant: Date | string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** A text of the user's: whole words stay whole, only an unbroken one longer than the column is cut. */
+const texto = (t: string): React.JSX.Element => <span className="kpi-texto">{t}</span>;
+
 /** A value as stored, to the 12 digits its status is judged on; the decimal separator is `.` as elsewhere. */
 const numero = (value: number): string => String(Number(value.toPrecision(12)));
 
@@ -34,7 +38,7 @@ interface Leido {
   readonly documento: ProjectDocument;
   readonly today: string;
   readonly index: UsageIndex;
-  readonly unreadable: readonly { readonly name: string }[];
+  readonly unreadable: readonly { readonly id?: string; readonly name: string }[];
 }
 
 interface Filas {
@@ -85,6 +89,9 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
     if (!dialogo.current?.open) dialogo.current?.showModal();
     titulo.current?.focus();
   }, []);
+
+  // A notice about what was not deleted says nothing of what a later change brought.
+  useEffect(() => { setAviso((a) => (a?.fin === true ? null : a)); }, [revision]);
 
   useEffect(() => {
     let vigente = true;
@@ -152,11 +159,14 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
   const roles = new Map(catalog.filter((o) => o.type === 'role').map((o) => [o.id, o.name]));
   const procesos = documento === undefined ? [] : processesOf(documento);
   const porId = new Map(procesos.flatMap((p) => (p.id === undefined ? [] : [[p.id, p] as const])));
-  const huerfanas = (documento?.measurements ?? []).filter((file) => !kpis.has(file.id));
+  // An empty file holds nothing to delete, and the engine does not warn about it either.
+  const huerfanas = (documento?.measurements ?? []).filter((file) => !kpis.has(file.id) && file.measurements.length > 0);
   const textos = avisos !== null && avisos.de === actual ? avisos.textos : [];
   // A run that could not be read may have been the newest one (as `lila kpi status`).
   const corridasRotas = (documento?.problems ?? []).filter((p) => /(^|\/)runs\//.test(p.file));
 
+  // Which KPIs a process that cannot be read links to is not known.
+  const sinLeerElegido = elegido !== '' && actual?.unreadable.some((p) => p.id === elegido) === true;
   const readings = filas?.readings ?? [];
   const cuenta = { met: 0, near: 0, missed: 0, old: 0, none: 0 };
   for (const r of readings) cuenta[r.old !== null ? 'old' : r.status ?? 'none']++;
@@ -179,7 +189,7 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
     onCerrar();
   }
 
-  const conId = (nombre: string, id: string): React.JSX.Element => <>{nombre}{mostrarIds && nombre !== id && <span className="registro-id">{id}</span>}</>;
+  const conId = (nombre: string, id: string): React.JSX.Element => <>{texto(nombre)}{mostrarIds && nombre !== id && <span className="registro-id">{id}</span>}</>;
 
   function lugar(r: KpiReading): React.JSX.Element | string {
     // With a process chosen, `at` is the place asked about and `place` where the value was measured.
@@ -187,17 +197,17 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
     if (at === null) return K.completo;
     const entero = r.place === null;
     const p = porId.get(at.process);
-    if (p === undefined) return <span className="no-resuelto">{K.procesoAusente(at.process)}</span>;
+    if (p === undefined) return <span className="no-resuelto">{texto(K.procesoAusente(at.process))}</span>;
     const nombres = filas!.elementos.get(at.process);
     const nombre = at.element === undefined ? undefined : nombres?.get(at.element);
     const falta = at.element !== undefined && nombres !== undefined && nombre === undefined;
-    const texto = at.element === undefined ? p.name : `${p.name} › ${nombre || at.element}`;
-    if (falta) return <span className="no-resuelto">{K.elementoAusente(texto)}</span>;
+    const donde = at.element === undefined ? p.name : `${p.name} › ${nombre || at.element}`;
+    if (falta) return <span className="no-resuelto">{texto(K.elementoAusente(donde))}</span>;
     const boton = (
-      <button type="button" className="catalogo-uso" title={K.irA(texto)} onClick={() => {
+      <button type="button" className="catalogo-uso" title={K.irA(donde)} onClick={() => {
         cerrar();
         onIr({ slug: p.slug, element: at.element ?? '', nombre: nombre || at.element || p.name }, at.element === undefined);
-      }}>{at.element === undefined ? texto : conId(texto, at.element)}</button>
+      }}>{at.element === undefined ? texto(donde) : conId(donde, at.element)}</button>
     );
     return entero ? <>{K.completoEn} {boton}</> : boton;
   }
@@ -206,15 +216,16 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
     const kpi: CatalogObject = kpis.get(r.kpi)!;
     const { value } = r;
     const owner = typeof kpi['ownerRef'] === 'string' ? kpi['ownerRef'] : undefined;
-    const target = typeof kpi['target'] === 'number' ? `${numero(kpi['target'])}${typeof kpi['unit'] === 'string' ? ` ${kpi['unit']}` : ''}` : '—';
+    const target = typeof kpi['target'] === 'number' ? <>{numero(kpi['target'])}{typeof kpi['unit'] === 'string' && <> {texto(kpi['unit'])}</>}</> : '—';
     const fecha = value === null ? '' : value.date === null ? K.sinFecha : value.source === 'simulated' ? fechaLocal(value.date) : value.date;
     const porque = r.reason === undefined ? '' : (Object.hasOwn(K.motivos, r.reason) ? K.motivos[r.reason as keyof typeof K.motivos] : r.reason);
     const at = r.at ?? r.place;
     const slug = at === null ? undefined : porId.get(at.process)?.slug;
     const sinLeer = kpi['source'] === 'simulated' && slug !== undefined
       && corridasRotas.some((p) => p.file.startsWith(`processes/${slug}/runs/`) || p.file.startsWith('runs/'));
+    // The colon is in the attribute: the stylesheet holds no text of its own.
     const celda = (clase: string | undefined, columna: keyof typeof K.columnas, contenido: React.ReactNode): React.JSX.Element =>
-      <td className={clase} data-columna={K.columnas[columna]}>{contenido}</td>;
+      <td className={clase} data-columna={`${K.columnas[columna]}: `}>{contenido}</td>;
     return (
       <tr key={`${r.kpi} ${i}`}>
         <th scope="row">
@@ -222,7 +233,7 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
         </th>
         {celda(undefined, 'lugar', lugar(r))}
         {celda('kpi-valor', 'valor', <>
-          {value === null ? porque : `${numero(value.value)}${value.unit === undefined ? '' : ` ${value.unit}`}`}
+          {value === null ? porque : <>{numero(value.value)}{value.unit !== undefined && <> {texto(value.unit)}</>}</>}
           {sinLeer && <span className="kpi-nota">{K.corridaSinLeer}</span>}
         </>)}
         {celda(undefined, 'meta', target)}
@@ -232,10 +243,10 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
         </>)}
         {celda(undefined, 'origen', value === null ? '—' : <>
           {K.fuentes[value.source]}
-          {value.origin !== undefined && <span className="kpi-nota">{value.origin}</span>}
+          {value.origin !== undefined && <span className="kpi-nota">{texto(value.origin)}</span>}
         </>)}
         {celda('registro-fecha', 'fecha', fecha || '—')}
-        {celda(undefined, 'responsable', owner === undefined ? '—' : roles.get(owner) ?? <span className="no-resuelto">{S.catalogo.noEnCatalogo(owner)}</span>)}
+        {celda(undefined, 'responsable', owner === undefined ? '—' : roles.has(owner) ? texto(roles.get(owner)!) : <span className="no-resuelto">{texto(S.catalogo.noEnCatalogo(owner))}</span>)}
       </tr>
     );
   }
@@ -254,6 +265,13 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
       setBorrando(null);
       setAviso({ texto: unaLinea(e), fin: true });
     }
+  }
+
+  /** Back to the button that asked, so the list is not walked again. */
+  function cancelarBorrado(kpi: string): void {
+    flushSync(() => { setBorrando(null); setAviso(null); });
+    // Found by comparing: an id is the user's text and does not go into a selector.
+    [...dialogo.current?.querySelectorAll<HTMLElement>('li[data-kpi]') ?? []].find((li) => li.dataset['kpi'] === kpi)?.querySelector('button')?.focus();
   }
 
   function pedirBorrado(kpi: string): void {
@@ -286,7 +304,8 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
         {aviso !== null && borrando === null && <AvisoConfirmacion aviso={aviso} detalle={`${base}-borrar`} />}
         {filas !== null && <>
           {actual!.unreadable.length > 0 && <p className="catalogo-error" role="status">{K.ilegibles(actual!.unreadable.length, actual!.unreadable.map((p) => p.name).join(', '))}</p>}
-          {readings.length === 0 ? <p className="catalogo-vacio">{kpis.size === 0 ? K.vacio : K.vacioProceso}</p> : <>
+          {sinLeerElegido && kpis.size > 0 && <p className="catalogo-vacio">{K.procesoSinLeer}</p>}
+          {readings.length === 0 ? (!sinLeerElegido || kpis.size === 0) && <p className="catalogo-vacio">{kpis.size === 0 ? K.vacio : K.vacioProceso}</p> : <>
             <ul className="kpi-cuentas" aria-label={K.cuentas}>
               {(['met', 'near', 'missed'] as const).map((s) => <li key={s} data-cuenta={s}><KpiStatusMark status={s} />: {cuenta[s]}</li>)}
               <li data-cuenta="old">{K.antiguos}: {cuenta.old}</li>
@@ -310,9 +329,9 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
                   {borrando?.kpi !== file.id && <button type="button" className="boton" aria-label={K.borrarDe(file.id)} onClick={() => pedirBorrado(file.id)}>{K.borrar}</button>}
                   {borrando?.kpi === file.id && <div className="kpi-confirmar">
                     {aviso !== null && <AvisoConfirmacion aviso={aviso} detalle={`${base}-borrar`} />}
-                    <p id={`${base}-borrar`}>{K.confirmar(borrando.measurements.length, file.id)}</p>
+                    <p id={`${base}-borrar`}>{K.confirmar(borrando.measurements.length, file.id, S.catalogo.deshacer)}</p>
                     <button type="button" className="boton" onClickCapture={sinDobleClic} onClick={confirmarBorrado}>{K.borrarSi}</button>
-                    <button type="button" className="boton" autoFocus onClick={() => { setBorrando(null); setAviso(null); }}>{S.app.cancelar}</button>
+                    <button type="button" className="boton" autoFocus onClick={() => cancelarBorrado(file.id)}>{S.app.cancelar}</button>
                   </div>}
                 </li>
               ))}

@@ -2513,6 +2513,7 @@ export const es: Strings = {
     error: (detalle: string): string => `No se pueden mostrar los KPI: ${detalle}`,
     vacio: 'El catálogo todavía no tiene KPI.',
     vacioProceso: 'Ningún KPI aplica a este proceso.',
+    procesoSinLeer: 'Este proceso no se pudo leer, así que no se sabe qué KPI le aplican.',
     columnas: { kpi: 'KPI', lugar: 'Lugar', valor: 'Valor', meta: 'Meta', estado: 'Estado', origen: 'Origen', fecha: 'Fecha', responsable: 'Responsable' },
     estado: { met: 'Cumple', near: 'Cerca', missed: 'No cumple' },
     sinEstado: 'Sin estado',
@@ -2560,8 +2561,8 @@ export const es: Strings = {
     mediciones: (n: number): string => (n === 1 ? '1 medición' : `${n} mediciones`),
     borrar: 'Eliminar…',
     borrarDe: (id: string): string => `Eliminar las mediciones de ${id}…`,
-    confirmar: (n: number, id: string): string =>
-      `¿Eliminar ${n === 1 ? 'la medición' : `las ${n} mediciones`} de ${id}? Puedes recuperar${n === 1 ? 'la' : 'las'} con «Deshacer último cambio de catálogo».`,
+    confirmar: (n: number, id: string, deshacer: string): string =>
+      `¿Eliminar ${n === 1 ? 'la medición' : `las ${n} mediciones`} de ${id}? Puedes recuperar${n === 1 ? 'la' : 'las'} con «${deshacer}».`,
     borrarSi: 'Eliminar mediciones',
     cambiado: 'Las mediciones cambiaron. Revísalas y confirma de nuevo.',
     yaNoEsta: 'No se eliminó nada: el proyecto cambió y ya no existen esas mediciones sin KPI.',

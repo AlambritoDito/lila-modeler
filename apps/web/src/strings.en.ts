@@ -2609,6 +2609,7 @@ export const en = {
     error: (detalle: string): string => `The KPIs cannot be shown: ${detalle}`,
     vacio: 'The catalog has no KPIs yet.',
     vacioProceso: 'No KPI applies to this process.',
+    procesoSinLeer: 'This process could not be read, so which KPIs apply to it is not known.',
     columnas: { kpi: 'KPI', lugar: 'Place', valor: 'Value', meta: 'Target', estado: 'Status', origen: 'Source', fecha: 'Date', responsable: 'Owner' },
     estado: { met: 'Met', near: 'Near', missed: 'Missed' },
     sinEstado: 'No status',
@@ -2657,8 +2658,8 @@ export const en = {
     mediciones: (n: number): string => (n === 1 ? '1 measurement' : `${n} measurements`),
     borrar: 'Delete…',
     borrarDe: (id: string): string => `Delete the measurements of ${id}…`,
-    confirmar: (n: number, id: string): string =>
-      `Delete ${n === 1 ? 'the 1 measurement' : `the ${n} measurements`} of ${id}? «Undo last catalog change» brings ${n === 1 ? 'it' : 'them'} back.`,
+    confirmar: (n: number, id: string, deshacer: string): string =>
+      `Delete ${n === 1 ? 'the 1 measurement' : `the ${n} measurements`} of ${id}? «${deshacer}» brings ${n === 1 ? 'it' : 'them'} back.`,
     borrarSi: 'Delete measurements',
     cambiado: 'The measurements changed. Check them and confirm again.',
     yaNoEsta: 'Nothing was deleted: the project changed and there are no such measurements without a KPI any more.',

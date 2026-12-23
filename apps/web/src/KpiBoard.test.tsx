@@ -201,7 +201,7 @@ describe('measurements without a KPI', () => {
     await pulsar(boton(K.borrarSi));
     expect(vista.borrar.mock.results[0]!.value).toMatchObject({ state: 'asked' });
     expect(dialogo().textContent).toContain(K.cambiado);
-    expect(dialogo().textContent).toContain(K.confirmar(1, KPI_MISSING));
+    expect(dialogo().textContent).toContain(K.confirmar(1, KPI_MISSING, T.catalogo.deshacer));
     await vista.cambiar({ ...doc, id: 'another-project' });
     expect(boton(K.borrarSi)).toBeUndefined();
     expect(dialogo().textContent).toContain(K.yaNoEsta);
@@ -219,6 +219,58 @@ describe('measurements without a KPI', () => {
     expect(fila('Back')).toBeDefined();
     expect(vista.borrar).not.toHaveBeenCalled();
   });
+});
+
+it('quotes the undo entry as the menus name it, in both languages', async () => {
+  for (const [locale, catalog] of [['en', T], ['es', ES]] as const) {
+    setLocale(locale);
+    await montar(await measured([GHOST]));
+    await pulsar(boton(catalog.tableroKpi.borrarDe(KPI_MISSING)));
+    expect(dialogo().querySelector('.kpi-confirmar p:not([role])')!.textContent).toContain(`«${catalog.catalogo.deshacer}»`);
+    for (const d of desmontar.splice(0)) d();
+    document.body.replaceChildren();
+  }
+});
+
+it('does not say that no KPI applies to a process that could not be read', async () => {
+  const doc = await measured();
+  const billing = processesOf(doc).find((p) => p.slug === 'billing')!;
+  await montar(withProcesses(doc, processesOf(doc).map((p) => (p === billing ? { ...p, model: { ...p.model, xml: '<broken' } } : p)), { repository: true }));
+  const select = dialogo().querySelector<HTMLSelectElement>('select')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, billing.id);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await listo();
+  expect(dialogo().textContent).toContain(K.procesoSinLeer);
+  expect(dialogo().textContent).not.toContain(K.vacioProceso);
+});
+
+it('returns the focus to «Delete…» on Cancel, and drops the «nothing was deleted» notice on a later change', async () => {
+  const doc = await measured([TIME_FILE, GHOST]);
+  const vista = await montar(doc);
+  await pulsar(boton(K.borrarDe(KPI_MISSING)));
+  await pulsar(boton(T.app.cancelar));
+  expect(document.activeElement).toBe(boton(K.borrarDe(KPI_MISSING)));
+  await pulsar(boton(K.borrarDe(KPI_MISSING)));
+  await vista.cambiar({ ...doc, measurements: [TIME_FILE] });
+  expect(dialogo().textContent).toContain(K.yaNoEsta);
+  await vista.cambiar(doc);
+  expect(dialogo().textContent).not.toContain(K.yaNoEsta);
+});
+
+it('offers nothing to delete for an empty measurement file', async () => {
+  await montar(await measured([TIME_FILE, { ...GHOST, measurements: [] }]));
+  expect(dialogo().textContent).not.toContain(K.sinKpi);
+});
+
+// jsdom lays nothing out: what keeps words and dates whole is checked here, and was looked at in Chromium.
+it('keeps the words of a cell whole, capping only what the user wrote, and a date in one piece', async () => {
+  vi.setSystemTime(new Date(2027, 1, 1, 12));
+  await montar(await measured());
+  expect([...dialogo().querySelectorAll('.kpi-texto')].map((s) => s.textContent)).toEqual(expect.arrayContaining(['Check-in time', 'Front desk log', 'Shift supervisor']));
+  expect(dialogo().querySelector('.kpi-marca .kpi-fecha')!.textContent).toBe('2026-11-30');
+  expect(readFileSync('apps/web/src/app.css', 'utf8')).toContain('.registro-tabla.kpi-tabla th, .registro-tabla.kpi-tabla td { overflow-wrap: normal; }');
 });
 
 it('lists the warnings of measurements and metrics in the UI language', async () => {

@@ -5762,17 +5762,26 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .kpi-missed svg { color: var(--status-error); }
 .kpi-nota { color: var(--fg-muted); display: block; font-size: 11px; }
 .kpi-valor { font-variant-numeric: tabular-nums; }
+/* The register cuts anywhere; here a word stays whole, and a long id or unbroken name is cut only
+   past the cap, which is all it may ask of its column. */
+.registro-tabla.kpi-tabla th, .registro-tabla.kpi-tabla td { overflow-wrap: normal; }
+.kpi-tabla .kpi-texto, .kpi-tabla .registro-id { max-width: 18ch; overflow-wrap: break-word; }
+.kpi-tabla .kpi-texto { display: inline-block; vertical-align: top; }
+.kpi-tabla .catalogo-uso { width: auto; }
+@media (min-width: 1200px) { .kpi-tabla .kpi-texto, .kpi-tabla .registro-id { max-width: 30ch; } }
+.kpi-fecha { white-space: nowrap; }
 .tablero-kpi h3 { font-size: 1em; margin: 16px 0 6px; }
 .kpi-huerfanas, .kpi-avisos { margin: 0; overflow-wrap: anywhere; padding-left: 18px; }
 .kpi-huerfanas > li > .boton { margin-left: 8px; }
 .kpi-confirmar p { margin: 4px 0; }
 .kpi-confirmar .boton { margin-right: 8px; }
 /* Eight columns do not fit a narrow window or 200 % zoom: each row is read as a card, nothing clipped. */
-@media (max-width: 760px) {
+@media (max-width: 860px) {
   .kpi-tabla, .kpi-tabla caption, .kpi-tabla tbody, .kpi-tabla tbody tr, .kpi-tabla tbody th, .kpi-tabla td { display: block; }
   .kpi-tabla thead { display: none; }
   .kpi-tabla tbody tr { border: 1px solid var(--border); margin-bottom: 8px; }
   .registro-tabla.kpi-tabla tbody th, .registro-tabla.kpi-tabla td { border: none; min-width: 0; }
-  .kpi-tabla td::before { color: var(--fg-muted); content: attr(data-columna) ': '; }
+  .kpi-tabla td::before { color: var(--fg-muted); content: attr(data-columna); }
+  .kpi-tabla .kpi-texto, .kpi-tabla .registro-id { max-width: 100%; overflow-wrap: anywhere; }
   .kpi-tabla .registro-fecha { white-space: normal; }
 }

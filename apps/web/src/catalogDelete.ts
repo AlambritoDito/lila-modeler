@@ -128,7 +128,7 @@ export type OrphanAttempt =
  */
 export function attemptDeleteOrphan(document: ProjectDocument, seen: OrphanStatement): OrphanAttempt {
   const file = document.measurements?.find((m) => m.id === seen.kpi);
-  if (document.id !== seen.project || file === undefined || document.catalog?.some((o) => o.type === 'kpi' && o.id === seen.kpi) === true) return { state: 'gone' };
+  if (document.id !== seen.project || file === undefined || file.measurements.length === 0 || document.catalog?.some((o) => o.type === 'kpi' && o.id === seen.kpi) === true) return { state: 'gone' };
   if (!mismoContenido(file.measurements, seen.measurements)) return { state: 'asked', says: { ...seen, measurements: file.measurements } };
   const { document: after, changed } = deleteMeasurements(document, seen.kpi, 'all');
   return { state: 'deleted', result: { document: after, changed, change: { created: [], updated: [], deleted: [`kpi/${seen.kpi}`], processes: [], wouldUpgrade: false } } };

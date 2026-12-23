@@ -22,13 +22,19 @@ const SHAPES = {
   none: <circle cx="6" cy="6" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" />,
 } as const;
 
+/** `said` with `date` kept on one line: it would break at its hyphens. */
+function enUnaPieza(said: string, date: string): React.ReactNode {
+  const at = date === '' ? -1 : said.indexOf(date);
+  return at < 0 ? said : <>{said.slice(0, at)}<span className="kpi-fecha">{date}</span>{said.slice(at + date.length)}</>;
+}
+
 export function KpiStatusMark({ status, hasValue = true, old = null, date = '' }: Props): React.JSX.Element {
   const K = useStrings().tableroKpi;
   const word = status !== null ? K.estado[status] : hasValue ? K.sinEstado : K.sinValor;
   return (
     <span className={`kpi-marca kpi-${status ?? 'none'}`}>
       <svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" aria-hidden="true" focusable="false">{SHAPES[status ?? 'none']}</svg>
-      <span>{old === null ? word : `${word}, ${K.antiguo[old](date)}`}</span>
+      <span>{old === null ? word : <>{word}, {enUnaPieza(K.antiguo[old](date), date)}</>}</span>
     </span>
   );
 }
