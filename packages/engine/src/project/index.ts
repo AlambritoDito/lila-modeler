@@ -138,6 +138,18 @@ export {
   updateQualityRecord,
 } from './quality-ops.js';
 export type { QualityFields, RecordKey, RecordProblem, RecordResult, RecordWriteWarning } from './quality-ops.js';
+export {
+  compareVersionCards,
+  isVersionCard,
+  newVersionId,
+  readVersionCardBytes,
+  sameVersionCardBytes,
+  versionCardBytes,
+  versionCardText,
+  versionPath,
+  VERSIONS_DIR,
+} from './versions.js';
+export type { VersionCard, VersionFile, VersionState } from './versions.js';
 export { MAP_KINDS, MAP_OBJECT_TYPES, MAP_RELATIONS } from './map-registry.js';
 export type { MapKindRow, MapObjectTypeRow, MapRegistryNames, MapRelationFact, MapRelationRow, MapRelationSource } from './map-registry.js';
 export { MapError } from './map-error.js';

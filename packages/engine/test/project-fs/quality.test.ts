@@ -27,6 +27,7 @@ import {
   withField,
 } from '../project/fixtures/quality-hotel.js';
 import { RECEPTIONIST } from '../project/fixtures/hotel.js';
+import { cardEntry, IDS, RELEASED, versionsHotel, versionsHotelLila } from '../project/fixtures/versions-hotel.js';
 
 const AUDIT = QUALITY_RECORDS.find((r) => r.id === AUDIT_DONE)!;
 const AUDIT_ENTRY = entryOf(AUDIT.type, AUDIT.id);
@@ -143,6 +144,29 @@ describe.each(PATHS)('%s', (_path, from, to) => {
     const after = await filesOf(join(dir, to));
     expect(recordsIn(after)).toEqual(latin(expected));
     for (const name of Object.keys(before).filter((n) => n.startsWith('catalog/') || n.startsWith('processes/'))) expect(after[name], name).toEqual(before[name]);
+  });
+
+  it('version cards and quality records together: each keeps its bytes, and changing or taking out one leaves the other (#1222)', async () => {
+    const { files: versions } = await versionsHotel();
+    const all = { ...versions, ...QUALITY_FILES, ...OTHERS };
+    const src = await source(await versionsHotelLila({ ...QUALITY_FILES, ...OTHERS }));
+    await save(src, join(dir, to), edited);
+    expect(await recordsOf(join(dir, to))).toEqual(latin(all));
+    const document = await open();
+    expect(document).toMatchObject({ formatVersion: 3, quality: { enabled: true } });
+    expect(document.versions?.map((card) => card.id)).toEqual(IDS);
+    expect(document.qualityRecords).toHaveLength(8);
+
+    // In place from here: a record alone, then a card alone.
+    const copy = join(dir, to);
+    await save(copy, copy, (d) => without(d, AUDIT_DONE));
+    const { [AUDIT_ENTRY]: _gone, ...rest } = all as Record<string, string>;
+    expect(await recordsOf(copy)).toEqual(latin(rest));
+    await save(copy, copy, (d) => ({ ...d, versions: d.versions!.map((card) => (card.id === RELEASED ? { ...card, name: 'Renamed' } : card)) }));
+    const { [cardEntry(RELEASED)]: card, ...others } = await recordsOf(copy);
+    expect(JSON.parse(card!)).toMatchObject({ id: RELEASED, name: 'Renamed' });
+    const { [cardEntry(RELEASED)]: _card, ...expected } = latin(rest);
+    expect(others).toEqual(expected);
   });
 
   it('without the four names no file for them appears', async () => {
