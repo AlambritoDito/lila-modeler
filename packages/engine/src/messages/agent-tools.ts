@@ -282,6 +282,7 @@ export interface AgentToolMessages {
   patchManifestMissing: (manifest: string) => string;
   patchManifestNeverWritten: (manifest: string) => string;
   patchSaveCut: (project: string) => string;
+  patchFolderGone: (project: string) => string;
   patchProjectBusy: (lock: string) => string;
   patchNotRaised: (project: string) => string;
   patchRequired: () => string;
@@ -1049,8 +1050,10 @@ const en: AgentToolMessages = {
   patchDryRun: (entry) => `Dry run: the result validates and would be written to ${entry}; nothing was written.`,
   patchManifestNeverWritten: (manifest) =>
     `${manifest} is missing and only a temporary copy of it is there: a save that was creating this project was cut short, or is running. Nothing was written. Wait for it and try again; if none is running, delete the "lila-project.json.tmp-*" leftovers.`,
+  patchFolderGone: (project) =>
+    `${project} was moved or deleted while this write was running, so it did not finish. If the folder is elsewhere now, check its files.`,
   patchSaveCut: (project) =>
-    `another program took over while this write was paused, so it stopped halfway: the files of ${project} may be from two saves. The previous copies are beside them (*.prev-*). Check them, then try again.`,
+    `another program took over while this write was paused, so it stopped halfway: the files of ${project} may be from two saves. Each replaced file has its previous copy beside it (*.prev-*). Check them, then try again.`,
   patchManifestMissing: (manifest) =>
     `${manifest} is missing while a save has its folder open, or one was cut short. Nothing was written. Wait for the save to end and try again; if none is running, rename the newest "lila-project.json.prev-*" back to "lila-project.json" (or, if the folder is no longer a project, delete the "lila-project.json.*" leftovers).`,
   patchProjectBusy: (lock) =>
@@ -1675,8 +1678,10 @@ const es: AgentToolMessages = {
   patchDryRun: (entry) => `Simulacro: el resultado valida y se escribiría en ${entry}; no se escribió nada.`,
   patchManifestNeverWritten: (manifest) =>
     `falta ${manifest} y solo hay una copia temporal suya: un guardado que creaba este proyecto quedó cortado, o está en curso. No se escribió nada. Espera y vuelve a intentarlo; si no hay ninguno en curso, borra los restos "lila-project.json.tmp-*".`,
+  patchFolderGone: (project) =>
+    `${project} se movió o se borró mientras se hacía esta escritura, así que no terminó. Si la carpeta está ahora en otro sitio, revisa sus archivos.`,
   patchSaveCut: (project) =>
-    `otro programa tomó el relevo mientras esta escritura estaba detenida y se cortó a la mitad: los archivos de ${project} pueden ser de dos guardados. Las copias anteriores quedan al lado (*.prev-*). Revísalas y vuelve a intentarlo.`,
+    `otro programa tomó el relevo mientras esta escritura estaba detenida y se cortó a la mitad: los archivos de ${project} pueden ser de dos guardados. Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*). Revísalos y vuelve a intentarlo.`,
   patchManifestMissing: (manifest) =>
     `falta ${manifest} mientras un guardado tiene abierta su carpeta, o uno quedó cortado. No se escribió nada. Espera a que termine y vuelve a intentarlo; si no hay ninguno en curso, devuelve el nombre "lila-project.json" al "lila-project.json.prev-*" más reciente (o, si la carpeta ya no es un proyecto, borra los restos "lila-project.json.*").`,
   patchProjectBusy: (lock) =>

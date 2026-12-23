@@ -1844,8 +1844,8 @@ export const en = {
       `E-ENLACE-ROTO: ${ruta} is a link that leads to no file, so nothing was saved. Use Save As to keep yours in another file.`,
     /** `E-GUARDADO-CORTADO` from the disk (#1031): the save lost its lock halfway. */
     errorGuardadoCortado: (ruta: string): string =>
-      `E-GUARDADO-CORTADO: another program took over ${ruta} while this save was paused, so it stopped halfway and some files are new and some old. ` +
-      'The previous copies are beside them (*.prev-*). Open it again and check, or use Save As to write yours whole elsewhere.',
+      `E-GUARDADO-CORTADO: another program took over ${ruta} while this save was paused, so it stopped halfway and some files may be new and some old. ` +
+      'Each replaced file has its previous copy beside it (*.prev-*). Open it again and check, or use Save As to write yours whole elsewhere.',
     /** `E-CAMBIO-EXTERNO` from the disk (#539): `nombre` changed outside Lila since it was last read. */
     errorCambioExterno: (nombre: string): string =>
       `E-CAMBIO-EXTERNO: ${nombre} changed or was removed outside Lila since Lila last read or saved it, so nothing was saved. ` +
