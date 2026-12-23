@@ -164,7 +164,8 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
   useEffect(() => {
     if (informe === null || hecho !== null || leyendo || apertura !== abierto) return;
     const plan = planMeasurementImport(documento(), informe.plan.sheets, { replace: informe.plan.replace });
-    if (samePlan(plan, informe.plan)) return;
+    // Also when nothing differs, so that the names are those of now.
+    if (samePlan(plan, informe.plan)) { setInforme({ archivo: informe.archivo, plan }); return; }
     mostrar({ archivo: informe.archivo, plan });
     setAviso('cambiado');
   }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps

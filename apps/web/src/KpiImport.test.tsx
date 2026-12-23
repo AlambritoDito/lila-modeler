@@ -195,6 +195,14 @@ describe('the preview of #971', () => {
     }
   });
 
+  it('keeps the preview, with the names of now, after a change that writes nothing else', async () => {
+    const b = await mount(await hotel());
+    await pick(AC);
+    await b.change({ ...b.document, catalog: KPI_CATALOG.map((o) => (o.id === CHECK_IN_TIME ? { ...o, name: 'Renamed' } : o)) });
+    expect(text()).not.toContain(K.cambiado);
+    expect(lines('nuevas')[0]).toContain('Renamed');
+  });
+
   it('writes once on a double Apply, and not while a file is being saved', async () => {
     const b = await mount(await hotel());
     await pick(AC);
