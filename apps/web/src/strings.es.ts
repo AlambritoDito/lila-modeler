@@ -2722,6 +2722,7 @@ export const es: Strings = {
     exportarXlsx: 'Exportar XLSX',
     pendiente: 'Leyendo el proceso…',
     secciones: {
+      kpis: 'KPI',
       roles: 'Roles',
       systems: 'Sistemas',
       documents: 'Documentos',

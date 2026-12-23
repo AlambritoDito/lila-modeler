@@ -2820,6 +2820,7 @@ export const en = {
     exportarXlsx: 'Export XLSX',
     pendiente: 'Reading the process…',
     secciones: {
+      kpis: 'KPIs',
       roles: 'Roles',
       systems: 'Systems',
       documents: 'Documents',
