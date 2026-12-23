@@ -39,6 +39,12 @@ describe('e2eOverrides', () => {
     expect(e2eOverrides({ LILA_E2E_EXPORT_FILE: '' })).toEqual({});
   });
 
+  it('LILA_E2E_ATTACH_FILE (#938): the same three forms, for the dialog of stageAttachment', () => {
+    expect(e2eOverrides({ LILA_E2E_ATTACH_FILE: '/tmp/lila-e2e/a.pdf' })).toEqual({ attachFile: '/tmp/lila-e2e/a.pdf' });
+    expect(e2eOverrides({ LILA_E2E_ATTACH_FILE: 'cancel' })).toEqual({ attachFile: null });
+    expect(e2eOverrides({ LILA_E2E_ATTACH_FILE: '' })).toEqual({});
+  });
+
   it('las dos rutas conviven: abrir y guardar son diálogos distintos', () => {
     expect(e2eOverrides({ LILA_E2E_FOLDER: '/tmp/a', LILA_E2E_SAVE_FILE: '/tmp/b.lila' })).toEqual({
       folder: '/tmp/a',

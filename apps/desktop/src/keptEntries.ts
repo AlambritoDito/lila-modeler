@@ -24,6 +24,7 @@ import {
   ProjectFormatError,
   readLilaPreserved,
   versionCardPaths,
+  type AttachmentEntry,
   type LilaPreserved,
   type ProjectDocument,
 } from '@lila-modeler/engine/project';
@@ -66,17 +67,23 @@ export async function readProjectKeeping(
   registry: SourceRegistry,
   dir: string,
   modelFile?: string,
-): Promise<ProjectFolderReply> {
+): Promise<ProjectFolderReply & { readonly attachments: readonly AttachmentEntry[] }> {
   if (isLilaPath(dir)) {
     const { preserved, document, problems, loose } = await readLilaFile(dir);
     registry.set(document.id, { kind: 'lila', path: dir, preserved });
-    return { document, problems, loose };
+    const attachments = Object.keys(preserved.entries)
+      .filter(underAttachments)
+      .map((file) => ({ file, size: preserved.entries[file]!.length }));
+    return { document, problems, loose, attachments };
   }
   const { kept, document, problems, loose } = await readProjectFolder(dir, modelFile);
   if (loose) registry.delete(document.id);
   else registry.set(document.id, { kind: 'folder', path: dir, kept });
-  return { document, problems, loose };
+  return { document, problems, loose, attachments: loose ? [] : kept.entries.filter(({ file }) => underAttachments(file)) };
 }
+
+/** What `attachments` of a read reply lists (RM-04 § 5.2): names outside the entry grammar too. */
+const underAttachments = (file: string): boolean => file.startsWith('attachments/');
 
 /**
  * What the folder `source` keeps now: the listing is re-done at write time (#816), so an entry

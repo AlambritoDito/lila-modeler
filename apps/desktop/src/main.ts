@@ -21,6 +21,7 @@ import type { IpcMainEvent, IpcMainInvokeEvent, WebFrameMain } from 'electron';
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { SaveOutcome, Ajustes, ImportedBpmn, MenuState, OpenPathRequest, Recent } from './bridge.js';
+import { createStaging, handleStage } from './attachments.js';
 import { closeDialogOptions, decideClose, readSaveOutcome, saveOutcomeDialogOptions, type CloseChoice } from './closeGuard.js';
 import { requireAuthorizedPath } from './authorizedPaths.js';
 import { e2eOverrides, type E2EOverrides } from './e2e.js';
@@ -53,7 +54,7 @@ import {
 import { decodeBpmnBytes } from '@lila-modeler/engine/bpmn';
 import type { ProjectDocument } from './projectTypes.js';
 import { watchProject, type ProjectWatcher } from './projectWatcher.js';
-import { isProcessSlug, processesOf, readLilaPreserved } from '@lila-modeler/engine/project';
+import { ATTACHMENT_TYPES, isProcessSlug, processesOf, readLilaPreserved, type AttachmentRef } from '@lila-modeler/engine/project';
 import { isFlatName, mimeFor, PathEscapeError, resolveWithin } from './safePaths.js';
 import { desktopStrings, type Strings } from './strings/index.js';
 import { pickUpdate, RELEASES_URL, updateDialogOptions } from './updateCheck.js';
@@ -448,6 +449,11 @@ function clearRecovery(): Promise<void> {
   return recoveryAtLaunch === null ? queueRecovery(() => clearRecoveryFile(recoveryPath)) : recoveryQueue;
 }
 
+/** Attachments added and not saved yet (#938, `attachments.ts`). */
+const staging = createStaging(path.join(app.getPath('userData'), 'attachments'), {
+  protectedProject: async () => (await readRecoverySource(recoveryPath))?.project ?? null,
+});
+
 const sessionWriter = createSessionStateWriter(sessionStatePath);
 /** Set once the queued session-state writes have drained at quit (#565, see `will-quit` below). */
 let sessionFlushed = false;
@@ -689,10 +695,11 @@ function registerIpcHandlers(win: BrowserWindow): void {
       // IPC, otro contenedor. Lo decide la extensión de la ruta ya autorizada, no un argumento
       // nuevo del puente — el renderer guarda esa ruta y la devuelve tal cual al guardar. What the
       // container keeps stays here, in `sources` (#817): never in the reply.
-      const { document, problems, loose } = await readProjectKeeping(sources, dir);
+      const { document, problems, loose, attachments } = await readProjectKeeping(sources, dir);
+      staging.containerRead(dir, document);
       await recordRecent(dir, document.name);
       watchOpenProject(win, dir);
-      return { ...document, problems, loose, ...(isLilaPath(dir) ? {} : { occupiedSlugs: await occupiedSlugs(dir) }) };
+      return { ...document, problems, loose, attachments, ...(isLilaPath(dir) ? {} : { occupiedSlugs: await occupiedSlugs(dir) }) };
     } catch (error) {
       if (error instanceof ProjectIOError) throw ioError(error);
       throw error;
@@ -715,6 +722,11 @@ function registerIpcHandlers(win: BrowserWindow): void {
         const write = writeProjectKeeping(sources, dir, document, options);
         projectWrite = write.catch(() => {});
         await write;
+        // A loose diagram's save writes no manifest: the limits of `dir` stay as they were.
+        if (options.diagramOnly !== true) staging.containerRead(dir, document);
+        // A normal save is of the repository on screen: the staging folders of the others go (#938).
+        // Not one to a new destination: `createProject` writes its repository before it is drawn.
+        if (options.saveAs !== true) void staging.onScreen(document.id);
         // «Save as» moves the project: the watcher follows it. A loose diagram's save writes only
         // its `.bpmn`, and only that file is watched (not the folder it happens to be in).
         watchOpenProject(win, options.diagramOnly === true && options.modelFile !== undefined
@@ -752,6 +764,31 @@ function registerIpcHandlers(win: BrowserWindow): void {
       }
     },
   );
+
+  // #938: the dialog, the checks and the copy happen here; the reply holds metadata only.
+  guardedHandle(win, 'lila:stageAttachment', async (_event, value: unknown): Promise<AttachmentRef | null> => {
+    const ref = await handleStage(value, {
+      staging,
+      authorize: requireAuthorizedDir,
+      strings,
+      choose: async () => {
+        // E2E seam (`LILA_E2E_ATTACH_FILE`, see `e2e.ts`): no native dialog.
+        if (e2e.attachFile !== undefined) return e2e.attachFile;
+        const D = strings().dialogos;
+        const result = await dialog.showOpenDialog(win, {
+          title: D.adjuntar,
+          properties: ['openFile'],
+          filters: [{ name: D.adjuntables, extensions: [...ATTACHMENT_TYPES.keys()] }],
+        });
+        return result.canceled ? null : result.filePaths[0] ?? null;
+      },
+    }).catch(async (error: unknown) => {
+      await e2eLog('stageAttachment', { error: (error as Error).message });
+      throw error;
+    });
+    await e2eLog('stageAttachment', { result: ref });
+    return ref;
+  });
 
   // A project with no file behind it (a gallery example) replaces the one being watched (#539).
   guardedOn(win, 'lila:forgetProject', () => unwatchProject(win));
@@ -900,10 +937,11 @@ function registerIpcHandlers(win: BrowserWindow): void {
       // carpeta que recorrer, así que se ignora (`acceptOpenPath` manda el propio nombre del
       // archivo, que no es un `.bpmn` y `requireBpmnName` rechazaría).
       try {
-        const { document, problems, loose } = await readProjectKeeping(sources, real);
+        const { document, problems, loose, attachments } = await readProjectKeeping(sources, real);
+        staging.containerRead(real, document);
         await recordRecent(real, document.name);
         watchOpenProject(win, real, dirArg);
-        return { ...document, problems, loose };
+        return { ...document, problems, loose, attachments };
       } catch (error) {
         if (error instanceof ProjectIOError) throw ioError(error);
         throw error;
@@ -911,11 +949,12 @@ function registerIpcHandlers(win: BrowserWindow): void {
     }
     const file = requireBpmnName(real, fileArg);
     try {
-      const { document, problems, loose } = await readProjectKeeping(sources, real, file);
+      const { document, problems, loose, attachments } = await readProjectKeeping(sources, real, file);
+      staging.containerRead(real, document);
       await recordRecentIfProject(real, document.name);
       // A loose `.bpmn` is watched alone: its folder may be `~/Downloads` (LILA-072).
       watchOpenProject(win, loose && file !== undefined ? path.join(real, file) : real, dirArg);
-      return { ...document, problems, loose, occupiedSlugs: await occupiedSlugs(real) };
+      return { ...document, problems, loose, attachments, occupiedSlugs: await occupiedSlugs(real) };
     } catch (error) {
       if (error instanceof ProjectIOError) throw ioError(error);
       throw error;
@@ -1353,6 +1392,9 @@ app.whenReady().then(async () => {
 
   sessionState = await readSessionState(sessionStatePath);
   recoveryAtLaunch = await readRecoveryFile(recoveryPath).catch(() => null);
+  // #938: nothing staged outlives its session, but for what the recovery copy needs. Not from a
+  // second instance, which is quitting and shares the folder with the running one.
+  if (gotSingleInstanceLock) await staging.sweep();
   // The shell's language (LILA-213), before the menu is built: the persisted preference wins and,
   // when it says `auto` (or there is none), the system language decides. `app.getLocale()` can
   // only be read with the app ready, which is exactly where we are.
@@ -1408,7 +1450,9 @@ app.on('will-quit', (event) => {
   // Bounded: a write that never settles (a stalled network profile) must not keep a windowless
   // process alive; whatever temporary it leaves is swept at the next launch.
   const limit = new Promise<void>((resolve) => setTimeout(resolve, 3000));
-  void Promise.race([sessionWriter.idle(), limit]).then(() => {
+  // The recovery queue first: the copy that protects a staging folder may be about to be deleted.
+  const staged = gotSingleInstanceLock ? recoveryQueue.then(() => staging.sweep()) : undefined;
+  void Promise.race([Promise.all([sessionWriter.idle(), staged]), limit]).then(() => {
     sessionFlushed = true;
     app.quit();
   });
