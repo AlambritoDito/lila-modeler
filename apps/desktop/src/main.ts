@@ -568,12 +568,6 @@ function unwatchProject(win: BrowserWindow): void {
   projectWatchers.delete(win);
 }
 
-/** The renderer has `document` of the container `dir` (#938): its limits, and the closed ones go. */
-function opened(dir: string, document: ProjectDocument): void {
-  staging.containerRead(dir, document);
-  void staging.opened(document.id);
-}
-
 function registerIpcHandlers(win: BrowserWindow): void {
   win.on('closed', () => unwatchProject(win));
   guardedHandle(win, 'lila:chooseFolder', async (_event, soloArchivoArg: unknown): Promise<string | null> => {
@@ -702,7 +696,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
       // nuevo del puente — el renderer guarda esa ruta y la devuelve tal cual al guardar. What the
       // container keeps stays here, in `sources` (#817): never in the reply.
       const { document, problems, loose, attachments } = await readProjectKeeping(sources, dir);
-      opened(dir, document);
+      staging.containerRead(dir, document);
       await recordRecent(dir, document.name);
       watchOpenProject(win, dir);
       return { ...document, problems, loose, attachments, ...(isLilaPath(dir) ? {} : { occupiedSlugs: await occupiedSlugs(dir) }) };
@@ -729,7 +723,10 @@ function registerIpcHandlers(win: BrowserWindow): void {
         projectWrite = write.catch(() => {});
         await write;
         // A loose diagram's save writes no manifest: the limits of `dir` stay as they were.
-        if (options.diagramOnly !== true) opened(dir, document);
+        if (options.diagramOnly !== true) staging.containerRead(dir, document);
+        // A normal save is of the repository on screen: the staging folders of the others go (#938).
+        // Not one to a new destination: `createProject` writes its repository before it is drawn.
+        if (options.saveAs !== true) void staging.onScreen(document.id);
         // «Save as» moves the project: the watcher follows it. A loose diagram's save writes only
         // its `.bpmn`, and only that file is watched (not the folder it happens to be in).
         watchOpenProject(win, options.diagramOnly === true && options.modelFile !== undefined
@@ -794,13 +791,9 @@ function registerIpcHandlers(win: BrowserWindow): void {
   });
 
   // A project with no file behind it (a gallery example) replaces the one being watched (#539).
-  guardedOn(win, 'lila:forgetProject', () => {
-    staging.reverted();
-    unwatchProject(win);
-  });
+  guardedOn(win, 'lila:forgetProject', () => unwatchProject(win));
   // What `openRecent` just read did not open (QA of #593): back to the project still on screen.
   guardedOn(win, 'lila:watchProject', (_event, dirArg: unknown, fileArg: unknown) => {
-    staging.reverted();
     void (async () => {
       const real = await requireAuthorizedDir(dirArg);
       const file = isLilaPath(real) ? undefined : requireBpmnName(real, fileArg);
@@ -945,7 +938,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
       // archivo, que no es un `.bpmn` y `requireBpmnName` rechazaría).
       try {
         const { document, problems, loose, attachments } = await readProjectKeeping(sources, real);
-        opened(real, document);
+        staging.containerRead(real, document);
         await recordRecent(real, document.name);
         watchOpenProject(win, real, dirArg);
         return { ...document, problems, loose, attachments };
@@ -957,7 +950,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
     const file = requireBpmnName(real, fileArg);
     try {
       const { document, problems, loose, attachments } = await readProjectKeeping(sources, real, file);
-      opened(real, document);
+      staging.containerRead(real, document);
       await recordRecentIfProject(real, document.name);
       // A loose `.bpmn` is watched alone: its folder may be `~/Downloads` (LILA-072).
       watchOpenProject(win, loose && file !== undefined ? path.join(real, file) : real, dirArg);

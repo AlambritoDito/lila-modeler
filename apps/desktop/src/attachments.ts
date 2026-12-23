@@ -18,6 +18,7 @@ import {
   attachmentPath,
   checkNewAttachment,
   DEFAULT_LIMITS,
+  isAttachmentEntry,
   isCatalogId,
   limitsOf,
   type AttachmentRef,
@@ -39,6 +40,8 @@ export interface StagingOptions {
   readonly protectedProject: () => Promise<string | null>;
   /** Test seam: runs between the `fstat` of the source and the copy. */
   readonly afterStat?: () => Promise<void>;
+  /** Test seam: the bytes of each read of the source. */
+  readonly onRead?: (bytes: number) => void;
 }
 
 const CHUNK = 1024 * 1024;
@@ -66,7 +69,11 @@ async function writeAtomic(file: string, text: string): Promise<void> {
   }
 }
 
-/** The index of the staging folder `folder`; a missing or damaged one is empty. */
+/**
+ * The index of the staging folder `folder`; a missing or damaged one is empty. A record is kept only
+ * if its id and entry name are in the grammar and the entry is that of its hash: whoever reads them
+ * builds paths from them.
+ */
 export async function readStagingIndex(folder: string): Promise<Map<string, StagingRecord>> {
   const records = new Map<string, StagingRecord>();
   const file = path.join(folder, 'index.json');
@@ -76,7 +83,9 @@ export async function readStagingIndex(folder: string): Promise<Map<string, Stag
     const value: unknown = JSON.parse(await readFile(file, 'utf8'));
     for (const record of Array.isArray(value) ? (value as unknown[]) : []) {
       const { id, sha256, file: entry, name } = (record ?? {}) as Record<string, unknown>;
-      if (typeof id !== 'string' || typeof sha256 !== 'string' || typeof entry !== 'string' || typeof name !== 'string') continue;
+      if (!isCatalogId(id) || typeof entry !== 'string' || !isAttachmentEntry(entry) || typeof name !== 'string') continue;
+      // `isAttachmentEntry` puts 64 hexadecimal characters there, so this checks `sha256` too.
+      if (typeof sha256 !== 'string' || sha256 !== entry.slice('attachments/'.length, 'attachments/'.length + 64)) continue;
       records.set(JSON.stringify([id, sha256]), { id, sha256, file: entry, name });
     }
   } catch {
@@ -88,8 +97,6 @@ export async function readStagingIndex(folder: string): Promise<Map<string, Stag
 export function createStaging(root: string, options: StagingOptions) {
   /** `limits.attachmentBytes` of each container, as last read or written, by its path. */
   const limits = new Map<string, number>();
-  /** The folder of the repository the renderer is on; `null` when that is not known. */
-  let current: string | null = null;
   let queue: Promise<unknown> = Promise.resolve();
 
   /** One at a time: two stages never lose an index record, and a sweep never meets a copy half done. */
@@ -115,7 +122,8 @@ export function createStaging(root: string, options: StagingOptions) {
     }
   }
 
-  async function copy(project: string, source: string, limit: number): Promise<{ record: Omit<StagingRecord, 'id'>; size: number }> {
+  /** `added`: there was no staged entry of that name. */
+  async function copy(project: string, source: string, limit: number): Promise<{ record: Omit<StagingRecord, 'id'>; size: number; added: boolean }> {
     const name = attachmentName(path.basename(source));
     const document = { limits: { attachmentBytes: limit } };
     // Opened once, without blocking on a FIFO (not defined on Windows, which has none among its files).
@@ -141,6 +149,7 @@ export function createStaging(root: string, options: StagingOptions) {
           for (;;) {
             const { bytesRead } = await handle.read(buffer, 0, CHUNK, null).catch(unreadable);
             if (bytesRead === 0) break;
+            options.onRead?.(bytesRead);
             size += bytesRead;
             // The limit holds on the bytes really read, whatever `fstat` said.
             if (size > limit) throw new AttachmentError({ reason: 'too-large', limit });
@@ -155,8 +164,9 @@ export function createStaging(root: string, options: StagingOptions) {
         const sha256 = hash.digest('hex');
         const file = attachmentPath(sha256, name);
         // Over a staged copy of that name too (§ 6.1 step 4); a link there is replaced, not followed.
+        const added = (await lstat(path.join(folder, file)).catch(() => null)) === null;
         await rename(tmp, path.join(folder, file));
-        return { record: { sha256, file, name }, size };
+        return { record: { sha256, file, name }, size, added };
       } catch (error) {
         if (tmp !== null) await rm(tmp, { force: true });
         // Only the empty ones go.
@@ -183,31 +193,33 @@ export function createStaging(root: string, options: StagingOptions) {
       const { project, dir, id, source } = request;
       const limit = (dir === null ? undefined : limits.get(dir)) ?? DEFAULT_LIMITS.attachmentBytes;
       return serial(async () => {
-        const { record, size } = await copy(project, source, limit);
-        const folder = path.join(root, projectHash(project));
-        const records = await readStagingIndex(folder);
-        records.set(JSON.stringify([id, record.sha256]), { id, ...record });
-        await writeAtomic(path.join(folder, 'index.json'), `${JSON.stringify([...records.values()])}\n`);
+        const { record, size, added } = await copy(project, source, limit);
         const { file, name, sha256 } = record;
+        const folder = path.join(root, projectHash(project));
+        try {
+          const records = await readStagingIndex(folder);
+          records.set(JSON.stringify([id, sha256]), { id, ...record });
+          await writeAtomic(path.join(folder, 'index.json'), `${JSON.stringify([...records.values()])}\n`);
+        } catch (error) {
+          // No record, no entry; one that was already staged may be another record's and stays.
+          if (added) {
+            await rm(path.join(folder, file), { force: true });
+            await rmdir(path.join(folder, 'attachments')).catch(() => {});
+            await rmdir(folder).catch(() => {});
+          }
+          throw error;
+        }
         return { file, name, mediaType: ATTACHMENT_TYPES.get(attachmentExtension(name)!)!, size, sha256 };
       });
     },
 
     /**
-     * The renderer read, wrote or staged for `project`. The repository it was on until now is kept:
-     * a read that does not open goes back to it (`DesktopStore.undoOpen`). Any other one is closed,
-     * and its folder deleted. After `reverted` nothing is deleted, since either may be on screen.
+     * The renderer staged for `project` or saved it in place, so it is on that repository: the others
+     * are closed, and their folders deleted. A read proves nothing (it may not open) and deletes nothing.
      */
-    opened(project: string): Promise<void> {
-      const next = projectHash(project);
-      const previous = current;
-      current = next;
-      return previous === null ? Promise.resolve() : serial(() => remove(new Set([previous, next])));
-    },
-
-    /** The renderer went back, or left for a project with no file (`watchProject`, `forgetProject`). */
-    reverted(): void {
-      current = null;
+    onScreen(project: string): Promise<void> {
+      const keep = new Set([projectHash(project)]);
+      return serial(() => remove(keep));
     },
 
     /** At launch and at quit: everything but what a recovery copy needs. */
@@ -264,7 +276,7 @@ export async function handleStage(
 ): Promise<AttachmentRef | null> {
   const request = requireStageRequest(value);
   const dir = request.dir === null ? null : await deps.authorize(request.dir);
-  void deps.staging.opened(request.project);
+  void deps.staging.onScreen(request.project);
   const source = await deps.choose();
   if (source === null) return null;
   try {

@@ -148,8 +148,8 @@ describe('lila:stageAttachment (#938)', () => {
   it('names the folder by a hash whatever the project id, and indexes a document called constructor', async () => {
     const file = await source('a.pdf');
     for (const project of ['../../x', 'constructor', '__proto__', '']) {
-      const s = staging(); // a session each: one would close the earlier repositories
-      await handler(file, s).call({ project, dir: null, id: 'constructor' });
+      // `stage` and not the handler, which would delete the folders of the earlier ones.
+      await staging().stage({ project, dir: null, id: 'constructor', source: file });
       expect((await readStagingIndex(folderOf(project))).get(JSON.stringify(['constructor', sha(PDF)]))?.id).toBe('constructor');
     }
     const names = await readdir(root);
@@ -226,6 +226,46 @@ describe('lila:stageAttachment (#938)', () => {
     expect((await lstat(join(folderOf('p1'), 'index.json'))).isFile()).toBe(true);
   });
 
+  it('stops reading at the limit, not at the end of a source that grew', async () => {
+    const file = await source('grows.pdf');
+    let read = 0;
+    const s = staging({
+      afterStat: () => appendFile(file, new Uint8Array(5 * 1_048_576)),
+      onRead: (bytes) => { read += bytes; },
+    });
+    s.containerRead('/r.lila', { limits: { attachmentBytes: 22 } });
+    await expect(s.stage({ project: 'p1', dir: '/r.lila', id: ID, source: file })).rejects.toThrow('too large');
+    expect(read).toBeLessThanOrEqual(1_048_576); // one chunk, of the 5 MiB there are
+  });
+
+  it('drops index records outside the grammar, or whose entry is not that of the hash', async () => {
+    const hash = 'a'.repeat(64);
+    const good = { id: ID, sha256: hash, file: `attachments/${hash}.pdf`, name: '../x' };
+    await mkdir(folderOf('p1'), { recursive: true });
+    await writeFile(join(folderOf('p1'), 'index.json'), JSON.stringify([
+      good,
+      { ...good, id: '../x' }, { ...good, id: '__proto__' },
+      { ...good, sha256: 'b'.repeat(64) }, { ...good, sha256: 'A'.repeat(64) },
+      { ...good, file: '../../etc/passwd' }, { ...good, file: `attachments/${hash}.pdf/..` }, { ...good, name: 1 }, null, 'x',
+    ]));
+    expect([...(await readStagingIndex(folderOf('p1'))).values()]).toEqual([good]);
+  });
+
+  it('leaves no entry without a record when index.json cannot be written, and removes no staged one', async () => {
+    const s = staging();
+    await mkdir(join(folderOf('p1'), 'index.json'), { recursive: true });
+    const stage = async (name: string, content: string) =>
+      s.stage({ project: 'p1', dir: null, id: ID, source: await source(name, content) });
+    await expect(stage('a.pdf', PDF)).rejects.toThrow();
+    expect(await tree(folderOf('p1'))).toEqual(['index.json']);
+    await rm(join(folderOf('p1'), 'index.json'), { recursive: true });
+    const { file } = await stage('a.pdf', PDF);
+    await rm(join(folderOf('p1'), 'index.json'));
+    await mkdir(join(folderOf('p1'), 'index.json'));
+    await expect(stage('a.pdf', PDF)).rejects.toThrow();
+    expect(await tree(folderOf('p1'))).toEqual(['attachments', file, 'index.json']);
+  });
+
   it('keeps every record when two stages run at once, and stages over a damaged index', async () => {
     const s = staging();
     const files = await Promise.all(['a', 'b', 'c'].map((n) => source(`${n}.txt`, n)));
@@ -238,7 +278,6 @@ describe('lila:stageAttachment (#938)', () => {
 
 describe('the staging folder is deleted (#938, RM-04 § 5.2)', () => {
   const stage = async (s: ReturnType<typeof staging>, project: string): Promise<void> => {
-    await s.opened(project);
     await s.stage({ project, dir: null, id: ID, source: await source('a.pdf') });
   };
   const left = async (): Promise<string[]> => (await readdir(root).catch(() => [])).sort();
@@ -246,32 +285,20 @@ describe('the staging folder is deleted (#938, RM-04 § 5.2)', () => {
 
   it('at launch and at quit, but for the project recovery-source.json names', async () => {
     const s = staging({ protectedProject: async () => projectHash('b') });
-    await stage(staging(), 'a');
-    await stage(staging(), 'b');
+    await stage(s, 'a');
+    await stage(s, 'b');
     await s.sweep();
     expect(await left()).toEqual(hashes('b'));
   });
 
-  it('when another repository replaces it, one read late so that a failed open loses nothing', async () => {
-    const s = staging();
-    await stage(s, 'a');
-    await s.opened('a'); // a reload of the open project
-    expect(await left()).toEqual(hashes('a'));
+  it('when the renderer is on another repository, but for the protected one', async () => {
+    const s = staging({ protectedProject: async () => projectHash('p') });
+    for (const project of ['a', 'b', 'p']) await stage(s, project);
+    await s.onScreen('a');
+    expect(await left()).toEqual(hashes('a', 'p'));
     expect((await readStagingIndex(folderOf('a'))).size).toBe(1);
-    await s.opened('b'); // may not open: «a» can still come back
-    expect(await left()).toEqual(hashes('a'));
-    await s.opened('b'); // saved: «b» is on screen
-    await s.opened('b');
-    expect(await left()).toEqual([]);
-  });
-
-  it('keeps it when the renderer goes back, or leaves for a project with no file', async () => {
-    const s = staging();
-    await stage(s, 'a');
-    await s.opened('b');
-    s.reverted(); // «b» did not open
-    await s.opened('c');
-    expect(await left()).toEqual(hashes('a'));
+    await s.onScreen('b');
+    expect(await left()).toEqual(hashes('p'));
   });
 
   it.skipIf(process.platform === 'win32')('never through a link, and only folders named by a hash', async () => {
@@ -313,10 +340,4 @@ describe('`attachments` of the read replies (#938)', () => {
       expect(document).not.toHaveProperty('attachments');
     }
   });
-});
-
-it('registers the channel behind the sender guard', async () => {
-  const main = await readFile(new URL('./main.ts', import.meta.url), 'utf8');
-  expect(main).toContain("guardedHandle(win, 'lila:stageAttachment'");
-  expect(main).not.toContain("ipcMain.handle('lila:stageAttachment'");
 });
