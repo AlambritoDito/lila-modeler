@@ -162,3 +162,20 @@ describe('suppliers of an unknown type (#1004)', () => {
     expect(adoptionPlaces(index, 'unit', 'unit-x')).toHaveLength(1);
   });
 });
+
+describe('what a task uses, of an unknown type (#1247)', () => {
+  const objects = xml('Task_Objects', '')
+    .replace('xmlns:lila=', 'xmlns:lilaobjects="https://lila-modeler.org/schema/bpmn/objects/1" xmlns:lila=')
+    .replace('<bpmn:task', '<bpmn:extensionElements><lilaobjects:uses type="system" ref="sys-x" /><lilaobjects:makes type="product" ref="product-x" /></bpmn:extensionElements><bpmn:task');
+
+  it('resolves to nothing in the panel index and is not adopted; a product is', async () => {
+    const catalog: CatalogObject[] = [{ type: 'system', id: 'sys-x', name: 'X', revision: 1 }];
+    const scans = await scanProcesses([{ slug: 'objects', xml: objects }], new Map());
+    const index = buildIndex(catalog, scans);
+    expect(index.uses['system/sys-x']).toEqual([]);
+    expect(adoptionPlaces(index, 'system', 'sys-x')).toEqual([]);
+    expect(adoptionPlaces(index, 'product', 'product-x')).toHaveLength(1);
+    const with_ = buildIndex([...catalog, { type: 'product', id: 'product-x', name: 'P', revision: 1 }], scans);
+    expect(with_.uses['product/product-x']).toEqual([expect.objectContaining({ slug: 'objects', relation: 'makes:product' })]);
+  });
+});

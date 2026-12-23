@@ -2533,6 +2533,7 @@ export const en = {
         'responsibility:R': 'Responsible (R)', 'responsibility:A': 'Accountable (A)', 'responsibility:C': 'Consulted (C)', 'responsibility:I': 'Informed (I)',
         systemRef: 'System', documentRef: 'Document', input: 'Input', output: 'Output', riskRef: 'Risk', controlRef: 'Control', kpiRef: 'KPI',
         'supplier:role': 'Supplier', 'supplier:unit': 'Supplier', 'customer:role': 'Customer', 'customer:unit': 'Customer',
+        'uses:product': 'Uses', 'uses:data-entity': 'Uses', 'makes:product': 'Makes', 'makes:data-entity': 'Makes',
       },
       sinResolver: 'Unresolved references',
       sinResolverNinguna: 'None: every reference points at a catalog object.',

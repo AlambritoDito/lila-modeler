@@ -3,7 +3,7 @@
  * the reference fields of the objects, so the CLI and the MCP server report them identically.
  *
  * - `W-REF-SIN-CATALOGO`: a BPMN reference (`roleRef`, or the `ref` of a `lila:*Ref`/`lila:input`/
- *   `lila:output`) whose id matches no object of the type it expects (RM-01 § 3.1). The reference
+ *   `lila:output`, or of a supplier, a customer or an object used or made) whose id matches no object of the type it expects (RM-01 § 3.1). The reference
  *   stays in the file as it is; this only says so.
  * - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task, sub-process or call activity without a
  *   `lila:responsibility type="R"`. Lila's own check: ADONIS documents none like it.
@@ -33,7 +33,7 @@ import {
   REFERENCE_FIELDS,
   referencesOf,
   refOfEntry,
-  isUnknownParty,
+  isUnknownTyped,
   usageIndex,
   type CatalogUse,
   type ProcessUse,
@@ -506,8 +506,8 @@ export async function lintCatalog(
         relation: use.relation,
         type: use.type,
         ref: use.id,
-        message: isUnknownParty(use.relation)
-          ? M['W-REF-SIN-CATALOGO/tipo'](label, use.element, use.relation, use.id)
+        message: isUnknownTyped(use.relation)
+          ? M[/^(uses|makes):/.test(use.relation) ? 'W-REF-SIN-CATALOGO/tipo-objeto' : 'W-REF-SIN-CATALOGO/tipo'](label, use.element, use.relation, use.id)
           : M['W-REF-SIN-CATALOGO'](label, use.element, use.relation, use.id, use.type),
       });
     }
