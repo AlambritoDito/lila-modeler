@@ -1651,66 +1651,62 @@ async function removeFolders(dir: string, created: readonly string[]): Promise<v
  */
 const ASKED_ALWAYS = 3;
 
-/** What one phase of a save has seen: the identity (`dev:ino`) of the deeper folders it asked. */
+/**
+ * The deeper folders one phase of a save found on a way without links, with their identity then
+ * (`dev:ino`). Only `assertNoLinks` writes it, and only once it has refused nothing.
+ */
 type Phase = Map<string, string>;
 
 /**
  * Refuses (`E-SYMLINK`) a symlink on the way from the project folder `dir` to `path`, or `path`
  * being one: asked again before each operation. `dir` and its parents are not asked, a project
- * reached through a link is legitimate. The first `ASKED_ALWAYS` names, the parent of `path` and
- * `path` are asked every time; the folders between once per phase of a save, or a name thousands of
- * folders deep would cost its depth at every call. A link put above one of them later shows as
- * another identity of the folder under it, and only then are they all asked again, so an identity
- * the file system does not keep (0, or a new one at each call) refuses nothing by itself.
+ * reached through a link is legitimate. The first `ASKED_ALWAYS` folders, the parent of `path` and
+ * `path` are asked every time. The folders between are asked from the parent up, as far as the first
+ * one that is still the folder `asked` holds: a link put above it since would show another. All of
+ * them at every call would cost a name thousands of folders deep its depth each time.
+ *
+ * What is seen before a link is reached may be behind it, so it is remembered only when the whole
+ * way is good: the rollback and the clean-ups go on after a refusal. Another identity refuses
+ * nothing by itself: some file systems answer 0, or a new one at each call.
  * Synchronous: nothing else of this process runs between the answers.
  */
 function assertNoLinks(dir: string, path: string, asked: Phase): void {
   const names = relative(dir, path).split(sep);
   let top = dir;
-  for (const name of names.slice(0, ASKED_ALWAYS)) lstatNoLink((top = join(top, name)));
-  if (names.length <= ASKED_ALWAYS) return;
-  if (names.length > ASKED_ALWAYS + 1) {
-    const parent = dirname(path);
-    const between: string[] = [];
-    let changed = false;
-    if (!asked.has(parent)) {
-      let folder = dirname(parent);
-      let depth = names.length - 2;
-      for (; depth > ASKED_ALWAYS && !asked.has(folder); folder = dirname(folder), depth--) between.push(folder);
-      // The lowest folder already asked: another one there now tells of a link put above it since.
-      if (depth > ASKED_ALWAYS) changed = identityOf(folder) !== asked.get(folder);
-      for (const found of between.reverse()) asked.set(found, identityOf(found));
-    }
-    const now = identityOf(parent);
-    if (changed || (asked.has(parent) && asked.get(parent) !== now)) {
-      for (let folder = dirname(parent), depth = names.length - 2; depth > ASKED_ALWAYS; folder = dirname(folder), depth--) {
-        asked.set(folder, identityOf(folder));
-      }
-    }
-    asked.set(parent, now);
+  for (const name of names.slice(0, -1).slice(0, ASKED_ALWAYS)) lstatNoLink((top = join(top, name)));
+  const seen: [string, string][] = [];
+  for (let folder = dirname(path), depth = names.length - 1; depth > ASKED_ALWAYS; folder = dirname(folder), depth--) {
+    const info = lstatNoLink(folder);
+    const now = `${info?.dev}:${info?.ino}`;
+    const known = asked.get(folder);
+    if (known === now) break;
+    if (known !== undefined) asked.clear(); // something was swapped: every folder above is asked again
+    seen.push([folder, now]);
   }
   lstatNoLink(path);
+  for (const [folder, now] of seen) asked.set(folder, now);
 }
 
-function identityOf(folder: string): string {
-  const info = lstatNoLink(folder);
-  return info === undefined ? '' : `${info.dev}:${info.ino}`;
-}
-
-/** Removes the temporaries or previous copies `paths` (`''` is none), leaving any behind a symlink. */
+/**
+ * Removes the temporaries or previous copies `paths` (`''` is none), leaving any behind a symlink.
+ * Four at a time, as Node does them anyway: each is asked about right before it goes, not all of
+ * them before the first.
+ */
 async function dropFiles(dir: string, paths: readonly string[]): Promise<void> {
   const asked: Phase = new Map();
-  await Promise.all(
-    paths.map(async (path) => {
-      if (path === '') return;
+  const rest = paths.values();
+  const drop = async (): Promise<void> => {
+    for (const path of rest) {
+      if (path === '') continue;
       try {
         assertNoLinks(dir, path, asked);
         await unlink(path);
       } catch {
         // left where it is
       }
-    }),
-  );
+    }
+  };
+  await Promise.all([drop(), drop(), drop(), drop()]);
 }
 
 function randomSuffix(): string {

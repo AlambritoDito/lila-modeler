@@ -1,8 +1,8 @@
 /** #1331: a folder or file of a project folder replaced by a symlink during a save is not followed. */
-import { lstatSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
 import { unzipSync } from 'fflate';
 import { afterAll, describe, expect, test, vi } from 'vitest';
@@ -21,7 +21,7 @@ const after = vi.hoisted(() => ({ hook: undefined as ((op: string, path: string)
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
   const wrapped = Object.fromEntries(
-    (['writeFile', 'mkdir', 'readdir', 'link'] as const).map((op) => [
+    (['writeFile', 'mkdir', 'readdir', 'link', 'unlink'] as const).map((op) => [
       op,
       async (...args: unknown[]) => {
         const result = await (fs[op] as (...a: unknown[]) => Promise<unknown>)(...args);
@@ -141,10 +141,13 @@ async function swapped(open: () => Promise<{ dir: string; save: (fs: WriteProjec
             if (first || (point === 'cleanup' && ++calls === renames)) await other.swap();
           },
         };
+  vi.mocked(lstatSync).mockClear();
   const outcome = await save(fs).then(
     () => 'saved',
     (error: { code?: string }) => error.code ?? 'error',
   );
+  // The project folder and what is above it may be links: nothing there is any business of the checks.
+  for (const [asked] of vi.mocked(lstatSync).mock.calls) expect(String(asked).startsWith(join(dir, '/')), String(asked)).toBe(true);
   await other.check();
   const after = await tree(dir);
   if (point === 'cleanup') return void expect(outcome).toBe('saved');
@@ -296,6 +299,14 @@ const renamed = (part: string, swap: () => Promise<void>): WriteProjectFsImpl =>
 const DEEP = 'a/b/c/d/e/f';
 const written = (byte: number): Record<string, number> => ({ [`${DEEP}/one`]: byte, [`${DEEP}/three`]: byte, [`${DEEP}/two`]: byte });
 const removed = { 'a/b/old/x/y/1': 1, 'a/b/old/x/y/2': 1, 'a/b/old/x/y/3': 1 };
+/** `c` moved aside with a link to it in its place, and its deepest folder replaced by a copy. */
+const linkToItself = async (dir: string): Promise<void> => {
+  const [c, aside] = [join(dir, 'attachments/a/b/c'), join(await temp(), 'aside')];
+  await rename(c, aside);
+  await symlink(aside, c);
+  await rename(join(aside, 'd/e/f'), join(aside, 'd/e/old'));
+  await cp(join(aside, 'd/e/old'), join(aside, 'd/e/f'), { recursive: true });
+};
 const siblings = (byte: number): Record<string, number> => ({ 'a/b/c/d/e/f/one': byte, 'a/b/c/d/g/two': byte });
 
 const CASES: Case[] = [
@@ -392,16 +403,75 @@ describe('a folder swapped right next to an operation (#1331)', () => {
     expect(found).toBe(outcome);
   });
 
+  test('in the middle of the final clean-up: the copies not removed yet are left', async () => {
+    const files = (byte: number): Record<string, number> => Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`${DEEP}/${i}`, byte]));
+    const { dir, save } = await copyOver(files(1), files(2))();
+    const other = intruder(join(dir, 'attachments/a/b/c'));
+    let once: Promise<void> | undefined;
+    // The removals under way end first, and wait for the swap.
+    after.hook = async (op, path) => {
+      if (op === 'unlink' && path.includes('/e/f/')) await (once ??= new Promise((done) => setTimeout(done, 100)).then(other.swap));
+    };
+    await save({});
+    await other.check();
+    // Four at a time: had all been asked about before the first removal, none would be left.
+    expect(Object.keys(await tree(dir)).filter((name) => name.includes('/e/f/') && name.includes('.prev-'))).toHaveLength(8);
+  });
+
+  test('another folder at a known name has every folder above it asked again', async () => {
+    const { dir, save } = await copyOver(written(1), written(2))();
+    let once: Promise<void> | undefined;
+    // `d` and `e` are still the folders seen before: only `f` tells that something happened.
+    const found = await save(renamed('/e/f/', () => (once ??= linkToItself(dir)))).then(() => 'saved', (error: { code?: string }) => error.code);
+    expect(found).toBe('E-RECUPERACION-PENDIENTE');
+  });
+});
+
+describe('a deep folder swapped in the middle of a rollback (#1331)', () => {
+  // Attachments are written by name and undone from the last one: `d/e/f` before `d/a`, after `d/z`.
+  test.each([
+    ['d/a', 'd/e/f'],
+    ['d/z', 'd/z'],
+  ])('with the sibling %s, while %s is undone: every file not restored is listed', async (sibling, undone) => {
+    const files = (byte: number): Record<string, number> => ({ ...written(byte), [`a/b/c/${sibling}/one`]: byte, [`a/b/c/${sibling}/two`]: byte });
+    const { dir, save } = await copyOver(files(1), files(2))();
+    const before = await tree(dir);
+    const other = intruder(join(dir, 'attachments/a/b/c'));
+    const restored: string[] = [];
+    const error = await save({
+      rename: async (from, to) => {
+        if (to.endsWith('lila-project.json')) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+        await rename(from, to);
+        if (!from.includes('.prev-') || !to.includes('/c/d/')) return;
+        restored.push(relative(dir, to));
+        await other.swap();
+      },
+    }).then(() => undefined, (e: { code?: string }) => e);
+    await other.check();
+    expect(error?.code).toBe('E-RECUPERACION-PENDIENTE');
+    expect(restored).toHaveLength(1);
+    expect(dirname(restored[0]!)).toBe(join('attachments/a/b/c', undone));
+    const now = await tree(dir);
+    const { pending } = JSON.parse(await readFile(join(dir, 'lila-recovery.json'), 'utf8')) as { pending: string[] };
+    const listed = pending.map((path) => relative(dir, path));
+    const left = Object.keys(before).filter((name) => now[name] !== before[name]);
+    expect(left).toHaveLength(4);
+    expect(listed.map((name) => name.replace(/\.prev-.*$/, '')).sort()).toEqual(left.sort());
+    for (const name of listed) expect(now[name], name).toBe(before[name.replace(/\.prev-.*$/, '')]);
+  });
 });
 
 describe('identities a file system does not keep (#1331)', () => {
-  /** `lstatSync` answering `ino` for every inode, as some Windows and network file systems do. */
-  async function faking<T>(ino: () => bigint, work: () => Promise<T>): Promise<T> {
+  /** `lstatSync` answering `ino` for every inode, as some Windows and network file systems do; `dev` likewise. */
+  async function faking<T>(ino: (path: string) => bigint, work: () => Promise<T>, dev?: (path: string) => bigint): Promise<T> {
     const real = (await vi.importActual<typeof import('node:fs')>('node:fs')).lstatSync;
     const fake = vi.mocked(lstatSync);
     fake.mockImplementation(((path: string, options: { bigint: true }) => {
       const info = real(path, options);
-      if (info !== undefined) info.ino = ino();
+      // Without `bigint` the answer is a rounded number, as the real one.
+      const as = (id: bigint): bigint => (typeof info.ino === 'bigint' ? id : (Number(id) as unknown as bigint));
+      info.ino = as(ino(path));
+      if (dev !== undefined) info.dev = as(dev(path));
       return info;
     }) as typeof lstatSync);
     try {
@@ -419,6 +489,19 @@ describe('identities a file system does not keep (#1331)', () => {
     const { dir, save } = await copyOver({ ...written(1), ...removed }, written(2))();
     await faking(ino, () => save({}));
     expect(await readFile(join(dir, `attachments/${DEEP}/two`))).toEqual(Buffer.from([2]));
+  });
+
+  // The folder behind the link is told apart by one of the two numbers alone.
+  const outside = (path: string): bigint => (realpathSync(path).includes('decoy') ? 1n : 0n);
+  test.each([
+    ['the same inode numbers on another disk', () => 7n, outside],
+    ['inode numbers a double cannot tell apart', (path: string) => 2n ** 63n + outside(path), undefined],
+  ])('%s: a deep folder swapped between two renames is noticed', async (_, ino, dev) => {
+    const { dir, save } = await copyOver(written(1), written(2))();
+    const other = intruder(join(dir, 'attachments/a/b/c'));
+    const found = await faking(ino, () => save(renamed('/e/f/', other.swap)).then(() => 'saved', (error: { code?: string }) => error.code), dev);
+    await other.check();
+    expect(found).toBe('E-RECUPERACION-PENDIENTE');
   });
 
   test('0: the top folders are still asked before every operation', async () => {
