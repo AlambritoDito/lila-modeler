@@ -137,6 +137,17 @@ describe('lila catalog export', () => {
     expect(identity(file)).toEqual(before);
   });
 
+  test('show prints a band whose `from` has no text form as the sheets word such a value (#1416)', async () => {
+    const file = join(scratch, 'band.lila');
+    const base = hotelTables();
+    const levels = ['low', 'high'];
+    const bad = { type: 'risk-scale', id: 's1', name: 'Scale', revision: 1, likelihoodLevels: levels, impactLevels: levels, bands: [{ from: { toString: 1 }, name: 'Low' }] };
+    writeFileSync(file, encodeLila({ ...base, catalog: [...(base.catalog ?? []), bad] }));
+    const shown = await lila('catalog', 'show', file, 's1', '--type', 'risk-scale');
+    expect(shown.code, shown.err).toBe(0);
+    expect(shown.out).toContain('\n    Low ≥ [{"toString":1}]');
+  });
+
   test('refusals: CSV without --type, an unknown type, an existing file, the project itself, a folder project', async () => {
     const file = hotel();
     const before = identity(file);
