@@ -51,16 +51,18 @@ export function lilaEncodingWarning(lila: LilaProcess, locale: Locale): { encodi
 
 /**
  * #1361: every encoding warning of the process `lila`: its model's and its scenarios', each with the
- * entry it is about.
+ * entry it is about and the line (`<entry>: …`) its reader's problem makes, which says the same (#1311).
  */
-export function lilaEncodingWarnings(lila: LilaProcess, locale: Locale): { entry: string; warning: string }[] {
+export function lilaEncodingWarnings(lila: LilaProcess, locale: Locale): { entry: string; warning: string; said: string }[] {
   const model = lilaEncodingWarning(lila, locale).encodingWarning;
-  const scenarios = encodingProblems(lila).flatMap(({ file, encoding }) => {
+  const scenarios = encodingProblems(lila).flatMap(({ file, encoding, message }) => {
     if (encoding === undefined || !file.endsWith('.scenario.json')) return [];
-    return [{ entry: file, warning: warningOf(`${lila.file}/${file}`, encoding, locale) }];
+    return [{ entry: file, warning: warningOf(`${lila.file}/${file}`, encoding, locale), said: `${file}: ${message}` }];
   });
+  const entry = lila.modelPath.slice(lila.file.length + 1);
+  const read = encodingProblems(lila).find((p) => p.file === entry);
   return [
-    ...(model === undefined ? [] : [{ entry: lila.modelPath.slice(lila.file.length + 1), warning: model }]),
+    ...(model === undefined ? [] : [{ entry, warning: model, said: `${entry}: ${read!.message}` }]),
     ...scenarios.sort((a, b) => (a.entry < b.entry ? -1 : 1)),
   ];
 }

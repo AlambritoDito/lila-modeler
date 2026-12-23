@@ -29,7 +29,8 @@ Every tool that opens a process of a `.lila` or a project folder names each of t
 UTF-8, once per answer and in the language of the call: in `encodingWarning` of the JSON answer (one
 line per file), or in a further text block when the answer is an error or has structured content. An
 answer that already says it (the `notes` of `compare_scenarios` or `export_document`) does not repeat
-it. A tool that looks at the whole repository opens all its processes; a tool given `version`, to read or
+it, and the reader's line for that file is left out of `notes` and of the `problems` block that follows
+an answer (the `problems` of `get_project` are its data and stay). A tool that looks at the whole repository opens all its processes; a tool given `version`, to read or
 export a saved version, opens none. With `dryRun`, a change the real call would refuse for this reason is refused too.
 
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON

@@ -264,8 +264,7 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
   });
   // Written with the survivor's slug (`repository`; the bytes are the same version 1 archive), so
   // the entries it kept as is move to the root with it (#725, `encodeLila`).
-  if (dryRun) assertModelBytesKept(input, withProcesses(without, rest, { repository: true }), locale);
-  else await writeLilaProject(input, withProcesses(without, rest, { repository: true }), locale);
+  if (!dryRun) await writeLilaProject(input, withProcesses(without, rest, { repository: true }), locale);
   // Down to one process the project is version 1, whose process is named after the project.
   const slugs = processesOf(next).map((p) => p.slug);
   const removedScenarios = Object.keys(deleted.scenarios).sort();

@@ -107,6 +107,19 @@ describe('a model and a scenario that are not UTF-8', () => {
     expect(count((await call(name, { project: plain, ...args })).texts, MODEL)).toBe(0);
   });
 
+  test.each([
+    ['export_manual', () => ({ format: 'html', saveTo: join(dir, 'manual.html'), overwrite: true })],
+    ['get_process_card', () => ({})],
+    ['get_repository_summary', () => ({})],
+  ])('%s says each file once, in the call’s language, without the reader’s line beside it', async (name, args) => {
+    for (const locale of ['en', 'es']) {
+      const { isError, texts } = await call(name, { project: both, locale, ...args() });
+      expect(isError, texts.join('\n')).toBe(false);
+      expect(texts.join('\n')).not.toContain('is not UTF-8, as a .lila requires');
+      expect(count(texts, locale === 'en' ? MODEL : 'no son UTF-8 válido')).toBe(2);
+    }
+  });
+
   test('the JSON answer still parses, with the warnings in `encodingWarning`', async () => {
     const { texts } = await call('get_process_bpmn', { project: both });
     expect(texts).toHaveLength(1);
