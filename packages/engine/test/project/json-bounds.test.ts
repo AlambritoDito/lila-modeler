@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test, vi } from 'vitest';
 import { asVersion3, decodeLila, decodeLilaArchive, encodeLila, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason, measurementFileText, storedRun } from '../../src/project/index.js';
 import { parseProjectJson } from '../../src/project/json-bounds.js';
 import { readProjectFolder, writeProjectFolder } from '../../src/project-fs/index.js';
@@ -111,6 +111,20 @@ describe('a project that holds such a file (#1080)', () => {
     expect(() => decodeLila(zipSync(broken))).toThrow(expect.objectContaining({ code: 'LILA-MANIFEST' }));
     const dir = await folderOf(broken);
     await expect(readProjectFolder(dir)).rejects.toMatchObject({ code: 'E-MANIFEST', message: expect.stringContaining('anidado') });
+  });
+
+  // `markedOriginal` reads the file on disk to keep the bytes of a marked one (#1070).
+  test('a save does not parse such a file that starts with a byte order mark', async () => {
+    const dir = await folderOf({ ...example, 'x.scenario.json': strToU8(`\uFEFF{"version":1,"extra":${deep}}`) });
+    const document = decodeLila(zipSync(example));
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      await writeProjectFolder(dir, { ...document, scenarios: { ...document.scenarios, 'x.scenario.json': { version: 1 } } }, { overwrite: true });
+      expect(parse.mock.calls.filter(([text]) => text.length > JSON_SMALL)).toHaveLength(0);
+    } finally {
+      parse.mockRestore();
+    }
+    expect(await readFile(join(dir, 'x.scenario.json'), 'utf8')).toContain('"version": 1');
   });
 
   test('«Save as» does not write over a folder whose only file is such a manifest', async () => {

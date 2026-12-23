@@ -151,7 +151,7 @@ function jsonCell(value: unknown): string {
 function plainCell(value: unknown): CellValue {
   if (value === undefined || value === null) return null;
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
-  return JSON.stringify(value);
+  return jsonCell(value);
 }
 
 function fieldOf(object: CatalogObject, field: string): unknown {
@@ -219,13 +219,21 @@ export function tableCell(type: string, column: TableColumn, value: unknown, nam
   switch (column.kind) {
     case 'companion': {
       const reference = REFERENCE_FIELDS[type]?.[column.field];
-      const one = (id: unknown): string => name(reference?.type ?? '', String(id));
+      // An entry with no text form (an object with its own `toString`, a list nested past the stack)
+      // names nothing, so it is `[its JSON]` (#1274): only `String` throws, `name` does not.
+      const one = (id: unknown): string => {
+        try {
+          return name(reference?.type ?? '', String(id));
+        } catch {
+          return `[${jsonCell(id)}]`;
+        }
+      };
       if (reference?.many === 'entries') {
         const refs = Array.isArray(value) ? value.map(refOfEntry).filter((id) => typeof id === 'string') : [];
         return refs.length > 0 ? namesOf(refs, one) : null;
       }
       if (reference?.many === true) {
-        // RM-07 § 5: only the text entries of a malformed list are references (and `String` of an object can throw).
+        // RM-07 § 5: only the text entries of a malformed list are references (the other fields word every entry).
         const ids = !Array.isArray(value) ? [] : dependencies || column.field === 'componentRefs' ? value.filter((id) => typeof id === 'string') : value;
         return ids.length > 0 ? namesOf(ids, one) : null;
       }

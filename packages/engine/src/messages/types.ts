@@ -377,6 +377,8 @@ export interface CliMessages {
   riskReportUnreadable: (name: string, slug: string, message: string) => string;
   /** #733, the report per role. */
   docUnit: () => string;
+  /** #1145: after the name of a unit outside the organization; `from` is the marked unit above it. */
+  docExternal: (from?: string) => string;
   docElement: () => string;
   docRoleTotals: () => string;
   docRoleNoResponsibilities: () => string;

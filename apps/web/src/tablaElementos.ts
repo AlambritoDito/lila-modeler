@@ -155,7 +155,9 @@ export type RechazoElemento =
   /** #812: the text does not fit the attribute's type (`validateAttributeValue`): never coerced. */
   | { readonly motivo: 'atributo'; readonly problema: AttributeValueProblem; readonly definicion: AttributeDefinition }
   /** #812: several values for one attribute: the table writes one (as `annotateElements`), never their text joined into one. */
-  | { readonly motivo: 'varios' };
+  | { readonly motivo: 'varios' }
+  /** #1043: the element holds `n` values of the attribute now, whatever the row shows: writing one would drop the others. */
+  | { readonly motivo: 'tiene-varios'; readonly n: number };
 
 /** The engine's `DROPPED` (`element-table.ts`): what XML 1.0 cannot carry. */
 const NO_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|\p{Cs}/u;
@@ -192,6 +194,8 @@ export function edicionDeCelda(
     const antes = valoresAtributo(estado.attributes, definicion.id);
     // The values the element holds again (its own cell copied, pasted or filled back, F2 + Enter): nothing to write.
     if (nuevos.length === antes.length && nuevos.every((v, i) => v === antes[i])) return { edit: { attributes: Object.fromEntries([[definicion.id, nuevos[0] ?? '']]) }, cambia: false };
+    const n = estado.attributes.filter((v) => v.ref === definicion.id).length;
+    if (n > 1) return { rechazo: { motivo: 'tiene-varios', n } };
     if (nuevos.length > 1) return { rechazo: { motivo: 'varios' } };
     const valor = nuevos[0] ?? '';
     // A JSON escape (`\u0001`) can hide a character XML cannot hold.
