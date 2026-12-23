@@ -1076,6 +1076,12 @@ export const es: Catalog = {
       `"${name}" no es un nombre de escenario dentro de un .lila: usa un <nombre>.scenario.json plano, sin carpetas.`,
     lilaBusy: (file) =>
       `otro programa está guardando ${file} ahora mismo; no se escribió nada. Vuelve a intentarlo en un momento.`,
+    lilaScenarioNotUtf8: (file, entry) =>
+      `"${entry}" de ${file} no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Sustituye todos los caracteres ilegibles en el mismo cambio, o descomprime el .lila, convierte ese archivo a UTF-8 y comprímelo de nuevo.`,
+    scenarioNotUtf8: (file) =>
+      `"${file}" no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Convierte ese archivo a UTF-8, o sustituye todos los caracteres ilegibles en el mismo cambio.`,
+    scenarioHoldsUnreadable: (file) =>
+      `"${file}" tiene caracteres ilegibles (U+FFFD): aquello de lo que se hizo los tiene en lugar de los originales, que no están en este archivo. Corrígelos a mano.`,
     lilaModelNotUtf8: (file, entry) =>
       `"${entry}" de ${file} no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Convierte ese modelo a UTF-8 e impórtalo de nuevo con «lila process import --replace», o abre el proyecto en la aplicación, corrige los nombres y guarda.`,
     lilaReadOnly: (file) =>
@@ -1275,6 +1281,10 @@ export const es: Catalog = {
       `línea ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} escribe su lista "options" como atributo XML, que no se puede conservar; pon dentro un elemento <lila:option value="…"/> por cada opción`,
     lossIriEntity: (entity, line) =>
       `línea ${line}: un IRI de espacio de nombres usa la entidad "${entity}", que no es de las propias de XML y una escritura no conserva; escribe el IRI completo en esa declaración`,
+    lossName: (name) =>
+      `"${name}" se perdería al escribir el archivo; mira si está donde BPMN no lo permite, o dos veces donde admite uno`,
+    lossNamespaces: (name, iri) =>
+      `${name === undefined ? 'una escritura no puede conservar los espacios de nombres de este archivo' : `"${name}" (${iri || 'sin espacio de nombres'}) no conservaría su espacio de nombres al escribir`}; declara cada espacio de nombres una sola vez, con un prefijo propio, en el elemento raíz`,
     lossOther: (detail) => `${detail} (el lector BPMN descartaría este contenido; quítalo o corrígelo en el archivo)`,
     prefixInUse: (prefix, iri) => `este archivo usa el prefijo "${prefix}" para ${iri}, así que no se puede escribir.`,
     unreadableContentMissing: () => 'el contenido de esta versión no está en esta copia.',

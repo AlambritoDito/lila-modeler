@@ -131,6 +131,8 @@ import { MAX_UNCOMPRESSED } from '../xlsx-read.js';
 import { readBpmnFile } from './bpmn-file.js';
 import { localized } from './catalog.js';
 import {
+  assertModelBytesKept,
+  withLilaScenario,
   findLilaScenario,
   lilaScenarioEntryName,
   lilaScenarioPath,
@@ -297,6 +299,7 @@ export async function annotateLilaElement(request: AnnotateRequest): Promise<Ann
       0,
     );
     const dryRun = request.dryRun === true;
+    if (changed && dryRun) assertModelBytesKept(lila, withModelXml(lila.document, lila.process.slug, next), locale);
     const written = changed && !dryRun ? await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale) : null;
     return {
       file: lila.file,
@@ -876,13 +879,18 @@ export async function importLilaScenarioSheet(request: SheetImportRequest): Prom
     changes,
     issues: plan.issues,
   };
-  if (dryRun || changes.length === 0) return { ...result, written: false };
+  // #1311: a dry run refuses what the write would refuse; lint it only reports, in `issues`.
+  if (changes.length === 0 || (dryRun && lint.length > 0)) return { ...result, written: false };
   if (lint.length > 0) {
     throw new Error(agentToolMessages(locale).importLint(lint.length, lint.map((issue) => issue.text).join('; ')));
   }
   let delta: unknown = opened.delta;
   for (const change of plan.changes) {
     delta = writeAt(delta, change.path, withDeletions(clone(change.after), readAt(opened.parent, change.path)));
+  }
+  if (dryRun) {
+    assertModelBytesKept(opened.lila, withLilaScenario(opened.lila, opened.entry, delta as ScenarioDocument), locale);
+    return { ...result, written: false };
   }
   const written = await writeLilaScenario(opened.lila, opened.entry, delta as ScenarioDocument, locale);
   return { ...result, process: lilaWritten(opened.lila, written).slug, written: true };
@@ -1218,7 +1226,7 @@ export async function withDiagram(
     const { xml: drawn, gap } = await drawMissingDiagram(xml, { processId, locale });
     if (drawn !== undefined) return { xml: drawn, laidOut: true };
     if (gap === undefined) return { xml, laidOut: false };
-    return { xml, laidOut: false, note: gap.kind === 'partial' ? T.diagramPartial(gap.missing) : gap.kind === 'prefix-in-use' ? T.diagramRefused(gap.detail) : T.diagramUnreadable(gap.detail) };
+    return { xml, laidOut: false, note: gap.kind === 'partial' ? T.diagramPartial(gap.missing) : gap.kind === 'prefix-in-use' || gap.kind === 'unwritable' ? T.diagramRefused(gap.detail) : T.diagramUnreadable(gap.detail) };
   } catch (error) {
     if (!(error instanceof LayoutError)) throw error;
     return { xml, laidOut: false, note: T.diagramLayoutFailed(error.message) };

@@ -2114,6 +2114,17 @@ it('a first process the canvas refuses does not keep the repository shut (#762)'
   expect(container.textContent).toContain(`Malo: ${T.lienzo.errorIdsReservados('constructor')}`);
 });
 
+it('deleting down to one process says which one stayed only when a scenario is not UTF-8 (#1361)', async () => {
+  for (const problems of [undefined, [{ file: 'processes/cobro/as-is.scenario.json', message: '', encoding: { kind: 'replaced', readAs: 'UTF-8' } as const }]]) {
+    lienzoQueRecuerda();
+    const doc = repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'cobro', name: 'Cobro' }]);
+    await abrirRepositorio(problems === undefined ? doc : { ...doc, problems });
+    await borrarConfirmando('Pedido');
+    await click(T.app.guardar);
+    expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].process).toEqual(problems === undefined ? undefined : { slug: 'cobro', name: 'Cobro' });
+  }
+});
+
 it('deleting down to one process and adding another keeps the first in its own folder (#517, item 4)', async () => {
   lienzoQueRecuerda();
   await abrirRepositorio(repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'cobro', name: 'Cobro' }]));

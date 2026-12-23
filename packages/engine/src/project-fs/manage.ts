@@ -38,7 +38,7 @@ import { deleteProcessVersions } from '../project/version-ops.js';
 import { hasVersions, unreadCards } from '../project/version-uses.js';
 import { deleteQualityLines, deleteQualityNumbers } from './quality.js';
 import { printableVersionText } from './versions.js';
-import { findLilaScenario, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
+import { assertModelBytesKept, findLilaScenario, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { MAP_CODES } from './lilaFile.js';
 import { BASE_SCENARIO } from './outline.js';
 
@@ -165,7 +165,11 @@ function withProcess(input: LilaProcess, change: (process: ProcessDocument) => P
 async function save(input: LilaProcess, next: ProjectDocument, dryRun: boolean, locale: Locale): Promise<string> {
   // #613: a one-process version 2 archive is written as version 1, and its slug follows its name.
   // A dry run reports the slug as it is now, as `edit_process` and `import_scenario_sheet` do.
-  if (dryRun) return input.process.slug;
+  // #1311: it refuses what the write would refuse.
+  if (dryRun) {
+    assertModelBytesKept(input, next, locale);
+    return input.process.slug;
+  }
   return lilaWritten(input, await writeLilaProject(input, next, locale)).slug;
 }
 
@@ -222,6 +226,7 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
   // #725: the scenarios and runs it could not read are kept as they are; deleting would lose them.
   const prefix = `processes/${deleted.slug}/`;
   const unreadable = (input.document.problems ?? [])
+    .filter((p) => p.encoding === undefined) // #1361: that one was read
     .map((p) => p.file)
     .filter((file) => file.startsWith(prefix) && /^(?:[^/]+\.scenario\.json|runs\/[^/]+\.result\.json)$/.test(file.slice(prefix.length)));
   if (unreadable.length > 0) throw new Error(T.manageProcessHoldsUnreadable(deleted.slug, unreadable.join(', ')));

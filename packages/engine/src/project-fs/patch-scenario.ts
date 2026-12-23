@@ -23,8 +23,11 @@ import {
 import { applyJsonPatch, buildPatchDelta, type JsonPatchOp } from '../json-patch.js';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import type { ProjectDocument, ScenarioDocument } from '../project/index.js';
+import { notUtf8Scenarios } from '../project/version-ops.js';
 import { parseScenario, schemaIssueLines, scenarioErrors, validateScenario, type ResolvedScenario } from '../scenario.js';
 import {
+  assertModelBytesKept,
+  withLilaScenario,
   findLilaScenario,
   lilaScenarioEntryName,
   lilaScenarioPath,
@@ -201,8 +204,15 @@ export async function patchLilaScenario(request: PatchLilaScenarioRequest): Prom
   // same, with what it would have written.
   const unchanged = (target: string, resolvedScenario: ResolvedScenario, notes: string[]): PatchLilaScenarioResult =>
     ({ scenario: resolvedScenario, file: lila.file, process: lila.process.slug, entry: target, written: false, dryRun, notes });
-  const write = async (target: string, resolvedScenario: ResolvedScenario, stored: ScenarioDocument, notes: string[]): Promise<PatchLilaScenarioResult> => {
-    if (dryRun) return unchanged(target, resolvedScenario, [agentToolMessages(locale).patchDryRun(target), ...notes]);
+  const write = async (target: string, resolvedScenario: ResolvedScenario, stored: ScenarioDocument, linted: string[]): Promise<PatchLilaScenarioResult> => {
+    // #1361: a patch merges what it extends, and a new scenario takes the name of its parent: U+FFFD from one that is not UTF-8 is said.
+    const lossy = notUtf8Scenarios(lila.document, lila.process).length > 0 && JSON.stringify(stored).includes('\uFFFD');
+    const notes = lossy ? [messages(locale).cli.scenarioHoldsUnreadable(target), ...linted] : linted;
+    if (dryRun) {
+      // #1311: a dry run refuses what the write would refuse.
+      assertModelBytesKept(lila, withLilaScenario(lila, target, stored), locale);
+      return unchanged(target, resolvedScenario, [agentToolMessages(locale).patchDryRun(target), ...notes]);
+    }
     const document = await writeLilaScenario(lila, target, stored, locale);
     return written(target, resolvedScenario, notes, document);
   };
@@ -225,7 +235,7 @@ export async function patchLilaScenario(request: PatchLilaScenarioRequest): Prom
   const target = lilaScenarioEntryName(saveTo, locale);
   // #725: an entry the reader could not use is kept byte for byte, never written over by a new scenario.
   const archiveName = `${lila.root.slice(lila.file.length + 1)}${target}`;
-  if ((lila.document.problems ?? []).some((p) => p.file === archiveName)) throw new Error(M.patchTargetUnreadable(target));
+  if ((lila.document.problems ?? []).some((p) => p.file === archiveName && p.encoding === undefined)) throw new Error(M.patchTargetUnreadable(target));
   const parent = extendsFrom === undefined ? entry : findLilaScenario(lila, extendsFrom, locale);
   const delta = buildPatchDelta(patch, patchedRaw, locale);
   // Both entries live in the same folder of the archive, so `extends` is the parent's entry name.

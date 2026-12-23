@@ -36,7 +36,7 @@ import {
 import { lilaEncodingWarning } from './bpmn-file.js';
 import { assertListsKept, readBpmnArgument, withDiagram } from './agent-tools.js';
 import { pruneScenarios, scenarioErrors, type ScenarioRemoval } from './edit.js';
-import { lilaWritten, openLilaProcess, openVersion, writeLilaProject, type LilaProcess } from './input.js';
+import { assertModelBytesKept, lilaWritten, openLilaProcess, openVersion, writeLilaProject, type LilaProcess } from './input.js';
 import { BASE_SCENARIO, existing } from './outline.js';
 import { isLilaPath } from './paths.js';
 
@@ -278,11 +278,15 @@ export async function putLilaProcessBpmn(request: PutLilaProcessBpmnRequest): Pr
   const landed = current === undefined ? target : processesOf(next)[others.findIndex((p) => p.slug === current.slug)]!;
   let { slug, name } = landed;
   let slugs = processesOf(next).map((p) => p.slug);
+  // Written with the slug it had, as `deleteLilaProcess` does: a new process id does not say which one it was (#1361).
+  const kept = next.process === undefined && document.process !== undefined ? { ...next, process: document.process } : next;
+  // #1311: a dry run refuses what the write would refuse.
+  if (dryRun) assertModelBytesKept(opened, kept, locale);
   if (!dryRun) {
-    const written = await writeLilaProject(opened, next, locale);
-    if (current !== undefined) slug = lilaWritten(opened, written).slug;
-    name = processesOf(written).find((p) => p.slug === slug)?.name ?? name;
-    slugs = processesOf(written).map((p) => p.slug);
+    await writeLilaProject(opened, kept, locale);
+    if (current !== undefined) slug = lilaWritten(opened, next).slug;
+    name = processesOf(next).find((p) => p.slug === slug)?.name ?? name;
+    slugs = processesOf(next).map((p) => p.slug);
   }
   return {
     file: path,

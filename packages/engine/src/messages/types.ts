@@ -540,6 +540,12 @@ export interface CliMessages {
   lilaScenarioEntryName: (name: string) => string;
   /** #1147: `entry` (a `model.bpmn` of `file`) is not UTF-8 and the write would change it. */
   lilaModelNotUtf8: (file: string, entry: string) => string;
+  /** #1361: the same for `entry`, a scenario of `file`. */
+  lilaScenarioNotUtf8: (file: string, entry: string) => string;
+  /** #1361: the same for a scenario file written where it lies. */
+  scenarioNotUtf8: (file: string) => string;
+  /** #1361: `file`, a scenario just written (or that would be), took U+FFFD from a file or version that has no more than that. */
+  scenarioHoldsUnreadable: (file: string) => string;
   lilaChangedOnDisk: (file: string) => string;
   /** Another writer held the file's lock for too long (the busy code of `project-fs/lilaFile.ts`). */
   lilaBusy: (file: string) => string;
@@ -705,6 +711,10 @@ export interface CliMessages {
   lossListAttribute: (tag: string, id: string, line: number) => string;
   /** A namespace IRI written with an entity other than XML's five (#1148); `entity` is `&name;`. */
   lossIriEntity: (entity: string, line: number) => string;
+  /** A write would move or drop something by its namespace (#1174); `name` as the file writes it, if known. */
+  /** A write would drop an element, and not for its namespace (#1174). */
+  lossName: (name: string) => string;
+  lossNamespaces: (name: string | undefined, iri: string | undefined) => string;
   /** One of Lila's prefixes is bound to another namespace and used (RM-06 § 7). */
   prefixInUse: (prefix: string, iri: string) => string;
   /* Why a side of a comparison of versions cannot be read (RM-09, `docs/VERSIONS.md` § 6.1). */

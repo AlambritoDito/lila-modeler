@@ -16,10 +16,53 @@ function warningOf(path: string, encoding: EncodingNote, locale: Locale): string
     : C.encodingReplaced(path, encoding.readAs);
 }
 
+type Problem = NonNullable<LilaProcess['document']['problems']>[number];
+
+const indexes = new WeakMap<readonly Problem[], ReadonlyMap<string, readonly Problem[]>>();
+
+/**
+ * The problems of `lila`'s own folder that have an encoding note. Indexed once per project: a search
+ * of the list for each process opened costs the square of the damaged files (#1311).
+ */
+function encodingProblems(lila: LilaProcess): readonly Problem[] {
+  const problems = lila.document.problems ?? [];
+  let index = indexes.get(problems);
+  if (index === undefined) {
+    const folders = new Map<string, Problem[]>();
+    for (const problem of problems) {
+      if (problem.encoding === undefined) continue;
+      const folder = problem.file.slice(0, problem.file.lastIndexOf('/') + 1);
+      const held = folders.get(folder);
+      if (held === undefined) folders.set(folder, [problem]);
+      else held.push(problem);
+    }
+    indexes.set(problems, (index = folders));
+  }
+  return index.get(lila.root.slice(lila.file.length + 1)) ?? [];
+}
+
 /** #726: a `.lila` whose model is not the UTF-8 it must be, or a project folder whose model is not UTF-8, says so in the CLI and MCP too. */
 export function lilaEncodingWarning(lila: LilaProcess, locale: Locale): { encodingWarning?: string } {
-  const encoding = lila.document.problems?.find((p) => p.encoding !== undefined && lila.modelPath.endsWith(`/${p.file}`))?.encoding;
+  const encoding = encodingProblems(lila).find((p) => lila.modelPath === `${lila.file}/${p.file}`)?.encoding;
   // #1147: in a repository, which model; with one at the root, the file is enough.
   const path = lila.modelPath === `${lila.file}/model.bpmn` ? lila.file : lila.modelPath;
   return encoding === undefined ? {} : { encodingWarning: warningOf(path, encoding, locale) };
+}
+
+/**
+ * #1361: every encoding warning of the process `lila`: its model's and its scenarios', each with the
+ * entry it is about and the line (`<entry>: …`) its reader's problem makes, which says the same (#1311).
+ */
+export function lilaEncodingWarnings(lila: LilaProcess, locale: Locale): { entry: string; warning: string; said: string }[] {
+  const model = lilaEncodingWarning(lila, locale).encodingWarning;
+  const scenarios = encodingProblems(lila).flatMap(({ file, encoding, message }) => {
+    if (encoding === undefined || !file.endsWith('.scenario.json')) return [];
+    return [{ entry: file, warning: warningOf(`${lila.file}/${file}`, encoding, locale), said: `${file}: ${message}` }];
+  });
+  const entry = lila.modelPath.slice(lila.file.length + 1);
+  const read = encodingProblems(lila).find((p) => p.file === entry);
+  return [
+    ...(model === undefined ? [] : [{ entry, warning: model, said: `${entry}: ${read!.message}` }]),
+    ...scenarios.sort((a, b) => (a.entry < b.entry ? -1 : 1)),
+  ];
 }

@@ -43,6 +43,7 @@ import {
 } from '../project/index.js';
 import type { LilaPreserved } from '../project/index.js';
 import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
+import { sameValue } from '../project/versions.js';
 import { readLilaBytes, writeLilaFile, type WriteLilaOptions } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { assertNotFrozen, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards, type WriteReport } from './projectIO.js';
@@ -506,7 +507,7 @@ async function exclusive<T>(file: string, work: () => Promise<T>): Promise<T> {
  * tell «changed on disk» (`E-CAMBIO-EXTERNO`) and «busy» (`E-ARCHIVO-OCUPADO`) apart without
  * reading the text.
  */
-function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO'): Error & { code: string } {
+function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-ESCENARIO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO'): Error & { code: string } {
   return Object.assign(new Error(message), { code });
 }
 
@@ -535,10 +536,29 @@ export function lilaWriteError(error: ProjectIOError, file: string, locale: Loca
   return new Error(`${file}: ${error.code}: ${error.message}`);
 }
 
-/** The refusal of `writeLilaProject` over `editedUnreadableModel`, so a dry run can say it too. */
+/**
+ * #1361: as `editedUnreadableModel`, for a scenario: the entry that was not UTF-8 and that `after`
+ * changes while replacement characters are still in it. A deleted one is not.
+ */
+function editedUnreadableScenario(before: ProjectDocument, after: ProjectDocument): string | undefined {
+  const old = processesOf(before);
+  const next = processesOf(after);
+  return before.problems?.find(({ file, encoding }) => {
+    if (encoding === undefined || !file.endsWith(SCENARIO_SUFFIX)) return false;
+    const name = file.slice(file.lastIndexOf('/') + 1);
+    const was = file === name ? old[0] : old.find((p) => file === `processes/${p.slug}/${name}`);
+    const is = old.length === 1 && next.length === 1 ? next[0] : next.find((p) => p.slug === was?.slug);
+    if (was === undefined || is === undefined || !Object.hasOwn(is.scenarios, name)) return false;
+    return !sameValue(is.scenarios[name], was.scenarios[name]) && JSON.stringify(is.scenarios[name]).includes('\uFFFD');
+  })?.file;
+}
+
+/** The refusal of `writeLilaProject` over `editedUnreadableModel` or `editedUnreadableScenario`, so a dry run can say it too. */
 export function assertModelBytesKept(input: LilaProcess, after: ProjectDocument, locale: Locale = 'en'): void {
   const entry = editedUnreadableModel(input.document, after);
   if (entry !== undefined) throw codedError(messages(locale).cli.lilaModelNotUtf8(input.file, entry), 'E-MODELO-NO-UTF8');
+  const scenario = editedUnreadableScenario(input.document, after);
+  if (scenario !== undefined) throw codedError(messages(locale).cli.lilaScenarioNotUtf8(input.file, scenario), 'E-ESCENARIO-NO-UTF8');
 }
 
 export async function writeLilaProject(
@@ -595,11 +615,16 @@ export async function writeLilaScenario(
   scenario: ScenarioDocument,
   locale: Locale = 'en',
 ): Promise<ProjectDocument> {
+  return writeLilaProject(input, withLilaScenario(input, entry, scenario, locale), locale);
+}
+
+/** The project `writeLilaScenario` saves, so that a dry run can check it. */
+export function withLilaScenario(input: LilaProcess, entry: string, scenario: ScenarioDocument, locale: Locale = 'en'): ProjectDocument {
   const name = lilaScenarioEntryName(entry, locale);
   const processes = processesOf(input.document).map((p): ProcessDocument => {
     if (p.slug !== input.process.slug) return p;
     const scenarios = { ...p.scenarios, [name]: scenario };
     return { ...p, scenarios, scenarioRevisions: nextScenarioRevisions([name], scenarios, p.scenarioRevisions) };
   });
-  return writeLilaProject(input, withProcesses(input.document, processes), locale);
+  return withProcesses(input.document, processes);
 }
