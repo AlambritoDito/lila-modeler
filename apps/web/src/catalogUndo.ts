@@ -31,13 +31,13 @@ export interface CatalogUndoEntry {
    *   whether it was edited since (`editedSince`), when that would drop the edit.
    */
   readonly rewritten?: ReadonlyMap<string, { readonly revert: ReferenceChanges; readonly revision: number }>;
-  /** #970: the KPI whose measurement file the change wrote; undoing puts back that file and no other. */
-  readonly measured?: string;
+  /** #970: the KPIs whose measurement files the change wrote; undoing puts back those files and no other. */
+  readonly measured?: readonly string[];
 }
 
-/** #970: the entry of a write of the measurements of `kpi`, which touches neither the catalog nor a process. */
-export function measurementUndo(before: ProjectDocument, kpi: string): CatalogUndoEntry {
-  return { before, change: { created: [], updated: [], deleted: [], processes: [], wouldUpgrade: false }, measured: kpi };
+/** #970: the entry of a write of measurements (#971: of several KPIs), which touches neither the catalog nor a process. */
+export function measurementUndo(before: ProjectDocument, ...kpis: string[]): CatalogUndoEntry {
+  return { before, change: { created: [], updated: [], deleted: [], processes: [], wouldUpgrade: false }, measured: kpis };
 }
 
 /**
@@ -102,8 +102,9 @@ export function undoCatalogChange(current: ProjectDocument, entry: CatalogUndoEn
   }
   const restored = withCatalog(document, entry.before.catalog ?? []);
   if (entry.measured !== undefined) {
-    const kept = (restored.measurements ?? []).filter((file) => file.id !== entry.measured);
-    return withMeasurements(restored, [...kept, ...(entry.before.measurements ?? []).filter((file) => file.id === entry.measured)]);
+    const written = new Set(entry.measured);
+    const kept = (restored.measurements ?? []).filter((file) => !written.has(file.id));
+    return withMeasurements(restored, [...kept, ...(entry.before.measurements ?? []).filter((file) => written.has(file.id))]);
   }
   const held = new Set((restored.measurements ?? []).map((file) => file.id));
   const lost = (entry.before.measurements ?? []).filter((file) => entry.change.deleted.includes(`kpi/${file.id}`) && !held.has(file.id));

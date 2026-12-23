@@ -18,6 +18,7 @@ import type { OrphanAttempt, OrphanStatement } from './catalogDelete';
 import { AvisoConfirmacion, sinDobleClic, type Aviso } from './confirmacion';
 import { useLocale, useStrings } from './i18n';
 import { numero } from './KpiLine';
+import { kpiSheet } from './kpiSheets';
 import { KpiStatusMark } from './KpiStatusMark';
 import { BotonMas, devolverFoco, useFocoDentro } from './ProcessCard';
 import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
@@ -79,12 +80,16 @@ export interface KpiBoardProps {
   onIr: (destino: { readonly slug: string; readonly element: string; readonly nombre: string }, delProceso: boolean) => void;
   /** Opens the KPI on the series of the row (#969), over the board. */
   onAbrirKpi: (id: string, lugar: KpiPlace | null) => void;
+  /** #971: opens the import of values, over the board; without it there is no button. */
+  onImportar?: (() => void) | undefined;
+  /** #971: saves an export (the app's save dialog or download); resolves to why it could not. */
+  onExportar?: ((tipo: 'csv' | 'xlsx', datos: string | Uint8Array) => Promise<string | null>) | undefined;
   /** Deletes the measurements of a KPI that does not exist, if the repository still holds what `visto` shows. */
   onBorrar: (visto: OrphanStatement) => OrphanAttempt;
   onCerrar: () => void;
 }
 
-export function KpiBoard({ leer, revision, apertura, mostrarIds, onIr, onAbrirKpi, onBorrar, onCerrar }: KpiBoardProps): React.JSX.Element {
+export function KpiBoard({ leer, revision, apertura, mostrarIds, onIr, onAbrirKpi, onImportar, onExportar, onBorrar, onCerrar }: KpiBoardProps): React.JSX.Element {
   const S = useStrings();
   const K = S.tableroKpi;
   const locale = useLocale();
@@ -103,6 +108,9 @@ export function KpiBoard({ leer, revision, apertura, mostrarIds, onIr, onAbrirKp
   /** The delete being confirmed, and what had to be said instead of going on. */
   const [borrando, setBorrando] = useState<OrphanStatement | null>(null);
   const [aviso, setAviso] = useState<Aviso | null>(null);
+  /** #971: what has to be said of the last export. */
+  const [exportado, setExportado] = useState<readonly string[]>([]);
+  const exportando = useRef(false);
 
   useEffect(() => {
     if (!dialogo.current?.open) dialogo.current?.showModal();
@@ -263,6 +271,27 @@ export function KpiBoard({ leer, revision, apertura, mostrarIds, onIr, onAbrirKp
     );
   }
 
+  /** #971: the engine's sheet of what the repository holds now; a second click while one is made does nothing. */
+  async function exportar(formato: 'xlsx' | 'csv'): Promise<void> {
+    if (exportando.current) return;
+    exportando.current = true;
+    setExportado([]);
+    try {
+      const { documento: actual } = await leer();
+      const hoja = await kpiSheet(actual, formato, locale);
+      const fallo = await onExportar!(formato, hoja.data);
+      // Said in the dialog: the app's own notice is behind it.
+      setExportado(fallo !== null ? [K.errorExportar(fallo)] : [
+        ...(hoja.incomplete > 0 ? [K.exportIncompleto(hoja.incomplete)] : []),
+        ...(hoja.unread.length > 0 ? [K.exportSinArchivo(hoja.unread.join(', '))] : []),
+      ]);
+    } catch (e) {
+      setExportado([K.errorExportar(unaLinea(e))]);
+    } finally {
+      exportando.current = false;
+    }
+  }
+
   function confirmarBorrado(): void {
     try {
       const hecho = onBorrar(borrando!);
@@ -308,9 +337,14 @@ export function KpiBoard({ leer, revision, apertura, mostrarIds, onIr, onAbrirKp
             {[...porId].map(([id, p]) => <option key={id} value={id}>{p.name}</option>)}
           </select>
         </label>}
+        {onImportar !== undefined && <button type="button" className="boton" onClick={onImportar}>{K.importar}</button>}
+        {onExportar !== undefined && (['xlsx', 'csv'] as const).map((formato) => (
+          <button key={formato} type="button" className="boton" onClick={() => void exportar(formato)}>{K.exportar(formato.toUpperCase(), elegido !== '')}</button>
+        ))}
         <button type="button" className="boton" onClick={cerrar}>{K.cerrar}</button>
       </header>
       <div className="registro-cuerpo">
+        {exportado.map((t) => <p key={t} className="catalogo-error" role="status">{texto(t)}</p>)}
         {error !== null && <p className="catalogo-error" role="alert">{K.error(error)}</p>}
         {error === null && filas === null && <p className="catalogo-vacio" role="status">{K.pendiente}</p>}
         {aviso !== null && borrando === null && <AvisoConfirmacion aviso={aviso} detalle={`${base}-borrar`} />}
