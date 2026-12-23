@@ -148,9 +148,20 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila process attribute define <project.lila> --remove --id id|--name name --applies-to type
        lila process attribute list <project.lila> [--process slug] [--json]
        lila process rename <project.lila> <slug> --name name [--dry-run] [--json]
-       lila process delete <project.lila> <slug> [--remove-references] [--dry-run] [--json]
+       lila process delete <project.lila> <slug> [--remove-references] [--delete-versions] [--dry-run] [--json]
        lila process elements <project.lila> [--process slug] [--out file.csv|file.xlsx] [--force]
                              [--json]
+       lila process version list <project.lila> [--process slug] [--today YYYY-MM-DD] [--check] [--json]
+       lila process version show <project.lila> <id> [--today YYYY-MM-DD] [--json]
+       lila process version create <project.lila> --name name [--process slug] [--note text] [--dry-run] [--json]
+       lila process version set <project.lila> <id> [--name name] [--note text] [--state draft|in-review|released|archived]
+                             [--released-on date] [--valid-until date|--clear-valid-until] [--archive-previous]
+                             [--today YYYY-MM-DD] [--dry-run] [--json]
+       lila process version delete <project.lila> <id> [--dry-run] [--json]
+       lila process version recover <project.lila> <id> --as draft|process [--save-draft-as name|--discard-draft]
+                             [--dry-run] [--json]
+       lila process version compare <project.lila> <before|draft> <after|draft> [--visual] [--results]
+                             [--persons] [--json]
        lila scenario import <project.lila> <scenario> <sheet.xlsx|sheet.csv> [--process slug]
                             [--dry-run] [--json]
        lila scenario template <project.lila> <scenario> --out sheet.xlsx [--process slug] [--force]
@@ -198,7 +209,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila catalog delete <project.lila> <id> [--type type] [--base-revision n]
                            [--replace-with id|--remove-references] [--delete-measurements] [--drop-evidence]
                            [--dry-run] [--json]
-       lila catalog usages <project.lila> [<id>] [--type type] [--json]
+       lila catalog usages <project.lila> [<id>] [--type type] [--versions] [--json]
        lila catalog adopt <project.lila> <ref> --type type [--name name] [--dry-run] [--json]
        lila catalog assess <project.lila> <risk id> --base-revision n [--type risk] [--scale id]
                            [--inherent L,I|--clear-inherent] [--residual L,I|--clear-residual]
@@ -1199,7 +1210,7 @@ export const en: Catalog = {
       `Created process "${name}" (${slug}) in ${newFile ? 'the new file ' : ''}${file}: ${n(steps, 'step', 'steps')}, ${n(lanes, 'lane', 'lanes')}, base scenario as-is.scenario.json.`,
     processDryRun: (name, slug, file, steps, lanes, newFile) =>
       `Dry run: would create process "${name}" (${slug}) in ${newFile ? 'the new file ' : ''}${file}: ${n(steps, 'step', 'steps')}, ${n(lanes, 'lane', 'lanes')}. Nothing was written.`,
-    processUnknownSubcommand: (sub) => `unknown subcommand "${sub}"; use create, show, edit, annotate, raci, export-bpmn, import or attribute.`,
+    processUnknownSubcommand: (sub) => `unknown subcommand "${sub}"; use create, show, edit, annotate, raci, export-bpmn, import, attribute or version.`,
     processMissingOption: (option) => `missing ${option}.`,
     processShowHeader: (name, slug) => `Process "${name}" (${slug})`,
     processShowLanes: (lanes) => `Lanes: ${lanes}`,

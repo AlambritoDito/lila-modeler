@@ -29,6 +29,7 @@ import {
   lilaAttributeList,
   lilaElementTable,
   lilaProjectInventory,
+  versionsOfDeletedProcesses,
   lilaRaciMatrix,
   lilaScenarioTemplate,
   lilaScenarioView,
@@ -45,15 +46,16 @@ import {
   type LilaProjectInventory,
   type LilaRaciMatrix,
 } from './project-fs/index.js';
+import { VERSION_VALUE_OPTIONS, versionCommand } from './cli-version.js';
 
 /** The `process` subcommands this file answers. */
-export const PROCESS_TOOL_SUBCOMMANDS = ['annotate', 'raci', 'export-bpmn', 'import', 'attribute', 'rename', 'delete', 'elements'] as const;
+export const PROCESS_TOOL_SUBCOMMANDS = ['annotate', 'raci', 'export-bpmn', 'import', 'attribute', 'rename', 'delete', 'elements', 'version'] as const;
 
 /** Options of `lila process` (any subcommand) that take a value, so their value is not a subcommand. */
 const PROCESS_VALUE_OPTIONS = new Set([
   '--outline', '--project', '-p', '--process', '--name',
   '--documentation', '--responsibility', '--ref', '--attribute', '--supplier', '--customer', '--uses', '--makes', '--bpmn', '--out',
-  '--id', '--type', '--applies-to', '--option', '--default',
+  '--id', '--type', '--applies-to', '--option', '--default', ...VERSION_VALUE_OPTIONS,
 ]);
 
 /** Index of the subcommand in `lila process …` arguments: the first positional, past any option. */
@@ -399,15 +401,17 @@ async function manageProcessCommand(sub: 'rename' | 'delete', argv: readonly str
   const C = messages(locale).cli;
   const { values: parsed, positionals } = parseArgs({
     args: [...argv],
-    // `--name` only for a rename, `--remove-references` only for a delete.
+    // `--name` only for a rename, `--remove-references` and `--delete-versions` only for a delete.
     options: {
-      ...(sub === 'rename' ? { name: { type: 'string' as const } } : { 'remove-references': { type: 'boolean' as const } }),
+      ...(sub === 'rename'
+        ? { name: { type: 'string' as const } }
+        : { 'remove-references': { type: 'boolean' as const }, 'delete-versions': { type: 'boolean' as const } }),
       'dry-run': { type: 'boolean' },
       json: { type: 'boolean' },
     },
     allowPositionals: true,
   });
-  const values = parsed as { name?: string; 'remove-references'?: boolean; 'dry-run'?: boolean; json?: boolean };
+  const values = parsed as { name?: string; 'delete-versions'?: boolean; 'remove-references'?: boolean; 'dry-run'?: boolean; json?: boolean };
   if (positionals.length !== 2) return usageError(`process ${sub}`, C.expectedPositionals('<project.lila> <slug>'), locale);
   const [file, slug] = positionals as [string, string];
   const dryRun = values['dry-run'] === true;
@@ -417,7 +421,14 @@ async function manageProcessCommand(sub: 'rename' | 'delete', argv: readonly str
     result = await renameLilaProcess({ file, process: slug, name: values.name, dryRun, locale });
   } else {
     try {
-      result = await deleteLilaProcess({ file, process: slug, removeReferences: values['remove-references'] === true, dryRun, locale });
+      result = await deleteLilaProcess({
+        file,
+        process: slug,
+        removeReferences: values['remove-references'] === true,
+        deleteVersions: values['delete-versions'] === true,
+        dryRun,
+        locale,
+      });
     } catch (error) {
       // RM-02 § 7.3: the refusal names MCP's argument; say what it is on the command line.
       if ((error as { code?: unknown }).code !== MAP_CODES['LILA-PROCESS-IN-USE']) throw error;
@@ -477,6 +488,7 @@ export async function dispatchProcessTools(argv: readonly string[], locale: Loca
   if (sub === 'attribute') return attributeCommand(rest, locale);
   if (sub === 'rename' || sub === 'delete') return manageProcessCommand(sub, rest, locale);
   if (sub === 'elements') return elementsCommand(rest, locale);
+  if (sub === 'version') return versionCommand(rest, locale);
   return usageError('process', agentToolMessages(locale).processToolUnknown(sub ?? '', PROCESS_TOOL_SUBCOMMANDS.join(', ')), locale);
 }
 
@@ -666,7 +678,10 @@ function printInventory(inventory: LilaProjectInventory, locale: Locale): void {
     for (const run of process.runs) console.log(`    ${run.id}  ${run.scenario}  ${T.projectShowRun(run.replications, run.start, run.current)}`);
     console.log(T.projectShowAttributes(process.attributes === null ? null : process.attributes.length));
     printDefinitions(process.attributes ?? [], '    ', locale);
+    if (process.versions !== undefined) console.log(T.projectShowVersions(process.versions));
   }
+  const ofDeleted = versionsOfDeletedProcesses(inventory);
+  if (ofDeleted > 0) console.log(T.projectShowDeletedVersions(ofDeleted));
   if (inventory.attachments !== undefined) {
     const { count, bytes, missing, unreferenced } = inventory.attachments;
     console.log(T.projectShowAttachments(count, bytes, missing, unreferenced));

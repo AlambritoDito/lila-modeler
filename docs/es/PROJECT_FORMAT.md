@@ -138,7 +138,9 @@ processes/<slug>/runs/<id>.result.json
   La carpeta de un proceso borrado también se queda, huérfana, y no vuelve: un proceso nuevo nunca
   toma un slug que esté listado en disco, que tenga carpeta en `processes/` o que se haya borrado
   en la sesión —«Cobro» pasa a `cobro-2`—, y el escritor rechaza (`E-CARPETA-OCUPADA`, sin borrar
-  nada) un proceso nuevo cuya carpeta ya tenga escenarios o corridas de otro. Un manifiesto editado a
+  nada) un proceso nuevo cuya carpeta ya tenga escenarios o corridas de otro (no cuentan los archivos
+  que tienen byte por byte lo que el guardado escribiría ahí: son los que deja un guardado cortado, y
+  volver a guardar el mismo documento los toma). Un manifiesto editado a
   mano después de que la app lo leyera (uno que quita un proceso abierto, por ejemplo) se rechaza antes
   como `E-CAMBIO-EXTERNO`. El manifiesto se escribe después de los
   archivos de los procesos, así que un cierre brusco a mitad de ese primer guardado deja intacto el
@@ -560,13 +562,25 @@ de un proceso de un repositorio se escribe con el bloqueo del repositorio.
 - **Un bloqueo perdido.** A quien queda detenido más de 10 segundos (un equipo en reposo) otro puede
   quitarle el bloqueo. Vuelve a leer su token antes de cada archivo: si ya no está, se detiene, borra
   sus propios temporales y no deshace nada, porque deshacer podría borrar lo que guardó el otro. Si no
-  había reemplazado nada responde `E-ARCHIVO-OCUPADO`; si no, `E-GUARDADO-CORTADO`.
+  había escrito nada responde `E-ARCHIVO-OCUPADO`; si no, `E-GUARDADO-CORTADO`. Si lo que falta es la
+  carpeta (se movió o se borró durante el guardado), responde `E-DESTINO-INVALIDO` (`patch_scenario`
+  lo dice con palabras): nadie tomó el relevo. La carpeta no se vuelve a crear en su ruta anterior; si
+  se movió, lo que ya se había escrito se fue con ella. Mientras una
+  carpeta grande aún se está borrando archivo por archivo todavía no falta, y el guardado puede
+  responder con lo primero que haya fallado.
+- **Quitar un bloqueo.** Un bloqueo solo lo quita, su dueño u otro, quien tiene el archivo de reclamo
+  de ese mismo bloqueo (`*.lock.stale-*`, creación exclusiva), así que de varios que encuentran el
+  bloqueo de un cierre inesperado ninguno quita el que otro acaba de tomar. Un cierre en ese instante
+  puede dejar un archivo de reclamo vacío, que no hace nada y se puede borrar.
 - **Una carpeta escrita a medias**, por un bloqueo perdido o por un cierre inesperado, conserva sus
   `*.prev-*`. La próxima vez que se abre, los problemas del proyecto dicen que un guardado se cortó y
   los nombran. Nunca se borran por el usuario.
 - **Abrir durante un guardado.** Lo que se abre es un solo guardado, nunca los archivos de dos. Al
   abrir se espera a que termine el guardado, o a que su bloqueo cuente como restos de un cierre, y la
   carpeta se vuelve a leer si hubo un guardado mientras se leía. Si a los 11 segundos sigue en marcha,
-  los problemas del proyecto lo dicen.
+  los problemas del proyecto lo dicen. La carpeta de un proceso de un repositorio, abierta sola,
+  espera igual los guardados del repositorio e informa de sus guardados cortados. Un programa que
+  guarda una y otra vez sin pausa puede hacer esperar a quien abre hasta que este avise de que aún se
+  estaba guardando.
 - `patch_scenario` se niega, como cambio en disco, cuando otro guardó uno de los archivos con los que
   calculó su resultado antes de que él tuviera el bloqueo.

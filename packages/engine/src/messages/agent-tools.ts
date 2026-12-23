@@ -286,6 +286,7 @@ export interface AgentToolMessages {
   patchManifestMissing: (manifest: string) => string;
   patchManifestNeverWritten: (manifest: string) => string;
   patchSaveCut: (project: string) => string;
+  patchFolderGone: (project: string) => string;
   patchProjectBusy: (lock: string) => string;
   patchNotRaised: (project: string) => string;
   patchRequired: () => string;
@@ -354,6 +355,45 @@ export interface AgentToolMessages {
   measurementCellType: (column: string, cause: 'formula' | 'shown' | 'number' | 'date') => string;
   measurementDuplicateRow: (row: number) => string;
   measurementAlike: () => string;
+  // `lila process version` (RM-09 § 11)
+  versionUpgradeNote: () => string;
+  versionModelNotUtf8: () => string;
+  versionBothValidUntil: () => string;
+  versionBothDraftOptions: () => string;
+  versionListHeader: (file: string, count: number, today: string) => string;
+  versionDeletedProcess: () => string;
+  versionProcessTotal: (process: string, count: number, bytes: number) => string;
+  versionFields: (note: string | undefined, created: string, releasedOn: string | undefined, validUntil: string | undefined) => string[];
+  versionBytes: (bytes: number) => string;
+  versionDryRun: () => string;
+  versionState: (name: string, id: string, state: string, written: boolean) => string;
+  versionArchived: (ids: string) => string;
+  versionDeleted: (name: string, id: string, dryRun: boolean) => string;
+  versionRecovered: (id: string, slug: string, as: string, dryRun: boolean) => string;
+  versionDraftSaved: (name: string, id: string | undefined) => string;
+  versionDraftOptionUnused: () => string;
+  versionLeftOut: (files: string) => string;
+  versionDraftLeftOut: (files: string) => string;
+  versionWorkingDraft: () => string;
+  versionCompareHeader: (process: string, before: string, after: string) => string;
+  versionIncomplete: (side: string) => string;
+  versionFileGroup: (count: number) => string;
+  versionGroup: (change: 'added' | 'removed' | 'changed' | 'visual', count: number) => string;
+  versionVisualHidden: (count: number) => string;
+  versionScenarioGroup: (count: number) => string;
+  versionScenarioChange: (change: 'added' | 'removed' | 'changed' | 'unreadable') => string;
+  versionNoDifferences: () => string;
+  versionResultsHeader: () => string;
+  versionNoSavedRun: () => string;
+  versionRunRule: () => string;
+  manageVersions: (dryRun: boolean, count: number, deleted: boolean) => string;
+  manageVersionsUnread: (count: number, ids: string) => string;
+  catalogVersionsNeedId: () => string;
+  catalogUsesInVersions: (count: number) => string;
+  catalogUsedByVersions: (count: number) => string;
+  catalogVersionsUnread: (count: number, ids: string) => string;
+  projectShowVersions: (count: number) => string;
+  projectShowDeletedVersions: (count: number) => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -1063,8 +1103,10 @@ const en: AgentToolMessages = {
   patchDryRun: (entry) => `Dry run: the result validates and would be written to ${entry}; nothing was written.`,
   patchManifestNeverWritten: (manifest) =>
     `${manifest} is missing and only a temporary copy of it is there: a save that was creating this project was cut short, or is running. Nothing was written. Wait for it and try again; if none is running, delete the "lila-project.json.tmp-*" leftovers.`,
+  patchFolderGone: (project) =>
+    `${project} was moved or deleted while this write was running, so it did not finish. If the folder is elsewhere now, check its files.`,
   patchSaveCut: (project) =>
-    `another program took over while this write was paused, so it stopped halfway: the files of ${project} may be from two saves. The previous copies are beside them (*.prev-*). Check them, then try again.`,
+    `another program took over while this write was paused, so it stopped halfway: the files of ${project} may be from two saves. Each replaced file has its previous copy beside it (*.prev-*). Check them, then try again.`,
   patchManifestMissing: (manifest) =>
     `${manifest} is missing while a save has its folder open, or one was cut short. Nothing was written. Wait for the save to end and try again; if none is running, rename the newest "lila-project.json.prev-*" back to "lila-project.json" (or, if the folder is no longer a project, delete the "lila-project.json.*" leftovers).`,
   patchProjectBusy: (lock) =>
@@ -1151,6 +1193,58 @@ const en: AgentToolMessages = {
   measurementAlike: () => '"element" is not valid: a sheet writes two stored elements the same way, and only a row equal to a stored value of one of them says which is meant.',
   catalogUnreadableMeasurements: (key, file) =>
     `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
+  versionUpgradeNote: () =>
+    'This change saves the file as repository version 3 (it adds a version of a process). Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
+  versionModelNotUtf8: () =>
+    'The model was not UTF-8: the version froze it with replacement characters (U+FFFD), not the original bytes.',
+  versionBothValidUntil: () => 'give a "valid until" date or clear it, not both.',
+  versionBothDraftOptions: () => 'save the current draft as a version or discard it, not both.',
+  versionListHeader: (file, count, today) => `${file}: ${count} ${count === 1 ? 'version' : 'versions'} (today: ${today})${count === 0 ? '.' : ':'}`,
+  versionDeletedProcess: () => 'deleted process',
+  versionProcessTotal: (process, count, bytes) => `${process}: ${count} ${count === 1 ? 'version' : 'versions'}, ${bytes} bytes`,
+  versionFields: (note, created, releasedOn, validUntil) => [
+    `Created: ${created}`,
+    ...(releasedOn === undefined ? [] : [`Released on: ${releasedOn}`]),
+    ...(validUntil === undefined ? [] : [`Valid until: ${validUntil}`]),
+    ...(note === undefined ? [] : [`Note: ${note}`]),
+  ],
+  versionBytes: (bytes) => `${bytes} bytes`,
+  versionDryRun: () => 'Dry run: nothing was written.',
+  versionState: (name, id, state, written) => `Version "${name}" (${id}): ${state}${written ? '.' : ' (nothing written).'}`,
+  versionArchived: (ids) => `Archived: ${ids}.`,
+  versionDeleted: (name, id, dryRun) => `Version "${name}" (${id}) ${dryRun ? 'would be deleted' : 'deleted'}.`,
+  versionRecovered: (id, slug, as, dryRun) =>
+    `${id} ${dryRun ? 'would be recovered' : 'recovered'} as ${as === 'process' ? 'the new process' : 'the working draft of'} ${slug}.`,
+  versionDraftSaved: (name, id) =>
+    id === undefined ? `The current draft would be saved as the version "${name}".` : `Current draft saved as the version "${name}" (${id}).`,
+  versionDraftOptionUnused: () => 'A new process overwrites no draft: the option to save or discard the current draft was not used.',
+  versionLeftOut: (files) => `Left out, because they could not be read: ${files}.`,
+  versionDraftLeftOut: (files) => `Left out of the saved draft, because they could not be read: ${files}.`,
+  versionWorkingDraft: () => 'working draft',
+  versionCompareHeader: (process, before, after) => `${process}: ${before} → ${after}`,
+  versionIncomplete: (side) => `${side}: read with losses; left out:`,
+  versionFileGroup: (count) => `File (${count}):`,
+  versionGroup: (change, count) => `${{ added: 'Added', removed: 'Removed', changed: 'Changed', visual: 'Moved or redrawn' }[change]} (${count}):`,
+  versionVisualHidden: (count) => `Moved or redrawn (${count}): not listed; --visual lists them.`,
+  versionScenarioGroup: (count) => `Scenarios (${count}):`,
+  versionScenarioChange: (change) => ({ added: 'added', removed: 'removed', changed: 'changed', unreadable: 'could not be read' })[change],
+  versionNoDifferences: () => 'No differences.',
+  versionResultsHeader: () => 'Results (saved runs, before → after):',
+  versionNoSavedRun: () => 'No saved run',
+  versionRunRule: () => 'A saved run counts for a version only when it ran exactly that diagram and that scenario, names included.',
+  manageVersions: (dryRun, count, deleted) => {
+    const versions = `${count} ${count === 1 ? 'version' : 'versions'} of the process`;
+    if (!deleted) return `${versions} ${dryRun ? 'would be' : count === 1 ? 'was' : 'were'} kept.`;
+    return `${versions} ${dryRun ? 'would be' : count === 1 ? 'was' : 'were'} deleted.`;
+  },
+  manageVersionsUnread: (count, ids) =>
+    `${count} ${count === 1 ? 'version' : 'versions'} could not be read and may be of this process: ${ids}.`,
+  catalogVersionsNeedId: () => 'versions are searched for one object: give its id.',
+  catalogUsesInVersions: (count) => `in saved versions (${count}):`,
+  catalogUsedByVersions: (count) => `Used in ${count} saved ${count === 1 ? 'version' : 'versions'}.`,
+  catalogVersionsUnread: (count, ids) => `${count} ${count === 1 ? 'version' : 'versions'} could not be read and may use it: ${ids}.`,
+  projectShowVersions: (count) => `  versions: ${count}`,
+  projectShowDeletedVersions: (count) => `${count} ${count === 1 ? 'version of a deleted process' : 'versions of deleted processes'}.`,
   catalogUpgradeNote: () =>
     'This change saves the file as repository version 3 (it adds a catalog). Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
   catalogListHeader: (file, count, version) =>
@@ -1702,8 +1796,10 @@ const es: AgentToolMessages = {
   patchDryRun: (entry) => `Simulacro: el resultado valida y se escribiría en ${entry}; no se escribió nada.`,
   patchManifestNeverWritten: (manifest) =>
     `falta ${manifest} y solo hay una copia temporal suya: un guardado que creaba este proyecto quedó cortado, o está en curso. No se escribió nada. Espera y vuelve a intentarlo; si no hay ninguno en curso, borra los restos "lila-project.json.tmp-*".`,
+  patchFolderGone: (project) =>
+    `${project} se movió o se borró mientras se hacía esta escritura, así que no terminó. Si la carpeta está ahora en otro sitio, revisa sus archivos.`,
   patchSaveCut: (project) =>
-    `otro programa tomó el relevo mientras esta escritura estaba detenida y se cortó a la mitad: los archivos de ${project} pueden ser de dos guardados. Las copias anteriores quedan al lado (*.prev-*). Revísalas y vuelve a intentarlo.`,
+    `otro programa tomó el relevo mientras esta escritura estaba detenida y se cortó a la mitad: los archivos de ${project} pueden ser de dos guardados. Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*). Revísalos y vuelve a intentarlo.`,
   patchManifestMissing: (manifest) =>
     `falta ${manifest} mientras un guardado tiene abierta su carpeta, o uno quedó cortado. No se escribió nada. Espera a que termine y vuelve a intentarlo; si no hay ninguno en curso, devuelve el nombre "lila-project.json" al "lila-project.json.prev-*" más reciente (o, si la carpeta ya no es un proyecto, borra los restos "lila-project.json.*").`,
   patchProjectBusy: (lock) =>
@@ -1790,6 +1886,60 @@ const es: AgentToolMessages = {
   measurementAlike: () => '"element" no es válido: una hoja escribe igual dos elementos guardados, y solo una fila igual a un valor guardado de uno de ellos dice cuál es.',
   catalogUnreadableMeasurements: (key, file) =>
     `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
+  versionUpgradeNote: () =>
+    'Este cambio guarda el archivo como repositorio versión 3 (agrega una versión de un proceso). Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no lo pueden abrir; la actualización no se puede deshacer.',
+  versionModelNotUtf8: () =>
+    'El modelo no estaba en UTF-8: la versión lo congeló con caracteres de reemplazo (U+FFFD), no con los bytes originales.',
+  versionBothValidUntil: () => 'indica una fecha «válida hasta» o quítala, no las dos cosas.',
+  versionBothDraftOptions: () => 'guarda el borrador actual como versión o descártalo, no las dos cosas.',
+  versionListHeader: (file, count, today) => `${file}: ${count} ${count === 1 ? 'versión' : 'versiones'} (hoy: ${today})${count === 0 ? '.' : ':'}`,
+  versionDeletedProcess: () => 'proceso eliminado',
+  versionProcessTotal: (process, count, bytes) => `${process}: ${count} ${count === 1 ? 'versión' : 'versiones'}, ${bytes} bytes`,
+  versionFields: (note, created, releasedOn, validUntil) => [
+    `Creada: ${created}`,
+    ...(releasedOn === undefined ? [] : [`Liberada el: ${releasedOn}`]),
+    ...(validUntil === undefined ? [] : [`Válida hasta: ${validUntil}`]),
+    ...(note === undefined ? [] : [`Nota: ${note}`]),
+  ],
+  versionBytes: (bytes) => `${bytes} bytes`,
+  versionDryRun: () => 'Simulación: no se escribió nada.',
+  versionState: (name, id, state, written) => `Versión «${name}» (${id}): ${state}${written ? '.' : ' (no se escribió nada).'}`,
+  versionArchived: (ids) => `Archivadas: ${ids}.`,
+  versionDeleted: (name, id, dryRun) => `${dryRun ? 'Se eliminaría' : 'Se eliminó'} la versión «${name}» (${id}).`,
+  versionRecovered: (id, slug, as, dryRun) =>
+    `${dryRun ? 'Se recuperaría' : 'Se recuperó'} ${id} como ${as === 'process' ? 'el proceso nuevo' : 'el borrador de trabajo de'} ${slug}.`,
+  versionDraftSaved: (name, id) =>
+    id === undefined ? `El borrador actual se guardaría como la versión «${name}».` : `El borrador actual se guardó como la versión «${name}» (${id}).`,
+  versionDraftOptionUnused: () => 'Un proceso nuevo no sobrescribe ningún borrador: la opción de guardar o descartar el borrador actual no se usó.',
+  versionLeftOut: (files) => `Se omitieron porque no se pudieron leer: ${files}.`,
+  versionDraftLeftOut: (files) => `El borrador guardado omite, porque no se pudieron leer: ${files}.`,
+  versionWorkingDraft: () => 'borrador de trabajo',
+  versionCompareHeader: (process, before, after) => `${process}: ${before} → ${after}`,
+  versionIncomplete: (side) => `${side}: leído con pérdidas; quedó fuera:`,
+  versionFileGroup: (count) => `Archivo (${count}):`,
+  versionGroup: (change, count) => `${{ added: 'Agregados', removed: 'Eliminados', changed: 'Cambiados', visual: 'Movidos o redibujados' }[change]} (${count}):`,
+  versionVisualHidden: (count) => `Movidos o redibujados (${count}): no se listan; --visual los lista.`,
+  versionScenarioGroup: (count) => `Escenarios (${count}):`,
+  versionScenarioChange: (change) => ({ added: 'agregado', removed: 'eliminado', changed: 'cambiado', unreadable: 'no se pudo leer' })[change],
+  versionNoDifferences: () => 'Sin diferencias.',
+  versionResultsHeader: () => 'Resultados (corridas guardadas, antes → después):',
+  versionNoSavedRun: () => 'Sin corrida guardada',
+  versionRunRule: () => 'Una corrida guardada cuenta para una versión solo si simuló exactamente ese diagrama y ese escenario, nombres incluidos.',
+  manageVersions: (dryRun, count, deleted) => {
+    const [one, many] = deleted ? ['eliminó', 'eliminaron'] : ['conservó', 'conservaron'];
+    const [willOne, willMany] = deleted ? ['eliminaría', 'eliminarían'] : ['conservaría', 'conservarían'];
+    const versions = `${count} ${count === 1 ? 'versión' : 'versiones'} del proceso`;
+    return `Se ${dryRun ? (count === 1 ? willOne : willMany) : count === 1 ? one : many} ${versions}.`;
+  },
+  manageVersionsUnread: (count, ids) =>
+    `${count} ${count === 1 ? 'versión no se pudo leer y puede ser de este proceso' : 'versiones no se pudieron leer y pueden ser de este proceso'}: ${ids}.`,
+  catalogVersionsNeedId: () => 'las versiones se consultan para un objeto: indica su id.',
+  catalogUsesInVersions: (count) => `en versiones guardadas (${count}):`,
+  catalogUsedByVersions: (count) => `Se usa en ${count} ${count === 1 ? 'versión guardada' : 'versiones guardadas'}.`,
+  catalogVersionsUnread: (count, ids) =>
+    `${count} ${count === 1 ? 'versión no se pudo leer y puede usarlo' : 'versiones no se pudieron leer y pueden usarlo'}: ${ids}.`,
+  projectShowVersions: (count) => `  versiones: ${count}`,
+  projectShowDeletedVersions: (count) => `${count} ${count === 1 ? 'versión de un proceso eliminado' : 'versiones de procesos eliminados'}.`,
   catalogUpgradeNote: () =>
     'Este cambio guarda el archivo como repositorio versión 3 (añade un catálogo). Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no pueden abrirlo; la actualización no se puede deshacer.',
   catalogListHeader: (file, count, version) =>

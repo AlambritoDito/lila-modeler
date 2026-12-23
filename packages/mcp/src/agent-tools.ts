@@ -1160,7 +1160,9 @@ export function registerAgentTools(
         '`options`; null when the model cannot be read back whole), plus `problems`: the entries ' +
         'it could not use (an unreadable scenario or run, a file outside the layout), each ' +
         '`{ file, message }`, which every write keeps as they are. A repository with attached files ' +
-        'also gets `attachments`: `{ count, bytes, missing, unreferenced }`. Call it first on an existing ' +
+        'also gets `attachments`: `{ count, bytes, missing, unreferenced }`. When the project has a saved ' +
+        'version, each process also has `versions`, how many it has; those of deleted processes are in ' +
+        'none of the counts. Call it first on an existing ' +
         'file. Like `lila project show --json`.',
       inputSchema: z.object({ project: projectSchema, locale: localeSchema }),
       annotations: { readOnlyHint: true },
@@ -1323,6 +1325,10 @@ export function registerAgentTools(
         'call-activity refusal. ' +
         'The `poolLinks` of catalog roles that name the process are removed in the same write, those ' +
         'roles listed in `updatedRoles`. ' +
+        'Its saved versions stay, their ids in `keptVersions`, unless `deleteVersions: true`: then they are ' +
+        'deleted in the same write, released ones included, their ids in `deletedVersions`; a refusal ' +
+        'deletes none. Both members are there only when the project has a version. `unreadableVersions`, only ' +
+        'when there are some, names the versions that could not be read: they stay and may be of this process. ' +
         'Atomic and locked like every write; `dryRun` writes nothing. Like `lila process delete`.',
       inputSchema: z.object({
         project: projectSchema,
@@ -1331,14 +1337,17 @@ export function registerAgentTools(
           .boolean()
           .optional()
           .describe('Delete it even when map nodes target it: they become placeholders named after it. Not for call activities.'),
+        deleteVersions: z.boolean().optional().describe('Delete its saved versions too, released ones included. Without it they stay.'),
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
       annotations: { destructiveHint: true },
     },
-    async ({ project, process, removeReferences, dryRun, locale }): Promise<CallToolResult> => {
+    async ({ project, process, removeReferences, deleteVersions, dryRun, locale }): Promise<CallToolResult> => {
       try {
-        return textResult(await deleteLilaProcess({ file: project, process, removeReferences, dryRun, locale: localeOf(locale) }));
+        return textResult(
+          await deleteLilaProcess({ file: project, process, removeReferences, deleteVersions, dryRun, locale: localeOf(locale) }),
+        );
       } catch (error) {
         return failure('delete_process', error);
       }
@@ -1620,7 +1629,12 @@ export function registerAgentTools(
         'attached file also removes the file when nothing else refers to it, and `attachmentsRemoved` ' +
         'lists what goes (on a dry run, what would). A document that is evidence of a quality record ' +
         '(or, with an attached file, may be: a record file could not be read) is refused, on a dry run ' +
-        'too, unless `dropEvidence: true`; no record is changed.',
+        'too, unless `dropEvidence: true`; no record is changed. ' +
+        'Uses in saved versions never refuse it and no ' +
+        'version changes: when the project has a version, `versionUses` is the number of versions the ' +
+        'object appears in (not of uses; `find_usages` with `versions` lists those), and ' +
+        '`unreadableVersions`, only when there are some, the versions that could not be read, which are ' +
+        'not in that number and may use it.',
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
         id: idSchema,
@@ -1660,18 +1674,22 @@ export function registerAgentTools(
         'resource pools, with `resolved`), and `duplicateProcessIds` (BPMN process ' +
         'ids declared by more than one process). When maps show objects, apart from `uses`: `mapUses`, ' +
         'with `id` a list of `{ map, node }` (with `resolved: false`, the broken nodes that name the id), ' +
-        'without it by `<type>/<id>`; absent when there are none. Derived from the models and maps; read-only.',
+        'without it by `<type>/<id>`; absent when there are none. With `versions` (needs `id`), when the ' +
+        'project has a saved version, `versions` holds apart the `uses` in the frozen models ' +
+        '(`{ version, process, element, relation }`) and `unreadable`, the versions that could not be read ' +
+        'and may use it. Derived from the models and maps; read-only.',
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
         id: z.string().optional().describe('An object id, or a reference value that matches no object.'),
         type: z.string().optional().describe('The type, when several types share the id or to narrow unresolved references.'),
+        versions: z.boolean().optional().describe('Also the uses in saved versions of the object `id`.'),
         locale: localeSchema,
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ project, id, type, locale }): Promise<CallToolResult> => {
+    async ({ project, id, type, versions, locale }): Promise<CallToolResult> => {
       try {
-        return textResult(await lilaUsages({ file: project, id, type, locale: localeOf(locale) }));
+        return textResult(await lilaUsages({ file: project, id, type, versions, locale: localeOf(locale) }));
       } catch (error) {
         return failure('find_usages', error);
       }

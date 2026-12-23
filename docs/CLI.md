@@ -336,6 +336,8 @@ npx lila scenario import project.lila as-is as-is.xlsx
 
 What a `.lila` holds, read without writing anything — no write, no revision change:
 
+- With a saved version, `project show` also gives `versions` per process, and in text says how many are of
+  deleted processes, which are in no count.
 - `lila project show <project.lila>` prints the project's name and format version (2 for a
   repository of several processes, 1 otherwise), its [attached files](#attached-files-936) when it
   has any, and, per process, its slug, name, `bpmn:process`
@@ -479,6 +481,10 @@ Tidying up a `.lila` — the MCP tools `rename_process`, `delete_process`, `rena
 
 - `lila process rename <project.lila> <slug> --name <name>` renames a process; its slug stays. A
   project with a single process (named after the project) exits `1`.
+- The versions of a deleted process stay; `--delete-versions` deletes them too, released ones included. With a
+  saved version in the project, the answer has `keptVersions` or `deletedVersions` (ids), and, only when there
+  are some, `unreadableVersions`: cards that could not be read, which stay and may be of the process. A refusal
+  deletes none.
 - `lila process delete <project.lila> <slug>` deletes a process with its scenarios and saved runs.
   The last process, or one a call activity of another process names in its `calledElement`, exits
   `1` (the refusal lists those call activities). Down to one process, the project is written as a
@@ -529,6 +535,49 @@ pedido is a one-process project, so its process can neither be renamed nor delet
 npx lila process delete examples/pedido.lila pedido --dry-run
 ```
 Exit code: `1`.
+
+## `process version` (#1231)
+
+Saved versions of a process ([`docs/VERSIONS.md`](VERSIONS.md)): a frozen copy of its model and
+scenarios, inside the `.lila`. They take a `.lila`, not a folder.
+
+```sh
+lila process version list <project.lila> [--process slug] [--today YYYY-MM-DD] [--check] [--json]
+lila process version show <project.lila> <id> [--today YYYY-MM-DD] [--json]
+lila process version create <project.lila> --name name [--process slug] [--note text] [--dry-run] [--json]
+lila process version set <project.lila> <id> [--name name] [--note text] [--state draft|in-review|released|archived]
+    [--released-on date] [--valid-until date|--clear-valid-until] [--archive-previous] [--today date] [--dry-run] [--json]
+lila process version delete <project.lila> <id> [--dry-run] [--json]
+lila process version recover <project.lila> <id> --as draft|process [--save-draft-as name|--discard-draft] [--dry-run] [--json]
+lila process version compare <project.lila> <before|draft> <after|draft> [--visual] [--results] [--persons] [--json]
+```
+
+- `list` prints the cards, newest first, with `expired`, `bytes` and the day used (`--today`, default the
+  local date); the integrity is `unchecked` unless `--check`, which reads every frozen file. A version of
+  a deleted process is listed under the name it was saved with. A card that cannot be read is in `problems`.
+- `create` saves the current draft as a `draft` version. It is refused when nothing changed. `--dry-run`
+  gives the size and no id. The first version of a version 1 or 2 project makes it version 3.
+- `set` changes name, note (`--note ""` removes it), state and dates. A state is a label that anyone with
+  the file can change; it does not prove an approval (the answer says so in `notice`). One released version
+  per process: `--archive-previous` archives the other in the same write.
+- `delete` cannot be undone. A released version is refused: archive it first.
+- `recover --as draft` overwrites the working draft of the process: when no version holds it, say
+  `--save-draft-as name` or `--discard-draft`. `--as process` creates a new process. `leftOut` names the
+  scenarios that could not be read; `draftLeftOut` those the saved draft lacks.
+- A model that was not UTF-8 is frozen with replacement characters, not its original bytes; the answer warns.
+- `compare` says what changed from `before` to `after`, two versions of one process; `draft` is the working
+  draft, and a version whose id is `draft` is written `version:draft`. Items are added, removed, changed or
+  only moved or redrawn (`visual`: counted, and listed with `--visual`); scenarios are compared apart. A side
+  that cannot be read is named with why, and there are no lists. `--results` adds a row per scenario on both
+  sides with the saved run of each, `No saved run` when it has none. A saved run counts for a version only
+  when it ran exactly that diagram and that scenario, names included. Ids of persons are left out of
+  references and values without `--persons`; names, notes and documentation are printed as written. Nothing
+  is cut (#1232).
+- Refusals are `E-VERSION`, exit `1`, and write nothing. A name that starts with `-` is written `--name=-x`.
+
+```sh
+npx lila process version create examples/pedido.lila --name "Before the audit" --dry-run
+```
 
 ## `catalog` (#673)
 
@@ -607,6 +656,10 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   reference and the BPMN process ids declared by more than one process. The nodes of maps that show
   an object come apart, after its uses (`mapUses` in `--json`, only when there are any): a map is not
   a use in the usage index. With an id no object has, they are the broken nodes that name it.
+- Saved versions are apart: `usages <id> --versions` adds `versions` (`uses`, and `unreadable`, the versions
+  that could not be read) when the project has a version. It needs an id. A use there never refuses a delete:
+  with a saved version, `delete` answers `versionUses`, how many versions use the object (not how many uses),
+  and `unreadableVersions`, only when there are some, which are not in that count.
 - `lila catalog adopt <project.lila> <ref> --type t` turns a reference typed by hand
   (`roleRef="cajero"`, `systemRef="POS"`) into an object (`adopt_reference`): a value that is a
   valid id becomes the object's id; any other gets a generated one, and every reference to it is
