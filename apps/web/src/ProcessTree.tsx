@@ -58,8 +58,8 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
   const [error, setError] = useState<string | null>(null);
   const [elegido, setElegido] = useState<string | null>(null);
   const locale = useLocale();
-  /** #1050: by slug, why the process cannot be read; `id` is the one the manifest has for it. */
-  const [ilegibles, setIlegibles] = useState<ReadonlyMap<string, { readonly id: string | undefined; readonly motivo: string }>>(new Map());
+  /** #1050: by slug, why the process cannot be read; `id` is the BPMN process id held for it. */
+  const [ilegibles, setIlegibles] = useState<ReadonlyMap<string, { readonly id: string; readonly motivo: string }>>(new Map());
 
   useEffect(() => {
     if (!dialogo.current?.open) dialogo.current?.showModal();
@@ -82,12 +82,12 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
       // #1050: the tree reads the calls with a pattern, which is silent on a broken model: each one is
       // parsed after the tree is up, yielding between them.
       void (async () => {
-        const fallan = new Map<string, { id: string | undefined; motivo: string }>();
+        const fallan = new Map<string, { id: string; motivo: string }>();
         for (const p of procesos) {
           await new Promise((listo) => setTimeout(listo, 0));
           if (!vigente) return;
           try { await readCatalogReferences(p.model.xml); } catch (e) {
-            fallan.set(p.slug, { id: p.id, motivo: motivoDelModelo(e, locale, S.catalogo.xmlRoto) });
+            fallan.set(p.slug, { id: p.model.id, motivo: motivoDelModelo(e, locale, S.catalogo.xmlRoto) });
           }
         }
         if (vigente && fallan.size > 0) setIlegibles(fallan);
@@ -118,7 +118,7 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
   const nombre = (slug: string): string => leido?.nombres.get(slug) ?? slug;
   const llamadas = (slug: string): readonly ProcessCall[] => (leido === null ? [] : de(leido.arbol.calls, slug) ?? []);
   const nombreLlamada = (slug: string, element: string): string => llamadas(slug).find((c) => c.element === element)?.name ?? element;
-  /** A broken model declares no id, so a call to it reads as missing: the manifest's id says which it is. */
+  /** A broken model declares no id, so a call to it reads as missing: the id held for it says which it is. */
   const ilegibleLlamado = (calledElement: string): string | undefined => {
     const id = calledElement.slice(calledElement.lastIndexOf(':') + 1);
     const slug = [...ilegibles].find(([, p]) => p.id === id || p.id === calledElement)?.[0];

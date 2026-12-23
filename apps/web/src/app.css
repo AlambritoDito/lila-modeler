@@ -3381,7 +3381,7 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .arbol-nodo[aria-current='true'] > .arbol-fila .arbol-nombre { font-weight: 600; }
 .arbol-nodo:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
 .arbol-nombre { overflow-wrap: anywhere; }
-.arbol-ilegible, .importar-repetidos { overflow-wrap: anywhere; }
+.arbol-ilegible, .arbol-sin-resolver .catalogo-aviso, .importar-repetidos { min-width: 0; overflow-wrap: anywhere; }
 .arbol-procesos .ciclo { border: 1px solid var(--status-warning); color: var(--status-warning); flex: none; font-size: 11px; padding: 0 4px; }
 .arbol-llamadas { align-items: baseline; color: var(--fg-muted); display: flex; flex-wrap: wrap; font-size: 11px; gap: 2px 6px; }
 .arbol-llamadas .catalogo-uso { font-size: 11px; padding: 0 2px; width: auto; }

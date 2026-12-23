@@ -310,7 +310,7 @@ describe('processes that cannot be read (#1050)', () => {
 
   it('the tree names Billing as unreadable, with words only, and says so for a call to it; also with the process id `constructor`', async () => {
     const doc = hotelRepository();
-    const conId = withProcesses(doc, processesOf(doc).map((p) => (p.slug === 'billing' ? { ...p, id: 'constructor' } : p)));
+    const conId = withProcesses(doc, processesOf(doc).map((p) => (p.slug === 'billing' ? { ...p, model: { ...p.model, id: 'constructor' } } : p)));
     const llama = conXml(conId, 'check-in', (xml) => xml.replace(/calledElement="[^"]*"/, 'calledElement="constructor"'));
     await montar(rotos(llama, 'billing'));
     await leidos();
