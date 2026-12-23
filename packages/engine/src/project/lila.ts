@@ -66,7 +66,8 @@ import {
   type CatalogObject,
 } from './catalog.js';
 import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, runProblem } from './document.js';
-import { JsonBoundsError, parseProjectJson } from './json-bounds.js';
+import { agentToolMessages } from '../messages/agent-tools.js';
+import { JSON_DEPTH, JsonBoundsError, parseProjectEntry, parseProjectJson, tooDeepScenario } from './json-bounds.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
 import {
@@ -428,14 +429,14 @@ function checkFolderRecord(name: string, raw: Uint8Array, problems: ProjectProbl
 
 /** A scenario entry's content, or an error saying why it cannot be one. A draft only has to be a JSON object. */
 function readScenarioEntry(raw: Uint8Array): ScenarioDocument {
-  const parsed = parseProjectJson(strFromU8(raw));
+  const parsed = parseProjectEntry(strFromU8(raw));
   if (!isPlainObject(parsed)) throw new Error('the content is not a JSON object.');
   return parsed;
 }
 
 /** A run entry's content, or an error saying why it cannot be one. */
 function readRunEntry(raw: Uint8Array): StoredRun {
-  const parsed = parseProjectJson(strFromU8(raw));
+  const parsed = parseProjectEntry(strFromU8(raw));
   const problem = runProblem(parsed);
   if (problem !== null) throw problem;
   return parsed as unknown as StoredRun;
@@ -745,6 +746,8 @@ function isUnderQuality(name: string): boolean {
 export function encodeLila(document: ProjectDocument, preserved: LilaPreserved | null = null): Uint8Array<ArrayBuffer> {
   assertNotSkipped(preserved);
   const valid = readProjectDocument(document);
+  const deep = tooDeepScenario(processesOf(valid));
+  if (deep !== undefined) throw new ProjectFormatError('LILA-DOCUMENT', agentToolMessages('en').jsonTooDeepToWrite(deep, JSON_DEPTH));
   const { files, put } = archiveFiles();
   let slugs: string[] = [];
   /** One process's version 1 layout under `prefix` (`''` for a version 1 archive). */

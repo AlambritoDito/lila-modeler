@@ -2,12 +2,13 @@
  * The bounds a JSON text of a project must be within to be parsed at all (#1080). `JSON.parse` takes
  * some 55 to 200 bytes per value, so an archive of 100 KB that inflates to 100 MB of `[` costs
  * gigabytes. No real file comes near either bound. A text of up to `JSON_SMALL` characters cannot
- * cost much, so it is parsed as it always was: normal files are not even scanned.
+ * cost much, so only its depth is looked at, and only for a file that a save indents again
+ * (`parseProjectEntry`, #1414).
  */
 import { agentToolMessages } from '../messages/agent-tools.js';
 import type { Locale } from '../messages/index.js';
 
-/** A text this short is parsed without a look: at its worst it takes about 100 MB. */
+/** A text this short costs about 100 MB at its worst, whatever it holds. */
 export const JSON_SMALL = 1_000_000;
 /** Arrays and objects inside one another. Real files stay under ten; unknown fields have room. */
 export const JSON_DEPTH = 100;
@@ -21,9 +22,12 @@ export const JSON_DEPTH = 100;
 export const JSON_VALUES = 2_000_000;
 export const JSON_CHARS_PER_VALUE = 8;
 
-/** Which bound a long `text` is over, or `null`. One pass that skips strings, stopping at the bound. */
-function excess(text: string): 'depth' | 'values' | null {
-  if (text.length <= JSON_SMALL) return null;
+/**
+ * Which bound a `text` longer than `unchecked` is over, or `null`. One pass that skips strings,
+ * stopping at the bound. A text of up to `JSON_SMALL` characters is never over that of the values.
+ */
+function excess(text: string, unchecked: number): 'depth' | 'values' | null {
+  if (text.length <= unchecked) return null;
   const most = Math.max(JSON_VALUES, text.length / JSON_CHARS_PER_VALUE);
   let depth = 0;
   let values = 0;
@@ -55,9 +59,42 @@ const reasons = (locale: Locale): { readonly depth: string; readonly values: str
 
 /** `JSON.parse` for a file of a project: a text over a bound is refused before it is parsed. */
 export function parseProjectJson(text: string): unknown {
-  const over = excess(text);
+  return parseWithin(text, JSON_SMALL);
+}
+
+/**
+ * `parseProjectJson` for a scenario, run, catalog object, measurement file or version card: its depth
+ * is bounded however short it is. A save indents it, and a short deep one would grow past `JSON_SMALL`
+ * and be left out by the next open (#1414). The manifest is not read with it: a save writes its known
+ * fields only, so it does not grow, and refusing it would refuse the whole project.
+ */
+export function parseProjectEntry(text: string): unknown {
+  return parseWithin(text, JSON_DEPTH); // a shorter text cannot open that many
+}
+
+function parseWithin(text: string, unchecked: number): unknown {
+  const over = excess(text, unchecked);
   if (over !== null) throw new JsonBoundsError(reasons('en')[over]);
   return JSON.parse(text);
+}
+
+/**
+ * The name of the first scenario of `processes` that `parseProjectEntry` would refuse once written, or
+ * `undefined`. A scenario is the one document a writer takes as given, a draft included.
+ */
+export function tooDeepScenario(processes: readonly { readonly scenarios: Readonly<Record<string, unknown>> }[]): string | undefined {
+  for (const { scenarios } of processes) {
+    for (const [name, scenario] of Object.entries(scenarios)) {
+      const open: [unknown, number][] = [[scenario, 1]];
+      for (let next = open.pop(); next !== undefined; next = open.pop()) {
+        const [value, depth] = next;
+        if (typeof value !== 'object' || value === null) continue;
+        if (depth > JSON_DEPTH) return name;
+        for (const inner of Object.values(value)) open.push([inner, depth + 1]);
+      }
+    }
+  }
+  return undefined;
 }
 
 export class JsonBoundsError extends Error {}

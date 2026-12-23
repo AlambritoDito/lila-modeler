@@ -1,12 +1,12 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import { asVersion3, decodeLila, decodeLilaArchive, encodeLila, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason, measurementFileText, storedRun } from '../../src/project/index.js';
+import { asVersion3, decodeLila, decodeLilaArchive, encodeLila, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason, measurementFileText, processesOf, storedRun } from '../../src/project/index.js';
 import { parseProjectJson } from '../../src/project/json-bounds.js';
-import { readProjectFolder, writeProjectFolder } from '../../src/project-fs/index.js';
+import { createLilaProject, readProjectFolder, writeProjectFolder } from '../../src/project-fs/index.js';
 
 const example = unzipSync(readFileSync(new URL('../../../../examples/pedido.lila', import.meta.url)));
 const pad = ' '.repeat(JSON_SMALL);
@@ -70,16 +70,24 @@ describe('a project that holds such a file (#1080)', () => {
   };
   const files = ['catalog/document/x.json', 'x.scenario.json', 'runs/x.result.json', 'records/kpi-observation/x.json'];
   // Each would be read, or left out for another reason, were the unknown field not too deep.
-  const hostile: Record<string, string> = {
-    'catalog/document/x.json': `{"type":"document","id":"x","name":"X","revision":1,"extra":${deep}}`,
-    'x.scenario.json': `{"version":1,"extra":${deep}}`,
-    'runs/x.result.json': `{"id":"x","extra":${deep}}`,
-    'records/kpi-observation/x.json': `{"formatVersion":1,"type":"kpi-observation","id":"x","measurements":[],"extra":${deep}}`,
-  };
-  const entries = { ...example, ...Object.fromEntries(files.map((name) => [name, strToU8(hostile[name]!)])) };
+  const hostileWith = (nested: string): Record<string, string> => ({
+    'catalog/document/x.json': `{"type":"document","id":"x","name":"X","revision":1,"extra":${nested}}`,
+    'x.scenario.json': `{"version":1,"extra":${nested}}`,
+    'runs/x.result.json': `{"id":"x","extra":${nested}}`,
+    'records/kpi-observation/x.json': `{"formatVersion":1,"type":"kpi-observation","id":"x","measurements":[],"extra":${nested}}`,
+  });
+  const entriesWith = (hostile: Record<string, string>): Record<string, Uint8Array> => ({
+    ...example,
+    ...Object.fromEntries(files.map((name) => [name, strToU8(hostile[name]!)])),
+  });
   const reason = `nested more than ${JSON_DEPTH} levels`;
 
-  test('.lila: each is left out, explained without its content and kept byte for byte', () => {
+  // A short one too (#1414): 1,000 levels in 2 KB, which a save would indent past `JSON_SMALL`.
+  const sizes = [['long', deep], ['short', `${'['.repeat(1_000)}${']'.repeat(1_000)}`]] as const;
+
+  test.each(sizes)('.lila, %s: each is left out, explained without its content and kept byte for byte', (_, nested) => {
+    const hostile = hostileWith(nested);
+    const entries = entriesWith(hostile);
     const { document, preserved } = decodeLilaArchive(zipSync(entries));
     expect(document.problems?.map((p) => p.file).sort()).toEqual([...files].sort());
     for (const problem of document.problems ?? []) {
@@ -94,7 +102,9 @@ describe('a project that holds such a file (#1080)', () => {
     }
   });
 
-  test('folder: the same', async () => {
+  test.each(sizes)('folder, %s: the same', async (_, nested) => {
+    const hostile = hostileWith(nested);
+    const entries = entriesWith(hostile);
     const dir = await folderOf(entries);
     const { document, problems } = await readProjectFolder(dir);
     expect(problems.map((p) => p.file).sort()).toEqual([...files].sort());
@@ -185,5 +195,58 @@ describe('what Lila writes is read, however large (#1080)', () => {
     const text = measurementFileText({ formatVersion: 1, type: 'kpi-observation', id: 'x', measurements });
     expect(text.split(',').length + text.split('{').length).toBeGreaterThan(JSON_VALUES);
     expect(() => parseProjectJson(text)).not.toThrow();
+  });
+});
+
+describe('a save writes nothing that the next open leaves out (#1414)', () => {
+  const dirs: string[] = [];
+  afterAll(() => Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true }))));
+  const temporary = async (): Promise<string> => {
+    const dir = await mkdtemp(join(tmpdir(), 'lila-deep-'));
+    dirs.push(dir);
+    return dir;
+  };
+  /** A draft scenario that is `levels` deep, its root object included. */
+  const scenario = (levels: number): Record<string, unknown> => ({ version: 1, extra: JSON.parse(`${'['.repeat(levels - 1)}${']'.repeat(levels - 1)}`) as unknown });
+  const holding = (levels: number) => {
+    const document = decodeLila(zipSync(example));
+    return { ...document, scenarios: { ...document.scenarios, 'x.scenario.json': scenario(levels) } };
+  };
+  const tooDeep = `"x.scenario.json" is nested more than ${JSON_DEPTH} levels deep`;
+
+  test('a scenario at the bound is written and read back, in a `.lila` and in a folder', async () => {
+    const document = holding(JSON_DEPTH);
+    expect(decodeLila(encodeLila(document)).scenarios['x.scenario.json']).toEqual(scenario(JSON_DEPTH));
+    const dir = await temporary();
+    await writeProjectFolder(dir, document);
+    const read = await readProjectFolder(dir);
+    expect(read.problems).toEqual([]);
+    expect(read.document.scenarios['x.scenario.json']).toEqual(scenario(JSON_DEPTH));
+  });
+
+  test.each([JSON_DEPTH + 1, 100_000])('one of %i levels is refused and nothing is written', async (levels) => {
+    const document = holding(levels);
+    expect(() => encodeLila(document)).toThrow(tooDeep);
+    const dir = await temporary();
+    await expect(writeProjectFolder(dir, document)).rejects.toMatchObject({ code: 'E-DOCUMENTO', message: expect.stringContaining('No se escribió nada') });
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  test('`create_project` refuses such a draft in the language of the call', async () => {
+    const path = join(await temporary(), 'x.lila');
+    const request = { path, name: 'X', bpmn: strFromU8(example['model.bpmn']!), scenarios: [{ name: 'x', scenario: scenario(JSON_DEPTH + 1) }] };
+    await expect(createLilaProject(request)).rejects.toThrow(`${tooDeep}, so the next open would leave it out. Nothing was written.`);
+    await expect(createLilaProject({ ...request, locale: 'es' })).rejects.toThrow('No se escribió nada.');
+    await expect(readFile(path)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  // A save writes the known fields of a manifest only, so it does not grow: refusing it would refuse the project.
+  test.each([1, 3])('a short deep version %i manifest still opens, and its save opens', (version) => {
+    const made = version === 1 ? example : unzipSync(encodeLila(asVersion3(decodeLila(zipSync(example)))));
+    const manifest = strFromU8(made['lila-project.json']!).replace('{', `{"x":${'['.repeat(1_000)}${']'.repeat(1_000)},`);
+    const read = decodeLilaArchive(zipSync({ ...made, 'lila-project.json': strToU8(manifest) }));
+    const again = decodeLilaArchive(encodeLila(read.document, read.preserved));
+    expect(again.document.problems ?? []).toEqual([]);
+    expect(Object.keys(processesOf(again.document)[0]!.scenarios)).toContain('as-is.scenario.json');
   });
 });

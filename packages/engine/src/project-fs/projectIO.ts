@@ -120,8 +120,9 @@ import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry, exclud
 import type { QualityRecord, QualitySettings, QualityWriteRefusal } from '../project/index.js';
 import { orphanVersionFolders, VersionError, type ReadVersionFile } from '../project/versions.js';
 import type { Locale } from '../messages/types.js';
+import { agentToolMessages } from '../messages/agent-tools.js';
 import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
-import { JsonBoundsError, localizedReason, parseProjectJson } from '../project/json-bounds.js';
+import { JSON_DEPTH, JsonBoundsError, localizedReason, parseProjectEntry, parseProjectJson, tooDeepScenario } from '../project/json-bounds.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 import { readFile, textOf } from './read-file.js';
 
@@ -491,7 +492,7 @@ async function readScenarios(
       }
       const bytes = await readFile(filePath);
       await rememberSnapshot(filePath);
-      const parsed = parseProjectJson(textOf(bytes));
+      const parsed = parseProjectEntry(textOf(bytes));
       if (!isPlainObject(parsed)) {
         throw new Error('el contenido no es un objeto JSON.');
       }
@@ -537,7 +538,7 @@ async function readRuns(dir: string, problems: ProjectProblem[]): Promise<Stored
         throw new Error('es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).');
       }
       const raw = await readFile(join(runsDir, name), 'utf8');
-      const parsed = parseProjectJson(raw);
+      const parsed = parseProjectEntry(raw);
       if (
         !isPlainObject(parsed) ||
         typeof parsed.id !== 'string' ||
@@ -3335,6 +3336,8 @@ async function writeFolder(
   if (versionContentFiles(document) === null) {
     throw new ProjectIOError('E-DOCUMENTO', '"versionContents" tiene algo que no son los archivos de una versión del proyecto. No se escribió nada.');
   }
+  const deep = options.diagramOnly === true || modelFile !== MODEL_FILE ? undefined : tooDeepScenario(processesOf(document));
+  if (deep !== undefined) throw new ProjectIOError('E-DOCUMENTO', agentToolMessages('es').jsonTooDeepToWrite(deep, JSON_DEPTH));
   // A copy (RM-04 § 9.1): placed, checked for clashing names and read before the disk is touched.
   const copy = options.kept === undefined ? null : await planCopy(dir, document, options.kept, options.staged);
   // Before anything is written, on a copy and on a save in place (a new process or scenario). The
