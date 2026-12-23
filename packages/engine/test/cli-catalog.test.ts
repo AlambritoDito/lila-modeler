@@ -38,7 +38,7 @@ import { hotelArchive, QUALITY_FILES, SWITCH_ENTRY } from './project/fixtures/qu
 import { versionsQualityLila } from './project/fixtures/quality-versions.js';
 import { frozenEntry, RELEASED, versionsHotel } from './project/fixtures/versions-hotel.js';
 
-const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29';
+const HOTEL_SHA = 'efe6bb40ad2c7749544445c3b6e4c054f2d22c54132ed753328072cf62cf4e67';
 const AUDITOR = 'role-h8ad7t0r3x5q';
 const FINANCE = 'unit-h4fn2c3e7a9z';
 

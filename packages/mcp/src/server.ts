@@ -91,7 +91,7 @@ import { registerResourcesAndPrompts } from './resources.js';
 import { requestProgress, simulateInWorker, type RequestProgress } from './simulate-in-worker.js';
 
 const NAME = 'lila-mcp';
-const VERSION = '2.0.0-alpha.9';
+const VERSION = '2.0.0-alpha.10';
 
 /** Idioma por llamada: sobrescribe el del servidor solo para esa respuesta. */
 const localeSchema = z
