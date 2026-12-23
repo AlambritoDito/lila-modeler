@@ -5748,6 +5748,14 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .resumen-filas .ficha-filas { border-top: 1px solid var(--border); }
 .resumen-filas .ficha-llamada { column-gap: 12px; }
 .resumen-filas .ficha-marca { overflow-wrap: anywhere; }
+.kpi-fila-nombre { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.kpi-dato-linea { align-items: baseline; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.kpi-dato-linea .kpi-valor { font-weight: 600; }
+.kpi-dato, .kpi-de-fila { min-width: 0; overflow-wrap: break-word; }
+.kpi-dato-linea > * { min-width: 0; }
+@media (max-width: 600px) { .ficha-kpis .ficha-filas > li { grid-template-columns: minmax(0, 1fr); } }
+.kpi-de-fila { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-size: 12px; min-height: 3.4em; padding: 0 0 4px; }
+.kpi-de-fila > p { margin: 0; }
 .ficha-evaluacion { border-collapse: collapse; table-layout: fixed; width: 100%; }
 .ficha-evaluacion th, .ficha-evaluacion td { border-bottom: 1px solid var(--border); font-weight: 400; overflow-wrap: anywhere; padding: calc(5px * var(--espacio, 1)) 16px calc(5px * var(--espacio, 1)) 0; text-align: left; vertical-align: baseline; }
 .ficha-evaluacion tbody th, .ficha-evaluacion thead th { color: var(--fg-muted); }
