@@ -701,6 +701,8 @@ export interface CliMessages {
   lossOther: (detail: string) => string;
   /** `options="a,b"` on a `lila:attributeDefinition` (#1042); `id` is `''` when it has none. */
   lossListAttribute: (tag: string, id: string, line: number) => string;
+  /** A namespace IRI written with an entity other than XML's five (#1148); `entity` is `&name;`. */
+  lossIriEntity: (entity: string, line: number) => string;
   /** One of Lila's prefixes is bound to another namespace and used (RM-06 § 7). */
   prefixInUse: (prefix: string, iri: string) => string;
   /* Why a side of a comparison of versions cannot be read (RM-09, `docs/VERSIONS.md` § 6.1). */
