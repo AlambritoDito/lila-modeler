@@ -128,6 +128,16 @@ export {
   withQualityRecords,
 } from './quality.js';
 export type { QualityFileRead, QualityRecord, QualitySettings, QualityWriteRefusal, RecordTarget, RecordType } from './quality.js';
+export {
+  createQualityRecord,
+  deleteQualityRecord,
+  RecordError,
+  recordProblemText,
+  recordWarningText,
+  setQualityEnabled,
+  updateQualityRecord,
+} from './quality-ops.js';
+export type { QualityFields, RecordKey, RecordProblem, RecordResult, RecordWriteWarning } from './quality-ops.js';
 export { MAP_KINDS, MAP_OBJECT_TYPES, MAP_RELATIONS } from './map-registry.js';
 export type { MapKindRow, MapObjectTypeRow, MapRegistryNames, MapRelationFact, MapRelationRow, MapRelationSource } from './map-registry.js';
 export { MapError } from './map-error.js';
