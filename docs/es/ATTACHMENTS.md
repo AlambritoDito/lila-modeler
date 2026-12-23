@@ -1105,8 +1105,8 @@ destruía, con adjuntos o sin ellos. 1.0.x lo sigue haciendo. Las reglas de abaj
 
 - **Un rechazo al leer nunca toca el archivo**, lo abra quien lo abra: la app, un comando que
   escribe, una herramienta MCP. El texto de `inflated` no es el del guardado («no se escribió nada…
-  guardarlo como carpeta»). Dice que el archivo está intacto, y que se puede descomprimir y abrir la
-  carpeta como proyecto, que no tiene ese límite; el navegador añade que para eso hace falta la app
+  guardarlo como carpeta»). Dice que el archivo no se modificó, que según él descomprimido ocuparía tanto, y
+  que se puede descomprimir y abrir la carpeta como proyecto, que no tiene ese límite; el navegador añade que para eso hace falta la app
   de escritorio (#933, #940).
 - **El escritor respeta la misma cota:** `encodeLila` rechaza, con el mismo código y el texto del
   guardado, cuando los tamaños de las entradas antes de comprimir suman `ARCHIVE_BYTES` o más. Un
