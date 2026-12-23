@@ -649,7 +649,7 @@ means does.
 
 ### 9.2 Lint warnings
 
-In `catalogWarnings` of `lila validate` and `validate_bpmn` and in the app's problems list. The file
+In `catalogWarnings` of `lila validate` and `validate_bpmn` and on the app's KPI board. The file
 is loaded and the entry kept. Both texts are normative:
 
 | Code | English | Spanish |

@@ -24,7 +24,10 @@ import {
   type ProjectDocument,
   type UnresolvedReference,
   deleteCatalogObject,
+  deleteMeasurements,
   relationOf,
+  type CatalogChange,
+  type Measurement,
 } from '@lila-modeler/engine/project';
 import { AnnotationContentLossError, describeContentLoss, PrefixInUseError, readCatalogReferences } from '@lila-modeler/engine/bpmn';
 import { messages } from '@lila-modeler/engine/messages';
@@ -104,6 +107,31 @@ export async function attemptDelete(document: ProjectDocument, object: Target, c
   }
   if (says.unreadable !== null || (choice === undefined && says.uses.length + says.measurements > 0)) return { state: 'asked', says, changed: false };
   return { state: 'deleted', result: await deleteCatalogObject(document, { id: object.id, type: object.type, baseRevision: object.revision, ...choice }) };
+}
+
+/** What the KPI board shows before it deletes the measurements of a KPI that does not exist (#968). */
+export interface OrphanStatement {
+  readonly project: string;
+  readonly kpi: string;
+  readonly measurements: readonly Measurement[];
+}
+
+/** `asked`: `says` is what the document holds now, not what was shown. `gone`: no file, or its KPI is back. */
+export type OrphanAttempt =
+  | { readonly state: 'deleted'; readonly result: { readonly document: ProjectDocument; readonly changed: boolean; readonly change: CatalogChange } }
+  | { readonly state: 'asked'; readonly says: OrphanStatement }
+  | { readonly state: 'gone' };
+
+/**
+ * Deletes the measurements `seen` shows, if `document` still says the same (#1045). The change names
+ * the KPI as deleted, which is what makes «Undo last catalog change» bring the file back.
+ */
+export function attemptDeleteOrphan(document: ProjectDocument, seen: OrphanStatement): OrphanAttempt {
+  const file = document.measurements?.find((m) => m.id === seen.kpi);
+  if (document.id !== seen.project || file === undefined || file.measurements.length === 0 || document.catalog?.some((o) => o.type === 'kpi' && o.id === seen.kpi) === true) return { state: 'gone' };
+  if (!mismoContenido(file.measurements, seen.measurements)) return { state: 'asked', says: { ...seen, measurements: file.measurements } };
+  const { document: after, changed } = deleteMeasurements(document, seen.kpi, 'all');
+  return { state: 'deleted', result: { document: after, changed, change: { created: [], updated: [], deleted: [`kpi/${seen.kpi}`], processes: [], wouldUpgrade: false } } };
 }
 
 /**
