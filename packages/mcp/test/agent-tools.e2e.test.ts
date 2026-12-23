@@ -25,7 +25,7 @@ import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js'
 import { DATA_LEAK, NO_SHOW, RECONCILIATION, riskHotelLila, SCALE_5X5, TOKENISATION } from '../../engine/test/project/fixtures/risk-hotel.js';
 import { INSIGHTS_CATALOG, insightsHotelLila } from '../../engine/test/project/fixtures/insights-hotel.js';
 import { kpiHotelLila } from '../../engine/test/project/fixtures/kpi-hotel.js';
-import { BOOKING, GUEST, HOTEL_STAY, productsHotelLila, ROOM_NIGHT } from '../../engine/test/project/fixtures/products-hotel.js';
+import { BOOKING, GUEST, HOTEL_STAY, productsHotel, productsHotelLila, RELATED_BOOKING, ROOM_NIGHT, withMakesAndUses } from '../../engine/test/project/fixtures/products-hotel.js';
 import { APPLICATIONS_MAP_ID, mapKindsHotel, mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../engine/test/project/fixtures/map-kinds-hotel.js';
 import { leakyHotelLila } from '../../engine/test/project/fixtures/insights-leaky.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
@@ -659,7 +659,8 @@ test('products (#1244): a create writes the bytes of the CLI; a loop of componen
   expect(text(mine, made.text)).toBe(text(cli, spawned.stdout));
   const cleared = await call('update_catalog_object', { project: 'products.lila', id: HOTEL_STAY, baseRevision: 1, componentRefs: null });
   expect((JSON.parse(cleared.text) as { object: object }).object).not.toHaveProperty('componentRefs');
-  expect((await call('get_impact_report', { project: 'products.lila', id: ROOM_NIGHT })).isError).toBe(true);
+  const impact = await call('get_impact_report', { project: 'products.lila', id: ROOM_NIGHT });
+  expect(JSON.parse(impact.text)).toMatchObject({ subject: { type: 'product', id: ROOM_NIGHT }, partial: false });
 }, 120_000);
 
 test('data entities (#1245): a create writes the bytes of the CLI; other members of an entry are kept', async () => {
@@ -687,7 +688,8 @@ test('data entities (#1245): a create writes the bytes of the CLI; other members
   const refused = await call('update_catalog_object', { project: 'entities.lila', id: BOOKING, baseRevision: 3, dataFields: [{ name: 'a\nb' }] });
   expect([refused.isError, refused.text]).toEqual([true, expect.stringContaining('"dataFields" must be a list of 1 to 100')]);
   expect(await object({ baseRevision: 3, dataFields: [] })).not.toHaveProperty('dataFields');
-  expect((await call('get_impact_report', { project: 'entities.lila', id: BOOKING })).isError).toBe(true);
+  const impact = await call('get_impact_report', { project: 'entities.lila', id: BOOKING });
+  expect(JSON.parse(impact.text)).toMatchObject({ subject: { type: 'data-entity', id: BOOKING }, partial: false });
 }, 120_000);
 
 test('relations between data entities (#1246): the bytes of the CLI, listed by find_usages; a repeat is refused', async () => {
@@ -818,4 +820,22 @@ test('the object card and the summary include maps (#1158)', async () => {
     { nodeName: 'person-ana', missingObject: { type: 'system', id: 'person-ana' } },
     { nodeName: 'person-ana', process: 'person-ana' },
   ]);
+}, 120_000);
+
+test('the cards and the summary include products and data (#1250)', async () => {
+  writeFileSync(join(temp, 'made.lila'), encodeLila(withMakesAndUses(productsHotel(RELATED_BOOKING), '<lilaobjects:uses type="product" ref="old-person-zz" />')));
+  const json = async (name: string, args: Record<string, unknown>): Promise<Record<string, any>> => {
+    const result = await call(name, { project: 'made.lila', ...args });
+    expect(result.isError, `${name}: ${result.text}`).toBe(false);
+    return JSON.parse(result.text) as Record<string, any>;
+  };
+  const card = await json('get_process_card', { process: 'check-in' });
+  expect(card.uses.map((e: any) => [e.type, e.id])).toEqual([['data-entity', BOOKING], ['product', 'a person (name left out)']]);
+  expect(card.makes.map((e: any) => [e.type, e.name])).toEqual([['data-entity', 'Booking'], ['product', 'Hotel stay']]);
+  expect((await json('get_process_card', { process: 'check-in', persons: true })).uses[1].id).toBe('old-person-zz');
+  expect((await json('get_object_card', { id: GUEST })).objectUses).toEqual([{ type: 'data-entity', id: BOOKING, name: 'Booking', field: 'relatesTo', labels: ['made by'] }]);
+  expect((await json('get_object_card', { id: HOTEL_STAY })).references).toHaveLength(3);
+  const summary = await json('get_repository_summary', { section: 'unresolvedReferences' });
+  expect(JSON.stringify(summary)).not.toContain('old-person-zz');
+  expect(summary.unresolvedReferences.rows).toContainEqual(expect.objectContaining({ type: 'product', relation: 'uses:product' }));
 }, 120_000);

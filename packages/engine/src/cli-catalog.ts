@@ -3,7 +3,8 @@
  * tools of #672 (`list_catalog`, `get_catalog_object`, `create_catalog_object`,
  * `update_catalog_object`, `delete_catalog_object`, `find_usages`, `adopt_reference`), over the same
  * `@lila-modeler/engine/project-fs` functions; `export|import` (#823) are `export_catalog_sheet` and
- * `import_catalog_sheet`. `--json` prints the object those tools return, and a
+ * `import_catalog_sheet`; `attach|detach|extract|attachments` (RM-04 § 15) have no tool: the MCP
+ * server takes no path to attach and returns no bytes. `--json` prints the object those tools return, and a
  * refusal exits `1` with the same message and code (`CATALOG_CODES`: in use, stale revision).
  * `--locale` is the tools' `locale`: the global `--lang`, for this command group only.
  */
@@ -14,16 +15,21 @@ import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import {
   adoptLilaReference,
   assessLilaRisk,
+  attachLilaFile,
   CATALOG_CODES,
   CATALOG_FIELDS,
   createLilaCatalogObject,
   deleteLilaCatalogObject,
+  detachLilaFile,
   exportLilaCatalogSheet,
+  extractLilaAttachment,
   importLilaCatalogSheet,
   isListKind,
+  lilaAttachmentList,
   lilaCatalogList,
   lilaCatalogObject,
   lilaUsages,
+  pruneLilaAttachments,
   tableFormatOf,
   updateLilaCatalogObject,
   writeExportFile,
@@ -34,7 +40,7 @@ import { ENTRY_KEYS } from './project/catalog-cells.js';
 import { CATALOG_TYPES, parseEntryLine, REFERENCE_FIELDS, type CatalogObject, type CatalogUse } from './project/index.js';
 
 /** The subcommands of `lila catalog`, in the order the help lists them. */
-export const CATALOG_SUBCOMMANDS = ['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'assess', 'export', 'import'] as const;
+export const CATALOG_SUBCOMMANDS = ['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'assess', 'export', 'import', 'attach', 'detach', 'extract', 'attachments'] as const;
 
 type Options = NonNullable<ParseArgsConfig['options']>;
 
@@ -214,7 +220,7 @@ function printObject(object: CatalogObject, locale: Locale, names?: ReadonlyMap<
  * a delete says of the maps in `result.maps`.
  */
 function printWrite(
-  kind: 'create' | 'update' | 'delete' | 'adopt',
+  kind: 'create' | 'update' | 'delete' | 'adopt' | 'attach' | 'detach',
   result: LilaCatalogWrite,
   locale: Locale,
   removed = false,
@@ -225,6 +231,8 @@ function printWrite(
   const key = `${result.object.type}/${result.object.id}`;
   console.log(T.catalogWrite(kind, key, result.file, state));
   if (kind !== 'delete') printObject(result.object, locale);
+  for (const entry of result.attachmentsWritten ?? []) console.log(T.attachmentEntry(entry, false, result.dryRun));
+  for (const entry of result.attachmentsRemoved ?? []) console.log(T.attachmentEntry(entry, true, result.dryRun));
   if (result.deletedMeasurements !== undefined) console.log(T.kpiMeasurementsGone(result.deletedMeasurements, result.dryRun));
   for (const other of result.created) if (other !== key) console.log(T.catalogAlsoCreated(other));
   for (const other of result.updated) if (other !== key) console.log(T.catalogAlsoUpdated(other));
@@ -258,7 +266,10 @@ async function showCommand(argv: readonly string[], locale: Locale): Promise<num
   const json = values.json === true;
   const listed = !json && LISTED.has(read.object.type) ? (await lilaCatalogList({ file, locale: lang })).objects : [];
   const names = new Map(listed.map((object) => [`${object.type}/${object.id}`, object.name]));
-  return output(json, read, () => printObject(read.object, lang, names));
+  return output(json, read, () => {
+    printObject(read.object, lang, names);
+    if (read.attachmentState !== undefined) console.log(`  attachmentState: ${read.attachmentState}`);
+  });
 }
 
 async function createCommand(argv: readonly string[], locale: Locale): Promise<number> {
@@ -504,7 +515,76 @@ async function importCommand(argv: readonly string[], locale: Locale): Promise<n
   return result.refused.length > 0 ? 1 : 0;
 }
 
-/** `lila catalog list|show|create|update|delete|usages|adopt|assess|export|import`. */
+/** `lila catalog attach` and `detach` (RM-04 § 15): each changes the document's field and its entry. */
+async function attachmentCommand(sub: 'attach' | 'detach', argv: readonly string[], locale: Locale): Promise<number> {
+  const options: Options = {
+    json: COMMON.json!,
+    locale: COMMON.locale!,
+    'dry-run': WRITES['dry-run']!,
+    'base-revision': { type: 'string' },
+    ...(sub === 'attach' ? { file: { type: 'string' } } : {}),
+  };
+  const { values, positionals, locale: lang } = parse(argv, options, locale);
+  const C = messages(lang).cli;
+  if (positionals.length !== 2) return usageError(sub, C.expectedPositionals('<project.lila> <id>'), lang);
+  const path = text(values.file);
+  if (sub === 'attach' && path === undefined) return usageError(sub, C.processMissingOption('--file <path>'), lang);
+  const baseRevision = revisionOf(text(values['base-revision']), lang);
+  if (baseRevision === undefined) return usageError(sub, C.processMissingOption('--base-revision <n>'), lang);
+  const [file, id] = positionals as [string, string];
+  const request = { file, id, baseRevision, dryRun: values['dry-run'] === true, locale: lang };
+  const result = sub === 'attach' ? await attachLilaFile({ ...request, path: path! }) : await detachLilaFile(request);
+  return output(values.json === true, result, () => printWrite(sub, result, lang));
+}
+
+/** `lila catalog extract`: one attached file, verified, to `--out`; an existing file needs `--force`. */
+async function extractCommand(argv: readonly string[], locale: Locale): Promise<number> {
+  const { values, positionals, locale: lang } = parse(argv, { json: COMMON.json!, locale: COMMON.locale!, out: { type: 'string' }, force: { type: 'boolean' } }, locale);
+  const C = messages(lang).cli;
+  if (positionals.length !== 2) return usageError('extract', C.expectedPositionals('<project.lila> <id>'), lang);
+  const out = text(values.out);
+  if (out === undefined || out === '') return usageError('extract', C.processMissingOption('--out <path>'), lang);
+  const [file, id] = positionals as [string, string];
+  const result = await extractLilaAttachment({ file, id, out, overwrite: values.force === true, locale: lang });
+  return output(values.json === true, result, () => console.log(agentToolMessages(lang).attachmentExtracted(result.file, result.bytes)));
+}
+
+/** `lila catalog attachments`: the documents with a file and the entries; `--verify` hashes, `--prune` cleans. */
+async function attachmentsCommand(argv: readonly string[], locale: Locale): Promise<number> {
+  const { values, positionals, locale: lang } = parse(argv, { json: COMMON.json!, locale: COMMON.locale!, verify: { type: 'boolean' }, prune: { type: 'boolean' } }, locale);
+  if (positionals.length !== 1) return usageError('attachments', messages(lang).cli.expectedPositionals('<project.lila>'), lang);
+  const file = positionals[0]!;
+  const removed = values.prune === true ? await pruneLilaAttachments({ file, locale: lang }) : undefined;
+  const list = await lilaAttachmentList({ file, verify: values.verify === true, locale: lang });
+  const damaged = new Set(list.damaged);
+  const documents = [...list.documents].map(([id, { ref, state }]) => ({
+    id,
+    state: damaged.has(id) ? 'damaged' : state,
+    ...(ref === null ? {} : { entry: ref.file, name: ref.name, size: ref.size }),
+  }));
+  const result = {
+    file: list.file,
+    entries: list.uses.size,
+    bytes: list.bytes,
+    documents,
+    missing: documents.filter(({ state }) => state === 'missing').map(({ id }) => id),
+    damaged: list.damaged,
+    unreferenced: list.unreferenced,
+    foreign: list.foreign,
+    ...(removed === undefined ? {} : { removed }),
+  };
+  return output(values.json === true, result, () => {
+    const T = agentToolMessages(lang);
+    console.log(T.attachmentListHeader(result.file, result.entries, result.bytes));
+    for (const { id, state, entry } of documents) console.log(`  document/${id}  ${state}${entry === undefined ? '' : `  ${entry}`}`);
+    for (const entry of result.unreferenced) console.log(T.attachmentUnreferenced(entry));
+    // A name outside the grammar is anybody's text: quoted, so it cannot steer the terminal.
+    for (const name of result.foreign) console.log(T.attachmentForeign(JSON.stringify(name)));
+    for (const entry of removed ?? []) console.log(T.attachmentEntry(entry, true, false));
+  });
+}
+
+/** `lila catalog list|show|create|update|delete|usages|adopt|assess|export|import|attach|detach|extract|attachments`. */
 export async function dispatchCatalogTools(argv: readonly string[], locale: Locale): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     // The help in the `--locale` language too, when that is given and valid.
@@ -525,6 +605,9 @@ export async function dispatchCatalogTools(argv: readonly string[], locale: Loca
   if (sub === 'assess') return assessCommand(rest, locale);
   if (sub === 'export') return exportCommand(rest, locale);
   if (sub === 'import') return importCommand(rest, locale);
+  if (sub === 'attach' || sub === 'detach') return attachmentCommand(sub, rest, locale);
+  if (sub === 'extract') return extractCommand(rest, locale);
+  if (sub === 'attachments') return attachmentsCommand(rest, locale);
   console.error(messages(locale).cli.commandError('catalog', agentToolMessages(locale).processToolUnknown(sub ?? '', CATALOG_SUBCOMMANDS.join(', '))));
   return 1;
 }

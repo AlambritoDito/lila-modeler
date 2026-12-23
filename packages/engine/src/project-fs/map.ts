@@ -13,6 +13,7 @@ import {
   lintMaps,
   MapError,
   mapGeometry,
+  mapMadeBy,
   mapOf,
   mapRelations,
   mapUsedBy,
@@ -59,6 +60,8 @@ export interface LilaMapNode {
   /** The group it is drawn in. */
   readonly parent?: string;
   readonly target?: { readonly type: string; readonly id: string; readonly slug?: string; readonly resolved: boolean };
+  /** The processes that make a product or a data entity (RM-08 § 8); a minimum as `usedBy`. */
+  readonly madeBy?: number;
   /** The processes that use the object (§ 4.4); a minimum when some process cannot be read. */
   readonly usedBy?: number;
 }
@@ -143,12 +146,15 @@ function nodesOf(document: ProjectDocument, map: MapDocument, relations: ReturnT
     const id = print(target);
     const type = target.kind === 'object' ? target.type : target.kind;
     const slug = target.kind === 'process' && target.resolved ? slugs.get(target.id) : undefined;
-    const usedBy = target.kind === 'object' && target.resolved ? mapUsedBy(relations, target.type, target.id) : undefined;
+    const known = target.kind === 'object' && target.resolved ? target : undefined;
+    const madeBy = known && mapMadeBy(relations, known.type, known.id);
+    const usedBy = known && mapUsedBy(relations, known.type, known.id);
     return {
       ...base,
       // Without a name of its own the box shows the id of the target.
       name: id !== target.id && (node.name ?? '').trim() === '' ? id : shown.name,
       target: { type, id, ...(slug !== undefined ? { slug } : {}), resolved: target.resolved },
+      ...(madeBy !== undefined ? { madeBy } : {}),
       ...(usedBy !== undefined ? { usedBy } : {}),
     };
   });

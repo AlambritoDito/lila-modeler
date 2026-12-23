@@ -206,6 +206,10 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila catalog export <project.lila> --out file.xlsx|file.csv [--type type] [--force]
        lila catalog import <project.lila> <sheet.xlsx|sheet.csv> [--type type] [--create-with-ids]
                            [--dry-run] [--json]
+       lila catalog attach <project.lila> <id> --file <path> --base-revision n [--dry-run] [--json]
+       lila catalog detach <project.lila> <id> --base-revision n [--dry-run] [--json]
+       lila catalog extract <project.lila> <id> --out <path> [--force] [--json]
+       lila catalog attachments <project.lila> [--verify] [--prune] [--json]
                           (every lila catalog subcommand also takes --locale en|es)
        lila risk heatmap <project.lila> [--scale id] [--basis inherent|residual] [--json|--csv]
        lila risk matrix <project.lila> [--json|--csv]
@@ -264,15 +268,16 @@ Commands:
              and documents of a .lila's catalog (the MCP catalog tools). assess: rates a risk
              on a scale (assess_risk). export: the catalog as
              .xlsx (or one type as .csv). import: applies such a sheet (dry run with --dry-run).
-             See docs/CLI.md.
+             attach, detach, extract and attachments: the file of a document. See docs/CLI.md.
   risk       Read only: heatmap (of one scale; inherent basis by default), matrix (risks by
              controls, and what is not covered) and register (every risk, or the risks and
              controls of one process; --xlsx writes the whole register). See docs/CLI.md.
   insights   Read only: process (the card of one process), object (the card of a role, unit,
-             system, document, risk or control: where it is used), summary (what is missing
-             in the repository), sipoc (suppliers, inputs, tasks, outputs and customers of
-             a process) and impact (what a change to an object or a process reaches, step by
-             step). Names and ids of persons are left out unless --persons; they are
+             system, document, risk, control, product or data entity: where it is used),
+             summary (what is missing in the repository), sipoc (suppliers, inputs, tasks,
+             outputs and customers of a process) and impact (what a change to an object or a
+             process reaches, step by step). Names and ids of persons are left out unless
+             --persons; they are
              personal data, which an agent's model provider receives. See docs/CLI.md.
   map        Read only: list the maps of a .lila or a project folder, or show one: its nodes,
              links, relations and warnings. export map draws it as SVG. See docs/CLI.md.
@@ -756,6 +761,9 @@ export const en: Catalog = {
     docPersonOmitted: () => 'a person (name left out)',
     mapUsedBy: (count, partial) =>
       partial ? `Used by at least ${n(count, 'process', 'processes')}` : count === 0 ? 'Used by no process' : `Used by ${n(count, 'process', 'processes')}`,
+    mapMadeBy: (count, partial) =>
+      partial ? `Made by at least ${n(count, 'process', 'processes')}` : count === 0 ? 'Made by no process' : `Made by ${n(count, 'process', 'processes')}`,
+    mapMadeAndUsedBy: (made, used, partial) => `Made by: ${made}${partial ? '+' : ''} · Used by: ${used}${partial ? '+' : ''}`,
     mapRelationsLeftOut: (count) => `${n(count, 'relation is', 'relations are')} left out (limit 4,000).`,
     docUnknownValue: () => 'a value Lila does not know',
 

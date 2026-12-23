@@ -210,6 +210,10 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila catalog export <proyecto.lila> --out archivo.xlsx|archivo.csv [--type tipo] [--force]
      lila catalog import <proyecto.lila> <hoja.xlsx|hoja.csv> [--type tipo] [--create-with-ids]
                          [--dry-run] [--json]
+     lila catalog attach <proyecto.lila> <id> --file <ruta> --base-revision n [--dry-run] [--json]
+     lila catalog detach <proyecto.lila> <id> --base-revision n [--dry-run] [--json]
+     lila catalog extract <proyecto.lila> <id> --out <ruta> [--force] [--json]
+     lila catalog attachments <proyecto.lila> [--verify] [--prune] [--json]
                         (todo subcomando de lila catalog acepta también --locale en|es)
      lila risk heatmap <proyecto.lila> [--scale id] [--basis inherent|residual] [--json|--csv]
      lila risk matrix <proyecto.lila> [--json|--csv]
@@ -268,16 +272,18 @@ Comandos:
              y documentos del catálogo de un .lila (las tools de catálogo del MCP). assess: evalúa
              un riesgo en una escala (assess_risk). export: el
              catálogo como .xlsx (o un tipo como .csv). import: aplica esa hoja (simulacro con
-             --dry-run). Ver docs/CLI.md.
+             --dry-run). attach, detach, extract y attachments: el archivo de un documento. Ver
+             docs/CLI.md.
   risk       Solo lectura: heatmap (de una escala; base inherente si no se indica), matrix
              (riesgos por controles y lo que queda sin cubrir) y register (todos los riesgos,
              o los riesgos y controles de un proceso; --xlsx escribe el registro completo).
              Ver docs/es/CLI.md.
   insights   Solo lectura: process (la ficha de un proceso), object (la ficha de un rol, unidad,
-             sistema, documento, riesgo o control: dónde se usa), summary (lo que falta en el
-             repositorio), sipoc (proveedores, entradas, tareas, salidas y clientes de un
-             proceso) e impact (lo que alcanza un cambio a un objeto o un proceso, paso a
-             paso). Los nombres y ids de personas se omiten salvo con --persons; son datos
+             sistema, documento, riesgo, control, producto o entidad de datos: dónde se usa),
+             summary (lo que falta en el repositorio), sipoc (proveedores, entradas, tareas,
+             salidas y clientes de un proceso) e impact (lo que alcanza un cambio a un objeto o
+             un proceso, paso a paso). Los nombres y ids de personas se omiten salvo con
+             --persons; son datos
              personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.
   map        Solo lectura: list muestra los mapas de un .lila o de una carpeta de proyecto y
              show uno: sus nodos, conexiones, relaciones y avisos. export map lo dibuja como
@@ -766,6 +772,11 @@ export const es: Catalog = {
       const processes = `${count === 1 ? 'Lo usa' : 'Lo usan'}${partial ? ' al menos' : ''} ${n(count, 'proceso', 'procesos')}`;
       return count === 0 && !partial ? 'No lo usa ningún proceso' : processes;
     },
+    mapMadeBy: (count, partial) => {
+      const processes = `${count === 1 ? 'Lo produce' : 'Lo producen'}${partial ? ' al menos' : ''} ${n(count, 'proceso', 'procesos')}`;
+      return count === 0 && !partial ? 'No lo produce ningún proceso' : processes;
+    },
+    mapMadeAndUsedBy: (made, used, partial) => `Producido por: ${made}${partial ? '+' : ''} · Usado por: ${used}${partial ? '+' : ''}`,
     mapRelationsLeftOut: (count) => `${n(count, 'relación queda', 'relaciones quedan')} fuera (límite 4000).`,
     docUnknownValue: () => 'un valor que Lila no conoce',
 

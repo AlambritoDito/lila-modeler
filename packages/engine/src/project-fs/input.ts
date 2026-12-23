@@ -19,7 +19,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { messages, type Locale } from '../messages/index.js';
 import {
-  decodeLilaArchive, formatVersionOf,
+  decodeLilaArchive,
+  formatVersionOf,
   nextScenarioRevisions,
   processesOf,
   processSlug,
@@ -40,10 +41,11 @@ import {
   versionFileReader,
   type ReadVersionFile,
 } from '../project/index.js';
+import type { LilaPreserved } from '../project/index.js';
 import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
-import { readLilaBytes, writeLilaFile } from './lilaFile.js';
+import { readLilaBytes, writeLilaFile, type WriteLilaOptions } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
-import { assertNotFrozen, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards } from './projectIO.js';
+import { assertNotFrozen, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards, type WriteReport } from './projectIO.js';
 import { readFile } from './read-file.js';
 
 const SCENARIO_SUFFIX = '.scenario.json';
@@ -130,7 +132,7 @@ type ReadProject = Pick<LilaProcess, 'document' | 'snapshot' | 'readVersionFile'
 async function readLila(
   file: string,
   locale: Locale,
-): Promise<ReadProject> {
+): Promise<ReadProject & { readonly preserved: LilaPreserved }> {
   const path = absolute(file);
   // Snapshot first, bytes second: if the file changes in between, the snapshot is the older one
   // and the write is refused, rather than the newer snapshot vouching for older bytes.
@@ -147,7 +149,7 @@ async function readLila(
     const { document, preserved } = decodeLilaArchive(bytes);
     // Its cards are those this session read: a write may take their files out (RM-09 § 3.3).
     rememberLilaCards(path, versionCardPaths(document));
-    return { path, document, snapshot, readVersionFile: versionFileReader(preserved) };
+    return { path, document, preserved, snapshot, readVersionFile: versionFileReader(preserved) };
   } catch (error) {
     throw unreadableLila(error, path, locale);
   }
@@ -375,13 +377,20 @@ export async function openReadableProject(
 export async function openLilaProject(
   file: string,
   options: { locale?: Locale | undefined } = {},
-): Promise<{ readonly file: string; readonly document: ProjectDocument; readonly formatVersion: 1 | 2 | 3; readonly processes: readonly LilaProcess[] }> {
+): Promise<{
+  readonly file: string;
+  readonly document: ProjectDocument;
+  readonly preserved: LilaPreserved;
+  readonly formatVersion: 1 | 2 | 3;
+  readonly processes: readonly LilaProcess[];
+}> {
   const read = await readLila(file, options.locale ?? 'en');
   const all = processesOf(read.document);
   const slugs = all.map((p) => p.slug);
   return {
     file: read.path,
     document: read.document,
+    preserved: read.preserved,
     formatVersion: formatVersionOf(read.document) === 3 ? 3 : isVersion2(read.document) ? 2 : 1,
     processes: all.map((p) => lilaProcessOf(read, p, slugs, options.locale)),
   };
@@ -527,15 +536,18 @@ export async function writeLilaProject(
   input: LilaProcess,
   document: ProjectDocument,
   locale: Locale = 'en',
+  attachments: Pick<WriteLilaOptions, 'staged' | 'baseline' | 'prune'> & { readonly onReport?: (report: WriteReport) => void } = {},
 ): Promise<ProjectDocument> {
   const { problems: _problems, loose: _loose, ...clean } = document;
+  const { onReport, ...options } = attachments;
   const entry = editedUnreadableModel(input.document, clean);
   if (entry !== undefined) throw codedError(messages(locale).cli.lilaModelNotUtf8(input.file, entry), 'E-MODELO-NO-UTF8');
   return exclusive(input.file, async () => {
     try {
       // `overwrite`: the check in `beforeWrite`, against this caller's own snapshot and inside the
       // cross-process lock, replaces the shared map of `projectIO.ts`.
-      await writeLilaFile(input.file, clean, {
+      const report = await writeLilaFile(input.file, clean, {
+        ...options,
         overwrite: true,
         beforeWrite: async () => {
           if (!sameSnapshot(await snapshotOf(input.file), input.snapshot)) {
@@ -543,6 +555,7 @@ export async function writeLilaProject(
           }
         },
       });
+      onReport?.(report);
     } catch (error) {
       if (error instanceof ProjectIOError && error.code === 'E-ARCHIVO-OCUPADO') {
         throw codedError(messages(locale).cli.lilaBusy(input.file), 'E-ARCHIVO-OCUPADO');
