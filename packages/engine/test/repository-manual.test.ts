@@ -34,7 +34,7 @@ import {
 } from './project/fixtures/kpi-hotel.js';
 import { CHECK_IN, TIME, TIME_ENTRY } from './project/fixtures/measurements-hotel.js';
 import { leakyHotelRepository, manualHotelRepository } from './project/fixtures/manual-hotel.js';
-import { RECEPTION_DESK } from './project/fixtures/hotel.js';
+import { FRONT_OFFICE, RECEPTION_DESK } from './project/fixtures/hotel.js';
 import { OVERBOOKING } from './project/fixtures/risk-hotel.js';
 import { versionsHotel } from './project/fixtures/versions-hotel.js';
 
@@ -1047,4 +1047,45 @@ test('the manual of a repository with versions: a line on the cover and the line
   after('# Check-in', 'Working draft, not a saved version.', 'Released version: "1.0".', 'Valid until 2027-12-31.');
   after('# Billing', 'Working draft, not a saved version.', 'Released version: "Billing 2026".', 'Expired: it was valid until 2026-12-31.');
   expect(await manual({ ...document, versions: cards })).toEqual(expected);
+});
+
+describe('external units in the manual (#1145)', () => {
+  const marked = async (value: unknown): Promise<ProjectDocument> => {
+    const base = await manualHotelRepository();
+    return { ...base, catalog: base.catalog!.map((o) => (o.id === FRONT_OFFICE ? { ...o, external: value } as CatalogObject : o)) };
+  };
+  /** The cells of the annex headed `name`, per row. */
+  const rows = (dom: Document, name: string): string[][] => {
+    const heading = [...dom.querySelectorAll('h2')].find((h) => h.textContent === name)!;
+    let at = heading.nextElementSibling!;
+    while (at.querySelector('td') === null) at = at.nextElementSibling!;
+    return [...at.querySelectorAll('tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent!)).filter((r) => r.length > 0);
+  };
+
+  test.each([
+    ['en', 'Units', 'Roles', 'Positions', 'external', 'external (from Front office)'],
+    ['es', 'Unidades', 'Roles', 'Puestos', 'externa', 'externa (por Front office)'],
+  ] as const)('%s: the Units annex and every cell that names one, HTML and Word', async (locale, units, roles, positions, own, inherited) => {
+    const document = await marked(true);
+    const { dom } = await html(document, { locale });
+    const annex = rows(dom, units);
+    expect(annex.map((r) => r[0])).toEqual(['Finance', `Front office, ${own}`, 'Operations', `Reception desk, ${inherited}`]);
+    // The parent column names units too.
+    expect(annex.find((r) => r[0]!.startsWith('Reception desk'))).toContain(`Front office, ${own}`);
+    expect(rows(dom, roles).find((r) => r[0] === 'Shift supervisor')).toContain(`Front office, ${own}`);
+    expect(rows(dom, roles).find((r) => r[0] === 'Receptionist')).toContain(`Reception desk, ${inherited}`);
+    // The position itself has no mark; the unit it names keeps its own.
+    expect(rows(dom, positions).find((r) => r[0] === 'Receptionist (day)')).toContain(`Reception desk, ${inherited}`);
+    const { xml } = await docx(document, { locale });
+    for (const said of [`Front office, ${own}`, `Reception desk, ${inherited}`]) expect(xml).toContain(said);
+  });
+
+  test('no external unit, false or a malformed value: the same bytes', async () => {
+    const plain = await manualHotelRepository();
+    const expected = [(await html(plain)).text, (await docx(plain)).xml];
+    for (const value of [false, 'yes', 1, null]) {
+      const document = await marked(value);
+      expect([(await html(document)).text, (await docx(document)).xml]).toEqual(expected);
+    }
+  });
 });
