@@ -1156,7 +1156,7 @@ describe('rows of every table of a Word file fit on a page (#1214)', () => {
       // Never a row that starts with what belongs to the letter before it.
       expect(part).not.toMatch(/^[\u1160-\u11FF\u0E33]/);
     }
-    // A carriage return is written as a line break.
-    expect(parts.join('').replace(/\s/g, '')).toBe(description.replace(/\s/g, ''));
+    // A carriage return is written as a line break, which a row break stands for at a cut.
+    expect(parts.join('').replace(/[^\S\t]/g, '')).toBe(description.replace(/[^\S\t]/g, ''));
   });
 });

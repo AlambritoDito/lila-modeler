@@ -21,7 +21,7 @@ export const WIDE =
  * marks combine too, though they are not marks.
  */
 const CLUSTER =
-  /\r\n?|\n|\p{RI}{2}|[^\r\n](?:\u200D[^\r\n]|[\p{M}\u0E33\u0EB3\u1160-\u11FF\uD7B0-\uD7FF\uFF9E\uFF9F\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]){0,30}/gu;
+  /\r\n?|\n|\p{RI}{2}|[^\r\n](?:\u200D(?:\p{RI}{2}|[^\r\n])?|[\p{M}\u0E33\u0EB3\u1160-\u11FF\uD7B0-\uD7FF\uFF9E\uFF9F\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]){0,30}/gu;
 
 /** Of those, the ones drawn beside their letter, a letter wide. */
 const BESIDE = /[\u0E33\u0EB3\uFF9E\uFF9F]/;
@@ -108,7 +108,8 @@ export function pieces(cell: Cell, width: number, room: number, most = CELL_LINE
     const lines = wrap(cell, width);
     if (lines.length <= most) return [cell];
     const out: string[] = [];
-    for (let at = 0; at < lines.length; at += most) out.push(lines.slice(at, at + most).join('').trimEnd());
+    // The row break stands for the space or line break at the cut; a tab is kept.
+    for (let at = 0; at < lines.length; at += most) out.push(lines.slice(at, at + most).join('').replace(/(?<![^\S\t])[^\S\t]+$/, ''));
     return out;
   }
   const out: CellLink[][] = [[]];
