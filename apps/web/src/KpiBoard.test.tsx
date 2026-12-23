@@ -265,12 +265,18 @@ it('offers nothing to delete for an empty measurement file', async () => {
 });
 
 // jsdom lays nothing out: what keeps words and dates whole is checked here, and was looked at in Chromium.
-it('keeps the words of a cell whole, capping only what the user wrote, and a date in one piece', async () => {
+it('boxes only unbroken long texts, keeps their underline, and a date in one piece', async () => {
   vi.setSystemTime(new Date(2027, 1, 1, 12));
-  await montar(await measured());
-  expect([...dialogo().querySelectorAll('.kpi-texto')].map((s) => s.textContent)).toEqual(expect.arrayContaining(['Check-in time', 'Front desk log', 'Shift supervisor']));
+  const long = 'Guest_satisfaction_index_of_the_month';
+  const doc = await measured();
+  await montar({ ...doc, catalog: doc.catalog!.map((o) => (o.id === CHECK_IN_TIME_SIMULATED ? { ...o, name: long } : o)) });
+  expect([...dialogo().querySelectorAll('button.catalogo-uso .kpi-texto')].map((s) => s.textContent)).toEqual([long]);
+  expect(dialogo().querySelectorAll('.kpi-texto')).toHaveLength(1);
   expect(dialogo().querySelector('.kpi-marca .kpi-fecha')!.textContent).toBe('2026-11-30');
-  expect(readFileSync('apps/web/src/app.css', 'utf8')).toContain('.registro-tabla.kpi-tabla th, .registro-tabla.kpi-tabla td { overflow-wrap: normal; }');
+  const css = readFileSync('apps/web/src/app.css', 'utf8');
+  expect(css).toContain('.registro-tabla.kpi-tabla th, .registro-tabla.kpi-tabla td { overflow-wrap: normal; }');
+  // An underline does not reach into an inline-block.
+  expect(css).toContain('.kpi-tabla .catalogo-uso .kpi-texto { text-decoration: underline; }');
 });
 
 it('lists the warnings of measurements and metrics in the UI language', async () => {

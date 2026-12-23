@@ -5763,12 +5763,15 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .kpi-nota { color: var(--fg-muted); display: block; font-size: 11px; }
 .kpi-valor { font-variant-numeric: tabular-nums; }
 /* The register cuts anywhere; here a word stays whole, and a long id or unbroken name is cut only
-   past the cap, which is all it may ask of its column. */
+   past the cap, which is all it may ask of its column: a share of the window, so several fit. */
 .registro-tabla.kpi-tabla th, .registro-tabla.kpi-tabla td { overflow-wrap: normal; }
-.kpi-tabla .kpi-texto, .kpi-tabla .registro-id { max-width: 18ch; overflow-wrap: break-word; }
+.kpi-tabla .kpi-texto, .kpi-tabla .registro-id { overflow-wrap: break-word; }
+.kpi-tabla .kpi-texto { max-width: min(30ch, 9vw); }
+.kpi-tabla .registro-id { max-width: 18ch; }
 .kpi-tabla .kpi-texto { display: inline-block; vertical-align: top; }
 .kpi-tabla .catalogo-uso { width: auto; }
-@media (min-width: 1200px) { .kpi-tabla .kpi-texto, .kpi-tabla .registro-id { max-width: 30ch; } }
+/* An underline does not reach into an inline-block, and it is the only mark of a link here. */
+.kpi-tabla .catalogo-uso .kpi-texto { text-decoration: underline; }
 .kpi-fecha { white-space: nowrap; }
 .tablero-kpi h3 { font-size: 1em; margin: 16px 0 6px; }
 .kpi-huerfanas, .kpi-avisos { margin: 0; overflow-wrap: anywhere; padding-left: 18px; }

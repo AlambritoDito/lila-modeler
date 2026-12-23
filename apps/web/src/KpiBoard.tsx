@@ -27,8 +27,9 @@ export function fechaLocal(instant: Date | string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** A text of the user's: whole words stay whole, only an unbroken one longer than the column is cut. */
-const texto = (t: string): React.JSX.Element => <span className="kpi-texto">{t}</span>;
+/** A text of the user's. Only one with a long unbroken run gets the box that may cut it; the rest wraps
+ *  by its words, as any cell. */
+const texto = (t: string): React.ReactNode => (/\S{19}/.test(t) ? <span className="kpi-texto">{t}</span> : t);
 
 /** A value as stored, to the 12 digits its status is judged on; the decimal separator is `.` as elsewhere. */
 const numero = (value: number): string => String(Number(value.toPrecision(12)));
