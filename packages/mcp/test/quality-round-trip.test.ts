@@ -150,6 +150,13 @@ test('every tool that reads or exports answers the same with the records, the sw
     seen.push(...outputs.map((name) => `${name}: ${readFileSync(join(dir, name)).toString('base64')}`));
     answers[kind] = seen;
   }
+  // § 10: `catalogWarnings` may differ, by the warnings of § 9.1 and nothing else.
+  const prefix = 'validate_bpmn: ';
+  const report = JSON.parse(answers.on![0]!.slice(prefix.length)) as { catalogWarnings: { code: string }[] };
+  const others = report.catalogWarnings.filter((w) => !w.code.startsWith('W-REGISTRO-'));
+  expect(report.catalogWarnings).toHaveLength(others.length + 4);
+  // The text as the server writes it, so the rest compares raw.
+  answers.on![0] = `${prefix}${JSON.stringify({ ...report, catalogWarnings: others }, null, 2)}`;
   expect(answers.on).toEqual(answers.none);
   expect(answers.off).toEqual(answers.none);
 }, 120_000);
