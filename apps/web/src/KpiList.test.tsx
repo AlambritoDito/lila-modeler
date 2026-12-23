@@ -260,7 +260,7 @@ describe('the KPIs of the Properties panel (#972)', () => {
   it('says that a process that cannot be read was not read, instead of reading for ever', async () => {
     const p = await panel(medido);
     await p.elegir('Task_Verify');
-    await p.cambiar(await conXml(medido, () => '<bpmn:definitions'));
+    await p.cambiar(await conXml({ ...medido, measurements: [] }, () => '<bpmn:definitions'));
     await esperar(() => { expect(p.lineas()[0]!.textContent).toContain(K.procesoSinLeer); });
   });
 
