@@ -1111,7 +1111,11 @@ What these numbers do and do not say:
   newer format version, or a damaged file) is moved, with its `recovery-source.json`, into a new
   `recovery-kept-*` folder beside it, and the message says where. The same happens to a copy the
   window fails to open: when the window then reports a clean document, or before the first autosave
-  of another project. Lila never deletes those folders, nor the staging folders of their projects.
+  of another project. If the document on screen was already unsaved when the copy was handed over
+  (edited while Restore was reading its source), nothing may tell the desktop whether the copy
+  opened; until something does, it is moved instead of deleted, also after Discard, and the message
+  says that Lila cannot tell. While Restore reads the source, nothing writes over the copy or deletes
+  it. Lila never deletes those folders, nor the staging folders of their projects.
   A copy that cannot be moved, or cannot be read from disk at launch, stays where it is, and
   autosave is off until the next launch. Discard deletes the copy, as before. What the source or the
   attachments lack is said only once the restored copy shows that it opened (a document with unsaved

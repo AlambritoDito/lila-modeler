@@ -180,8 +180,10 @@ export const en = {
       `The recovery copy of the last session declares format version ${version}, which this version of Lila Modeler cannot read (a newer one may have written it).`,
     danada: 'The recovery copy of the last session could not be read; it may be damaged.',
     noAbierta: 'The recovery copy of the last session could not be opened.',
+    sinConfirmar: 'Lila Modeler cannot tell whether the recovery copy of the last session was opened.',
     sinLeer: 'The recovery copy of the last session could not be read from disk (permissions or a disk error).',
     guardada: (ruta: string) => `It was not deleted. It is kept here:\n${ruta}`,
+    yaNoEsta: (ruta: string) => `It is no longer where it was:\n${ruta}`,
     enSuSitio: (ruta: string) =>
       `It was not changed. It stays here and will be offered again the next time you open Lila Modeler:\n${ruta}\n\nAutosave is off until then, so save your work yourself.`,
   },

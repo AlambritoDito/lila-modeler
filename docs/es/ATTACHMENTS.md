@@ -1189,8 +1189,12 @@ Lo que estos números dicen y lo que no:
   no puede leer (una versión de formato más nueva, o un archivo dañado) se mueve, con su
   `recovery-source.json`, a una carpeta `recovery-kept-*` nueva a su lado, y el mensaje dice dónde.
   Lo mismo pasa con una copia que la ventana no consigue abrir: cuando la ventana informa después de
-  un documento limpio, o antes del primer autoguardado de otro proyecto. Lila nunca borra esas
-  carpetas, ni las carpetas de preparación de sus proyectos. Una copia que no se puede mover, o que
+  un documento limpio, o antes del primer autoguardado de otro proyecto. Si el documento en pantalla
+  ya estaba sin guardar cuando se entregó la copia (editado mientras Restaurar leía su origen), puede
+  que nada diga al escritorio si la copia se abrió; hasta que algo lo diga, se mueve en vez de
+  borrarse, también al descartar, y el mensaje dice que Lila no puede saberlo. Mientras Restaurar lee
+  el origen, nada escribe sobre la copia ni la borra. Lila nunca borra esas carpetas, ni las carpetas
+  de preparación de sus proyectos. Una copia que no se puede mover, o que
   no se puede leer del disco al arrancar, se queda donde está y el autoguardado queda desactivado
   hasta el siguiente arranque. Descartar borra la copia, como antes. Lo que falte del origen o de
   los adjuntos se dice solo cuando la copia restaurada muestra que se abrió (un documento con cambios

@@ -14,7 +14,9 @@ import { projectHash } from './keptEntries.js';
 import { writeRecoveryCopy } from './recovery.js';
 import { desktopStrings } from './strings/index.js';
 
-const fails = vi.hoisted(() => ({ keep: false, record: false, after: false }));
+const fails = vi.hoisted(() => ({ keep: false, record: false, after: false, lacks: false }));
+/** The source of the copy is slow: `realpath` of a `slow.lila` waits for `answer`. */
+const slow = vi.hoisted(() => ({ asked: false, answer: () => {} }));
 vi.mock('node:fs/promises', async (original) => {
   const real = await original<typeof import('node:fs/promises')>();
   const rename: typeof real.rename = async (from, to) => {
@@ -27,7 +29,19 @@ vi.mock('node:fs/promises', async (original) => {
     if (fails.record && String(at).endsWith('recovery-source.json')) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
     return real.rm(at, options);
   };
-  return { ...real, default: { ...real, rename, rm }, rename, rm };
+  const realpath = (async (at: string) => {
+    if (String(at).endsWith('slow.lila')) await new Promise<void>((resolve) => { slow.asked = true; slow.answer = resolve; });
+    return real.realpath(at);
+  }) as typeof real.realpath;
+  return { ...real, default: { ...real, rename, rm, realpath }, rename, rm, realpath };
+});
+vi.mock('./recovery.js', async (original) => {
+  const real = await original<typeof import('./recovery.js')>();
+  const missingAttachments: typeof real.missingAttachments = (...args) => {
+    if (fails.lacks) throw new Error('unexpected');
+    return real.missingAttachments(...args);
+  };
+  return { ...real, missingAttachments };
 });
 
 const electron = vi.hoisted(() => {
@@ -39,6 +53,11 @@ const electron = vi.hoisted(() => {
     frame: { url: 'lila://app/index.html' },
     loaded: false,
     hung: false,
+    destroyed: false,
+    /** While pending, the message about a copy that may have opened is still on screen. */
+    reading: undefined as Promise<void> | undefined,
+    /** The «close» listeners of the window. */
+    closing: [] as ((event: { preventDefault(): void }) => void)[],
     log: [] as string[],
     answers: [] as number[],
     /** Every native message box, in order. */
@@ -48,14 +67,16 @@ const electron = vi.hoisted(() => {
   class BrowserWindow {
     gone = nothing as () => void;
     webContents = {
-      mainFrame: state.frame, on: nothing, send: nothing, setWindowOpenHandler: nothing,
+      mainFrame: state.frame, on: nothing, send: (channel: string) => { state.log.push(channel); }, setWindowOpenHandler: nothing,
       executeJavaScript: () => (state.hung ? new Promise(nothing) : Promise.resolve(0)),
       once: (_event: string, listener: () => void) => { this.gone = listener; },
       forcefullyCrashRenderer: () => { state.log.push('crash'); setImmediate(() => this.gone()); },
       reload: () => { state.log.push('reload'); },
     };
-    on = nothing;
-    isDestroyed = () => false;
+    on = (name: string, listener: (event: { preventDefault(): void }) => void) => { if (name === 'close') state.closing.push(listener); };
+    close = () => { state.log.push('close'); };
+    getBounds = () => ({ x: 0, y: 0, width: 1, height: 1 });
+    isDestroyed = () => state.destroyed;
     isMinimized = () => false;
     focus = nothing;
     loadURL = async () => { state.loaded = true; };
@@ -65,18 +86,20 @@ const electron = vi.hoisted(() => {
       getAppPath: () => state.userData, getPath: () => state.userData, getLocale: () => state.locale, getVersion: () => '0',
       isPackaged: false, requestSingleInstanceLock: () => true, whenReady: async () => {},
       on: (name: string, listener: (...args: unknown[]) => void) => { state.app.set(name, listener); },
-      quit: nothing,
+      quit: () => { state.log.push('quit'); },
     },
     BrowserWindow,
     dialog: {
       showMessageBox: async (_win: unknown, options: { message: string; detail?: string }) => {
         state.boxes.push(options);
+        if (options.message.startsWith('Lila Modeler cannot tell')) await state.reading;
         return { response: state.answers.shift() ?? 2 };
       },
     },
     ipcMain: {
       handle: (channel: string, handler: never) => { state.handlers.set(channel, handler); },
       on: (channel: string, handler: never) => { state.handlers.set(channel, handler); },
+      removeListener: (channel: string) => { state.handlers.delete(channel); },
     },
     Menu: { buildFromTemplate: () => ({}), setApplicationMenu: nothing },
     nativeTheme: { shouldUseDarkColors: false },
@@ -96,6 +119,7 @@ const invoke = (channel: string, ...args: unknown[]): Promise<any> =>
 async function launch(): Promise<void> {
   vi.resetModules();
   state.handlers.clear();
+  state.closing = [];
   state.loaded = false;
   state.boxes = [];
   process.argv = [argv[0]!, '.'];
@@ -153,11 +177,15 @@ beforeEach(async () => {
   state.userData = await mkdtemp(join(tmpdir(), 'lila-kept-'));
   state.locale = 'en';
   state.hung = false;
+  state.destroyed = false;
+  state.reading = undefined;
+  slow.asked = false;
   state.log = [];
   state.answers = [];
   fails.keep = false;
   fails.record = false;
   fails.after = false;
+  fails.lacks = false;
   file = join(state.userData, 'recovery.lila');
 });
 afterEach(async () => {
@@ -371,7 +399,7 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
     await invoke('lila:writeProject', dir, { ...document, id: 'another' }, {});
     await invoke('lila:setDirty', false);
     await vi.waitFor(() => expect(state.boxes).toHaveLength(2));
-    expect(state.boxes[1]!.message).toBe(desktopStrings('en').copiaGuardada.noAbierta);
+    expect(state.boxes[1]!.message).toBe(desktopStrings('en').copiaGuardada.sinConfirmar);
     expect((await kept()).map((c) => c.bytes)).toEqual([[...lacking]]);
   });
 
@@ -380,7 +408,8 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
     await launch();
     await rm(file); // Deleted by hand while the offer was open.
     expect(await restoreAndFail()).toBeNull();
-    expect(state.boxes).toHaveLength(1);
+    const S = desktopStrings('en').copiaGuardada;
+    expect(state.boxes.slice(1)).toEqual([expect.objectContaining({ message: S.masNueva(4), detail: S.yaNoEsta(file) })]);
     expect(await readFile(file)).toEqual(Buffer.from(hotel)); // The autosave of `settled`.
   });
 
@@ -392,6 +421,16 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
     expect((await readdir(state.userData)).filter((n) => n.startsWith('recovery-kept-'))).toHaveLength(1);
     const [name] = (await readdir(state.userData)).filter((n) => n.startsWith('recovery-kept-'));
     expect(await readFile(join(state.userData, name!, 'recovery.lila'))).toEqual(Buffer.from(newer));
+  });
+
+  it('the window closes with the offer open: the copy is where it was, for the next launch', async () => {
+    await leave(newer);
+    await launch();
+    state.answers = [0]; // What a dialog closed with its window answers (`cancelId`).
+    state.destroyed = true;
+    expect(await invoke('lila:takeRecovery')).toBeNull();
+    expect(await readFile(file)).toEqual(Buffer.from(newer));
+    expect(await kept()).toEqual([]);
   });
 
   it('Discard still deletes it', async () => {
@@ -593,5 +632,206 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
     await launch();
     expect(await invoke('lila:takeRecovery')).toBeNull();
     expect(state.boxes).toEqual([]);
+  });
+});
+
+/**
+ * Restore waits for a slow source and the user edits the sample diagram meanwhile, so the document is
+ * unsaved before the copy arrives. `line`: with the change proposed for the web, which reports the
+ * outcome of opening the copy (`setDirty(true)`, or `setDirty(false)` and what is on screen).
+ */
+describe.each([['the web of today', false], ['the web that reports whether the copy opened', true]])('edited while Restore waits, with %s (#1271)', (_web, line) => {
+  const sample = ((): Uint8Array => {
+    const entries = unzipSync(hotel);
+    const manifest = JSON.parse(strFromU8(entries['lila-project.json']!)) as object;
+    return zipSync({ ...entries, 'lila-project.json': strToU8(JSON.stringify({ ...manifest, id: 'sample' })) });
+  })();
+  const doc = (bytes: Uint8Array): object => { const { catalog: _c, ...document } = decodeLila(bytes); return document; };
+  const S = desktopStrings('en').copiaGuardada;
+  const own = { version: 1, project: projectHash(decodeLila(hotel).id) } as const;
+  let dir: string;
+
+  /** Restore is answered, its source is being read and the sample is edited; `while waiting` runs before the answer. */
+  async function restore(whileWaiting: () => Promise<unknown> = async () => {}): Promise<any> {
+    dir = join(state.userData, 'repo');
+    vi.stubEnv('LILA_E2E_FOLDER', dir);
+    await writeFile(join(state.userData, 'estado.json'), JSON.stringify({ version: 1, window: null, recents: [], ajustes: { interfaz: 'estudio' } }));
+    await writeRecoveryCopy(file, hotel, { ...own, source: join(state.userData, 'slow.lila') });
+    await launch();
+    await invoke('lila:chooseFolder');
+    await invoke('lila:setDirty', false); // The page's first document.
+    state.answers = [0];
+    const taking = invoke('lila:takeRecovery');
+    await vi.waitFor(() => expect(slow.asked).toBe(true));
+    await invoke('lila:setDirty', true);
+    await whileWaiting();
+    expect([...await readFile(file)]).toEqual([...hotel]); // Whatever happened, the copy is there.
+    slow.answer();
+    return taking;
+  }
+  const save = (bytes: Uint8Array, options = {}): Promise<unknown> => invoke('lila:writeProject', dir, doc(bytes), options);
+  /** What the web reports once it has drawn the copy. */
+  const opens = async (): Promise<void> => { if (line) await invoke('lila:setDirty', true); };
+  /** What it reports when it could not: today, nothing if the canvas refused without an error. */
+  const refuses = async (silently = false): Promise<void> => {
+    if (line || !silently) await invoke('lila:setDirty', false);
+    if (line) await invoke('lila:setDirty', true); // The sample is still unsaved.
+  };
+  const messages = (): string[] => state.boxes.filter((b) => Object.values(S).includes(b.message as never)).map((b) => b.message);
+  const lost = (): number => state.boxes.filter((b) => b.message.includes('slow.lila')).length;
+  /** Quit (or close) and answer `answer`; ends when the app goes on quitting. */
+  async function leave(how: 'quit' | 'close', answer: number): Promise<void> {
+    state.answers = [answer];
+    const event = { preventDefault: vi.fn() };
+    if (how === 'quit') state.app.get('before-quit')!(event); else for (const listener of state.closing) listener(event);
+    expect(event.preventDefault).toHaveBeenCalled();
+  }
+
+  it.each(['autosave', 'save', 'save as', 'cancelled save, then autosave'])('the copy opens; first, %s', async (first) => {
+    await restore();
+    await opens();
+    if (first === 'save' || first === 'save as') {
+      await save(hotel, first === 'save as' ? { saveAs: true } : {});
+      await invoke('lila:setDirty', false);
+      await vi.waitFor(async () => expect(await exists(file)).toBe(false));
+      await invoke('lila:setDirty', true);
+    }
+    await invoke('lila:writeRecovery', hotel);
+    expect(await exists(file)).toBe(true); // Autosave is on.
+    expect([lost(), messages(), await kept()]).toEqual([1, [], []]);
+  });
+
+  it('the copy opens; first, quit and Save', async () => {
+    await restore();
+    await opens();
+    await leave('quit', 0);
+    await vi.waitFor(() => expect(state.log).toContain('lila:close-requested'));
+    await save(hotel);
+    await invoke('lila:setDirty', false);
+    await invoke('lila:close-response', { saved: 'saved' });
+    await vi.waitFor(() => expect(state.log).toContain('quit'));
+    expect([lost(), messages(), await kept(), await exists(file)]).toEqual([1, [], [], false]);
+  });
+
+  it.each(['quit', 'close', 'new'] as const)('the copy opens; first, %s and Discard: kept, and only what is known is said', async (how) => {
+    await restore();
+    await opens();
+    if (how === 'new') await invoke('lila:setDirty', false); // «New», and Discard in the page's own question.
+    else {
+      let read = (): void => {};
+      state.reading = new Promise((resolve) => { read = resolve; });
+      await leave(how, 1);
+      await vi.waitFor(async () => expect(await exists(file)).toBe(false));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(state.log.includes(how)).toBe(line); // The window waits until the message is read.
+      read();
+      await vi.waitFor(() => expect(state.log).toContain(how));
+    }
+    await vi.waitFor(async () => expect(await exists(file)).toBe(false));
+    // Told that it opened, the desktop deletes what the user discards, as it always did.
+    expect(messages()).toEqual(line ? [] : [S.sinConfirmar]);
+    expect((await kept()).map((c) => c.bytes)).toEqual(line ? [] : [[...hotel]]);
+  });
+
+  it('the app is killed after the copy opens: it is offered again', async () => {
+    await restore();
+    await opens();
+    await launch();
+    state.answers = [0];
+    const again = invoke('lila:takeRecovery');
+    await vi.waitFor(() => { slow.answer(); expect(state.boxes.length).toBeGreaterThan(0); });
+    slow.answer();
+    expect([...(await again).bytes]).toEqual([...hotel]);
+  });
+
+  it.each([
+    ['with an error', false, 'autosaved'],
+    ['with an error', false, 'saved'],
+    ['without one', true, 'autosaved'],
+    ['without one', true, 'saved'],
+  ] as const)('the window refuses the copy %s (%s); the sample is then %s', async (_how, silently, next) => {
+    await restore();
+    await refuses(silently);
+    if (next === 'autosaved') {
+      await vi.waitFor(async () => {
+        await invoke('lila:writeRecovery', sample);
+        // Today a refusal with an error leaves the edited sample reported as clean, and so not copied.
+        expect(await exists(file)).toBe(line || silently);
+      });
+    } else {
+      await save(sample);
+      await invoke('lila:setDirty', false);
+    }
+    await vi.waitFor(async () => expect((await kept()).map((c) => c.bytes)).toEqual([[...hotel]]));
+    expect(messages()).toEqual([S.sinConfirmar]);
+    expect(lost()).toBe(0);
+  });
+
+  it.each(['autosaved', 'saved'])('the sample is %s while Restore waits, and the window refuses the copy', async (what) => {
+    await restore(async () => {
+      await invoke('lila:writeRecovery', sample);
+      if (what === 'autosaved') return;
+      await save(sample);
+      await invoke('lila:setDirty', false);
+    });
+    await refuses();
+    await vi.waitFor(async () => expect(await kept()).toHaveLength(1));
+    const [one] = await kept();
+    // The copy itself, not the sample that was on screen.
+    expect(one!.bytes).toEqual([...hotel]);
+    expect(messages()).toEqual([what === 'saved' ? S.noAbierta : S.sinConfirmar]);
+    await invoke('lila:setDirty', true);
+    await invoke('lila:writeRecovery', sample);
+    expect([...await readFile(file)]).toEqual([...sample]); // Autosave is on again.
+  });
+
+  it.each(['quit', 'close'] as const)('%s and Discard while Restore waits: the copy is offered at the next launch', async (how) => {
+    await restore(async () => {
+      await leave(how, 1);
+      await vi.waitFor(() => expect(state.log).toContain(how));
+      state.destroyed = true;
+    });
+    state.destroyed = false;
+    await launch();
+    state.answers = [1];
+    await invoke('lila:takeRecovery');
+    expect(state.boxes).toHaveLength(1);
+    expect(await kept()).toEqual([]);
+  });
+
+  it('a second request while Restore waits gets nothing and changes nothing', async () => {
+    const reply = await restore(async () => { expect(await invoke('lila:takeRecovery')).toBeNull(); });
+    expect([...reply.bytes]).toEqual([...hotel]);
+    expect(state.boxes).toHaveLength(1);
+  });
+
+  it('an unexpected failure while the source is read keeps the copy, and autosave goes on', async () => {
+    fails.lacks = true;
+    expect(await restore()).toBeNull();
+    expect((await kept()).map((c) => c.bytes)).toEqual([[...hotel]]);
+    expect(messages()).toEqual([S.noAbierta]);
+    await invoke('lila:writeRecovery', sample);
+    expect([...await readFile(file)]).toEqual([...sample]);
+  });
+
+  it.each([false, true])('opened again in Classic while Restore waits (hung: %s): the new page is offered the copy, not the old one', async (hung) => {
+    const reply = await restore(async () => {
+      state.hung = hung;
+      state.answers = [1]; // The edited sample is in no copy, so it is asked about: Discard.
+      if (hung) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      state.app.get('second-instance')!({}, ['lila', '--interfaz=clasica']);
+      await vi.waitFor(async () => { if (hung) await vi.advanceTimersByTimeAsync(1000); expect(state.log).toContain('reload'); }, 10_000);
+      vi.useRealTimers();
+      expect(state.boxes).toHaveLength(2); // The offer and that question.
+    });
+    expect(reply).toBeNull();
+    await invoke('lila:setDirty', false); // The new page's first document.
+    state.answers = [0];
+    slow.asked = false;
+    const again = invoke('lila:takeRecovery');
+    await vi.waitFor(() => expect(slow.asked).toBe(true));
+    slow.answer();
+    expect([...(await again).bytes]).toEqual([...hotel]);
+    expect(await kept()).toEqual([]);
   });
 });
