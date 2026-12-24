@@ -4,13 +4,13 @@
  * that is too large becomes a refusal that says how to ask for less (when an argument still can)
  * and, for a tool that writes, whether it wrote. Refused, never truncated; an answer under the bound is passed on untouched.
  *
- * The same pass says which of the `.lila` processes the call opened are not UTF-8 (#1311), and which
- * damaged entries its writes carried (#1367).
+ * The same pass says which of the `.lila` processes the call opened are not UTF-8 (#1311), the first
+ * ones and how many more (#1445), and which damaged entries its writes carried (#1367).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { lilaEncodingWarnings, onLilaProcessOpened, onUnreadableJsonRead } from '@lila-modeler/engine/cli-shared';
-import { messages, type Locale } from '@lila-modeler/engine/messages';
+import { agentToolMessages, LISTED_IDS, messages, type Locale } from '@lila-modeler/engine/messages';
 import { collectDamagedCarried, damagedCarried } from '@lila-modeler/engine/project-fs';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 
@@ -65,13 +65,21 @@ interface Said {
 /** The encoding warnings of one call, in its language; calls that run at the same time have one each. */
 const calls = new AsyncLocalStorage<{ readonly locale: Locale; readonly warnings: Map<string, Said> }>();
 
-/** Whether `result` is within the bound, with the room the warnings of the call will take in it. */
+/** Longer than a path on disk makes a warning; only a name inside an archive does that. */
+const LONGEST_WARNING = 5000;
+
+/** `warning`, or its beginning and its end, which name the file and say what is wrong with it. */
+function shortened(warning: string): string {
+  if (warning.length <= LONGEST_WARNING) return warning;
+  // Never half of a surrogate pair.
+  return `${warning.slice(0, LONGEST_WARNING - 500).replace(/[\uD800-\uDBFF]$/, '')}…${warning.slice(-500).replace(/^[\uDC00-\uDFFF]/, '')}`;
+}
+
+/** Whether `result`, as it leaves with the warnings of the call, is within the bound. */
 export function fits(result: CallToolResult): boolean {
-  const warnings = calls.getStore()?.warnings;
-  // Quoted twice, as inside the JSON text of a block, plus the name of the field or the block.
-  const room = warnings === undefined || warnings.size === 0 ? 0 : 64 + Buffer.byteLength(JSON.stringify(JSON.stringify([...warnings.keys()].join('\n'))));
+  const call = calls.getStore();
   try {
-    return Buffer.byteLength(JSON.stringify(result)) + room <= MAX_ANSWER_BYTES;
+    return Buffer.byteLength(JSON.stringify(call === undefined ? result : warned(result, call.warnings, call.locale))) <= MAX_ANSWER_BYTES;
   } catch {
     // Longer than a JavaScript string can be.
     return false;
@@ -107,9 +115,10 @@ function unsaid(block: CallToolResult['content'][number], entries: ReadonlySet<s
 /**
  * `result` with the warnings it does not say yet: in the `encodingWarning` of its JSON object, as
  * `validate_bpmn` answers, or in one more text block when it is an error or has structured content.
- * The reader's lines for the same files go from its `notes` and from the blocks after the first.
+ * At most `LISTED_IDS` of them, counting those it says already, then how many more. The reader's lines
+ * for the same files, listed or not, go from its `notes` and from the blocks after the first.
  */
-function warned(result: CallToolResult, warnings: ReadonlyMap<string, Said>): CallToolResult {
+function warned(result: CallToolResult, warnings: ReadonlyMap<string, Said>, locale: Locale): CallToolResult {
   if (warnings.size === 0) return result;
   const about = [...warnings.values()];
   const entries = new Set(about.flatMap(({ entry }) => entry ?? []));
@@ -128,8 +137,11 @@ function warned(result: CallToolResult, warnings: ReadonlyMap<string, Said>): Ca
     data?.['encodingWarning'],
     ...(Array.isArray(data?.['notes']) ? data['notes'] : []),
   ]);
-  const missing = [...warnings.keys()].filter((warning) => !said.has(warning));
-  if (missing.length === 0) return { ...result, content };
+  const unsaidWarnings = [...warnings.keys()].filter((warning) => !said.has(warning));
+  if (unsaidWarnings.length === 0) return { ...result, content };
+  const listed = unsaidWarnings.slice(0, Math.max(0, LISTED_IDS - (warnings.size - unsaidWarnings.length)));
+  const more = unsaidWarnings.length - listed.length;
+  const missing = [...listed.map(shortened), ...(more === 0 ? [] : [agentToolMessages(locale).moreNotUtf8(more)])];
   if (data === undefined || result.isError === true || result.structuredContent !== undefined) {
     return { ...result, content: [...content, { type: 'text', text: missing.join('\n') }] };
   }
@@ -200,7 +212,7 @@ export function boundAnswers(server: McpServer, localeOf: (locale: Locale | unde
           const result = withDamagedCarried(await handler(args, context));
           // A refusal of a write that was done still says what it carried: nothing else will.
           const answer = fits(result) ? result : withDamagedCarried(refusal(name, args, result, config.annotations?.readOnlyHint === true, locale));
-          return warned(answer, call.warnings);
+          return warned(answer, call.warnings, locale);
         }),
       );
     });

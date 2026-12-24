@@ -34,7 +34,7 @@
  * - **Rounding** (§ 2.2): a command that leaves a fraction anywhere rounds the whole map in the
  *   same command.
  */
-import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import Diagram from 'diagram-js';
 import CommandInterceptor from 'diagram-js/lib/command/CommandInterceptor';
 import type CommandStack from 'diagram-js/lib/command/CommandStack';
@@ -74,6 +74,7 @@ import {
 import { marcarBorradorDeMapa } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
 import { rotularMinimapa } from '../minimapa';
+import { mapKey, type CanvasKeeper, type KeptCanvas } from '../useLienzos';
 import { moduloMinimapa } from '../moduloMinimapa';
 import { exportMap, reconciliar, type ElementosDelLienzo, type GeometriaDelLienzo, type ItemsDelMapa } from './exportMap';
 import { idDeEnlace, idDeNodo, idDelMapa, importarMapa, trazado, type Rectangulo } from './importMap';
@@ -599,11 +600,12 @@ export interface MapCanvasProps {
   /**
    * #796: what the shell asks of this canvas once it has drawn the map: select the node `nodo`
    * («On maps»), give the canvas the keyboard focus (a keyboard navigation landed here). Applied
-   * after every load of this component, however often it mounts (StrictMode), and again for each
-   * new request object.
+   * once per request object, after the load: a canvas that comes back does not do it again.
    */
   pedido?: { readonly nodo?: string; readonly enfocar?: boolean } | undefined;
   ref?: Ref<MapCanvasHandle>;
+  /** #1098: keeps the diagram while nothing draws it; without one it is destroyed on unmount. */
+  keeper?: CanvasKeeper | undefined;
 }
 
 /** Selects the drawn node or link `id` on `d` and scrolls it into view; `false` when it is not drawn. */
@@ -641,17 +643,43 @@ interface Estado {
 const ZOOM_MIN = 0.2;
 const ZOOM_MAX = 4;
 
-export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, pedido, ref }: MapCanvasProps): React.JSX.Element {
+/** #1098: one diagram and what its listeners read, as `CanvasKeeper` holds it. */
+interface Sesion extends KeptCanvas {
+  readonly diagrama: React.MutableRefObject<Diagram | null>;
+  readonly estado: React.MutableRefObject<Estado | null>;
+  readonly contexto: React.MutableRefObject<ContextoDelMapa>;
+  readonly textos: React.MutableRefObject<TextosDelModelado>;
+  readonly config: React.MutableRefObject<ConfigDelMapa | null>;
+  readonly alCambiar: React.MutableRefObject<MapCanvasProps['onCambio']>;
+  readonly alSeleccionar: React.MutableRefObject<MapCanvasProps['onSeleccion']>;
+  readonly alActivar: React.MutableRefObject<MapCanvasProps['onActivar']>;
+  readonly inicial: React.MutableRefObject<MapDocument>;
+  /** The element the diagram is drawn in. */
+  nodo: HTMLDivElement | null;
+  /** The last `pedido` done. */
+  pedido: MapCanvasProps['pedido'];
+}
+
+function nuevaSesion(contexto: ContextoDelMapa, mapa: MapDocument): Sesion {
+  return {
+    diagrama: { current: null }, estado: { current: null }, contexto: { current: contexto },
+    textos: { current: undefined as unknown as TextosDelModelado }, config: { current: null },
+    // Written on every render, before anything reads them.
+    alCambiar: { current: undefined as unknown as MapCanvasProps['onCambio'] }, alSeleccionar: { current: undefined }, alActivar: { current: undefined },
+    inicial: { current: mapa }, nodo: null, pedido: undefined, destroy: () => {},
+  };
+}
+
+export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, pedido, ref, keeper }: MapCanvasProps): React.JSX.Element {
   const S = useStrings();
   const locale = useLocale();
   const contenedor = useRef<HTMLDivElement>(null);
-  const diagrama = useRef<Diagram | null>(null);
-  const estado = useRef<Estado | null>(null);
-  const contexto = useRef<ContextoDelMapa>({ documento, canvas, colores: coloresDelTema() });
+  // #1098: what belongs to the diagram, not to this mount: a canvas set aside comes back with it.
+  const [sesion] = useState(() => keeper?.find<Sesion>(mapKey(mapa.id)) ?? nuevaSesion({ documento, canvas, colores: coloresDelTema() }, mapa));
+  const { diagrama, estado, contexto, config, alCambiar, alSeleccionar, alActivar, inicial } = sesion;
   contexto.current.documento = documento;
-  const textos = useRef<TextosDelModelado>(S.mapas.modelado);
+  const textos = sesion.textos;
   textos.current = S.mapas.modelado;
-  const config = useRef<ConfigDelMapa | null>(null);
   config.current ??= {
     contexto: contexto.current,
     textos: () => textos.current,
@@ -671,13 +699,9 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
       }
     },
   };
-  const alCambiar = useRef(onCambio);
   alCambiar.current = onCambio;
-  const alSeleccionar = useRef(onSeleccion);
   alSeleccionar.current = onSeleccion;
-  const alActivar = useRef(onActivar);
   alActivar.current = onActivar;
-  const inicial = useRef(mapa);
 
   useImperativeHandle(ref, () => ({
     deshacer: () => { const pila = diagrama.current?.get<CommandStack>('commandStack'); if (pila?.canUndo()) pila.undo(); },
@@ -713,6 +737,29 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
   useEffect(() => {
     const container = contenedor.current;
     if (container === null) return;
+    const clave = mapKey(inicial.current.id);
+    /** Sizes follow `container` while it is on screen; unmounted, the keeper says what happens to the diagram. */
+    const montar = (d: Diagram): (() => void) => {
+      sesion.nodo = container;
+      keeper?.hold(clave, sesion);
+      const observador = typeof ResizeObserver === 'undefined' ? null
+        : new ResizeObserver(() => { if (container.clientWidth > 0 && container.clientHeight > 0) d.get<Canvas>('canvas').resized(); });
+      observador?.observe(container);
+      return () => {
+        observador?.disconnect();
+        if (keeper === undefined) sesion.destroy();
+        else keeper.letGo(clave, sesion);
+      };
+    };
+    // #1098: set aside: the same diagram, moved here.
+    if (diagrama.current !== null) {
+      if (sesion.nodo !== null && sesion.nodo !== container) {
+        container.append(...sesion.nodo.childNodes);
+        diagrama.current.get<Canvas>('canvas').resized();
+      }
+      return montar(diagrama.current);
+    }
+    sesion.pedido = undefined;
     const d = new Diagram({ canvas: { container }, modules: MODULOS_MAPA, minimap: { open: true }, mapa: config.current } as never);
     diagrama.current = d;
     cargar(d, inicial.current);
@@ -738,27 +785,26 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
       alCambiar.current(e.emitido);
     });
     // The minimap writes its header in English on every fold (as on the BPMN canvas, `Modeler.tsx`).
-    const alPlegar = ({ open }: { open: boolean }): void => { rotularMinimapa(container.querySelector('.djs-minimap .toggle'), open); };
+    const alPlegar = ({ open }: { open: boolean }): void => { rotularMinimapa(lienzo.getContainer().querySelector('.djs-minimap .toggle'), open); };
     eventos.on('minimap.toggle', alPlegar);
     alPlegar({ open: container.querySelector('.djs-minimap')?.classList.contains('open') === true });
-    const observador = typeof ResizeObserver === 'undefined' ? null
-      : new ResizeObserver(() => { if (container.clientWidth > 0 && container.clientHeight > 0) lienzo.resized(); });
-    observador?.observe(container);
-    return () => {
-      observador?.disconnect();
+    sesion.destroy = () => {
       // A canvas shown again starts with nothing selected (#795).
       alSeleccionar.current?.([]);
       d.destroy();
       diagrama.current = null;
       estado.current = null;
     };
+    return montar(d);
   }, []);
 
   // #796: after the load above (declared after it, so it runs after it on every mount, StrictMode's
   // second one included) and for every new request.
   useEffect(() => {
     const d = diagrama.current;
-    if (pedido === undefined || d === null) return;
+    // #1098: a canvas that comes back does not do a request it has done: the selection is as it was left.
+    if (pedido === undefined || d === null || pedido === sesion.pedido) return;
+    sesion.pedido = pedido;
     if (pedido.nodo !== undefined) seleccionarEn(d, pedido.nodo);
     if (pedido.enfocar === true) d.get<Canvas>('canvas').focus();
   }, [pedido]);
