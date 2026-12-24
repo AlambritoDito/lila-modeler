@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { projectStore } from './project';
-import { processSlug, withProcesses, type ProcessDocument } from '@lila-modeler/engine/project';
+import { processSlug, withProcesses, type CatalogObject, type ProcessDocument } from '@lila-modeler/engine/project';
 import { useQualityHost } from './calidad/appHost';
 import { useIndiceDeUsos } from './mapa/useIndiceDeUsos';
 import type { PestanaDock } from './DockSimular';
@@ -233,6 +233,11 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   const { indiceCatalogo, relaciones: relacionesDelMapa, paraExportar: relacionesParaExportar } = useIndiceDeUsos({
     catalogoAbierto, documento: documentoDeMapas, mapa: mapaEnLienzo, catalogo: extras.catalog, modelador, procesos, activo, revision, projectName, proyecto: apertura,
   });
+  /** #1168: text typed in the panel of a map box and dropped. Its own notice: the click that drops it may be the one that leaves the map, which clears the others. */
+  const [borradorPerdido, setBorradorPerdido] = useState<{ readonly aviso: string; seAnadio(objetos: readonly CatalogObject[]): boolean } | null>(null);
+  // It goes once an object of that name is listed after all, and with its project.
+  useEffect(() => setBorradorPerdido((p) => (p?.seAnadio(extras.catalog ?? []) === true ? null : p)), [extras.catalog]);
+  useEffect(() => setBorradorPerdido(null), [apertura]);
   /** Comparing takes the whole width for the two maps (design 06: no side panel). */
   const comparando = modo === 'resultados' && comparacion !== null;
   const {
@@ -342,7 +347,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     documentoDeMediciones, escribirMediciones, aperturaActual, tablasAbierto, extrasDelRepositorio, editarCeldaCatalogo,
     abrirProcesoDelArbol, bienvenida, recientes, dirty, recientesMenu, conLienzoMapa, idioma, cambiarIdioma, setDensidad,
     cambiarAvanzado, guardarTemas, seleccionarTema, seguir, ranuras, cambiarRanura, setKaraoke, verCuellos, setVerCuellos,
-    setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa, setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada, relacionesDelMapa,
+    setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa, setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada, relacionesDelMapa, borradorPerdido, setBorradorPerdido,
     seleccionMapa, activarDestino, hayCarriles, setModelador, setEstado, rutasActivas, reproduciendo, pestanaDock,
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
