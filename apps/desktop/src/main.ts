@@ -20,7 +20,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, scree
 import type { IpcMainEvent, IpcMainInvokeEvent, WebFrameMain } from 'electron';
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { SaveOutcome, Ajustes, ImportedBpmn, MenuState, OpenPathRequest, Recent } from './bridge.js';
+import type { SaveOutcome, Ajustes, ImportedBpmn, LilaBridge, MenuState, OpenPathRequest, Recent } from './bridge.js';
 import { createStaging, handleStage } from './attachments.js';
 import { closeDialogOptions, decideClose, readSaveOutcome, saveOutcomeDialogOptions, type CloseChoice } from './closeGuard.js';
 import { requireAuthorizedPath } from './authorizedPaths.js';
@@ -32,7 +32,9 @@ import {
   copySourceMessage,
   diskErrorMessage,
   projectHash,
+  forgetProject,
   readAndOpen,
+  readVersionFiles,
   undoLastRead,
   restoreSource,
   writeProjectKeeping,
@@ -41,7 +43,7 @@ import {
 import { resolveDesktopLocale, type DesktopLocale } from './locale.js';
 import { menuTemplate, teclaDeVentanaHija } from './menu.js';
 import { parseMenuState } from './menuState.js';
-import { findBpmnArg, isBpmnPath, isLilaPath, openPathRequest, withLilaExtension } from './openPath.js';
+import { findBpmnArg, isBpmnPath, isLilaPath, openPathRequest, openError, withLilaExtension } from './openPath.js';
 import {
   asProjectIOError,
   WindowsNamesError,
@@ -779,6 +781,16 @@ function registerIpcHandlers(win: BrowserWindow): void {
       });
     } catch (error) {
       if (error instanceof ProjectIOError) throw ioError(error);
+      throw openError(error, desktopLocale);
+    }
+  });
+
+  // #1234: the frozen files stay here; one version at a time crosses, by id and never by path.
+  guardedHandle(win, 'lila:readVersion', async (_event, project: unknown, version: unknown) => {
+    try {
+      return await readVersionFiles(sources, project, version);
+    } catch (error) {
+      if (error instanceof ProjectIOError) throw ioError(error);
       throw error;
     }
   });
@@ -871,7 +883,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
   // Also sent when an Open did not open and there was no project before: that read is taken back too
   // (#1398), but what it saw first is left in doubt, since an example sends the same after opening.
   guardedOn(win, 'lila:forgetProject', () => {
-    undoLastRead(sources, true);
+    forgetProject(sources);
     unwatchProject(win);
   });
   // What `openRecent` just read did not open (QA of #593): back to the project still on screen.
@@ -970,7 +982,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
     await queueRecovery(() => writeRecoveryCopy(recoveryPath, bytes, record));
   });
 
-  guardedHandle(win, 'lila:takeRecovery', async (): Promise<{ bytes: Uint8Array; problems: readonly { file: string; message: string }[] } | null> => {
+  guardedHandle(win, 'lila:takeRecovery', async (): ReturnType<NonNullable<LilaBridge['takeRecovery']>> => {
     if (recoveryOffered || recoveryAtLaunch === null) return null;
     recoveryOffered = true;
     const cuando = recoveryAtLaunch.savedAt.toLocaleString(desktopLocale, { dateStyle: 'medium', timeStyle: 'short' });
@@ -992,7 +1004,8 @@ function registerIpcHandlers(win: BrowserWindow): void {
       if (found.kind === 'gone' && e2e.recovery === undefined) {
         void dialog.showMessageBox(win, { type: 'warning', message: strings().recuperacionOrigen.perdido(found.path) });
       }
-      return { bytes, problems: found.kind === 'registered' ? found.problems : [] };
+      const versions = found.kind === 'registered' ? found.versions : undefined;
+      return { bytes, problems: found.kind === 'registered' ? found.problems : [], ...(versions === undefined ? {} : { versions }) };
     }
     await clearRecovery();
     return null;
@@ -1045,7 +1058,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
       });
     } catch (error) {
       if (error instanceof ProjectIOError) throw ioError(error);
-      throw error;
+      throw openError(error, desktopLocale);
     }
   });
 

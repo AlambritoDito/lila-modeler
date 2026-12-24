@@ -1013,3 +1013,42 @@ describe('DesktopStore and attachments (#938)', () => {
     await expect(store.stage('p', 'd')).rejects.toThrow('ENOSPC');
   });
 });
+
+describe('DesktopStore.readVersionFile (#1234)', () => {
+  const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+  function withVersion(): { store: DesktopStore; calls: string[] } {
+    const bridge = new FakeBridge();
+    const calls: string[] = [];
+    Object.assign(bridge, {
+      readVersion: async (project: string, version: string) => {
+        calls.push(`${project} ${version}`);
+        return version === 'constructor' ? [['model.bpmn', bytes(`m${calls.length}`)], ['as-is.scenario.json', bytes('s')]] : null;
+      },
+    });
+    return { store: new DesktopStore(bridge), calls };
+  }
+
+  it('asks main once per version read, not once per file, and again when the version is read again', async () => {
+    const { store, calls } = withVersion();
+    const read = (name: string): Promise<Uint8Array | null> => store.readVersionFile('p', 'constructor', name);
+    expect(await read('model.bpmn')).toEqual(bytes('m1'));
+    expect(await read('as-is.scenario.json')).toEqual(bytes('s'));
+    expect(await read('to-be.scenario.json')).toBeNull();
+    expect(calls).toEqual(['p constructor']);
+    expect(await read('model.bpmn')).toEqual(bytes('m2'));
+    expect(await store.readVersionFile('p', 'other', 'model.bpmn')).toBeNull();
+    expect(calls).toHaveLength(3);
+  });
+
+  it('asks again after a save, and does not keep the texts that save wrote', async () => {
+    const { store, calls } = withVersion();
+    const document = documentoBase({ versionContents: { constructor: { model: XML_MINIMO, scenarios: {} } } });
+    await store.readVersionFile(document.id, 'constructor', 'model.bpmn');
+    (store as unknown as { bridge: FakeBridge }).bridge.queueChooseFolder('/p.lila');
+    await store.saveProject(document);
+    await store.readVersionFile(document.id, 'constructor', 'as-is.scenario.json');
+    expect(calls).toHaveLength(2);
+    expect((store as unknown as { activeDocument: ProjectDocument }).activeDocument).not.toHaveProperty('versionContents');
+  });
+});

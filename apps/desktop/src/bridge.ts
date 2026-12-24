@@ -34,7 +34,7 @@
  *   § 2.6; a system failure while copying keeps its own code (`ENOSPC`…) and names no path.
  */
 import type { EncodingNote } from '@lila-modeler/engine/bpmn';
-import type { AttachmentEntry, AttachmentRef } from '@lila-modeler/engine/project';
+import type { AttachmentEntry, AttachmentRef, VersionCard } from '@lila-modeler/engine/project';
 import type { ProjectDocument, ProjectProblem } from './projectTypes.js';
 
 /** Valor fijo de `LilaBridge.platform`: distingue esta modalidad de `BrowserStore`/`RemoteStore`. */
@@ -224,7 +224,17 @@ export interface LilaBridge {
    * left behind. Resolves to its bytes on «Restore», and to `null` when there was no copy or the
    * user discarded it (which deletes it).
    */
-  takeRecovery?(): Promise<{ readonly bytes: Uint8Array; readonly problems?: readonly { readonly file: string; readonly message: string }[] } | null>;
+  takeRecovery?(): Promise<{
+    readonly bytes: Uint8Array;
+    readonly problems?: readonly { readonly file: string; readonly message: string }[];
+    /** #1234: version cards of the source that the copy lacks, loaded again (RM-09 § 2.5). */
+    readonly versions?: readonly VersionCard[];
+  } | null>;
+  /**
+   * #1234: the frozen files of version `version` of the open project `project`, as `[name, bytes]`;
+   * only the names its card lists, a missing one left out. `null` when there is no such version.
+   */
+  readVersion?(project: string, version: string): Promise<readonly (readonly [string, Uint8Array])[] | null>;
 }
 
 /**

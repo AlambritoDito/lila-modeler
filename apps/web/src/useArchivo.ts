@@ -17,7 +17,7 @@ import { proyectoDeEjemplo, type EjemploId } from './ejemplos';
 import { getLocale } from './i18n';
 import type { ModoId, VerboPerdida } from './ids';
 import type { EstadoLienzo, Modelador, Servicios } from './Modeler';
-import { catalogToken, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, proyectoDeSuelto, readLila, readProject, repositoryToken, tomarAvisoRecuperacion, type ProcessTokenPart, type projectStore } from './project';
+import { catalogToken, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, proyectoDeSuelto, readLila, readProject, readRecovery, repositoryToken, tomarAvisoRecuperacion, type ProcessTokenPart, type projectStore } from './project';
 import { ordenarEscenarios } from './SelectorEscenario';
 import type { ProjectDocument, StoredRun } from './store/ProjectStore';
 import type { Strings } from './strings.types';
@@ -763,7 +763,7 @@ export function useAbrirDesdeFuera(de: {
     const soltar = tomarIoLock();
     if (soltar === null) { setTimeout(() => restaurarCopiaRef.current(copia), 300); return; }
     // The copy does not say which measurement files its source cannot read (#967): main does.
-    void (async () => activate({ ...readLila(copia.bytes), ...(copia.problems?.length ? { problems: copia.problems } : {}) }, false, tokenRef.current))()
+    void (async () => activate({ ...readRecovery(copia.bytes, copia.versions), ...(copia.problems?.length ? { problems: copia.problems } : {}) }, false, tokenRef.current))()
       .catch((error: unknown) => {
         setIoError(S.app.errorCopiaRecuperacion(error instanceof Error ? error.message : String(error)));
         // An unreadable copy must not come back on every launch: a clean document makes main

@@ -1,6 +1,6 @@
 import { marcarExportador } from '@lila-modeler/engine/bpmn';
 import type { ProcessIR } from '@lila-modeler/engine';
-import { ARCHIVE_BYTES, decodeLilaArchive, deletedVersionFiles, encodeLila, processesOf, ProjectFormatError, readProjectDocument } from '@lila-modeler/engine/project';
+import { ARCHIVE_BYTES, compareVersionCards, decodeLilaArchive, deletedVersionFiles, encodeLila, processesOf, ProjectFormatError, readProjectDocument, VERSIONS_DIR } from '@lila-modeler/engine/project';
 import type { LilaPreserved, MeasurementFile, ProcessDocument, VersionCard } from '@lila-modeler/engine/project';
 import type { ProjectErrorCode } from '@lila-modeler/engine/project';
 import type { ProjectDocument, ProjectSessionStore, ProjectStore, ScenarioDocument } from './store/ProjectStore';
@@ -155,6 +155,35 @@ export function readLila(bytes: Uint8Array): ProjectDocument {
   if (nombres.length > 0) avisosPendientes.set(document.id, nombres);
   else avisosPendientes.delete(document.id);
   return document;
+}
+
+/**
+ * #1234: `readLila` of the desktop's recovery copy. The frozen files it holds are those no save had
+ * written: they go back to `versionContents`, for the first save to write them, and are not kept
+ * entries. `cards` are those of the source that the copy lacks, loaded again (RM-09 § 2.5).
+ */
+export function readRecovery(bytes: Uint8Array, cards: readonly VersionCard[] = []): ProjectDocument {
+  const document = readLila(bytes);
+  const previo = conservadas.get(document.id);
+  const entries: Record<string, Uint8Array> = Object.assign(Object.create(null), previo?.entries);
+  // Byte for byte: a byte-order mark stays in the text.
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+  const contents: [string, NonNullable<ProjectDocument['versionContents']>[string]][] = [];
+  for (const card of document.versions ?? []) {
+    const paths = card.files.map(({ name }) => `${VERSIONS_DIR}/${card.id}/${name}`);
+    if (!paths.every((path) => Object.hasOwn(entries, path))) continue;
+    const [model, ...scenarios] = paths.map((path) => decoder.decode(entries[path]));
+    // `fromEntries`: a version may be called `constructor`.
+    contents.push([card.id, { model: model!, scenarios: Object.fromEntries(scenarios.map((text, at) => [card.files[at + 1]!.name, text])) }]);
+    for (const path of paths) delete entries[path];
+  }
+  if (contents.length > 0) conservadas.set(document.id, { ...previo!, entries });
+  const versions = [...(document.versions ?? []), ...cards].sort(compareVersionCards);
+  return {
+    ...document,
+    ...(cards.length > 0 ? { versions } : {}),
+    ...(contents.length > 0 ? { versionContents: Object.fromEntries(contents) } : {}),
+  };
 }
 
 /**
