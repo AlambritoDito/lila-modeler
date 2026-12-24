@@ -1127,7 +1127,7 @@ describe('quality records of an element (#1307)', () => {
     document.body.append(contenedor);
     const raiz = createRoot(contenedor);
     const host = memoryQualityHost(documento, async () => null);
-    act(() => { raiz.render(<PanelPropiedades modelador={b.modelador} pestana={pestana} quality={{ host, proceso: 'check-in', onShowAll: nada, onGoTo: nada }} />); });
+    act(() => { raiz.render(<PanelPropiedades modelador={b.modelador} pestana={pestana} quality={{ on: true, host, proceso: 'check-in', onShowAll: nada, onGoTo: nada }} />); });
     desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
     b.clic('Task_Verify');
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -1144,6 +1144,14 @@ describe('quality records of an element (#1307)', () => {
     act(() => { b.modelador.servicios.selection.select([] as never); });
     expect(contenedor.querySelector('[data-seccion="quality"]')).toBeNull();
     expect((await panel(versiones, 'propiedades')).seccion()).toBeNull();
+  });
+
+  it('a selected label stands for the element it labels', async () => {
+    const { b, seccion } = await panel(withVersion(qualityHotel(), SAVED_VERSION, CHECK_IN));
+    const element = (b.modelador.servicios.selection as unknown as { get(): { businessObject: object }[] }).get()[0]!;
+    act(() => { b.modelador.servicios.selection.select({ id: 'Task_Verify_label', type: 'label', labelTarget: element, businessObject: element.businessObject } as never); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(seccion()!.querySelectorAll('li')).toHaveLength(3);
   });
 
   it('with the switch off there is nothing', async () => {

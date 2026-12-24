@@ -332,7 +332,7 @@ describe('quality records beside the card (#1307)', () => {
     const exportar = vi.fn<(datos: Uint8Array) => void>();
     const host = memoryQualityHost(documento, async () => null);
     await act(async () => { raiz.render(<ProcessCard leer={async () => ({ documento, enLienzo: 'check-in' })} mostrarIds={false}
-      {...(con ? { quality: { host, onShowAll: nada, onGoTo: nada } } : {})} onExportar={exportar} onIr={nada} onFicha={nada} onCerrar={nada} />); });
+      {...(con ? { quality: { on: true, host, onShowAll: nada, onGoTo: nada } } : {})} onExportar={exportar} onIr={nada} onFicha={nada} onCerrar={nada} />); });
     desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
     await leido();
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });

@@ -11,7 +11,7 @@ import 'bpmn-js/dist/assets/bpmn-js.css';
 import 'bpmn-js/dist/assets/bpmn-font/css/bpmn.css';
 import '../theme/tokens.css';
 import '../app.css';
-import { decodeLilaArchive, processesOf, versionFileReader } from '@lila-modeler/engine/project';
+import { decodeLilaArchive, processesOf, versionFileReader, qualityEnabled } from '@lila-modeler/engine/project';
 import { setLocale, strings } from '../i18n';
 import { en } from '../strings.en';
 import { temaDeLaDemo } from '../temaDemo';
@@ -35,7 +35,7 @@ document.documentElement.dataset.esquema = temaDeLaDemo();
 /** One entry per screen, in the order of the issues. Each branch adds its own. */
 const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: () => void) => ReactNode>> = {
   // What the app would open or go to is only written to the console.
-  Records: (host, _slug, close) => <QualityRecordsWindow host={host} onClose={close} onOpenVersion={(version, element) => console.log('open version', version, element)} onGoTo={(target) => console.log('go to', target)} />,
+  Records: (host, _slug, close) => <QualityRecordsWindow host={host} onClose={close} onOpenVersion={(target) => console.log('open version', target)} onGoTo={(target) => console.log('go to', target)} />,
   // The cards and the panel with their section (#1307).
   ...Object.fromEntries(['risk', 'control', 'role', 'document'].map((type) => [`Card: ${type}`, (host: QualityHost, _slug: string, close: () => void) => {
     const of = window.quality!.document;
@@ -71,6 +71,7 @@ const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: 
 };
 
 const cards = (host: QualityHost): QualityCards => ({
+  on: qualityEnabled(window.quality!.document),
   host,
   onShowAll: (filters) => console.log('show all', filters),
   onGoTo: (target) => console.log('go to', target),

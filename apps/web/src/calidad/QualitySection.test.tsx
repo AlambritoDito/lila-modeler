@@ -52,7 +52,7 @@ async function mount(subject: QualitySubject, project: ProjectDocument = version
   const view = (): React.JSX.Element => (
     <StrictMode>
       <div onKeyDown={under}>
-        <QualitySection host={Object.create(host) as MemoryQualityHost} subject={subject} onShowAll={onShowAll} onGoTo={() => {}} onLeave={onLeave} wait={0} {...extra} />
+        <QualitySection on host={Object.create(host) as MemoryQualityHost} subject={subject} onShowAll={onShowAll} onGoTo={() => {}} onLeave={onLeave} wait={0} {...extra} />
       </div>
     </StrictMode>
   );
@@ -83,7 +83,7 @@ describe('what each card and the panel list', () => {
     for (const name of [PHOTOGRAPH, PRINT]) expect(row(name).textContent).toContain(L.porHallazgo(IDENTITY));
     expect(row(IDENTITY).querySelector('.calidad-seccion-via')).toBeNull();
     // What is pending and overdue is said first, and overdue is a word with its date.
-    expect(box.querySelector('.calidad-seccion-resumen')!.textContent).toBe(`${T.vencidos(1)}${T.pendientes(2)}`);
+    expect(box.querySelector('.calidad-seccion-resumen')!.textContent).toBe(`${T.pendientes(2)}, ${T.vencidos(1)}`);
     expect(row(KEYS).querySelector('.calidad-vencido')!.textContent).toBe(L.vencido('2026-12-15'));
   });
 
@@ -101,7 +101,7 @@ describe('what each card and the panel list', () => {
       expect(box.querySelector('h4')).toBeNull();
     }
     host = memoryQualityHost(versions, async () => null, { showIds: true });
-    await act(async () => { root.render(<QualitySection host={host} subject={{ process: 'check-in', element: 'toString' }} onShowAll={onShowAll} onGoTo={() => {}} />); });
+    await act(async () => { root.render(<QualitySection on host={host} subject={{ process: 'check-in', element: 'toString' }} onShowAll={onShowAll} onGoTo={() => {}} />); });
     await settle();
     expect(box.querySelector('.registro-id')!.textContent).toBe(FINDING_KEYS);
     // Ids that name nothing are answered with nothing, not with what `Object.prototype` holds.
@@ -251,10 +251,107 @@ describe('a row opens the form', () => {
   });
 });
 
+describe('nothing is read for nothing', () => {
+  it('off, `current` is never called, whatever changes; turned on, it is read at once', async () => {
+    const off = { ...versions, quality: { formatVersion: 1, enabled: false } } as ProjectDocument;
+    host = memoryQualityHost(off, async () => null);
+    const current = vi.fn(host.current);
+    const view = (on: boolean, revision: number): React.JSX.Element => (
+      <StrictMode><QualitySection on={on} host={{ ...host, revision, current }} subject={CHECK} onShowAll={onShowAll} onGoTo={() => {}} wait={0} /></StrictMode>
+    );
+    for (const revision of [1, 2, 3]) { await act(async () => { root.render(view(false, revision)); }); await settle(); }
+    expect(current).not.toHaveBeenCalled();
+    expect(box.innerHTML).toBe('');
+    await act(async () => { root.render(view(true, 3)); });
+    await settle();
+    expect(current).toHaveBeenCalled();
+  });
+
+  it('a late answer does not take the place of a newer one', async () => {
+    const answers: ((d: ProjectDocument) => void)[] = [];
+    const current = (): Promise<ProjectDocument> => new Promise((done) => { answers.push(done); });
+    host = memoryQualityHost(versions, async () => null);
+    const view = (revision: number): React.JSX.Element => <QualitySection on host={{ ...host, revision, current }} subject={CHECK} onShowAll={onShowAll} onGoTo={() => {}} wait={0} />;
+    await act(async () => { root.render(view(1)); });
+    await act(async () => { root.render(view(2)); });
+    await settle();
+    expect(answers).toHaveLength(2);
+    await act(async () => { answers[1]!(versions); });
+    await act(async () => { answers[0]!({ ...versions, qualityRecords: [] }); });
+    expect(names()).toHaveLength(5);
+  });
+});
+
+describe('typed text in the window of a record', () => {
+  const dialog = (): HTMLDialogElement | null => document.querySelector('dialog.versiones-ventana');
+  const name = (): HTMLInputElement => dialog()!.querySelector('input[name="name"]')!;
+  const asks = (): boolean => [...dialog()!.querySelectorAll('button')].some((b) => b.textContent === en.calidad.formulario.descartar);
+  async function typeInto(): Promise<void> {
+    await act(async () => row(IDENTITY).querySelector('button')!.click());
+    await settle(30);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name(), 'Typed, not saved');
+      name().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  it('the button and `cancel` of the window ask before they drop it', async () => {
+    await mount(CHECK);
+    await typeInto();
+    await act(async () => { dialog()!.querySelector<HTMLButtonElement>(':scope > header button')!.click(); });
+    expect(dialog()?.open).toBe(true);
+    expect(asks()).toBe(true);
+    expect(name().value).toBe('Typed, not saved');
+  });
+
+  it('a section that goes keeps the window and asks; one with nothing typed takes it along', async () => {
+    await mount(CHECK);
+    await typeInto();
+    await act(async () => { root.render(<p />); });
+    await settle(30);
+    expect(dialog()?.open).toBe(true);
+    expect(asks()).toBe(true);
+    expect(name().value).toBe('Typed, not saved');
+    await act(async () => { [...dialog()!.querySelectorAll('button')].find((b) => b.textContent === en.calidad.formulario.descartar)!.click(); });
+    await settle(30);
+    expect(dialog()).toBeNull();
+
+    await mount(CHECK);
+    await act(async () => row(IDENTITY).querySelector('button')!.click());
+    await settle(30);
+    await act(async () => { root.render(<p />); });
+    await settle(30);
+    expect(dialog()).toBeNull();
+  });
+
+  it('a project that can no longer be read keeps the window and what was typed', async () => {
+    await mount(CHECK);
+    await typeInto();
+    (host as { current: () => Promise<ProjectDocument> }).current = () => Promise.reject(new Error('no'));
+    await act(async () => { await host.change((now) => ({ document: { ...now, name: 'x' } })); });
+    await settle(30);
+    expect(section()).toBeNull();
+    expect(dialog()?.open).toBe(true);
+    expect(name().value).toBe('Typed, not saved');
+  });
+
+  it('its keys stay in it', async () => {
+    const heard = vi.fn();
+    await mount(CHECK);
+    await act(async () => row(IDENTITY).querySelector('button')!.click());
+    await settle(30);
+    document.addEventListener('keydown', heard);
+    await act(async () => { name().dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })); });
+    document.removeEventListener('keydown', heard);
+    expect(heard).not.toHaveBeenCalled();
+    expect(under).not.toHaveBeenCalled();
+  });
+});
+
 it('speaks Spanish', async () => {
   setLocale('es');
   await mount(CHECK);
   expect(section()!.querySelector('h3')!.textContent).toBe(`${es.calidad.ventana.titulo}5`);
-  expect(box.querySelector('.calidad-seccion-resumen')!.textContent).toBe(`${es.calidad.seccion.vencidos(1)}${es.calidad.seccion.pendientes(2)}`);
+  expect(box.querySelector('.calidad-seccion-resumen')!.textContent).toBe(`${es.calidad.seccion.pendientes(2)}, ${es.calidad.seccion.vencidos(1)}`);
   expect(row(PHOTOGRAPH).textContent).toContain(es.calidad.lista.porHallazgo(IDENTITY));
 });
