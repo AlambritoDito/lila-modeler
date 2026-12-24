@@ -27,9 +27,15 @@ import { failStartup, finishStartup } from './startup';
 /** What each kind of canvas hands up: what the shell commands it through. */
 export interface CanvasByKind { readonly process: Modelador; readonly map: MapCanvasHandle }
 /**
- * Design 4.8: the canvases of the app, held above what draws them. One of each kind for now: the
- * modeler of the process on the canvas, and the map canvas while one is shown. It holds them; it
- * neither creates nor destroys any.
+ * Design 4.8: the canvases of the app, held above what draws them. It holds them; it neither creates
+ * nor destroys any.
+ *
+ * `get(kind)` is the canvas of that kind that is on screen, or that comes back to it:
+ * - `process`: the modeler of the process on the canvas. It is held, though hidden, while a map is
+ *   shown or two runs are compared. Null until a first diagram has been imported; a later import that
+ *   fails leaves it, still with the diagram it had.
+ * - `map`: the map canvas while it is mounted. Null otherwise, also while the read-only `MapView`
+ *   draws the map (the chunk still loading, or failed).
  */
 export interface CanvasRegistry {
   get<K extends keyof CanvasByKind>(kind: K): CanvasByKind[K] | null;
