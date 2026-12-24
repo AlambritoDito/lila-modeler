@@ -680,7 +680,7 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
   /** The scenarios of the reading that is returned; a rejected one owns nothing (#1359). */
   let loaded = new Map<string, readonly string[]>();
   const done = (value: ProjectFolderRead): ProjectFolderRead => {
-    if (!isQuiet() && !value.loose) noteProcessesRead(dir, value.document, !knownFolders.has(resolve(dir)));
+    if (!isQuiet() && !value.loose) noteProcessesRead(dir, value.document, false);
     noteScenarioRead(dir, loaded);
     return value;
   };
@@ -3532,7 +3532,7 @@ async function writeFolder(
   await rememberWritten([...(copy?.writes ?? []), ...trackedWrites, ...removals, ...dropped.removals].map(({ dest }) => dest), held);
   if (!diagramOnly) {
     noteScenarioFiles(dir, document.scenarios, dropped.gone);
-    noteProcessesWritten(dir, document);
+    noteProcessesWritten(dir, document, false);
   }
   return copy?.report() ?? attachments?.report() ?? NO_REPORT;
 }
@@ -3561,9 +3561,10 @@ async function unseenInFolder(dir: string, document: ProjectDocument, options: W
     const target = join(dir, MANIFEST_FILE);
     if (await isSymlink(target)) return null;
     const parsed = parseProjectJson(await readFile(target, 'utf8'));
-    if (!isPlainObject(parsed) || parsed.id !== document.id || ![1, 2, 3].includes(parsed.version as number)) return null;
+    // A version 1 folder lists no processes; another project's folder is not this save's to merge.
+    if (!isPlainObject(parsed) || parsed.id !== document.id || (parsed.version !== 2 && parsed.version !== 3)) return null;
     manifest = parsed;
-    disk = parsed.version === 1 ? [] : readRepositoryManifest(parsed);
+    disk = readRepositoryManifest(parsed);
   } catch {
     return null; // no manifest that reads: nothing tells of another program's
   }
@@ -3950,7 +3951,7 @@ async function writeRepositoryFolder(
   for (const p of processes) noteScenarioFiles(join(processesDir, p.slug), p.scenarios, []);
   noteScenarioFiles(dir, {}, dropped);
   // What was written, without another program's: those stay unseen (#1392).
-  noteProcessesWritten(dir, document);
+  noteProcessesWritten(dir, document, false);
   return copy?.report() ?? attachments?.report() ?? NO_REPORT;
 }
 

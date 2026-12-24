@@ -24,13 +24,15 @@ export interface Known {
 
 const known = new Map<string, Known>();
 
-function keysOf(document: ProjectDocument): Map<string, string> {
+/** `files`: the scenarios and runs too, which only a `.lila` needs (a folder keeps theirs itself). */
+function keysOf(document: ProjectDocument, files: boolean): Map<string, string> {
   const keys = new Map<string, string>();
   const repository = document.process !== undefined || (document.processes?.length ?? 0) > 0;
   for (const p of processesOf(document)) {
     const at = repository ? p.slug : '';
     keys.set(repository ? `s:${p.slug}` : `r:${p.model.id}`, repository ? (p.id ?? '') : '');
     if (p.id !== undefined) keys.set(`p:${p.id}`, '');
+    if (!files) continue;
     for (const [name, scenario] of Object.entries(p.scenarios)) {
       keys.set(`${at}/${name}`, createHash('sha1').update(JSON.stringify(scenario)).digest('base64url').slice(0, 12));
     }
@@ -39,12 +41,12 @@ function keysOf(document: ProjectDocument): Map<string, string> {
   return keys;
 }
 
-/** After a read of `path` that succeeded; `first` when this process had not seen it before. */
-export function noteProcessesRead(path: string, document: ProjectDocument, first = true): void {
-  const keys = keysOf(document);
+/** After a read of `path` that succeeded. */
+export function noteProcessesRead(path: string, document: ProjectDocument, files: boolean): void {
+  const keys = keysOf(document, files);
   const there = known.get(resolve(path));
   if (there === undefined) {
-    known.set(resolve(path), { held: first ? keys : new Map(), seen: new Set(keys.keys()), informed: true });
+    known.set(resolve(path), { held: keys, seen: new Set(keys.keys()), informed: true });
     return;
   }
   for (const [key, value] of there.held) if (keys.get(key) !== value) there.held.delete(key);
@@ -52,8 +54,8 @@ export function noteProcessesRead(path: string, document: ProjectDocument, first
 }
 
 /** After a write of `document` to `path`. */
-export function noteProcessesWritten(path: string, document: ProjectDocument): void {
-  const keys = keysOf(document);
+export function noteProcessesWritten(path: string, document: ProjectDocument, files: boolean): void {
+  const keys = keysOf(document, files);
   known.set(resolve(path), { held: keys, seen: new Set(keys.keys()), informed: true });
 }
 
@@ -127,8 +129,9 @@ export function matchProcesses(document: ProjectDocument, disk: readonly Process
       if (i >= 0) found.set(m, i);
     }
   }
+  const ids = new Map([...found].map(([m, i]) => [i, m.id]));
   own = own.map((p, i) => {
-    const id = p.id ?? [...found].find(([, at]) => at === i)?.[0].id;
+    const id = p.id ?? ids.get(i);
     return id === undefined ? p : { ...p, id };
   });
   const pairs = [...found].map(([m, i]) => ({ disk: m, mine: own[i]!, unseen: !saw(m, disk.indexOf(m)) }));

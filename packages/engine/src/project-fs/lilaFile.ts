@@ -224,7 +224,7 @@ export async function readLilaFile(
   if (target !== file) await rememberSnapshot(target);
   for (const name of [file, target]) {
     rememberLilaCards(name, lilaRecordPaths(document));
-    if (!isQuiet()) noteProcessesRead(name, document);
+    if (!isQuiet()) noteProcessesRead(name, document, true);
   }
   return { document, problems: document.problems ?? [], loose: false, preserved };
 }
@@ -401,18 +401,22 @@ function keepUnseen(
   const objects = Object.create(null) as Record<string, Uint8Array>;
   const textOf = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
   /** The scenarios and runs of one process on disk (`prefix`) that the document's `mine` does not have. */
+  // Each scenario and run on disk, by the folder of its process. Unreadable ones are kept entries already.
+  const layout = new Map<string, { name: string; rest: string; run: string | undefined }[]>();
+  for (const name of Object.keys(files)) {
+    const found = /^(processes\/[^/]+\/)?((?:[^/]+\.scenario|runs\/([^/]+)\.result)\.json)$/.exec(name);
+    if (found === null || Object.hasOwn(preserved.entries, name)) continue;
+    const [, prefix = '', rest, run] = found as unknown as [string, string | undefined, string, string | undefined];
+    const list = layout.get(prefix) ?? [];
+    if (list.length === 0) layout.set(prefix, list);
+    list.push({ name, rest, run });
+  }
   const keepFiles = (prefix: string, slug: string | undefined, mine: Pick<ProcessDocument, 'slug' | 'scenarios' | 'runs'>): void => {
-    for (const name of Object.keys(files)) {
-      if (!name.startsWith(prefix)) continue;
-      const rest = name.slice(prefix.length);
-      const run = /^runs\/([^/]+)\.result\.json$/.exec(rest);
-      const scenario = !rest.includes('/') && rest.endsWith('.scenario.json');
-      if (!scenario && run === null) continue;
-      // Unreadable ones are kept entries already.
-      if (Object.hasOwn(preserved.entries, name)) continue;
+    const runs = new Set(mine.runs.map((r) => r.id));
+    for (const { name, rest, run } of layout.get(prefix) ?? []) {
       // A scenario or run of a name the document writes is the same one: the document wins, as for a record (#1391).
-      if (run === null ? Object.hasOwn(mine.scenarios, rest) : mine.runs.some((r) => r.id === run[1])) continue;
-      const keys = fileKeys(run === null ? rest : `runs/${run[1]}`, slug, mine.slug);
+      if (run === undefined ? Object.hasOwn(mine.scenarios, rest) : runs.has(run)) continue;
+      const keys = fileKeys(run === undefined ? rest : `runs/${run}`, slug, mine.slug);
       if (!keys.some((key) => known?.held.has(key) === true)) entries[name] = files[name]!;
     }
   };
@@ -425,7 +429,7 @@ function keepUnseen(
     const prefix = `processes/${m.slug}/`;
     const model = files[`${prefix}model.bpmn`];
     if (informed && unseen && model !== undefined && (m.name !== mine.name || textOf(model) !== mine.model.xml)) clash(`processes/${m.slug}`);
-    keepFiles(prefix, disk.indexOf(m) === 0 ? '' : undefined, mine);
+    keepFiles(prefix, m === disk[0] ? '' : undefined, mine);
   }
   const added: ProcessDocument[] = [];
   for (const m of foreign) {
@@ -440,7 +444,6 @@ function keepUnseen(
     added.push({ ...m, model: { ...m.model, xml: textOf(model) }, scenarios: {}, runs: [] });
     keepFiles(prefix, undefined, { slug: m.slug, scenarios: {}, runs: [] });
   }
-  // What this process held of a process it keeps without holding it is not held.
   const withOwn = withProcesses(document, own, { repository: true });
   const next = {
     ...preserved,
@@ -615,7 +618,7 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   for (const name of names) {
     await rememberSnapshot(name);
     rememberLilaCards(name, lilaRecordPaths(document));
-    noteProcessesWritten(name, written);
+    noteProcessesWritten(name, written, true);
   }
   if (!(await held())) forgetSnapshots(names);
   noteDamagedCarried(report.damagedCarried ?? [], options.locale);
