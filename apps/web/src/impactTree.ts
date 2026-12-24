@@ -82,21 +82,23 @@ export function impactTree(report: ImpactReport, processes: readonly ProcessName
   /** `called slug → caller slug`, for the steps drawn as such. */
   const drawn = new Set<string>();
   for (const row of report.processes) {
+    // A process that calls itself is a loop, not a way in.
+    const calls = row.calls.filter((call) => call.target !== row.slug);
     let target: string | undefined;
-    for (const call of row.calls) {
-      if (call.target !== row.slug && (target === undefined || distances.get(call.target)! < distances.get(target)!)) target = call.target;
+    for (const call of calls) {
+      if (target === undefined || distances.get(call.target)! < distances.get(target)!) target = call.target;
     }
     const byElements = elementDistance.get(row.slug) ?? Infinity;
     const under = target === undefined ? undefined : primary.get(target);
     const heading = primary.get(row.slug);
     if (under === undefined || byElements <= distances.get(target!)! + 1) {
-      if (heading !== undefined) heading.more = row.calls.length;
+      if (heading !== undefined) heading.more = calls.length;
       continue;
     }
     const node: TreeNode = {
       key: JSON.stringify(['caller', row.slug]), kind: 'process', name: row.name || row.slug,
-      more: row.calls.length - (heading === undefined ? 1 : 0), children: [], slug: row.slug,
-      calls: row.calls.filter((call) => call.target === target).map((call) => call.elementName || call.element),
+      more: calls.length - (heading === undefined ? 1 : 0), children: [], slug: row.slug,
+      calls: calls.filter((call) => call.target === target).map((call) => call.elementName || call.element),
     };
     under.children.push(node);
     drawn.add(JSON.stringify([target, row.slug]));

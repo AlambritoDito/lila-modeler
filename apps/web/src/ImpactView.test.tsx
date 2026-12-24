@@ -437,7 +437,7 @@ describe('the buttons of the other dialogs', () => {
   it('the catalog panel keeps what was typed, and offers nothing for a person or a position', async () => {
     const onImpacto = vi.fn<(o: CatalogObject) => void>();
     const panel = (abrir: (o: CatalogObject) => void, objeto: string): React.JSX.Element => <CatalogPanel
-      catalogo={{ objetos: hotel.catalog!, crear: async () => null, adoptar: async () => null }} indice="pending" procesos={[]} objeto={objeto}
+      catalogo={{ conCatalogo: true, objetos: hotel.catalog!, crear: async () => null, adoptar: async () => null }} indice="pending" procesos={[]} objeto={objeto}
       actualizar={async () => null} eliminar={async () => null} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onImpacto={abrir} onCerrar={() => {}} />;
     await pintar((_, abrir) => panel((o) => { onImpacto(o); abrir(); }, `system/${PROPERTY_SYSTEM}`));
     const anfitrion = (): HTMLDialogElement => document.querySelector<HTMLDialogElement>('dialog:not(.impacto)')!;
