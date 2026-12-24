@@ -32,6 +32,10 @@
  *   `E-RUTA-FUERA`.
  * - `lila:stageAttachment` (#938): `E-ADJUNTO (<reason>[ <limit>]): <text>`, the reasons of RM-04
  *   § 2.6; a system failure while copying keeps its own code (`ENOSPC`…) and names no path.
+ * - `lila:openAttachment`, `lila:exportAttachment`, `lila:readAttachment` (#939): the same reasons;
+ *   `E-DESTINO-INVALIDO` (an export onto the open repository, or onto what is not a file),
+ *   `E-APERTURA` (the system did not open the file; its answer is in the text) and `E-ADJUNTO` alone
+ *   (the copy could not be written; the system's code is in the text). None names a path.
  */
 import type { EncodingNote } from '@lila-modeler/engine/bpmn';
 import type { AttachmentEntry, AttachmentRef, VersionCard } from '@lila-modeler/engine/project';
@@ -73,6 +77,17 @@ export interface LilaProjectDocument extends ProjectDocument {
 
 /** Result of a close-time save. Only `saved` permits closing the window. */
 export type SaveOutcome = 'saved' | 'diagram-only' | 'cancelled' | 'failed';
+
+/**
+ * The attached file a channel is asked for (RM-04 § 14): never a name or a path of it. `dir` is the
+ * open container, already authorized, or `null` for a repository never saved, or restored and not saved since.
+ */
+export interface AttachmentTarget {
+  readonly project: string;
+  readonly dir: string | null;
+  readonly id: string;
+  readonly sha256: string;
+}
 
 export interface LilaBridge {
   readonly platform: typeof LILA_PLATFORM;
@@ -125,6 +140,19 @@ export interface LilaBridge {
    * `null` if the dialog was cancelled.
    */
   stageAttachment?(request: { readonly project: string; readonly dir: string | null; readonly id: string }): Promise<AttachmentRef | null>;
+
+  /**
+   * #939 (RM-04 § 5.2, § 16): main finds the file of the document, checks its bytes and hands a
+   * read-only temporary copy to the operating system. Resolves once it was handed over.
+   */
+  openAttachment?(target: AttachmentTarget): Promise<void>;
+  /**
+   * #939: the same file, to where the native save dialog says; `null` if it was cancelled. `marked`:
+   * the copy is marked as downloaded, or the system has no such mark; `false` is to be told to the user.
+   */
+  exportAttachment?(target: AttachmentTarget): Promise<{ readonly path: string; readonly marked: boolean } | null>;
+  /** #939: the checked bytes of a raster image, for its preview. */
+  readAttachment?(target: AttachmentTarget): Promise<Uint8Array>;
 
   /**
    * Informa a main si el documento activo tiene cambios sin guardar (OP-14, issue #74): decide si
@@ -381,6 +409,8 @@ export type MenuAction =
   // #994: the organization chart, the process card and the repository summary, enabled as «RACI matrix…».
   | 'organigrama'
   | 'fichaProceso'
+  // #1015: the SIPOC view, enabled as «RACI matrix…».
+  | 'sipoc'
   | 'resumenRepositorio'
   // #994: the Maps list, enabled as «RACI matrix…».
   | 'mapas'

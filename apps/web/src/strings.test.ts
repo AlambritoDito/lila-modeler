@@ -271,3 +271,8 @@ describe('LILA-210 · los dos catálogos tienen las mismas claves', () => {
     expect(es.tokenSim.traducciones['Reset Simulation']).toBeTypeOf('string');
   });
 });
+
+it('#939 · an exported attachment without the downloaded-file mark is said so, in both languages', () => {
+  expect(en.almacen.adjuntoSinMarca).toContain('not marked as downloaded');
+  expect(es.almacen.adjuntoSinMarca).toContain('no está marcada como descargada');
+});
