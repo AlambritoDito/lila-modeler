@@ -1072,6 +1072,12 @@ export const en: Catalog = {
       `"${entry}" in ${file} is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Convert that model to UTF-8 and import it again with "lila process import --replace", or open the project in the app, correct the names and save.`,
     lilaReadOnly: (file) =>
       `${file} is read-only; nothing was written. Make it writable, or save to another file.`,
+    lilaLeftover: (file, path, kind, reason) =>
+      `nothing was written to ${file}: an earlier save was interrupted and ` +
+      (kind === 'folder'
+        ? `the folder ${path} cannot be listed (${reason}) to look for what it left. Give yourself permission to read it, or save somewhere else, `
+        : `the temporary file it left cannot be removed: ${path} (${reason}). Close any program that has it open or delete it by hand, `) +
+      'then try again after 10 seconds.',
     lilaBrokenLink: (file) =>
       `${file} is a symbolic link that leads to no file; nothing was written. Point it at an existing file, or remove the link.`,
     lilaChangedOnDisk: (file) =>

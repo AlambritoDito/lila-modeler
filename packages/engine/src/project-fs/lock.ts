@@ -2,10 +2,10 @@
  * The write lock of a project (`.lila` or folder), shared by every writer. Node only.
  */
 import { createHash } from 'node:crypto';
-import { open, readFile, stat, unlink, utimes } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { open, readdir, readFile, stat, unlink, utimes } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 
-import { ProjectIOError } from './projectIO.js';
+import { LeftoverError, ProjectIOError } from './projectIO.js';
 
 /** Whether the caller of `withLilaLock` still holds its lock. */
 export type LockHeld = () => Promise<boolean>;
@@ -37,6 +37,68 @@ async function isStale(path: string): Promise<boolean> {
   return Date.now() - (await stat(path)).mtimeMs > LOCK_STALE_MS;
 }
 
+/** What follows `.tmp-` in the temporary file of a `.lila` (`writeLilaFile`, `writeExportFile`). */
+const TEMP_SUFFIX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The claim file of one removal of `lock` while it holds `token`, without its number (`removeLock`). */
+function claimOf(lock: string, token: string): string {
+  return `${lock}.stale-${createHash('sha1').update(token).digest('hex').slice(0, 16)}`;
+}
+
+/** A rejection of `dropTemporaries` as a `LeftoverError`; `ENOENT` (the folder is gone) stays as it is. */
+function leftover(path: string, kind: 'folder' | 'file'): (error: unknown) => never {
+  return (error) => {
+    if (errorCode(error) === 'ENOENT') throw error;
+    throw new LeftoverError(path, kind, String(errorCode(error)));
+  };
+}
+
+/**
+ * Removes the temporaries that holders of `lock`, a stale one that holds `stale`, left for its file
+ * (#1340): a writer suspended between its last look at the lock and its `rename` then fails instead
+ * of replacing what is saved next. Done before the lock is removed, so no writer can take it in
+ * between; a failure leaves the lock to go stale and be taken over again. Also removes the claim
+ * files that a takeover which crashed left for good. `false` when the lock changed meanwhile: the
+ * caller then removes nothing.
+ */
+async function dropTemporaries(lock: string, stale: string): Promise<boolean> {
+  // From here the old holder no longer finds its token, so it starts nothing new. Written through a
+  // handle opened before the look: once another writer has taken over, a late write reaches only the
+  // removed file, never that writer's lock. A lock of another user may refuse it, and keeps `stale`.
+  let mine = stale;
+  const handle = await open(lock, 'r+').catch(() => null);
+  if (handle !== null) {
+    try {
+      if ((await lockToken(lock)) !== stale) return false;
+      const next = crypto.randomUUID();
+      await handle.writeFile(next);
+      await handle.truncate(next.length);
+      mine = next;
+    } finally {
+      await handle.close();
+    }
+  }
+  const folder = dirname(lock);
+  const entries = await readdir(folder, { withFileTypes: true }).catch(leftover(folder, 'folder'));
+  // Listed while the lock was still this one's, everything here is of a holder before this one, so it
+  // can be removed however long this takes. Listed any later, it could be a newer holder's.
+  if ((await lockToken(lock)) !== mine) return false;
+  const named = (prefix: string, rest: RegExp): string[] =>
+    entries
+      .filter((entry) => entry.isFile() && entry.name.startsWith(prefix) && rest.test(entry.name.slice(prefix.length)))
+      .map((entry) => join(folder, entry.name));
+  for (const path of named(`${basename(lock, '.lock')}.tmp-`, TEMP_SUFFIX)) {
+    await unlink(path).catch((error: unknown) => {
+      if (errorCode(error) !== 'ENOENT') leftover(path, 'file')(error);
+    });
+  }
+  // Claims of tokens the lock no longer holds guard nothing: a crash left them.
+  for (const path of named(`${basename(lock)}.stale-`, /^[0-9a-f]{16}-\d+$/)) {
+    if (!path.includes(basename(claimOf(lock, mine)))) await unlink(path).catch(() => {});
+  }
+  return (await lockToken(lock)) === mine;
+}
+
 /**
  * Removes `lock` if it still holds `token` (and, to take it over, is still stale). Every removal of
  * a lock, by its owner or by a writer that takes it over, is made holding the claim file of that
@@ -46,7 +108,7 @@ async function isStale(path: string): Promise<boolean> {
  * `false` while another writer holds the claim.
  */
 async function removeLock(lock: string, token: string, onlyStale: boolean): Promise<boolean> {
-  const claim = `${lock}.stale-${createHash('sha1').update(token).digest('hex').slice(0, 16)}`;
+  const claim = claimOf(lock, token);
   let n = 0;
   for (;;) {
     try {
@@ -63,7 +125,9 @@ async function removeLock(lock: string, token: string, onlyStale: boolean): Prom
     }
   }
   try {
-    if ((await lockToken(lock)) === token && (!onlyStale || (await isStale(lock)))) await unlink(lock);
+    // A folder's lock (`lila-project.json.lock`) has its own way with temporaries (`dropLeftoverTemps`).
+    const lila = basename(lock) !== 'lila-project.json.lock';
+    if ((await lockToken(lock)) === token && (!onlyStale || ((await isStale(lock)) && (!lila || (await dropTemporaries(lock, token)))))) await unlink(lock);
   } finally {
     for (; n >= 0; n--) await unlink(`${claim}-${n}`).catch(() => {});
   }
@@ -77,8 +141,9 @@ async function removeLock(lock: string, token: string, onlyStale: boolean): Prom
  *
  * - Another writer's lock: wait up to `LOCK_WAIT_MS`, then refuse with `E-ARCHIVO-OCUPADO`
  *   (somebody else is saving the file right now; nothing was written).
- * - A lock untouched for `LOCK_STALE_MS` is a crash's leftover and is removed. The holder touches
- *   its lock every `LOCK_REFRESH_MS`, so a slow write is never mistaken for one.
+ * - A lock untouched for `LOCK_STALE_MS` is a crash's leftover and is removed, after the temporary
+ *   files of its file (`dropTemporaries`). The holder touches its lock every `LOCK_REFRESH_MS`, so a
+ *   slow write is never mistaken for one.
  * - A writer only ever removes a lock whose token it has just read (its own, or the stale one it
  *   checked), never one somebody else took in between (`removeLock`).
  * - `work` gets `held`: whether the lock is still its own. A process suspended for longer than
