@@ -119,7 +119,8 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
   useEffect(() => {
     if (pedidoVisto.current === pedido) return;
     pedidoVisto.current = pedido;
-    abrir(pedido);
+    // #1016: the impact view under it may ask for a type without a card: the panel, then.
+    abrirObjeto(pedido);
   }, [pedido]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { type, id } = actual.objeto;
@@ -204,7 +205,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
   }
 
   /** An object row: its own card, or the panel for a type without one. */
-  function abrirObjeto(que: ObjetoFicha, fila: string): void {
+  function abrirObjeto(que: ObjetoFicha, fila?: string): void {
     if (OBJECT_CARD_TYPES.has(que.type)) abrir(que, fila);
     else alCatalogo(que);
   }

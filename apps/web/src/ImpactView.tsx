@@ -47,7 +47,10 @@ interface Props {
   onIr: (destino: DestinoFicha) => void;
   /** A map with a node selected. The view has closed by then. */
   onMapa: (mapa: string, nodo: string) => void;
-  /** The object card, over this one. With an object card already open somewhere, the view closes first. */
+  /**
+   * The object card, over this one. With an object card already open somewhere, the view closes first;
+   * when that card was under the view it is also asked for the types without a card (it opens the panel).
+   */
   onFicha: (objeto: { readonly type: string; readonly id: string }) => void;
   /** The process card, over this one. With a process card already open somewhere, the view closes first. */
   onFichaProceso: (slug: string) => void;
@@ -177,7 +180,13 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
   // What a row, or a tree item, opens.
   function abrirObjeto(o: { readonly type: string; readonly id: string }): void {
     const que = { type: o.type, id: o.id };
-    if (!OBJECT_CARD_TYPES.has(o.type)) { cerrar(); onCatalogo(que); return; }
+    if (!OBJECT_CARD_TYPES.has(o.type)) {
+      cerrar();
+      // Back on an object card, the card takes it: it leads to the panel over itself.
+      if (document.querySelector('dialog.ficha-de-objeto[open]') !== null) onFicha(que);
+      else onCatalogo(que);
+      return;
+    }
     // A card that is already open shows this object in its own place: it must be on view.
     if (document.querySelector('dialog.ficha-de-objeto') !== null) cerrar();
     onFicha(que);

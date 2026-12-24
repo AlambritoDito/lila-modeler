@@ -472,6 +472,31 @@ describe('the buttons of the other dialogs', () => {
     expect(select().value).toBe('billing');
   });
 
+  it('over an object card, an object without a card goes through that card to the panel', async () => {
+    const onCatalogo = vi.fn(() => 'cerrar' as const);
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const raiz = createRoot(contenedor);
+    function Arnes(): React.JSX.Element | null {
+      const [pedido, setPedido] = useState({ type: 'unit', id: FRONT_OFFICE });
+      const [impacto, setImpacto] = useState(false);
+      return <>
+        <ObjectCard leer={async () => ({ documento: hotel })} pedido={pedido} mostrarIds={false} tapada={false} onExportar={async () => null}
+          onIr={() => {}} onCatalogo={onCatalogo} onImpacto={() => setImpacto(true)} onCerrar={() => {}} />
+        {impacto && <ImpactView leer={async () => ({ documento: hotel })} sujeto={{ type: 'unit', id: FRONT_OFFICE }} mostrarIds={false} onExportar={async () => null}
+          onIr={() => {}} onMapa={() => {}} onCatalogo={() => { throw new Error('the card takes it'); }} onFicha={setPedido} onFichaProceso={() => {}} onCerrar={() => setImpacto(false)} />}
+      </>;
+    }
+    await act(async () => { raiz.render(<Arnes />); });
+    desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
+    await vi.waitFor(() => expect(document.querySelector('.ficha-seccion')).not.toBeNull());
+    await pulsar(boton(F.abrir, document.body));
+    await leido();
+    await pulsar(abre(filas('objects').find((li) => abre(li).title.endsWith(' in the catalog'))!));
+    expect(onCatalogo).toHaveBeenCalledWith(expect.objectContaining({ type: 'position' }));
+    expect(dialogo()).toBeNull();
+  });
+
   it('closes itself before asking for a card that is already open', async () => {
     const contenedor = document.createElement('div');
     document.body.append(contenedor);
