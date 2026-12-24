@@ -283,6 +283,10 @@ export const es: Strings = {
       : `${archivo} tiene bytes que no son ${leido} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     avisoEntradasSinRecuperacion: (archivos: string): string =>
       `Este archivo tiene entradas que Lila no interpreta (${archivos}). Se conservan al guardar en un archivo, pero la recuperación automática de este navegador no las incluirá.`,
+    adjuntosNoIncluidos: (archivos: string): string =>
+      `Se guardó sin estos archivos adjuntos, que no se encontraron: ${archivos}. Vuelve a adjuntarlos, o quita los adjuntos.`,
+    adjuntosDanados: (archivos: string): string =>
+      `Estos archivos adjuntos están dañados en el proyecto guardado: ${archivos}. Vuelve a adjuntar los archivos correctos.`,
     faltantesTitulo: 'A esta copia le faltarán archivos',
     faltantesTexto: (lista: string): string =>
       `El proyecto se recargó y no se pudieron recuperar los archivos que guardaba junto al documento: ${lista}. El archivo que guardes ahora no los incluirá. Para conservarlos, cancela y vuelve a abrir el .lila original.`,

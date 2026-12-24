@@ -128,7 +128,7 @@ export const en = {
     perdido: (nombre: string, documentos: string) =>
       `The attached file ${nombre} can no longer be read (used by: ${documentos}). Nothing was saved. Attach the file again, or remove the attachment, and then save.`,
     noConservado:
-      'The attached files this save removes could not be copied first, and without that copy the removal could not be undone. Nothing was saved. Check the free disk space and save again.',
+      'The attached files this save removes could not be copied first, and without that copy the removal could not be undone. Nothing was saved. Check that the disk is not full and that Lila Modeler may write to its own data folder, then save again.',
     yMas: (n: number) => `and ${n} more`,
   },
   /** Close-with-unsaved-changes dialogs (`closeGuard.ts`, shown by `main.ts`). */

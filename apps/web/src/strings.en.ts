@@ -306,6 +306,11 @@ export const en = {
      */
     avisoEntradasSinRecuperacion: (archivos: string): string =>
       `This file holds entries Lila does not interpret (${archivos}). They are kept when you save to a file, but this browser\u2019s automatic recovery will not include them.`,
+    /** #948: files a save could not write, and files it holds with other bytes. `archivos`: `"name" ("document", …)`, quoted. */
+    adjuntosNoIncluidos: (archivos: string): string =>
+      `Saved without these attached files, which could not be found: ${archivos}. Attach them again, or remove the attachments.`,
+    adjuntosDanados: (archivos: string): string =>
+      `These attached files are damaged in the saved project: ${archivos}. Attach the right files again.`,
     /**
      * #819: after a reload, the kept entries of the project (#818) did not all come back; Save asks
      * before writing a file without them. `lista`: up to ten names, then `faltantesMas`.

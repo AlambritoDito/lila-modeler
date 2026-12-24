@@ -995,6 +995,14 @@ describe('DesktopStore and attachments (#938)', () => {
     expect(store.presentEntries()).toEqual([other]);
   });
 
+  it('restored gives the entries of a recovery copy until the first save (#948)', () => {
+    const store = new DesktopStore(new FakeBridge());
+    store.restored(attachments);
+    expect(store.presentEntries()).toEqual(attachments);
+    store.forget();
+    expect(store.presentEntries()).toEqual([]);
+  });
+
   it('shows the refusal of a save over a staged file that is gone without its code (#948)', async () => {
     const bridge = new FakeBridge();
     bridge.openRecentImpl = async () => reply({ attachments });

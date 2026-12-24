@@ -98,7 +98,7 @@ export const es: Strings = {
     perdido: (nombre: string, documentos: string) =>
       `El archivo adjunto ${nombre} ya no se puede leer (lo usan: ${documentos}). No se guardó nada. Vuelve a adjuntar el archivo, o quita el adjunto, y después guarda.`,
     noConservado:
-      'Los archivos adjuntos que este guardado quita no se pudieron copiar antes, y sin esa copia no se podría deshacer. No se guardó nada. Revisa el espacio libre del disco y guarda otra vez.',
+      'Los archivos adjuntos que este guardado quita no se pudieron copiar antes, y sin esa copia no se podría deshacer. No se guardó nada. Revisa que el disco no esté lleno y que Lila Modeler pueda escribir en su propia carpeta de datos, y guarda otra vez.',
     yMas: (n: number) => `y ${n} más`,
   },
   cierre: {

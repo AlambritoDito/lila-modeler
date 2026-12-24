@@ -25,6 +25,7 @@ import {
   readLilaPreserved,
   versionCardPaths,
   type AttachmentEntry,
+  type CatalogObject,
   type LilaPreserved,
   type ProjectDocument,
 } from '@lila-modeler/engine/project';
@@ -57,7 +58,7 @@ import type { Strings } from './strings/index.js';
 /**
  * The container a project was last read from or written to, and what it keeps beside the document.
  * `baseline`: the document last read from it, or last written to it (RM-04 § 4.3): what a save there
- * may remove an attachment by. Never the document of a recovery copy.
+ * may remove an attachment by. Never the document of a recovery copy. See `knownBaseline`.
  */
 export type Source = { readonly path: string; readonly baseline: ProjectDocument } & (
   | { readonly kind: 'lila'; readonly preserved: LilaPreserved }
@@ -105,13 +106,13 @@ export async function readProjectKeeping(
   if (isLilaPath(dir)) {
     const { preserved, document, problems, loose } = await readLilaFile(dir);
     keepUndo(registry, document.id, restore);
-    const source: Source = { kind: 'lila', path: dir, preserved, baseline: document };
+    const source: Source = { kind: 'lila', path: dir, preserved, baseline: knownBaseline(document, registry.get(document.id)?.baseline) };
     registry.set(document.id, source);
     return { document, problems, loose, attachments: attachmentsOf(source) };
   }
   const { kept, document, problems, loose } = await readProjectFolder(dir, modelFile);
   keepUndo(registry, document.id, restore);
-  const source: Source = { kind: 'folder', path: dir, kept, baseline: document };
+  const source: Source = { kind: 'folder', path: dir, kept, baseline: knownBaseline(document, registry.get(document.id)?.baseline) };
   if (loose) registry.delete(document.id);
   else registry.set(document.id, source);
   return { document, problems, loose, attachments: loose ? [] : attachmentsOf(source) };
@@ -135,6 +136,27 @@ export async function readAndOpen<T>(
     undoLastRead(registry);
     throw error;
   }
+}
+
+/** The hashes the `attachment` of `object` names, valid or not. */
+function hashesNamed(object: CatalogObject): string[] {
+  const { sha256, file } = (object['attachment'] ?? {}) as { sha256?: unknown; file?: unknown };
+  return [sha256, typeof file === 'string' ? file.slice('attachments/'.length, 'attachments/'.length + 64) : undefined].filter((hash) => typeof hash === 'string');
+}
+
+/**
+ * `document`, just read, as a baseline. Reading does not mean showing: a reload whose diagram does not
+ * open leaves the earlier document on screen, and its save must not remove what only the new one
+ * refers to (RM-04 § 4.3: in doubt, it stays). So, while `before` is a baseline of the same project,
+ * an attachment that some document has and did not have there cannot be removed until a save writes it.
+ */
+function knownBaseline(document: ProjectDocument, before: ProjectDocument | undefined): ProjectDocument {
+  if (before === undefined) return document;
+  const keys = (object: CatalogObject): string[] => hashesNamed(object).map((hash) => JSON.stringify([object.type, object.id, hash]));
+  const known = new Set((before.catalog ?? []).flatMap(keys));
+  const doubtful = new Set((document.catalog ?? []).filter((object) => keys(object).some((key) => !known.has(key))).flatMap(hashesNamed));
+  if (doubtful.size === 0) return document;
+  return { ...document, catalog: document.catalog!.filter((object) => !hashesNamed(object).some((hash) => doubtful.has(hash))) };
 }
 
 /** What `attachments` of a reply lists (RM-04 § 5.2): names outside the entry grammar too. */
