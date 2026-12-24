@@ -496,8 +496,9 @@ describe.skipIf(process.platform === 'win32')('a stopped process (#1340)', () =>
     }
     return {
       resume: async () => {
-        child.kill('SIGCONT');
-        await closed;
+        // Repeated: the child says STOPPED before it stops, and a SIGCONT that arrives first is lost.
+        const wake = setInterval(() => child.kill('SIGCONT'), 50);
+        await closed.finally(() => clearInterval(wake));
         return said;
       },
     };
