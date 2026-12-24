@@ -2355,6 +2355,14 @@ export const en = {
     tipoDesconocido: 'Its type is neither a role nor a unit',
     enElPool: 'Some are on the pool. The next change to this list moves them to its process.',
   },
+  /** #1255: what an element uses and makes, in the properties panel (RM-08 § 5). */
+  objetos: {
+    titulo: { uses: 'Uses', makes: 'Makes' },
+    anadir: { uses: 'Add what it uses', makes: 'Add what it makes' },
+    quitar: { uses: (nombre: string, tipo: string): string => `Remove ${nombre}${tipo === '' ? '' : ` (${tipo})`} from Uses`, makes: (nombre: string, tipo: string): string => `Remove ${nombre}${tipo === '' ? '' : ` (${tipo})`} from Makes` },
+    pista: 'Add a product or data entity',
+    tipoDesconocido: (tipo: string): string => `Its type${tipo === '' ? '' : ` «${tipo}»`} is neither a product nor a data entity`,
+  },
 
   catalogo: {
     /** What an empty picker field invites, by the catalog type it expects: short, it shares a row in a narrow panel. */
