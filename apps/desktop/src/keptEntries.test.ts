@@ -1138,6 +1138,13 @@ describe('a scenario removed before a crash, in a project folder (#1402)', () =>
     }
   });
 
+  it.each(['version 1', 'repository'] as const)('a plain save after the restore still refuses a changed one (%s)', async (layout) => {
+    await crash(layout);
+    await writeFile(join(folder, at, 'gone.scenario.json'), JSON.stringify(scenario('Changed by another program')));
+    const document = await restore();
+    await expect(writeProjectKeeping(sources, folder, document, {})).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+  });
+
   it.each([
     ['an earlier build', undefined],
     ['another copy', sha256(strToU8('another copy'))],
