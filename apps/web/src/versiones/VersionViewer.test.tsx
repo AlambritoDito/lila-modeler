@@ -8,6 +8,7 @@ import { setLocale } from '../i18n';
 import { es } from '../strings.es';
 import { memoryHost, type MemoryHost } from './fixture';
 import NavigatedViewer from 'bpmn-js/lib/NavigatedViewer';
+import Canvas from 'diagram-js/lib/core/Canvas';
 import { VersionCanvas, type CanvasReady } from './VersionCanvas';
 import { VersionViewer, VersionWindow, type VersionExport, type VersionViewerProps } from './VersionViewer';
 
@@ -347,6 +348,26 @@ describe('inside a sub-process', () => {
     await act(async () => up()!.click());
     expect(up()).toBeUndefined();
     expect(document.activeElement).toBe(svg());
+  });
+
+  it('goes up level by level, each one whole the first time, also from a transaction chosen in the list', async () => {
+    const nested = WITH_SUB
+      .replace('<bpmn:task id="Inner" name="Inner"/>', '<bpmn:transaction id="Pay" name="Payment"><bpmn:task id="Deep" name="Deep"/></bpmn:transaction>')
+      .replace(shape('Inner', 700), shape('Pay', 700, ' isExpanded="false"'))
+      .replace('</bpmn:definitions>', `<bpmndi:BPMNDiagram id="d3"><bpmndi:BPMNPlane id="p3" bpmnElement="Pay">${shape('Deep', 900)}</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>`);
+    await open(host({ read: reader({ [frozenEntry(RELEASED, 'model.bpmn')]: nested }) }));
+    await ready();
+    const fit = vi.spyOn(Canvas.prototype, 'zoom');
+    const fits = (): number => fit.mock.calls.filter(([to]) => to === 'fit-viewport').length;
+    await choose('Deep');
+    expect(fits()).toBe(1);
+    await act(async () => button('Leave Payment').click());
+    expect(fits()).toBe(2);
+    await act(async () => up()!.click());
+    expect(up()).toBeUndefined();
+    // Seen before: as it was left.
+    expect(fits()).toBe(2);
+    fit.mockRestore();
   });
 
   it('stays inside, with the selection, when the theme draws it again', async () => {

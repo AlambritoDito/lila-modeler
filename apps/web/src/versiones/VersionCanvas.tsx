@@ -31,7 +31,7 @@ export interface VersionCanvasProps {
 }
 
 /** An element of the diagram as the sub-process navigation needs it. */
-interface Plane { readonly id: string; readonly type: string; readonly businessObject?: { readonly id: string; readonly name?: string } }
+interface Plane { readonly id: string; readonly businessObject?: { readonly id: string; readonly name?: string } }
 
 export function VersionCanvas({ xml, theme, label, onReady }: VersionCanvasProps): React.JSX.Element {
   const S = useStrings();
@@ -75,7 +75,14 @@ export function VersionCanvas({ xml, theme, label, onReady }: VersionCanvasProps
       const top = canvas.getRootElement();
       // The name of a sub-process, never its id.
       const nameOf = (e: Plane | undefined): string => e?.businessObject?.name?.trim() || T.subprocess;
-      candidato.on('root.set', ({ element }: { element: Plane }) => setInside(element.type === 'bpmn:SubProcess' ? { name: nameOf(element) } : null));
+      // bpmn-js shows the corner of a level seen for the first time, which may hold nothing: whole, whatever brought it here.
+      const seen = new Set([top.id]);
+      candidato.on('root.set', ({ element }: { element: Plane }) => {
+        setInside(element.id === top.id ? null : { name: nameOf(element) });
+        if (seen.has(element.id)) return;
+        seen.add(element.id);
+        fit();
+      });
       // bpmn-js names these buttons by id when there is no name, and only in English.
       const registry = candidato.get<ElementRegistry>('elementRegistry');
       for (const overlay of container.querySelectorAll<HTMLElement>('[data-container-id]')) {
@@ -84,9 +91,8 @@ export function VersionCanvas({ xml, theme, label, onReady }: VersionCanvasProps
         button?.setAttribute('title', title);
         button?.setAttribute('aria-label', title);
       }
-      // `'auto'` centres it; diagram-js accepts it, its typings only list a point.
       // The whole diagram first, so that going up from a sub-process drawn again finds it in view.
-      canvas.zoom('fit-viewport', 'auto' as unknown as { x: number; y: number });
+      fit();
       const root = before === null ? undefined : canvas.getRootElements().find((r) => r.id === before.root);
       if (before !== null && root !== undefined) {
         canvas.setRootElement(root);
@@ -123,6 +129,7 @@ export function VersionCanvas({ xml, theme, label, onReady }: VersionCanvasProps
     // ZoomScroll's own limits.
     c?.zoom(Math.min(4, Math.max(0.2, c.zoom() * factor)));
   };
+  // `'auto'` centres it; diagram-js accepts it, its typings only list a point.
   const fit = (): void => { canvas()?.zoom('fit-viewport', 'auto' as unknown as { x: number; y: number }); };
   /** The button pressed goes away with its level: the diagram takes the focus. */
   const focusDiagram = (): void => box.current?.querySelector<SVGElement>('svg[tabindex]')?.focus();
@@ -143,8 +150,7 @@ export function VersionCanvas({ xml, theme, label, onReady }: VersionCanvasProps
       </div>
       <div
         ref={box} className="versiones-lienzo-caja" role="group" aria-label={label}
-        // Going in, bpmn-js shows the corner of the sub-process, which may hold nothing.
-        onClick={(e) => { if ((e.target as Element).closest('.bjs-drilldown') !== null) { fit(); focusDiagram(); } }}
+        onClick={(e) => { if ((e.target as Element).closest('.bjs-drilldown') !== null) focusDiagram(); }}
         // diagram-js moves with the arrows only with Ctrl or ⌘ held.
         onKeyDown={(e) => {
           if (e.ctrlKey || e.metaKey || e.altKey) return;
