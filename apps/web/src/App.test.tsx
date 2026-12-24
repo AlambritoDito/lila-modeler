@@ -10794,6 +10794,27 @@ it('under an open version the native menu and the keys leave the draft alone; an
   expect(ventanaVersion()).toBeNull();
 });
 
+it('the first version of a project of one process is named in the document of its draft (#1236)', async () => {
+  lienzoQueRecuerda();
+  mocks.exportarSvg.mockResolvedValue('<svg id="papel"/>');
+  mocks.aPng.mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+  vi.mocked(session.openProject).mockResolvedValueOnce(proyecto('one', 'One process') as unknown as ProjectDocument);
+  await click(T.app.abrir);
+  await asentarReparse();
+  await act(async () => { botonVersiones().click(); });
+  await vi.waitFor(() => { expect(ventanaVersiones()?.textContent).toContain(T.versiones.versionsView.create); });
+  await pulsarEnVersiones(T.versiones.versionsView.create);
+  await vi.waitFor(() => { expect(ventanaVersiones()!.querySelector<HTMLInputElement>('form input')!.value).toBe('Version 1'); });
+  await pulsarEnVersiones(T.versiones.createVersion.submit);
+  await responderMejora(T.catalogo.mejoraConfirmar);
+  await versionesListas();
+  await cerrarVersiones();
+  mocks.descargar.mockClear();
+  await act(async () => ejecutarArchivo(T.app.exportarHtml));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+  expect(await (mocks.descargar.mock.calls[0]![0] as Blob).text()).toContain('Working draft');
+});
+
 it('the document of the draft carries the origin lines, and without versions is the same as before (#1236)', async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T12:00:00') });
   try {
