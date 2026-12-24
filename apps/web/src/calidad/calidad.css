@@ -3,7 +3,8 @@
 /* QualityRecords (#1302): the two texts of § 3.3, the room of the list and the switch below it. */
 .calidad-vista { display: flex; flex-direction: column; gap: 14px; line-height: 1.5; }
 .calidad-vista p { margin: 0; }
-.calidad-vista .catalogo-error { border: none; padding: 0; }
+/* A text colour, and the warning one as a mark: `status.warning` is under AA as text in several built-in themes. */
+.calidad-vista .catalogo-error { border: none; border-left: 3px solid var(--status-warning); color: var(--fg-primary); padding: 0 0 0 10px; }
 .calidad-aviso, .calidad-nota, .calidad-ocultos, .calidad-confirmar { max-width: 72ch; }
 .calidad-aviso, .calidad-nota { color: var(--fg-muted); }
 .calidad-ocultos { font-weight: 600; }
