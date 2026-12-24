@@ -3386,6 +3386,17 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-anadir { align-self: center; }
 .catalogo-casilla { align-items: center; flex-direction: row; gap: 8px; justify-content: center; }
 .catalogo .catalogo-casilla input { flex: none; padding: 0; width: 14px; }
+/* #1014: the mark of an external unit or role, in words and in the text colour, so that it reads in every theme. */
+.marca-externa { border: 1px solid var(--border-strong); box-decoration-break: clone; font-size: 11px; font-weight: 400; overflow-wrap: break-word; padding: 0 4px; }
+/* A marked row wraps before it squeezes the words of the mark: the counts go to the next line. */
+.catalogo-objeto:has(> .con-marca) { flex-wrap: wrap; }
+.con-marca { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+.campo > label.catalogo-casilla { display: flex; }
+.campo > small.marca-externa { align-self: center; }
+.organigrama .marca-externa { min-width: 0; }
+.raci-tabla thead th .marca-externa { display: inline-block; max-width: 20em; }
+/* The mark lengthens the options of the unit filter: the list keeps to its dialog. */
+.raci-unidad, .raci-unidad select { max-width: 100%; min-width: 0; }
 .catalogo-atributo > input, .catalogo-atributo > span { flex: 1 1 0; }
 /* The colour of the app's `.enlace`: `--accent-primary` is a fill, not a text colour, in some themes (QA of #674). */
 .catalogo-enlace { color: var(--accent-tertiary); }

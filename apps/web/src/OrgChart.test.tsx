@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orgRows, type OrgRow } from './catalogo';
 import { CASHIER, DANA, HOTEL_ORG_CATALOG } from './catalogOrg.fixture';
+import { BOOKING_DESK, GUEST, SIPOC_CATALOG } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
 import { setLocale } from './i18n';
 import { OrgChart } from './OrgChart';
 import { FINANCE, FRONT_OFFICE, HOTEL_CATALOG, OPERATIONS, RECEPTION_DESK } from './RaciView.fixture';
@@ -107,5 +108,41 @@ describe('the organization chart dialog (#790)', () => {
     const d = montar(HOTEL_ORG_CATALOG);
     expect(d.querySelector('h2')!.textContent).toBe(ES.organigrama.titulo);
     expect(d.textContent).toContain(ES.organigrama.reportaA('Front office manager'));
+  });
+});
+
+describe('external units in the chart (#1014)', () => {
+  const catalogo: readonly CatalogObject[] = [
+    ...SIPOC_CATALOG,
+    { type: 'position', id: 'position-desk', name: 'Desk lead', revision: 1, unitRef: BOOKING_DESK, roleRefs: [GUEST] },
+    { type: 'person', id: 'person-desk', name: 'Dana Diaz', revision: 1, positionRefs: ['position-desk'] },
+  ];
+  const fila = (d: HTMLElement, nombre: string): string => boton(d, nombre).textContent!;
+
+  it('marks units and the roles a position performs, never the position or the person', () => {
+    const d = montar(catalogo);
+    expect(fila(d, 'Travel agency')).toBe('Travel agency External');
+    expect(fila(d, 'Booking desk')).toBe('Booking desk External (from Travel agency)');
+    expect(fila(d, 'Guests')).toBe('Guests External');
+    expect(fila(d, 'Night cleaning')).toBe('Night cleaning');
+    expect(fila(d, 'Finance')).toBe('Finance');
+    expect(fila(d, 'Desk lead')).toBe(`Desk lead${T.organigrama.desempena('Guest · External (from Guests)')}`);
+    expect(fila(d, 'Dana Diaz')).toBe('Dana Diaz');
+    act(() => setLocale('es'));
+    const es = montar(catalogo);
+    expect(fila(es, 'Booking desk')).toBe('Booking desk Externa (por Travel agency)');
+    expect(fila(es, 'Desk lead')).toBe(`Desk lead${ES.organigrama.desempena('Guest · Externo (por Guests)')}`);
+  });
+
+  it('follows the catalog it is given', () => {
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const raiz = createRoot(contenedor);
+    const pintar = (c: readonly CatalogObject[]): void => { act(() => { raiz.render(<OrgChart catalogo={c} onAbrir={vi.fn()} onCerrar={vi.fn()} />); }); };
+    desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
+    pintar(catalogo);
+    expect(fila(contenedor, 'Booking desk')).toContain('External');
+    pintar(catalogo.map((o) => { if (o.id !== BOOKING_DESK) return o; const { parentRef: _p, ...rest } = o; return rest as CatalogObject; }));
+    expect(fila(contenedor, 'Booking desk')).toBe('Booking desk');
   });
 });
