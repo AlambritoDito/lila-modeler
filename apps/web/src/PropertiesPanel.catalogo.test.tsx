@@ -16,6 +16,9 @@ import Selection from 'diagram-js/lib/features/selection/Selection';
 import {
   adoptReference,
   createCatalogObject,
+  deleteCatalogObject,
+  processesOf,
+  relationOf,
   formatVersionOf,
   updateCatalogObject,
   type CatalogObject,
@@ -25,7 +28,10 @@ import {
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import lila from '../../../packages/engine/src/bpmn/lila.moddle.json' with { type: 'json' };
+import { annotateElement, LILA_MODDLE, readAnnotations, readCatalogReferences } from '@lila-modeler/engine/bpmn';
+import { BOOKING_DESK, GUEST, PERSON_SUPPLIER, SIPOC_PARTIES, sipocHotelRepository, UNIT_MISSING } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
+import { applyReferenceChanges, type ModdleNode } from './catalogLive';
+import { LilaLote } from './lote';
 import { confirmUpgrade } from './catalogUpgrade';
 import { LilaCarrilRol } from './carrilRol';
 import { AUDITOR as AUDITOR_ID, HOUSEKEEPING_CATALOG, HOUSEKEEPING_XML } from './carrilRol.fixture';
@@ -76,7 +82,7 @@ interface Banco {
 }
 
 async function banco(xml = XML): Promise<Banco> {
-  const moddle = BpmnModdle({ lila });
+  const moddle = BpmnModdle(LILA_MODDLE);
   const { rootElement: definitions } = await moddle.fromXML(xml);
   const eventBus = new EventBus();
   const proceso = (definitions.rootElements ?? []).find((el) => el.$type === 'bpmn:Process')!;
@@ -95,6 +101,7 @@ async function banco(xml = XML): Promise<Banco> {
       },
     },
     bpmnFactory: { create: (tipo, atributos) => moddle.create(tipo, atributos) as ElementoModdle },
+    lote: new LilaLote(commandStack as never).ejecutar,
   };
   const elementRegistry: Servicios['elementRegistry'] = { filter: (prueba) => [...figuras.values()].map((f) => ({ type: f.type, parent: {} })).filter(prueba) };
   const modelador = {
@@ -593,5 +600,225 @@ describe('KPIs of an element and of the process (#967)', () => {
     await act(async () => { contenedor.querySelector<HTMLButtonElement>(`button[aria-label="${T.propiedades.moverAlProcesoDe(nombre)}"]`)!.click(); });
     expect(ids(b, 'Participant_1')).toEqual([]);
     expect(ids(b, 'Process_Front')).toEqual(['constructor', KPI.id]);
+  });
+});
+
+/**
+ * #1013: the suppliers and customers of a process (RM-06 § 2) over the «SIPOC Hotel»
+ * (`sipoc-hotel.ts`), with the engine's own write (`annotateElement`) as the measure.
+ */
+describe('suppliers and customers in the properties panel (#1013)', () => {
+  const P = T.partes;
+  const hotel = async (): Promise<ProjectDocument> => sipocHotelRepository();
+  const xmlOf = (doc: ProjectDocument, slug: string): string => processesOf(doc).find((p) => p.slug === slug)!.model.xml;
+  const section = (root: HTMLElement, title: string): HTMLElement | null => root.querySelector(`section[aria-label="${title}"]`);
+  const names = (root: HTMLElement, title: string): string[] => [...section(root, title)!.querySelectorAll('.partes-nombre')].map((n) => n.textContent ?? '');
+  const press = async (root: HTMLElement, label: string): Promise<void> => {
+    const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    expect(button, label).not.toBeNull();
+    await act(async () => { button!.click(); });
+  };
+  const parties = async (b: Banco, id: string): Promise<{ suppliers?: unknown; customers?: unknown }> => (await readAnnotations((await b.exportar())!))[id]!;
+
+  it('Check-in shows 4 suppliers and 2 customers; Finance is added as the engine writes it; ⌘Z and ⌘⇧Z', async () => {
+    const doc = await hotel();
+    const xml = xmlOf(doc, 'check-in');
+    const b = await banco(xml);
+    const { contenedor } = montar(b.modelador, doc, nunca);
+    b.clic('Process_CheckIn');
+    expect(names(contenedor, 'Suppliers')).toEqual(['Booking desk', 'Guest', T.catalogo.noEnCatalogo(UNIT_MISSING), PERSON_SUPPLIER]);
+    expect(names(contenedor, 'Customers')).toEqual(['Guest', 'Reception desk']);
+    const rows = [...section(contenedor, 'Suppliers')!.querySelectorAll('li')];
+    expect(rows.map((r) => r.querySelector('.partes-tipo')?.textContent)).toEqual(['Unit', 'Role', 'Unit', undefined]);
+    expect(rows.map((r) => r.querySelector('.adoptar') !== null)).toEqual([false, false, true, false]);
+    expect(rows[3]!.textContent).toContain(P.tipoDesconocido);
+    expect(rows[2]!.querySelector('.partes-nombre.no-resuelto')).not.toBeNull();
+
+    const before = await b.exportar();
+    const add = campo(contenedor, P.anadir.suppliers);
+    teclear(add, 'finance');
+    await elegirFila(contenedor, 'Finance · Unit');
+    const after = await b.exportar();
+    const finance = doc.catalog!.find((o) => o.name === 'Finance')!.id;
+    const byEngine = await annotateElement(xml, 'Process_CheckIn', { suppliers: [...SIPOC_PARTIES['check-in'].suppliers, { type: 'unit', ref: finance }] });
+    expect((await parties(b, 'Process_CheckIn')).suppliers).toEqual((await readAnnotations(byEngine))['Process_CheckIn']!.suppliers);
+    expect(after).toContain(`<lilasipoc:supplier type="person" ref="${PERSON_SUPPLIER}" />`);
+    expect(after!.replace(new RegExp(`\\n\\s*<lilasipoc:supplier type="unit" ref="${finance}" />`), '')).toBe(before);
+    expect(names(contenedor, 'Suppliers').at(-1)).toBe('Finance');
+
+    act(() => { b.commandStack.undo(); });
+    expect(await b.exportar()).toBe(before);
+    expect(b.commandStack.canUndo()).toBe(false);
+    act(() => { b.commandStack.redo(); });
+    expect(await b.exportar()).toBe(after);
+  });
+
+  it('Billing shows its repeated customer once, and removing it removes both and nothing else', async () => {
+    const doc = await hotel();
+    const b = await banco(xmlOf(doc, 'billing'));
+    const { contenedor } = montar(b.modelador, doc, nunca);
+    b.clic('Process_Billing');
+    expect(names(contenedor, 'Customers')).toEqual(['Finance', 'Guest']);
+    const before = (await b.exportar())!;
+    expect(before.match(new RegExp(`ref="${GUEST}"`, 'g'))!.length).toBeGreaterThanOrEqual(2);
+    await press(contenedor, P.quitar.customers('Guest'));
+    const guest = new RegExp(`\\n\\s*<lilasipoc:customer type="role" ref="${GUEST}" />`, 'g');
+    expect(before.match(guest)).toHaveLength(2);
+    expect(await b.exportar()).toBe(before.replace(guest, ''));
+    // The focus stays in the list.
+    expect(document.activeElement).toBe(campo(contenedor, P.anadir.customers));
+    act(() => { b.commandStack.undo(); });
+    expect(await b.exportar()).toBe(before);
+  });
+
+  const TWO_POOLS = XML
+    .replace(' id="D"', ' xmlns:lilasipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" id="D"')
+    .replace('<bpmn:process id="Process_Front">', `<bpmn:collaboration id="C">
+    <bpmn:participant id="Pool_Front" processRef="Process_Front"><bpmn:extensionElements><lilasipoc:supplier type="guild" ref="guild-1" /></bpmn:extensionElements></bpmn:participant>
+    <bpmn:participant id="Pool_Back" processRef="Process_Back" />
+    <bpmn:participant id="Pool_Black" />
+  </bpmn:collaboration>
+  <bpmn:process id="Process_Back"><bpmn:extensionElements><lilasipoc:customer type="role" ref="role-rec" /></bpmn:extensionElements></bpmn:process>
+  <bpmn:process id="Process_Front"><bpmn:extensionElements><lilasipoc:supplier type="role" ref="role-rec" /></bpmn:extensionElements>`);
+
+  it('a pool edits its own process, a black box shows neither list, and the pool\'s entries move on the next change', async () => {
+    const b = await banco(TWO_POOLS);
+    const { contenedor } = montar(b.modelador, V3, nunca);
+    b.clic('Pool_Black');
+    expect(section(contenedor, 'Suppliers')).toBeNull();
+    expect(section(contenedor, 'Customers')).toBeNull();
+    b.clic('Task_Receive');
+    expect(section(contenedor, 'Suppliers')).toBeNull();
+
+    b.clic('Pool_Back');
+    expect(names(contenedor, 'Suppliers') ).toEqual([]);
+    expect(names(contenedor, 'Customers')).toEqual(['Receptionist']);
+    expect(contenedor.textContent).not.toContain(P.enElPool);
+
+    b.clic('Pool_Front');
+    // After those of the process.
+    expect(names(contenedor, 'Suppliers')).toEqual(['Receptionist', 'guild-1']);
+    expect(section(contenedor, 'Suppliers')!.textContent).toContain(P.enElPool);
+    expect(section(contenedor, 'Customers')!.textContent).not.toContain(P.enElPool);
+    const before = (await b.exportar())!;
+    await press(contenedor, P.quitar.suppliers('Receptionist'));
+    expect((await parties(b, 'Process_Front')).suppliers).toEqual([{ type: 'guild', ref: 'guild-1' }]);
+    expect((await parties(b, 'Pool_Front'))?.suppliers).toBeUndefined();
+    expect(contenedor.textContent).not.toContain(P.enElPool);
+    act(() => { b.commandStack.undo(); });
+    expect(await b.exportar()).toBe(before);
+    expect(b.commandStack.canUndo()).toBe(false);
+  });
+
+  it('without a catalog, and on a loose diagram, the entries are read-only ids', async () => {
+    const xml = xmlOf(await hotel(), 'check-in');
+    for (const catalog of ['none', 'loose'] as const) {
+      const b = await banco(xml);
+      let contenedor: HTMLElement;
+      if (catalog === 'none') contenedor = montar(b.modelador, V1, nunca).contenedor;
+      else {
+        contenedor = document.createElement('div');
+        document.body.append(contenedor);
+        const root = createRoot(contenedor);
+        act(() => { root.render(<PanelPropiedades modelador={b.modelador} pestana="documentacion" />); });
+        desmontar.push(() => { act(() => { root.unmount(); }); contenedor.remove(); });
+      }
+      b.clic('Process_CheckIn');
+      expect(names(contenedor, 'Suppliers')).toEqual([BOOKING_DESK, GUEST, UNIT_MISSING, PERSON_SUPPLIER]);
+      const lists = [section(contenedor, 'Suppliers')!, section(contenedor, 'Customers')!];
+      expect(lists.flatMap((l) => [...l.querySelectorAll('input, button')])).toEqual([]);
+    }
+    // Nothing to show and nothing to add: no lists.
+    const b = await banco();
+    const { contenedor } = montar(b.modelador, V1, nunca);
+    b.clic('Process_Front');
+    expect(section(contenedor, 'Suppliers')).toBeNull();
+  });
+
+  it('a catalog delete on the canvas updates the list, and its undo restores it', async () => {
+    const doc = await hotel();
+    const xml = xmlOf(doc, 'check-in');
+    const b = await banco(xml);
+    const { contenedor, estado } = montar(b.modelador, doc, nunca);
+    b.clic('Process_CheckIn');
+    const deleted = await deleteCatalogObject(estado().doc, { id: BOOKING_DESK, removeReferences: true });
+    const referencesOf = async (of: string): Promise<{ relation: string; id: string }[]> =>
+      (await readCatalogReferences(of)).filter((r) => r.elementId === 'Process_CheckIn').map((r) => ({ relation: relationOf(r), id: r.ref }));
+    const [from, to] = [await referencesOf(xml), await referencesOf(xmlOf(deleted.document, 'check-in'))];
+    const definitions = b.figura('Process_CheckIn').businessObject.$parent as ModdleNode;
+    const create = (type: string, attributes: Record<string, unknown>): ModdleNode =>
+      b.modelador.servicios.bpmnFactory.create(type, attributes) as unknown as ModdleNode;
+    const apply = (target: typeof from, catalog: ProjectDocument): void => {
+      applyReferenceChanges(definitions, new Map([['Process_CheckIn', target]]), create);
+      act(() => { estado().fijar(catalog); });
+    };
+    apply(to, deleted.document);
+    expect(names(contenedor, 'Suppliers')).toEqual(['Guest', T.catalogo.noEnCatalogo(UNIT_MISSING), PERSON_SUPPLIER]);
+    apply(from, doc);
+    expect(names(contenedor, 'Suppliers')).toEqual(['Booking desk', 'Guest', T.catalogo.noEnCatalogo(UNIT_MISSING), PERSON_SUPPLIER]);
+    expect(await b.exportar()).toContain(`<lilasipoc:supplier type="unit" ref="${BOOKING_DESK}" />`);
+  });
+
+  it('padded ids (#1426) resolve, are not offered again and are written as the file has them', async () => {
+    const b = await banco(XML
+      .replace(' id="D"', ' xmlns:lilasipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" id="D"')
+      .replace('<bpmn:process id="Process_Front">', '<bpmn:process id="Process_Front"><bpmn:extensionElements><lilasipoc:supplier type="role" ref=" role-rec " /><lilasipoc:supplier type="role" ref="role-rec" /></bpmn:extensionElements>'));
+    const { contenedor } = montar(b.modelador, { ...V3, catalog: [RECEPCIONISTA, { type: 'role', id: 'constructor', name: 'Porter', revision: 1 }] }, nunca);
+    b.clic('Process_Front');
+    expect(names(contenedor, 'Suppliers')).toEqual(['Receptionist']);
+    const add = campo(contenedor, P.anadir.suppliers);
+    tecla(add, 'ArrowDown');
+    expect(filas(contenedor)).toEqual(['Porter · Role']);
+    tecla(add, 'Enter');
+    expect(await b.exportar()).toContain('ref=" role-rec "');
+    expect((await parties(b, 'Process_Front')).suppliers).toEqual([{ type: 'role', ref: 'role-rec' }, { type: 'role', ref: 'constructor' }]);
+    await press(contenedor, P.quitar.suppliers('Porter'));
+    await press(contenedor, P.quitar.suppliers('Receptionist'));
+    expect((await parties(b, 'Process_Front'))?.suppliers).toBeUndefined();
+    expect(await b.exportar()).not.toContain('lilasipoc:supplier');
+  });
+
+  it('Adopt makes the unit of an unresolved supplier; Create makes a role and adds it; the XML of the others stays', async () => {
+    const doc = await hotel();
+    const b = await banco(xmlOf(doc, 'check-in'));
+    const { contenedor, estado } = montar(b.modelador, doc, nunca);
+    b.clic('Process_CheckIn');
+    const before = (await b.exportar())!;
+    await press(contenedor, T.catalogo.adoptarDe(P.titulo.suppliers, UNIT_MISSING));
+    expect(estado().doc.catalog!.find((o) => o.id === UNIT_MISSING)).toMatchObject({ type: 'unit' });
+    expect(await b.exportar()).toBe(before);
+    expect(document.activeElement).toBe(campo(contenedor, P.anadir.suppliers));
+
+    teclear(campo(contenedor, P.anadir.customers), 'Valet');
+    expect(filas(contenedor)).toEqual([T.catalogo.crearDe('Role', 'Valet'), T.catalogo.crearDe('Unit', 'Valet')]);
+    tecla(campo(contenedor, P.anadir.customers), 'Enter');
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const valet = estado().doc.catalog!.find((o) => o.name === 'Valet')!;
+    expect(valet.type).toBe('role');
+    expect((await parties(b, 'Process_CheckIn')).customers).toContainEqual({ type: 'role', ref: valet.id });
+    expect(names(contenedor, 'Customers').at(-1)).toBe('Valet');
+  });
+
+  it('5,000 objects: no person or position is offered, 200 rows at once, and units that are each other\'s parent do not matter', async () => {
+    const catalog: CatalogObject[] = [
+      { type: 'unit', id: 'unit-a', name: 'Alpha', revision: 1, parentRef: 'unit-b' },
+      { type: 'unit', id: 'unit-b', name: 'Beta', revision: 1, parentRef: 'unit-a' },
+      ...Array.from({ length: 4998 }, (_, i): CatalogObject => ({ type: (['role', 'unit', 'person', 'position'] as const)[i % 4]!, id: `o-${i}`, name: `Object ${String(i).padStart(4, '0')}`, revision: 1 })),
+    ];
+    const b = await banco();
+    const { contenedor } = montar(b.modelador, { ...V3, catalog }, nunca);
+    b.clic('Process_Front');
+    const add = campo(contenedor, P.anadir.suppliers);
+    act(() => { add.click(); });
+    expect(filas(contenedor)).toHaveLength(200);
+    expect(filas(contenedor).slice(0, 3)).toEqual(['Alpha · Unit', 'Beta · Unit', 'Object 0000 · Role']);
+    expect(filas(contenedor).every((f) => f.endsWith('· Role') || f.endsWith('· Unit'))).toBe(true);
+    expect(contenedor.querySelector('[role="listbox"]')!.textContent).toContain(T.catalogo.masFilas(2502 - 200));
+    // Typing reaches any of the rest.
+    teclear(add, 'Object 4997');
+    expect(filas(contenedor)).toEqual(['Object 4997 · Unit', T.catalogo.crearDe('Role', 'Object 4997')]);
+    teclear(add, 'alpha');
+    await elegirFila(contenedor, 'Alpha · Unit');
+    expect(names(contenedor, 'Suppliers')).toEqual(['Alpha']);
   });
 });

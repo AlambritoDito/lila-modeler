@@ -1550,6 +1550,48 @@ body {
   color: var(--accent-primary);
 }
 
+/* #1013: suppliers and customers: the name takes the row, its type and actions follow it. */
+.partes ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.partes li {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.partes-nombre {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.partes-nombre.no-resuelto {
+  color: var(--fg-muted);
+  text-decoration: underline dashed var(--status-warning);
+  text-underline-offset: 3px;
+}
+
+.partes-tipo,
+.partes-nota {
+  color: var(--fg-muted);
+}
+
+.partes-nota {
+  flex-basis: 100%;
+}
+
+.partes li .boton {
+  flex: none;
+}
+
 /* #734: lane → role, in a lane's Documentation tab. */
 .carril-rol p,
 .carril-rol ul {
