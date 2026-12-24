@@ -35,8 +35,8 @@ import {
   withProcesses,
   withAttachments,
 } from '../project/index.js';
-import { agentToolMessages } from '../messages/agent-tools.js';
 import { localizedReason } from '../project/json-bounds.js';
+import { agentToolMessages } from '../messages/agent-tools.js';
 import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
