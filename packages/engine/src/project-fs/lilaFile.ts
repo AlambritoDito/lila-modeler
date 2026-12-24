@@ -617,6 +617,9 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   } catch (error) {
     asProjectIOError(error);
   }
+  if (report.attachmentsRemoved.length > 0) {
+    await options.beforeRemove?.(new Map(report.attachmentsRemoved.map((name) => [name, preserved!.entries[name]!])));
+  }
   const tmp = `${target}.tmp-${crypto.randomUUID()}`;
   const busy = (): ProjectIOError =>
     new ProjectIOError('E-ARCHIVO-OCUPADO', `Otro programa está guardando este archivo; no se guardó nada: ${basename(file)}.`);

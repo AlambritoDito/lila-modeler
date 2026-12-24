@@ -951,6 +951,10 @@ async function keptOf(
 ): Promise<FolderKept> {
   const entries: KeptEntry[] = [];
   const uncarried: string[] = [];
+  // The attachments as listed are what this process last saw of them (#948): the watcher then tells an
+  // entry changed or removed outside. A save in place never refuses over one.
+  const attachments = join(dir, 'attachments');
+  if (!isQuiet()) for (const path of lastSeen.keys()) if (dirname(path) === attachments) lastSeen.delete(path);
   /** Something under the layout that could not be read: reported, and a copy refuses (`keptFromFolder`). */
   const unreadable = (file: string, error: unknown): void => {
     problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
@@ -971,7 +975,10 @@ async function keptOf(
       // Legal in a macOS or Linux file name, never in an entry name (RM-01 § 1.4): no copy can carry it.
       problems.push({ file, message: 'A copy cannot carry this file: its name holds "\\". Kept as is; rename it to save a copy.' });
       uncarried.push(file);
-    } else entries.push({ file, size: info.size });
+    } else {
+      entries.push({ file, size: info.size });
+      if (isAttachmentEntry(file) && !isQuiet()) lastSeen.set(join(dir, ...file.split('/')), { mtimeMs: info.mtimeMs, size: info.size });
+    }
   };
   for (const file of new Set(unread)) {
     // A scenario or run that is a symlink is already reported by its reader.
@@ -1888,6 +1895,12 @@ export interface WriteProjectOptions {
   readonly baseline?: ProjectDocument | null;
   /** § 4.3, the explicit clean-up: a save in place also removes the entries nothing refers to. */
   readonly prune?: boolean;
+  /**
+   * Runs in a save in place that may remove attachment entries, holding the lock and before anything
+   * is written, with each of them as the destination has it now: a caller that owes an undo copies
+   * them (§ 5.2). A folder may still keep some (§ 4.3, condition 3). Throwing refuses the save.
+   */
+  readonly beforeRemove?: (entries: ReadonlyMap<string, Uint8Array | CheckedEntry>) => Promise<void>;
 }
 
 /** What a save did with the attachments (RM-04 § 14.2): entry names, each list sorted. */
@@ -2580,6 +2593,8 @@ interface AttachmentPlan {
   readonly writes: readonly PendingWrite[];
   /** The entries § 4.3 may remove: after every other write, each decided again inside the commit. */
   readonly removals: readonly PendingWrite[];
+  /** The files written and removed, once committed: this process's own changes, for the snapshots. */
+  readonly changed: () => string[];
   readonly report: () => WriteReport;
 }
 
@@ -2706,7 +2721,8 @@ async function planAttachments(dir: string, document: ProjectDocument, options: 
       if (prune || settleAttachments(baseline, document, before, []).remove.length > 0) throw refuseLink('attachments');
     }
     let fresh: Promise<ReadonlySet<string>> | undefined;
-    for (const name of decide([])) {
+    const may = decide([]);
+    for (const name of may) {
       if (links.has(name)) throw refuseLink(name);
       removals.push({
         dest: join(dir, ...name.split('/')),
@@ -2719,13 +2735,22 @@ async function planAttachments(dir: string, document: ProjectDocument, options: 
         },
       });
     }
+    if (options.beforeRemove !== undefined && removals.length > 0) {
+      const leaving = new Map<string, CheckedEntry>();
+      for (const name of may) {
+        const entry = await checkKeptEntry(dir, name);
+        if (entry !== null) leaving.set(name, entry);
+      }
+      await options.beforeRemove(leaving);
+    }
   }
   const report = (): WriteReport => {
     const gone = new Set(removed);
     const has = new Set([...files, ...written, ...measured.keys()]);
     return writeReport(document, written, removed, (entry) => has.has(entry) && !gone.has(entry), measured);
   };
-  return { writes, removals, report };
+  const changed = (): string[] => [...written, ...removed].map((name) => join(dir, ...name.split('/')));
+  return { writes, removals, changed, report };
 }
 
 /** A folder and, by name, those inside it. */
@@ -3691,7 +3716,8 @@ async function writeFolder(
   // Snapshot posterior a la escritura: para el próximo `writeProjectFolder` de este proceso, "lo
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
-  await rememberWritten([...(copy?.writes ?? []), ...aside, ...trackedWrites, ...removals, ...retired].map(({ dest }) => dest), held);
+  const written = [...(copy?.writes ?? []), ...aside, ...trackedWrites, ...removals, ...retired].map(({ dest }) => dest);
+  await rememberWritten([...written, ...(attachments?.changed() ?? [])], held);
   if (!diagramOnly) {
     noteScenarioFiles(dir, document.scenarios, dropped.gone);
     noteProcesses(dir, document, false);
@@ -4205,7 +4231,7 @@ async function writeRepositoryFolder(
   // later save may remove, and an external change to them is `E-CAMBIO-EXTERNO`.
   for (const path of catalog.kept) catalogObjectFiles.add(path);
   const written = [...(copy?.writes ?? []), ...aside, ...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced];
-  await rememberWritten([...written.map(({ dest }) => dest), ...catalog.kept], held);
+  await rememberWritten([...written.map(({ dest }) => dest), ...catalog.kept, ...(attachments?.changed() ?? [])], held);
   for (const { dest } of [...catalog.removals, ...replaced]) catalogObjectFiles.delete(dest);
   for (const p of processes) noteScenarioFiles(join(processesDir, p.slug), p.scenarios, []);
   noteScenarioFiles(dir, {}, dropped);

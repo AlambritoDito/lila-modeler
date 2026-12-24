@@ -95,6 +95,11 @@ export const es: Strings = {
     nombre: 'El nombre del archivo es demasiado largo o tiene caracteres que no puede llevar.',
     ilegible: 'No se pudo leer el archivo.',
     noPreparado: 'No se pudo copiar el archivo; no se adjuntó nada.',
+    perdido: (nombre: string, documentos: string) =>
+      `El archivo adjunto ${nombre} ya no se puede leer (lo usan: ${documentos}). No se guardó nada. Vuelve a adjuntar el archivo, o quita el adjunto, y después guarda.`,
+    noConservado:
+      'Los archivos adjuntos que este guardado quita no se pudieron copiar antes, y sin esa copia no se podría deshacer. No se guardó nada. Revisa el espacio libre del disco y guarda otra vez.',
+    yMas: (n: number) => `y ${n} más`,
   },
   cierre: {
     guardar: 'Guardar',
@@ -122,6 +127,8 @@ export const es: Strings = {
   recuperacionOrigen: {
     perdido: (ruta) =>
       `El trabajo recuperado venía de ${ruta}, que ya no está o ahora es otro proyecto. La copia recuperada solo tiene el documento: los archivos que el original guardaba al lado (adjuntos, mapas, entradas que esta versión no lee) no se incluyen.`,
+    sinAdjuntos: (nombres) =>
+      `Estos archivos adjuntos no se incluyen: ${nombres}. Los documentos los siguen nombrando: vuelve a adjuntar los archivos, o quita los adjuntos.`,
   },
   /** #951: an archive entry that does not match its CRC-32 (`E-ARCHIVO-DANADO`). */
   archivoDanado: (entrada: string) =>
