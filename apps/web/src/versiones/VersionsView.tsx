@@ -100,7 +100,7 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
   function cancel(): void {
     leave();
     // The create button is drawn again once its form goes.
-    (opener.current?.isConnected === true ? opener.current : createButton.current)?.focus();
+    ((opener.current?.isConnected === true ? opener.current : createButton.current) ?? heading.current)?.focus();
   }
 
   const setDirty = (value: boolean): void => { dirty.current = value; if (!value) setBlocked((why) => (why === 'typed' ? null : why)); };
@@ -137,7 +137,7 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
     const cards = deleted.filter((card) => card.process === id);
     return releasedWarning(cards, cards[0]!.processName || id, locale) ?? [];
   });
-  const missing = open !== null && open.kind !== 'create' && document.versions?.some((card) => card.id === open.id) !== true;
+  const edited = open === null || open.kind === 'create' ? undefined : document.versions?.find((card) => card.id === open.id);
 
   function action(label: string, card: VersionCard, run: (button: HTMLElement) => void): React.JSX.Element {
     return <button type="button" className="boton" aria-label={V.actionOf(label, card.name)} onClick={(e) => run(e.currentTarget)}>{label}</button>;
@@ -175,12 +175,6 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
           {action(V.state, card, (button) => show({ kind: 'state', id: card.id }, button))}
           {onDelete !== undefined && action(V.remove, card, () => onDelete(card.id))}
         </div>
-        {open !== null && open.kind !== 'create' && open.id === card.id && <EditVersion
-          key={`${open.kind} ${card.id}`} host={host} document={document} card={card} kind={open.kind}
-          onIntegrity={(c, value) => setIntegrity((before) => new Map(before).set(c.files, value))}
-          onDirty={setDirty} onBusy={setWriting} onCancel={cancel}
-          onDone={(text) => { swallowRestOfClick(); cancel(); setStatus(text); }}
-        />}
       </li>
     );
   }
@@ -197,8 +191,15 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
       <p className="versiones-nota">{texts.listNote()}</p>
       <p ref={said} role="status" tabIndex={-1} className="versiones-dicho">{status}</p>
       {blocked !== null && <p ref={unsaved} role="alert" tabIndex={-1} className="versiones-aviso">{blocked === 'typed' ? V.unsaved : V.writing}</p>}
-      {missing && <p role="alert" className="versiones-error">{reason(new VersionError('no-version', (open as { id: string }).id), locale)}</p>}
-      {/* Bound to the process it was asked for, whatever the list shows by now. */}
+      {/* The forms are not in the list: a row changes place, or goes, with the process on screen, and what is typed must stay. */}
+      {open !== null && open.kind !== 'create' && (edited === undefined
+        ? <p role="alert" className="versiones-error">{reason(new VersionError('no-version', open.id), locale)}</p>
+        : <EditVersion
+            key={`${open.kind} ${open.id}`} host={host} document={document} card={edited} kind={open.kind}
+            onIntegrity={(c, value) => setIntegrity((before) => new Map(before).set(c.files, value))}
+            onDirty={setDirty} onBusy={setWriting} onCancel={cancel}
+            onDone={(text) => { swallowRestOfClick(); cancel(); setStatus(text); }}
+          />)}
       {open?.kind === 'create'
         ? <CreateVersion key={`${open.slug} ${open.id ?? ''}`} host={host} process={open.slug} processId={open.id}
             onDirty={setDirty} onBusy={setWriting} onCancel={cancel}

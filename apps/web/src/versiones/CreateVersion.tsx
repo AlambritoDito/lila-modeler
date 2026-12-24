@@ -80,6 +80,9 @@ export function CreateVersion({ host, process: slug, processId, onDirty, onBusy,
   }, [host.revision, slug, locale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const process = document === null ? undefined : processesOf(document).find((p) => p.slug === slug);
+  /** Its name stays in the heading when the process goes behind the form. */
+  const title = useRef(slug);
+  if (process !== undefined && process.name !== '') title.current = process.name;
   /** The figures, with what they are of: they are shown only while the form still says that. */
   const [size, setSize] = useState<{ readonly of: readonly [ProjectDocument, string, string]; readonly figures: { bytes: number; packed: number } | null } | null>(null);
   // Compressing a large model takes long enough to be felt in every keystroke.
@@ -143,7 +146,7 @@ export function CreateVersion({ host, process: slug, processId, onDirty, onBusy,
 
   return (
     <form className="campos versiones-formulario" noValidate aria-labelledby={`${base}-title`} onSubmit={(e) => { e.preventDefault(); void create(); }}>
-      <h3 id={`${base}-title`}>{texto(C.heading(process?.name || slug))}</h3>
+      <h3 id={`${base}-title`}>{texto(C.heading(title.current))}</h3>
       <label className="campo">
         <span>{C.name}</span>
         <input ref={nameField} id={`${base}-name`} type="text" autoComplete="off" value={name} {...invalid('name')} onChange={(e) => { setTyped(e.target.value); setError(null); }} />

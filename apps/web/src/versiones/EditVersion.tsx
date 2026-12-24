@@ -65,8 +65,8 @@ export function EditVersion({ host, document, card, kind, onIntegrity, onDirty, 
   const base = useId();
   // What the form last saw: what is sent is what differs from it.
   const [start, setStart] = useState(() => formOf(card, host.today()));
-  /** The version changed behind the form: how it is now. */
-  const [moved, setMoved] = useState<VersionCard | null>(null);
+  /** The version changed behind the form: how it is now, and whether the dates typed have no place in it. */
+  const [moved, setMoved] = useState<{ readonly card: VersionCard; readonly noDates: boolean } | null>(null);
   /** A date half typed: it has no value, and counts as typed all the same. */
   const [half, setHalf] = useState(false);
   const [name, setName] = useState(start.name);
@@ -115,13 +115,14 @@ export function EditVersion({ host, document, card, kind, onIntegrity, onDirty, 
   /** Shows how the version is now, in every field nobody touched. */
   function rebase(now: VersionCard): void {
     const next = formOf(now, host.today());
+    const noDates = start.state === 'released' && now.state !== 'released' && (half || releasedOn !== start.releasedOn || validUntil !== start.validUntil);
     setName((typed) => (typed === start.name ? next.name : typed));
     setNote((typed) => (typed === start.note ? next.note : typed));
     setState((chosen) => (chosen === start.state ? next.state : chosen));
-    setReleasedOn((typed) => (typed === start.releasedOn ? next.releasedOn : typed));
-    setValidUntil((typed) => (typed === start.validUntil ? next.validUntil : typed));
+    setReleasedOn((typed) => (noDates || typed === start.releasedOn ? next.releasedOn : typed));
+    setValidUntil((typed) => (noDates || typed === start.validUntil ? next.validUntil : typed));
     setStart(next);
-    setMoved(now);
+    setMoved({ card: now, noDates });
     setAsked(null);
     setError(null);
   }
@@ -221,12 +222,12 @@ export function EditVersion({ host, document, card, kind, onIntegrity, onDirty, 
   return (
     <form ref={form} className="campos versiones-formulario" noValidate aria-labelledby={`${base}-title`} onSubmit={(e) => { e.preventDefault(); if (asked === null) void save(null); }}>
       <h4 id={`${base}-title`}>{kind === 'name' ? E.nameHeading(start.name) : E.stateHeading(start.name)}</h4>
-      {moved !== null && <p ref={notice} className="versiones-aviso" role="alert" tabIndex={-1}>{texto(E.changed([
-        C.quoted(moved.name), texts.states[moved.state],
-        ...(moved.releasedOn === undefined ? [] : [texts.releasedOn(moved.releasedOn)]),
-        ...(moved.validUntil === undefined ? [] : [texts.validUntil(moved.validUntil)]),
-        ...(moved.note === undefined ? [] : [moved.note]),
-      ].join(' · ')))}</p>}
+      {moved !== null && <p ref={notice} className="versiones-aviso" role="alert" tabIndex={-1}>{texto(`${E.changed([
+        C.quoted(moved.card.name), texts.states[moved.card.state],
+        ...(moved.card.releasedOn === undefined ? [] : [texts.releasedOn(moved.card.releasedOn)]),
+        ...(moved.card.validUntil === undefined ? [] : [texts.validUntil(moved.card.validUntil)]),
+        ...(moved.card.note === undefined ? [] : [moved.card.note]),
+      ].map((part) => part.replace(/\.$/, '')).join(' · '))} ${moved.noDates ? E.noDates : E.kept}`)}</p>}
       {kind === 'name' ? <>
         <label className="campo">
           <span>{C.name}</span>

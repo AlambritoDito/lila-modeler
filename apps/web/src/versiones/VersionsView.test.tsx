@@ -445,12 +445,70 @@ describe('renaming and changing the state', () => {
     type('Valid until (optional)', '2028-06-30');
     await elsewhere(host, withCard(RELEASED, { state: 'archived', name: '1.0c' }));
     await says('The version changed while this form was open');
-    expect(page()).toContain('Now: "1.0c" · Archived');
+    expect(page()).toContain('Now: "1.0c" · Archived · Released on 2026-12-04 · Valid until 2027-12-31 · First version with the new payment step. It is no longer released, so the dates you typed do not apply.');
     expect(field<HTMLSelectElement>('State').value).toBe('archived');
     click(button('Save'));
     await until(() => expect(form()).toBeNull());
     expect(card(host, RELEASED).state).toBe('archived');
     expect(host.changes).toBe(1);
+  });
+
+  it.each(['the process is deleted', 'the list shows another process'])('keeps the form and what was typed when %s', async (how) => {
+    const host = memoryHost(project(), read, { onCanvas: slugOf('Billing') });
+    const { gate, hold } = held();
+    const draw = (process: string): Promise<void> => act(async () => root.render(<VersionsView host={host} process={process} />));
+    await draw(slugOf('Billing'));
+    await loaded();
+    click(button('Rename and note', rowOf(BILLING_2026)));
+    type('Name', 'Mine');
+    type('Note (optional)', 'My note');
+    const goes = async (): Promise<void> => {
+      if (how === 'the process is deleted') {
+        host.document = { ...host.document, processes: host.document.processes!.filter((p) => p.slug !== slugOf('Billing')) };
+        await draw(slugOf('Billing'));
+      } else await draw(slugOf('Check-in'));
+      await until(() => expect(page()).not.toContain('Versions of Billing'));
+    };
+    const change = hold(host);
+    click(button('Save'));
+    await goes();
+    // The write is still running, and the form is the one that waits for it.
+    expect([field('Name').value, field('Note (optional)').value]).toEqual(['Mine', 'My note']);
+    expect(button('Cancel').getAttribute('aria-disabled')).toBe('true');
+    gate.open();
+    await says('Version "Mine" updated.');
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(card(host, BILLING_2026)).toMatchObject({ name: 'Mine', note: 'My note' });
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('does not take its own write for a change of somebody else', async () => {
+    const host = await show();
+    const change = host.change;
+    let answer!: () => void;
+    const wait = new Promise<void>((done) => { answer = done; });
+    Object.assign(host, { change: async (operation: Parameters<typeof change>[0]) => { const done = await change(operation); await wait; return done; } });
+    click(button('Rename and note', rowOf(ARCHIVED)));
+    type('Name', 'Mine');
+    click(button('Save'));
+    await until(() => expect(rowOf(ARCHIVED).textContent).toContain('Mine'));
+    expect(page()).not.toContain('The version changed while this form was open');
+    answer();
+    await says('Version "Mine" updated.');
+    // The rest of a double click presses nothing.
+    const second = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 });
+    act(() => { button('Rename and note', rowOf(ARCHIVED)).dispatchEvent(second); });
+    expect(form()).toBeNull();
+  });
+
+  it('says that the version changed before asking to archive another', async () => {
+    const host = await show({ document: draft() });
+    await openState(ARCHIVED);
+    type('State', 'released');
+    host.document = withCard(ARCHIVED, { name: 'Theirs' })(host.document);
+    click(button('Save'));
+    await says('Now: "Theirs"');
+    expect(page()).not.toContain('Releasing');
   });
 
   it.each(['name', 'state'])('finds at Save a change the %s form was never drawn with', async (which) => {
