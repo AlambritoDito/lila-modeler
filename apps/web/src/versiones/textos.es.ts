@@ -124,6 +124,9 @@ export const versionesEs: Widen<typeof versionesEn> = {
     recovered: (version: string, process: string) => `Versión "${version}" recuperada como borrador de trabajo de ${process}.`,
     recoveredNew: (version: string, process: string) => `Versión "${version}" recuperada como el proceso nuevo "${process}".`,
     draftSaved: (name: string) => `El borrador que reemplazó está en la versión "${name}".`,
+    heldBy: (name: string) => `El borrador de trabajo ya está en la versión "${name}": no se crea otra de él.`,
+    replaced: 'El modelo del borrador de trabajo tiene caracteres que no se pudieron leer como texto. Una versión conserva los caracteres de reemplazo, no los originales.',
+    keepDraft: 'No se recuperó nada. Para dejar el borrador como está, recupera esta versión como un proceso nuevo.',
     close: 'Cerrar',
   },
   deleteVersion: {

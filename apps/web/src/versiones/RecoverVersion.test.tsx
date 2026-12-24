@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** #1237: recovering a version without losing the working draft, over the versions Hotel of the engine (#1222). */
 import {
-  createVersion, processesOf, versionsOf, withProcesses,
+  createVersion, processesOf, recoverVersion, versionsOf, withProcesses,
   type ProcessDocument, type ProjectDocument, type ReadVersionFile, type VersionCard,
 } from '@lila-modeler/engine/project';
 import { act } from 'react';
@@ -364,5 +364,160 @@ describe('the window', () => {
     }
     expect([document.querySelector('dialog'), document.activeElement]).toEqual([null, opener]);
     expect(host.document === before).toBe(how !== 'after recovering');
+  });
+});
+
+describe('what changed while it asked', () => {
+  const frozen = (name: string): string => `records/process-version/${RELEASED}/${name}`;
+
+  async function asksAgain(host: MemoryHost, label: string): Promise<void> {
+    const before = host.document;
+    click(label);
+    await says(changedNotice);
+    expect([host.changes, host.document === before]).toEqual([0, true]);
+  }
+
+  it.each([['ok', undefined], ['already changed', 'first']])('asks again when a frozen file was altered: %s before', async (_, first) => {
+    const changes: Record<string, string> = first === undefined ? {} : { [frozen('model.bpmn')]: `${hotel.files[frozen('model.bpmn')]!}<!--${first}-->` };
+    const { host } = await show(RELEASED, { read: (id, name) => reader(changes)(id, name) });
+    changes[frozen('model.bpmn')] = `${hotel.files[frozen('model.bpmn')]!}<!--later-->`;
+    await asksAgain(host, DISCARD);
+    await says('The content changed after the version was created.');
+  });
+
+  it('asks again when the version was renamed', async () => {
+    const { host } = await show();
+    host.document = { ...host.document, versions: hotel.cards.map((c) => (c.id === RELEASED ? { ...c, name: '1.0.1' } : c)) };
+    await asksAgain(host, DISCARD);
+  });
+
+  it('asks again when a scenario of the draft was edited', async () => {
+    const { host } = await show();
+    const { scenarios } = checkIn(host.document);
+    host.document = editDraft(host.document, { scenarios: { ...scenarios, 'as-is.scenario.json': { ...scenarios['as-is.scenario.json']!, name: 'Edited' } } });
+    await asksAgain(host, DISCARD);
+  });
+
+  it('asks again when a file of the draft stopped being read', async () => {
+    const { host } = await show();
+    host.document = { ...host.document, problems: [{ file: `processes/${checkIn(host.document).slug}/new.scenario.json`, message: 'not JSON' }] };
+    await asksAgain(host, DISCARD);
+  });
+
+  it('does not compare the draft for a new process', async () => {
+    const { host } = await show();
+    asNewProcess();
+    host.document = editDraft(host.document, { scenarios: {} });
+    click('Recover as a new process');
+    await recovered();
+    expect(host.changes).toBe(1);
+  });
+
+  it('asks, without the text of the refusal, when the engine says the draft is no longer saved', async () => {
+    const made = await createVersion(project(), reader(), checkIn(hotel.document).id!, { name: '1.1', createdAt: '2026-12-20T10:00:00.000Z' });
+    const { host } = await show(RELEASED, { document: made.document });
+    host.document = { ...made.document, versions: hotel.cards };
+    await asksAgain(host, 'Recover');
+    expect(page()).not.toContain('the current draft is not saved in any version');
+    expect(document.activeElement!.textContent).toContain(changedNotice);
+  });
+
+  const withTwin = async (document_: ProjectDocument): Promise<ProjectDocument> =>
+    (await createVersion(document_, reader(), checkIn(hotel.document).id!, { name: 'Elsewhere', createdAt: '2026-12-20T10:00:00.000Z' })).document;
+  const heldText = 'The working draft is already in the version "Elsewhere"';
+
+  it('says which version holds the draft once one appears', async () => {
+    const { host, draw } = await show();
+    type('Mine');
+    host.document = await withTwin(host.document);
+    act(draw);
+    await says(heldText);
+    expect(buttons()).toEqual(['Recover', 'Cancel']);
+    expect(host.changes).toBe(0);
+  });
+
+  it('names the version being recovered when the draft became what it holds', async () => {
+    const { host, draw } = await show(ARCHIVED);
+    expect(buttons()).toEqual([SAVE, DISCARD, 'Cancel']);
+    const id = checkIn(host.document).id!;
+    host.document = (await recoverVersion(host.document, reader(), ARCHIVED, { as: 'draft', createdAt: '2026-12-20T10:00:00.000Z', discardDraft: true })).document;
+    expect(checkIn(host.document).id).toBe(id);
+    act(draw);
+    await says('The working draft is already in the version "Before the audit"');
+  });
+
+  it('says it too when one appeared without being drawn and the first button was pressed', async () => {
+    const { host } = await show();
+    type('Mine');
+    host.document = await withTwin(host.document);
+    click(SAVE);
+    await recovered();
+    expect(page()).toContain(heldText);
+    expect(versionsOf(host.document).some((c) => c.name === 'Mine')).toBe(false);
+  });
+});
+
+describe('a draft with characters that were not text', () => {
+  const broken = (): ProjectDocument => editDraft(project(), {
+    model: { ...checkIn(hotel.document).model, xml: checkIn(hotel.document).model.xml.replace('Hand over the key', 'Hand over the \uFFFD') },
+  });
+  const notice = 'characters that could not be read as text';
+
+  it('says it before the first button', async () => {
+    await show(RELEASED, { document: broken() });
+    expect(page()).toContain(notice);
+    expect(buttons()).toEqual([SAVE, DISCARD, 'Cancel']);
+  });
+
+  it('refuses to save it again when the newest version has that text, and leaves a new process as the way', async () => {
+    const made = await createVersion(broken(), reader(), checkIn(hotel.document).id!, { name: 'Broken', createdAt: '2026-12-20T10:00:00.000Z' });
+    const { host } = await show(RELEASED, { document: made.document });
+    const before = host.document;
+    click(SAVE);
+    await says('nothing changed since the version "Broken"');
+    expect(page()).toContain('recover this version as a new process.');
+    expect([host.changes, host.document === before]).toEqual([0, true]);
+    asNewProcess();
+    click('Recover as a new process');
+    await recovered();
+    expect(checkIn(host.document)).toEqual(checkIn(before));
+  });
+});
+
+describe('a press nobody meant', () => {
+  it('ignores the second click of a double click', async () => {
+    const { host } = await show();
+    act(() => { button(DISCARD).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); });
+    await act(() => new Promise<void>((done) => { setTimeout(done, 50); }));
+    expect(host.changes).toBe(0);
+  });
+
+  it('does not let a held Enter press a button', async () => {
+    await show();
+    const press = (repeat: boolean): boolean => button(SAVE).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true }));
+    expect([press(false), press(true)]).toEqual([true, false]);
+  });
+
+  it('keeps the window while it is recovering', async () => {
+    let release!: () => void;
+    const wait = new Promise<void>((done) => { release = done; });
+    const onClose = vi.fn();
+    const host = memoryHost(project(), reader(), { onCanvas: checkIn(hotel.document).slug });
+    const real = host.change;
+    Object.assign(host, { change: async (operation: Parameters<typeof real>[0]) => { await wait; return real(operation); } });
+    act(() => root.render(<RecoverWindow host={host} version={RELEASED} onClose={onClose} />));
+    await until(() => expect(button(DISCARD)).toBeDefined());
+    click(DISCARD);
+    act(() => { document.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+    act(() => { button('Close').click(); });
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    await recovered();
+  });
+
+  it('shows the id of the shared BPMN process with Advanced', async () => {
+    await show(RELEASED, { showIds: true });
+    asNewProcess();
+    expect(page()).toContain(`the same BPMN process id as Check-in (${checkIn(hotel.document).model.id}),`);
   });
 });
