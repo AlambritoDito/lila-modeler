@@ -490,7 +490,7 @@ previsualiza.
 | Quitado por un guardado | Copiado a la carpeta de preparación antes de salir del contenedor, salvo que ya haya preparada una copia cuyos bytes corresponden a ese nombre, y registrado en el índice de preparación con cada id de documento que se refería a él en la base (para el deshacer del § 4.3) | **Nuevo** (#948) |
 | Abierto o exportado | Verificado y luego escrito en un archivo temporal (abrir) o en la ruta elegida (exportar) por el proceso principal, y marcado como descargado (§ 16) | Canales **nuevos** (#939) |
 | Repositorio cerrado, o app cerrada sin nada que recuperar | Se borra la carpeta de preparación de ese repositorio | **Nuevo** (#938) |
-| Arranque | Se borran todas las carpetas de preparación salvo la que nombra `recovery-source.json` (§ 11) | **Nuevo** (#938, #948) |
+| Arranque | Se borran todas las carpetas de preparación salvo las de los proyectos que nombran `recovery-source.json` y los registros de las copias guardadas aparte (§ 11) | **Nuevo** (#938, #948) |
 
 **La base** del § 4.3 también es nueva (#948): hoy el registro tiene la ruta y las entradas
 conservadas del origen, no su documento. Cada origen guarda el documento que se leyó de él por

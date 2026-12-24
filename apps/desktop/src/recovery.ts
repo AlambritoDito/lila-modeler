@@ -11,7 +11,7 @@
  * tested without Electron; the IPC, the queue and the launch-time protection live in `main.ts`.
  */
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { MessageBoxOptions } from 'electron';
 import { attachmentOf, decodeLila, decodeLilaArchive, unsupportedLilaVersion, type AttachmentEntry } from '@lila-modeler/engine/project';
@@ -140,7 +140,9 @@ export async function keepRecoveryFile(file: string): Promise<string> {
     });
     await rename(file, kept);
   } catch (error) {
-    await rm(dir, { recursive: true, force: true });
+    // Only what was made here: never the copy, should a `rename` that worked report an error.
+    await rm(recoverySourcePath(kept), { force: true }).catch(() => {});
+    await rmdir(dir).catch(() => {});
     throw error;
   }
   await rm(recoverySourcePath(file), { force: true }).catch(() => {});

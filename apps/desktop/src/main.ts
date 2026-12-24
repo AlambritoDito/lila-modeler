@@ -485,14 +485,25 @@ function tellRecovery(why: Unopened, kept: string | null): void {
   void dialog.showMessageBox(mainWindow, { type: 'warning', message, detail });
 }
 
+/** Something showed that the restored copy is on screen: what it lacks is said, once. */
+function restoredOpened(): void {
+  if (recoveryRestored === null) return;
+  recoveryRestored.dirty = true;
+  const { warning } = recoveryRestored;
+  recoveryRestored.warning = '';
+  if (warning !== '' && mainWindow !== null) void dialog.showMessageBox(mainWindow, { type: 'warning', message: warning });
+}
+
 /** Moves the copy aside instead of deleting it (#1271). Held until it is moved: nothing else touches it. */
 function keepRecovery(why: Unopened): Promise<void> {
   recoveryRestored = null;
   recoveryHeld = true;
   return queueRecovery(async () => {
-    const kept = await keepRecoveryFile(recoveryPath).catch(() => null);
+    // `undefined`: the copy is not there any more, so there is nothing to keep, hold or say.
+    const kept = await keepRecoveryFile(recoveryPath)
+      .catch((error: unknown) => ((error as { code?: unknown }).code === 'ENOENT' ? undefined : null));
     recoveryHeld = kept === null;
-    tellRecovery(why, kept);
+    if (kept !== undefined) tellRecovery(why, kept);
   });
 }
 
@@ -852,6 +863,12 @@ function registerIpcHandlers(win: BrowserWindow): void {
       const options = requireWriteOptions(dir, optionsArg);
       requireSafeFileNames(dir, document);
       restoredSource = null;
+      // #1271: a save of the restored project shows it opened, also when the document was unsaved
+      // already (edited while Restore was reading its source) and `setDirty(true)` never came again.
+      if (recoveryRestored !== null && projectHash(document.id) === recoveryRestored.project) {
+        restoredOpened();
+        recoveryRestored = null;
+      }
       try {
         // Mismas `options` que el escritor de carpeta: un `.lila` se guarda con las mismas
         // guardias (`E-CARPETA-OCUPADA`, `E-CAMBIO-EXTERNO`), no con menos (ADR-027). In place or
@@ -1083,8 +1100,10 @@ function registerIpcHandlers(win: BrowserWindow): void {
     // #1271: the first copy after Restore is of another project, so the restored one is not on
     // screen (the canvas refused it, say): that one is moved aside, not written over.
     if (recoveryRestored !== null) {
-      if (record?.project === recoveryRestored.project) recoveryRestored = null;
-      else await keepRecovery('noAbierta');
+      if (record?.project === recoveryRestored.project) {
+        restoredOpened();
+        recoveryRestored = null;
+      } else await keepRecovery('noAbierta');
       if (recoveryHeld) return;
     }
     await queueRecovery(() => writeRecoveryCopy(recoveryPath, bytes, record));
@@ -1326,12 +1345,7 @@ let allowQuit = false;
 
 function setDirty(value: boolean): void {
   dirty = value;
-  if (value && recoveryRestored !== null) {
-    recoveryRestored.dirty = true;
-    const { warning } = recoveryRestored;
-    recoveryRestored.warning = '';
-    if (warning !== '' && mainWindow !== null) void dialog.showMessageBox(mainWindow, { type: 'warning', message: warning });
-  }
+  if (value) restoredOpened();
   if (!value) void clearRecovery();
 }
 

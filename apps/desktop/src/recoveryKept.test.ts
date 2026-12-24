@@ -14,12 +14,14 @@ import { projectHash } from './keptEntries.js';
 import { writeRecoveryCopy } from './recovery.js';
 import { desktopStrings } from './strings/index.js';
 
-const fails = vi.hoisted(() => ({ keep: false, record: false }));
+const fails = vi.hoisted(() => ({ keep: false, record: false, after: false }));
 vi.mock('node:fs/promises', async (original) => {
   const real = await original<typeof import('node:fs/promises')>();
   const rename: typeof real.rename = async (from, to) => {
     if (fails.keep && String(to).includes('recovery-kept-')) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
-    return real.rename(from, to);
+    await real.rename(from, to);
+    // A network file system that moves the file and reports an error.
+    if (fails.after && String(to).includes('recovery-kept-')) throw Object.assign(new Error('EIO'), { code: 'EIO' });
   };
   const rm: typeof real.rm = async (at, options) => {
     if (fails.record && String(at).endsWith('recovery-source.json')) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
@@ -155,6 +157,7 @@ beforeEach(async () => {
   state.answers = [];
   fails.keep = false;
   fails.record = false;
+  fails.after = false;
   file = join(state.userData, 'recovery.lila');
 });
 afterEach(async () => {
@@ -326,6 +329,69 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
     await launch();
     await restoreAndFail();
     expect(state.boxes).toHaveLength(2);
+  });
+
+  /**
+   * The source was slow to answer and the user edited what was on screen meanwhile: the document is
+   * unsaved before `takeRecovery` answers, and the window has no change to report after it.
+   */
+  async function editedWhileRestoring(dir: string): Promise<Record<string, unknown>> {
+    await writeRecoveryCopy(file, lacking, { version: 1, project: projectHash(decodeLila(lacking).id), source: join(state.userData, 'gone.lila') });
+    vi.stubEnv('LILA_E2E_FOLDER', dir);
+    await launch();
+    await invoke('lila:chooseFolder');
+    state.answers = [0];
+    const taking = invoke('lila:takeRecovery');
+    await invoke('lila:setDirty', true);
+    await taking;
+    expect(state.boxes).toHaveLength(1);
+    const { catalog: _c, ...document } = decodeLila(lacking);
+    return document;
+  }
+
+  it.each(['autosave', 'save'])('edited while Restore waits: the first %s of the restored project says it opened', async (first) => {
+    const dir = join(state.userData, 'repo');
+    const document = await editedWhileRestoring(dir);
+    if (first === 'autosave') await invoke('lila:writeRecovery', lacking);
+    else await invoke('lila:writeProject', dir, document, {});
+    expect(state.boxes).toHaveLength(2);
+    expect(state.boxes[1]!.message).toContain('x.pdf');
+    // Settled: a later copy of another project is written as usual.
+    await invoke('lila:writeRecovery', newer);
+    expect(await kept()).toEqual([]);
+    await invoke('lila:setDirty', false); // Saved.
+    await settled();
+    expect(await kept()).toEqual([]);
+    expect(state.boxes).toHaveLength(2);
+  });
+
+  it('edited while Restore waits: a save of another project says nothing, and the copy is kept', async () => {
+    const dir = join(state.userData, 'repo');
+    const document = await editedWhileRestoring(dir);
+    await invoke('lila:writeProject', dir, { ...document, id: 'another' }, {});
+    await invoke('lila:setDirty', false);
+    await vi.waitFor(() => expect(state.boxes).toHaveLength(2));
+    expect(state.boxes[1]!.message).toBe(desktopStrings('en').copiaGuardada.noAbierta);
+    expect((await kept()).map((c) => c.bytes)).toEqual([[...lacking]]);
+  });
+
+  it('a copy that is gone when it is to be moved is not said to stay, and autosave goes on', async () => {
+    await leave(newer);
+    await launch();
+    await rm(file); // Deleted by hand while the offer was open.
+    expect(await restoreAndFail()).toBeNull();
+    expect(state.boxes).toHaveLength(1);
+    expect(await readFile(file)).toEqual(Buffer.from(hotel)); // The autosave of `settled`.
+  });
+
+  it('a move that worked and reports an error does not delete the copy', async () => {
+    await leave(newer);
+    await launch();
+    fails.after = true;
+    await restoreAndFail();
+    expect((await readdir(state.userData)).filter((n) => n.startsWith('recovery-kept-'))).toHaveLength(1);
+    const [name] = (await readdir(state.userData)).filter((n) => n.startsWith('recovery-kept-'));
+    expect(await readFile(join(state.userData, name!, 'recovery.lila'))).toEqual(Buffer.from(newer));
   });
 
   it('Discard still deletes it', async () => {

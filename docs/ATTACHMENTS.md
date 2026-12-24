@@ -461,7 +461,7 @@ The main process holds the bytes; the renderer never does, except a raster image
 | Removed by a save | Copied to the staging folder before it leaves the container, unless a copy whose bytes match that name is staged already, and recorded in the staging index under each document id that referred to it at the baseline (for the undo of § 4.3) | **New** (#948) |
 | Opened or exported | Verified, then written to a temporary file (open) or to the chosen path (export) by the main process, and marked as downloaded (§ 16) | **New** channels (#939) |
 | Repository closed, or app quit with nothing to recover | The staging folder of that repository is deleted | **New** (#938) |
-| Launch | Every staging folder is deleted except the one `recovery-source.json` names (§ 11) | **New** (#938, #948) |
+| Launch | Every staging folder is deleted except those of the projects that `recovery-source.json` and the records of the kept copies name (§ 11) | **New** (#938, #948) |
 
 **The baseline** of § 4.3 is new as well (#948): the registry holds the source's path and kept
 entries today, not its document. Each source keeps the document last read from it, or last written
