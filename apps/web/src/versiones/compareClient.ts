@@ -1,8 +1,9 @@
 /** `compareVersions` in a worker of its own (`compare.worker.ts`); aborting ends the worker. */
-import { VersionError, type ProjectDocument, type ReadVersionFile, type VersionComparison } from '@lila-modeler/engine/project';
+import { VersionError, type ProjectDocument, type ReadVersionFile } from '@lila-modeler/engine/project';
 import type { CompareRequest, CompareResponse } from './compare.worker';
+import type { Comparison } from './compareWithNames';
 
-export type Compare = (document: ProjectDocument, read: ReadVersionFile, before: string | null, after: string | null, signal?: AbortSignal) => Promise<VersionComparison>;
+export type Compare = (document: ProjectDocument, read: ReadVersionFile, before: string | null, after: string | null, signal?: AbortSignal) => Promise<Comparison>;
 
 /** The runs are the bulk of a document and the comparison without results reads none: they are not copied. */
 function withoutRuns(document: ProjectDocument): ProjectDocument {
@@ -14,7 +15,7 @@ function withoutRuns(document: ProjectDocument): ProjectDocument {
 }
 
 export const compareInWorker: Compare = (document, read, before, after, signal) =>
-  new Promise<VersionComparison>((resolve, reject) => {
+  new Promise<Comparison>((resolve, reject) => {
     const aborted = (): DOMException => new DOMException('aborted', 'AbortError');
     if (signal?.aborted === true) {
       reject(aborted());
@@ -34,7 +35,8 @@ export const compareInWorker: Compare = (document, read, before, after, signal) 
       fail(aborted());
     }
     signal?.addEventListener('abort', onAbort);
-    worker.onerror = (event: ErrorEvent) => fail(new Error(event.message));
+    // A worker that could not be loaded says nothing about why.
+    worker.onerror = (event: ErrorEvent) => fail(new Error(event.message ?? ''));
     worker.onmessage = (event: MessageEvent<CompareResponse>) => {
       const message = event.data;
       if (message.type === 'read') {
@@ -43,7 +45,7 @@ export const compareInWorker: Compare = (document, read, before, after, signal) 
         }, fail);
       } else if (message.type === 'done') {
         end();
-        resolve(message.comparison);
+        resolve(message.answer);
       } else {
         fail(message.reason === undefined ? new Error(message.message) : new VersionError(message.reason, ...(message.params as [never])));
       }

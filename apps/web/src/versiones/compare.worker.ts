@@ -3,7 +3,8 @@
  * longer than the page may stop answering. The frozen files stay with the page, which is asked for
  * each one as the engine wants it.
  */
-import { compareVersions, VersionError, type ProjectDocument, type VersionComparison, type VersionErrorReason } from '@lila-modeler/engine/project';
+import { VersionError, type ProjectDocument, type VersionErrorReason } from '@lila-modeler/engine/project';
+import { compareWithNames, type Comparison } from './compareWithNames';
 
 export type CompareRequest =
   | { type: 'compare'; document: ProjectDocument; before: string | null; after: string | null }
@@ -11,7 +12,7 @@ export type CompareRequest =
 
 export type CompareResponse =
   | { type: 'read'; seq: number; version: string; name: string }
-  | { type: 'done'; comparison: VersionComparison }
+  | { type: 'done'; answer: Comparison }
   /** `reason` and `params`: a refusal of the engine, rebuilt by the page to be worded in its language. */
   | { type: 'error'; message: string; reason?: VersionErrorReason; params?: readonly unknown[] };
 
@@ -31,7 +32,7 @@ export function serve(post: (message: CompareResponse) => void): (message: Compa
       return;
     }
     try {
-      post({ type: 'done', comparison: await compareVersions(message.document, read, message.before, message.after) });
+      post({ type: 'done', answer: await compareWithNames(message.document, read, message.before, message.after) });
     } catch (error) {
       post({
         type: 'error',

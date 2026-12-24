@@ -6,7 +6,7 @@
  */
 import { messages } from '@lila-modeler/engine/messages';
 import {
-  expectedTypeOf, processesOf, versionsOf,
+  expectedTypeOf, processesOf, VersionError, versionsOf,
   type ComparedSide, type ProjectDocument, type ScenarioChange, type VersionCard, type VersionComparison,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -15,6 +15,7 @@ import { texto } from '../KpiList';
 import { BotonMas } from '../ProcessCard';
 import { nombreEscenario } from '../SelectorEscenario';
 import { compareInWorker, type Compare } from './compareClient';
+import type { Comparison, SideNames } from './compareWithNames';
 import { reason, versionTexts } from './comun';
 import type { VersionsHost } from './host';
 import { Ventana } from './Ventana';
@@ -90,7 +91,7 @@ interface Outcome {
   /** Absent: the project itself could not be read. */
   readonly document?: ProjectDocument;
   readonly onCanvas: string;
-  readonly comparison?: VersionComparison;
+  readonly answer?: Comparison;
   readonly error?: unknown;
 }
 
@@ -102,6 +103,8 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
   const [pair, setPair] = useState<Pair | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(true);
+  /** Asked again by *Try again*. */
+  const [attempt, setAttempt] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const swap = useRef<HTMLButtonElement>(null);
   const hadFocus = useRef(false);
@@ -125,7 +128,7 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
       let next: Outcome = shown;
       if (pair[0] !== pair[1]) {
         try {
-          next = { ...shown, comparison: await latest.current.compare(project, latest.current.host.read, pair[0], pair[1], abort.signal) };
+          next = { ...shown, answer: await latest.current.compare(project, latest.current.host.read, pair[0], pair[1], abort.signal) };
         } catch (error) {
           next = { ...shown, error };
         }
@@ -143,7 +146,7 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
       live = false;
       abort.abort();
     };
-  }, [pair, host.revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pair, host.revision, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A row that had the focus may be gone after the project changed.
   useEffect(() => {
@@ -159,6 +162,13 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
 
   const label = (card: VersionCard): string =>
     `${card.name} · ${versionTexts(locale).states[card.state]} · ${card.createdAt.slice(0, 10)}${host.showIds ? ` · ${card.id}` : ''}`;
+
+  /** A chosen version that is not among those of the process: of another one, or deleted. */
+  function outside(id: string): string {
+    const card = project?.versions?.find((c) => c.id === id);
+    if (card !== undefined) return label(card);
+    return host.showIds ? `${T.deleted} · ${id}` : T.deleted;
+  }
 
   function selector(side: 0 | 1): ReactNode {
     const value = pair?.[side] ?? null;
@@ -176,14 +186,14 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
           {(hasDraft || value === null) && <option value={DRAFT}>{T.draft}</option>}
           {cards.map((c) => <option key={c.id} value={c.id}>{label(c)}</option>)}
           {/* A version that is no longer in the project stays chosen: the refusal below is about it. */}
-          {value !== null && !cards.some((c) => c.id === value) && <option value={value}>{value}</option>}
+          {value !== null && !cards.some((c) => c.id === value) && <option value={value}>{outside(value)}</option>}
         </select>
       </div>
     );
   }
 
   return (
-    <div className="versiones-compare" ref={root}>
+    <div className="versiones-compare" ref={root} tabIndex={-1}>
       <div className="versiones-lados">
         {selector(0)}
         <button
@@ -195,11 +205,26 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
         {selector(1)}
       </div>
       <p role="status" className="versiones-estado">{busy ? T.comparing : summary(current, T)}</p>
-      {pair !== null && pair[0] === pair[1] && <p>{T.sameSide}</p>}
-      {current?.error !== undefined && <p role="alert">{reason(current.error, locale)}</p>}
-      {current?.comparison !== undefined && (
+      {pair !== null && pair[0] === pair[1] && <p>{pair[0] === null && project !== undefined && cards.length === 0 ? T.noVersions : T.sameSide}</p>}
+      {current?.error !== undefined && (current.error instanceof VersionError ? <p role="alert">{reason(current.error, locale)}</p> : (
+        <div role="alert">
+          <p>{T.failed}{reason(current.error, locale) !== '' && ` ${reason(current.error, locale)}`}</p>
+          <button
+            type="button" className="boton"
+            onClick={() => {
+              // The button leaves with the alert.
+              (pair === null ? root : swap).current?.focus();
+              setOutcome(null);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            {T.retry}
+          </button>
+        </div>
+      ))}
+      {current?.answer !== undefined && (
         <Compared
-          key={JSON.stringify(current.pair)} comparison={current.comparison} document={current.document!}
+          key={JSON.stringify(current.pair)} answer={current.answer} document={current.document!}
           showIds={host.showIds} stale={busy} diagram={diagram} results={results}
         />
       )}
@@ -209,13 +234,13 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
 
 /** The one line that says what the comparison found, also read out by a screen reader. */
 function summary(outcome: Outcome | null, T: ReturnType<typeof useStrings>['versiones']['compare']): string {
-  const c = outcome?.comparison;
+  const c = outcome?.answer?.comparison;
   if (c === undefined || 'unreadable' in c) return '';
   const { added, removed, changed, visual } = c.totals;
   if (added + removed + changed === 0 && c.file.length === 0) {
     if (visual > 0) return c.scenarios.length === 0 ? T.onlyVisual : T.totals(added, removed, changed, visual);
     if (c.scenarios.length === 0) return T.none;
-    return c.scenarios.some((s) => s.change !== 'unreadable') ? T.onlyScenarios : '';
+    return c.scenarios.some((s) => s.change !== 'unreadable') ? T.onlyScenarios : T.unreadableOnly;
   }
   return T.totals(added, removed, changed, visual);
 }
@@ -257,7 +282,7 @@ function Group({ title, count, closed = false, children }: { title: string; coun
 }
 
 interface ComparedProps {
-  readonly comparison: VersionComparison;
+  readonly answer: Comparison;
   readonly document: ProjectDocument;
   readonly showIds: boolean;
   /** The project or the sides changed and the next answer is not here yet. */
@@ -266,7 +291,7 @@ interface ComparedProps {
   readonly results: CompareVersionsProps['results'];
 }
 
-function Compared({ comparison, document: project, showIds, stale, diagram, results }: ComparedProps): React.JSX.Element {
+function Compared({ answer: { comparison, names }, document: project, showIds, stale, diagram, results }: ComparedProps): React.JSX.Element {
   const S = useStrings();
   const T = S.versiones.compare;
   const locale = useLocale();
@@ -297,14 +322,18 @@ function Compared({ comparison, document: project, showIds, stale, diagram, resu
     );
   }
 
-  const byId = new Map(comparison.items.map((item) => [item.id, item]));
   const catalog = new Map((project.catalog ?? []).map((o) => [`${o.type} ${o.id}`, o.name]));
   const typeName = (type: string): string =>
     Object.hasOwn(S.propiedades.tipos, type) ? S.propiedades.tipos[type]! : type.replace(/^bpmn:/, '');
-  /** An element by the name the answer has for it, or else by its id. */
-  const elementName = (id: string): string => {
-    const name = byId.get(id)?.name;
-    return name === undefined ? id : showIds ? `${name} (${id})` : name;
+  /** The names of the side a value is from, and then those of the other. */
+  const sides = (side: 'before' | 'after'): readonly SideNames[] =>
+    side === 'before' ? [names!.before, names!.after] : [names!.after, names!.before];
+  /** An element by its name, or else by its type and id: nothing else tells it apart. */
+  const elementName = (id: string, side: 'before' | 'after'): string => {
+    const found = sides(side).flatMap((of) => of.elements.get(id) ?? []);
+    const name = found.find((label) => label.name !== '')?.name;
+    if (name !== undefined) return showIds ? `${name} (${id})` : name;
+    return found[0] === undefined ? id : `${typeName(found[0].type)} ${id}`;
   };
   /** `"<relation> <id>"` (§ 6.3) with today's name of the object. */
   const reference = (value: string): string => {
@@ -321,17 +350,18 @@ function Compared({ comparison, document: project, showIds, stale, diagram, resu
   };
 
   /** A value of § 6.3 as text; `undefined`: the side has no such entry. */
-  function valueText(difference: Difference, value: Difference['before']): string {
+  function valueText(difference: Difference, side: 'before' | 'after'): string {
+    const value = difference[side];
     if (value === undefined) return T.nothing;
     const { field } = difference;
     if (typeof value === 'string') {
       if (field === 'type') return typeName(value);
-      if (field === 'parent' || field === 'source' || field === 'target') return elementName(value);
+      if (field === 'parent' || field === 'source' || field === 'target') return elementName(value, side);
       return value;
     }
     if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
       if (field === 'references') return value.map(reference).join('\n');
-      if (field === 'lane' || field === 'order') return value.map(elementName).join('\n');
+      if (field === 'lane' || field === 'order') return value.map((id) => elementName(id, side)).join('\n');
       return value.join('\n\n');
     }
     return JSON.stringify(value, null, 2);
@@ -341,7 +371,10 @@ function Compared({ comparison, document: project, showIds, stale, diagram, resu
     const name = T.fields[d.field as keyof typeof T.fields] ?? d.field;
     if (d.path === undefined) return name;
     if (d.field === 'order') return `${name}: ${T.orders[d.path as keyof typeof T.orders] ?? d.path}`;
-    return `${name}: ${d.path}`;
+    if (d.field !== 'attributes') return `${name}: ${d.path}`;
+    const attribute = sides(d.after === undefined ? 'before' : 'after').map((of) => of.attributes.get(d.path!)).find((n) => n !== undefined && n !== '');
+    if (attribute === undefined) return `${name}: ${d.path}`;
+    return showIds ? `${name}: ${attribute} (${d.path})` : `${name}: ${attribute}`;
   }
 
   const fields = (list: readonly Difference[]): ReactNode => (
@@ -349,22 +382,26 @@ function Compared({ comparison, document: project, showIds, stale, diagram, resu
       {list.map((d) => (
         <div key={`${d.field} ${d.path ?? ''}`}>
           <dt>{fieldName(d)}</dt>
-          <dd><span className="versiones-cual">{T.before}</span> <Long text={valueText(d, d.before)} /></dd>
-          <dd><span className="versiones-cual">{T.after}</span> <Long text={valueText(d, d.after)} /></dd>
+          <dd><span className="versiones-cual">{T.before}</span> <Long text={valueText(d, 'before')} /></dd>
+          <dd><span className="versiones-cual">{T.after}</span> <Long text={valueText(d, 'after')} /></dd>
         </div>
       ))}
     </dl>
   );
 
   /** The segments of a JSON pointer in words, or the pointer where one of them has no label. */
-  function pathText(pointer: string): string {
+  function pathText(pointer: string, entry: string): string {
     const [section, ...rest] = pointer.slice(1).split('/').map((s) => s.replaceAll('~1', '/').replaceAll('~0', '~'));
     if (!Object.hasOwn(T.sections, section!)) return pointer;
     const words = [T.sections[section as keyof typeof T.sections] as string];
     // Under these sections the next segment is the id of an element, a resource or a calendar.
     if (section !== 'run' && rest.length > 0) {
       const id = rest.shift()!;
-      words.push(section === 'elements' ? elementName(id) : id);
+      if (section === 'elements') words.push(elementName(id, 'after'));
+      else if (section === 'resources') {
+        const name = sides('after').map((of) => of.resources.get(`${entry} ${id}`) ?? of.resources.get(id)).find((n) => n !== undefined);
+        words.push(name === undefined ? id : showIds ? `${name} (${id})` : name);
+      } else words.push(id);
     }
     for (const key of rest) {
       if (!Object.hasOwn(S.escenario.campos, key)) return pointer;
@@ -383,7 +420,7 @@ function Compared({ comparison, document: project, showIds, stale, diagram, resu
     <li key={s.name}>
       <p><strong>{texto(scenarioName(s.name))}</strong>{': '}
         {s.change === 'unreadable' ? T.unreadableScenario(s.sides!.map(sideName).join(', ')) : T.changes[s.change]}</p>
-      {s.paths !== undefined && <Rows rows={s.paths} of={(path) => <li key={path}><Long text={pathText(path)} /></li>} />}
+      {s.paths !== undefined && <Rows rows={s.paths} of={(path) => <li key={path}><Long text={pathText(path, s.name)} /></li>} />}
     </li>
   );
 

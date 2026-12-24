@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { compareVersions, decodeLilaArchive, processesOf, versionFileReader, withProcesses, type ProjectDocument, type ReadVersionFile, type ScenarioDocument } from '@lila-modeler/engine/project';
+import { compareVersions, createVersion, decodeLilaArchive, processesOf, versionFileReader, withProcesses, type ProjectDocument, type ReadVersionFile, type ScenarioDocument } from '@lila-modeler/engine/project';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { setLocale } from '../i18n';
 import { CompareVersions, CompareVersionsWindow, type CompareShown, type CompareVersionsProps } from './CompareVersions';
 import type { Compare } from './compareClient';
+import { compareWithNames } from './compareWithNames';
 import { memoryHost, type MemoryHost } from './fixture';
 
 // The engine's fixture, loaded without bringing it into this project's type check, which it does not pass.
@@ -38,7 +39,7 @@ async function opened(extra: Readonly<Record<string, string | null>> = {}): Prom
 }
 
 /** The engine on this thread. */
-const real: Compare = (document, read, before, after) => compareVersions(document, read, before, after);
+const real: Compare = (document, read, before, after) => compareWithNames(document, read, before, after);
 
 let root: Root;
 let shown: HTMLDivElement;
@@ -252,7 +253,8 @@ it('draws 2,000 changed items 100 rows at a time, with the total', async () => {
   const compare: Compare = async (project, read) => {
     const real = await compareVersions(project, read, RELEASED, null);
     const { compareModels } = await import('@lila-modeler/engine/bpmn');
-    return { ...real, ...(await compareModels(xml(''), xml(' x'))), scenarios: [] } as typeof real;
+    const none = { elements: new Map(), attributes: new Map(), resources: new Map() };
+    return { comparison: { ...real, ...(await compareModels(xml(''), xml(' x'))), scenarios: [] } as typeof real, names: { before: none, after: none } };
   };
   await mount({ host: host(big), compare });
   const section = group(/^Changed \(2000\)/);
@@ -267,7 +269,7 @@ it('draws 2,000 changed items 100 rows at a time, with the total', async () => {
 function held(): { compare: Compare; calls: { before: string | null; after: string | null; signal: AbortSignal; answer: () => Promise<void> }[] } {
   const calls: ReturnType<typeof held>['calls'] = [];
   const compare: Compare = (project, read, before, after, signal) => new Promise((resolve, reject) => {
-    calls.push({ before, after, signal: signal!, answer: async () => { await act(async () => { await compareVersions(project, read, before, after).then(resolve, reject); }); } });
+    calls.push({ before, after, signal: signal!, answer: async () => { await act(async () => { await compareWithNames(project, read, before, after).then(resolve, reject); }); } });
   });
   return { compare, calls };
 }
@@ -349,4 +351,115 @@ it('speaks Spanish', async () => {
   expect(button('Intercambiar')).toBeDefined();
   press(button(/Verify booking$/));
   expect(values(/Verify booking$/, 'Tipo')).toEqual(['Tarea', 'Tarea de usuario']);
+});
+
+const NS = 'xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1"';
+/** A process with two lanes, a sub-process and an extended attribute, under ids that say nothing. */
+function laned(side: 'before' | 'after'): string {
+  const was = side === 'before';
+  const lane = (id: string, name: string, refs: string): string => `<bpmn:lane id="${id}" name="${name}">${refs}</bpmn:lane>`;
+  const ref = '<bpmn:flowNodeRef>Activity_1</bpmn:flowNodeRef>';
+  const value = `<bpmn:extensionElements><lila:attributeValue ref="attr_1" value="${side}" /></bpmn:extensionElements>`;
+  const moved = '<bpmn:task id="Activity_3" />';
+  return `<bpmn:definitions ${NS} id="d"><bpmn:process id="P">
+    <bpmn:extensionElements><lila:attributeDefinition id="attr_1" name="Priority" type="text" appliesTo="bpmn:Task" /></bpmn:extensionElements>
+    <bpmn:laneSet id="LS">${lane('Lane_1', was ? 'Front desk' : 'Reception', was ? ref : '')}${lane('Lane_2', 'Back office', was ? '' : ref)}</bpmn:laneSet>
+    <bpmn:task id="Activity_1" name="Check ID">${value}</bpmn:task>
+    <bpmn:task id="Activity_2" name="Untouched" />
+    <bpmn:task id="__proto__" name="Reserved" />
+    <bpmn:subProcess id="Activity_4">${was ? '' : moved}</bpmn:subProcess>
+    ${was ? moved : ''}
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="${was ? 'Activity_1' : 'Activity_2'}" targetRef="Activity_4" />
+  </bpmn:process></bpmn:definitions>`;
+}
+async function named(): Promise<{ from: { document: ProjectDocument; read: ReadVersionFile }; version: string }> {
+  const scenario = (value: number): ScenarioDocument => ({
+    elements: { Activity_2: { fixedCost: value }, Flow_1: { probability: value } },
+    resources: { pool_1: { name: 'Cashiers', capacity: value } },
+  });
+  const [first, ...rest] = processesOf(lila.document);
+  const side = (which: 'before' | 'after', value: number): ProjectDocument => withProcesses(lila.document, [
+    { ...first!, model: { ...first!.model, xml: laned(which) }, scenarios: { 'as-is.scenario.json': scenario(value) } }, ...rest,
+  ]);
+  const made = await createVersion({ ...side('before', 1), versions: [], versionContents: {} }, lila.read, first!.id!, { name: 'Base', createdAt: '2026-01-01T00:00:00.000Z' });
+  const document_ = { ...side('after', 2), versions: made.document.versions!, versionContents: made.document.versionContents! };
+  return { from: { document: document_, read: lila.read }, version: made.id };
+}
+/** Opens every row, the visual ones apart. */
+const openAll = (): void => { for (const b of shown.querySelectorAll<HTMLButtonElement>('.versiones-fila[aria-expanded="false"]')) press(b); };
+
+it('names by their side what did not change, and shows no id that has a name or a type', async () => {
+  const { from, version } = await named();
+  await mount({ host: host(from), before: version });
+  openAll();
+  expect(values(/Check ID$/, 'Lane')).toEqual(['Front desk', 'Back office']);
+  expect(values(/Sequence flowFlow_1$/, 'From')).toEqual(['Check ID', 'Untouched']);
+  expect(values(/TaskActivity_3$/, 'Inside')).toEqual(['Process P', 'Sub-process Activity_4']);
+  expect(values(/Check ID$/, 'Attribute: Priority')).toEqual(['before', 'after']);
+  const paths = [...group(/^Scenarios/).querySelectorAll('ul ul li')].map((li) => li.textContent);
+  expect(paths).toEqual([
+    'Elements › Untouched › Fixed cost', 'Elements › Sequence flow Flow_1 › Probability', 'Resources › Cashiers › Capacity',
+  ]);
+  expect(shown.textContent).not.toMatch(/Activity_[12]|Lane_|attr_1|pool_1/);
+});
+
+it('adds the ids to those names with Advanced', async () => {
+  const { from, version } = await named();
+  await mount({ host: host(from, true), before: version });
+  openAll();
+  expect(values(/Check ID/, 'Lane')).toEqual(['Front desk (Lane_1)', 'Back office (Lane_2)']);
+  expect(shown.textContent).toContain('Attribute: Priority (attr_1)');
+  expect(shown.textContent).toContain('Cashiers (pool_1)');
+});
+
+it.each([
+  ['en', 'The comparison could not be made.', 'Try again'],
+  ['es', 'No se pudo hacer la comparación.', 'Reintentar'],
+] as const)('says that the comparison could not be made and tries again (%s)', async (locale, sentence, retry) => {
+  setLocale(locale);
+  let fails: string | null = '';
+  const compare: Compare = (...args) => (fails === null ? real(...args) : Promise.reject(new Error(fails)));
+  await mount({ compare });
+  expect(shown.querySelector('[role="alert"] p')!.textContent).toBe(sentence);
+  fails = 'Out of memory';
+  press(button(retry));
+  await settle();
+  expect(shown.querySelector('[role="alert"] p')!.textContent).toBe(`${sentence} Out of memory`);
+  fails = null;
+  press(button(retry));
+  expect(document.activeElement).toBe(button(locale === 'en' ? 'Swap' : 'Intercambiar'));
+  await settle();
+  expect(shown.querySelector('[role="alert"]')).toBeNull();
+  expect(groups()).not.toEqual([]);
+});
+
+it('says in the status line that a scenario could not be read, when that is all', async () => {
+  const [first, ...rest] = processesOf(lila.document);
+  const same = draftOfReleased();
+  const asVersion = processesOf(same.document)[0]!;
+  const read = (await opened({ [frozenEntry(RELEASED, 'as-is.scenario.json')]: '{ cut' })).read;
+  await mount({ host: host({ read, document: withProcesses(lila.document, [{ ...first!, model: asVersion.model, scenarios: asVersion.scenarios }, ...rest]) }) });
+  expect(status()).toBe('A scenario could not be read.');
+});
+
+it('says that there is no version to compare with', async () => {
+  await mount({ host: host({ read: lila.read, document: { ...lila.document, versions: [] } }), before: null });
+  expect(shown.textContent).toContain('There is no version to compare with.');
+  expect(shown.textContent).not.toContain('Both sides are the same.');
+});
+
+it('calls a chosen version that was deleted so, and shows its id only with Advanced', async () => {
+  const shownHost = host();
+  const render = (): Promise<void> => act(async () => root.render(<CompareVersions host={shownHost} before={RELEASED} after={null} compare={real} />));
+  await render();
+  await settle();
+  shownHost.document = { ...shownHost.document, versions: shownHost.document.versions!.filter((c) => c.id !== RELEASED) };
+  await render();
+  await settle();
+  expect(selects()[0]!.value).toBe(RELEASED);
+  expect(selects()[0]!.selectedOptions[0]!.textContent).toBe('Deleted version');
+
+  await act(async () => root.render(<CompareVersions key="ids" host={{ ...shownHost, showIds: true, current: shownHost.current, revision: shownHost.revision }} before={RELEASED} after={null} compare={real} />));
+  await settle();
+  expect(selects()[0]!.selectedOptions[0]!.textContent).toBe(`Deleted version · ${RELEASED}`);
 });

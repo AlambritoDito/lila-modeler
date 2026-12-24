@@ -40,8 +40,9 @@ vi.stubGlobal('Worker', InProcess);
 afterEach(() => { workers.length = 0; });
 
 it('answers what compareVersions answers, reading the files on the page, and ends the worker', async () => {
-  const comparison = await compareInWorker(document, read, RELEASED, null);
-  expect(comparison).toEqual(await compareVersions(document, read, RELEASED, null));
+  const answer = await compareInWorker(document, read, RELEASED, null);
+  expect(answer.comparison).toEqual(await compareVersions(document, read, RELEASED, null));
+  expect(answer.names!.after.elements.get('Task_Verify')!.name).toBe('Verify booking');
   expect(workers[0]!.terminated).toBe(true);
 });
 
@@ -66,4 +67,17 @@ it('rejects when a file cannot be read, and ends the worker when aborted', async
   abort.abort();
   await expect(pending).rejects.toThrow('aborted');
   expect(workers.every((w) => w.terminated)).toBe(true);
+});
+
+it('rejects with an Error when the worker cannot be loaded, whose event says nothing', async () => {
+  vi.stubGlobal('Worker', class extends InProcess {
+    override postMessage(): void {
+      queueMicrotask(() => (this.onerror as (event: unknown) => void)({ type: 'error' }));
+    }
+  });
+  const error = await compareInWorker(document, read, RELEASED, null).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).toBe('');
+  expect(workers[0]!.terminated).toBe(true);
+  vi.stubGlobal('Worker', InProcess);
 });
