@@ -2399,7 +2399,9 @@ export const en = {
     deshacerEditado: (procesos: string): string =>
       `${procesos} was edited after that catalog change. Open it and undo from there, so that edit is kept.`,
     /** RM-07 § 10.4: the undo of a change that rewrote maps, one of them edited since. */
-    deshacerMapaEditado: (mapas: string): string => `The map ${mapas} was edited after that catalog change: undoing it would lose that edit.`,
+    deshacerMapaEditado: (mapas: readonly string[]): string => (mapas.length === 1
+      ? `The map ${mapas[0]!} was edited after that catalog change: undoing it would lose that edit.`
+      : `The maps ${mapas.join(', ')} were edited after that catalog change: undoing it would lose those edits.`),
     /** #1050: a change refused by one process, and why its model cannot be read or written back. */
     procesoRechazado: (proceso: string, motivo: string): string => `${proceso} cannot be rewritten: ${motivo}`,
     xmlRoto: 'its BPMN is not valid XML',

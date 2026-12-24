@@ -18,7 +18,10 @@ import {
 } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
 import { rewrittenProcesses } from './catalogDelete';
-import { editedMapsSince, editedSince, measurementUndo, nextCatalogUndo, recordCatalogChange, undoCatalogChange } from './catalogUndo';
+import { editedMapsSince, editedSince, measurementUndo, nextCatalogUndo, recordCatalogChange, undoCatalogChange, undoRefusal, withoutUndoRefusal } from './catalogUndo';
+import { marcarBorradorDeMapa } from './edicionEnCurso';
+import { en } from './strings.en';
+import { es } from './strings.es';
 import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 
 const xml = (rol: string): string => `<?xml version="1.0" encoding="UTF-8"?>
@@ -225,5 +228,31 @@ describe('#1164: maps (RM-07 § 10.4)', () => {
     const { despues, entrada } = await borrar();
     const sinEl = withMaps(despues, despues.maps!.filter((m) => m.id !== APPLICATIONS_MAP_ID));
     expect(undoCatalogChange(sinEl, entrada).maps!.map((m) => m.id)).toEqual([DOCUMENTS_MAP_ID]);
+  });
+
+  it('with text being typed on a map, no map is put back, so that it is not drawn over the text', async () => {
+    const { despues, entrada } = await borrar();
+    const campo = {};
+    marcarBorradorDeMapa(campo, true);
+    try {
+      const deshecho = undoCatalogChange(despues, entrada);
+      expect(mapa(deshecho)).toBe(mapa(despues));
+      expect(deshecho.catalog!.map((o) => o.id)).toContain(PAYMENT_GATEWAY);
+    } finally { marcarBorradorDeMapa(campo, false); }
+    expect(mapa(undoCatalogChange(despues, entrada)).nodes).toEqual(mapa(HOTEL).nodes);
+  });
+
+  it('takes back the refusal it was shown with, and no other message', () => {
+    const dicho = undoRefusal('refused');
+    expect(withoutUndoRefusal(dicho)).toBeNull();
+    expect(withoutUndoRefusal('the disk is full')).toBe('the disk is full');
+    expect(withoutUndoRefusal(null)).toBeNull();
+  });
+
+  it('the refusal says one map or several, in both languages', () => {
+    expect(en.catalogo.deshacerMapaEditado(['A'])).toMatch(/^The map A was /);
+    expect(en.catalogo.deshacerMapaEditado(['A', 'B'])).toMatch(/^The maps A, B were /);
+    expect(es.catalogo.deshacerMapaEditado(['A'])).toMatch(/^El mapa A se editó /);
+    expect(es.catalogo.deshacerMapaEditado(['A', 'B'])).toMatch(/^Los mapas A, B se editaron /);
   });
 });

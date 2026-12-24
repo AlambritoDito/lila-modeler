@@ -71,7 +71,7 @@ import {
   type MapDocument, type MapFaultyItem, type MapGeometry, type MapLink, type MapNode, type MapPoint, type ProjectDocument,
   MAP_COORDINATE,
 } from '@lila-modeler/engine/project';
-import { marcarBorrador } from '../edicionEnCurso';
+import { marcarBorradorDeMapa } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
 import { rotularMinimapa } from '../minimapa';
 import { moduloMinimapa } from '../moduloMinimapa';
@@ -456,7 +456,7 @@ const FUENTE = 'Archivo, Helvetica, Arial, sans-serif';
  * target's name it starts from is never copied into it. A label committed empty is refused (an
  * existing one keeps its text; a new one, `MapPalette.ts`, is not created); a group or process
  * committed empty loses its `name`. A name that would take the map past 2 MiB is refused (§ 2.1).
- * #1046: a name typed and not committed yet makes the project unsaved (`marcarBorrador`).
+ * #1046: a name typed and not committed yet makes the project unsaved (`marcarBorradorDeMapa`).
  */
 class EdicionDeNombres {
   static $inject = ['directEditing', 'canvas', 'commandStack', 'modeling', 'elementFactory', 'eventBus', 'mapaModelo', 'config.mapa'];
@@ -483,9 +483,9 @@ class EdicionDeNombres {
     let abierta: { element: FiguraMapa; context: { text: string } } | undefined;
     eventBus.on('directEditing.activate', (evento: { active: typeof abierta }) => { abierta = evento.active; });
     canvas.getContainer().addEventListener('input', () => {
-      if (abierta !== undefined) marcarBorrador(this, this.conTexto(abierta.element, edicion.getValue(), abierta.context.text) !== undefined);
+      if (abierta !== undefined) marcarBorradorDeMapa(this, this.conTexto(abierta.element, edicion.getValue(), abierta.context.text) !== undefined);
     });
-    eventBus.on(['directEditing.deactivate', 'diagram.clear', 'diagram.destroy'], () => { abierta = undefined; marcarBorrador(this, false); });
+    eventBus.on(['directEditing.deactivate', 'diagram.clear', 'diagram.destroy'], () => { abierta = undefined; marcarBorradorDeMapa(this, false); });
   }
 
   activate(el: unknown): object | null {
