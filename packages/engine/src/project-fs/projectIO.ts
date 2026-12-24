@@ -378,9 +378,9 @@ export async function rememberSnapshot(path: string): Promise<void> {
  * can only refuse it (`E-CAMBIO-EXTERNO`). A file that was not there yet is recorded as changed.
  */
 export async function stateBeforeRead(path: string): Promise<(name?: string) => void> {
+  if (quiet.getStore() === true) return () => {};
   const snap = await currentSnapshot(path);
   return (name = path) => {
-    if (quiet.getStore() === true) return;
     if (snap === null) forgetSnapshots([name]);
     else lastSeen.set(name, snap);
   };
