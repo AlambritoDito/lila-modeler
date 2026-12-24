@@ -220,6 +220,7 @@ export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, wi
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
 export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning, RecordCatalogWarning, RecordLimitCatalogWarning, VersionCatalogWarning } from './catalog-lint.js';
 export {
+  assertNotEvidence,
   assessRisk,
   DEFAULT_SCALE_LABELS,
   adoptReference,

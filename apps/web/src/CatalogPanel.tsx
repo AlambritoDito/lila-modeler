@@ -18,12 +18,17 @@
  * forced delete. An unresolved value is adopted after listing the references it resolves; one that
  * cannot be an id gets a generated id and those references are rewritten in every process. Each of
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
+ *
+ * #1308 (RM-10 § 5.3): the question also says how many quality records name the object, and an
+ * evidence document is deleted only after its text is shown. Such a question takes the focus itself:
+ * a held Enter does not answer it.
  */
 import { catalogKey, isEditableCatalogObject, isKnownCatalogType, isUnknownTyped, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
 import { DataEntityFields } from './DataEntityFields';
 import { KpiFields } from './KpiFields';
+import { evidenceWarning, qualityNumberLines } from './calidad/DeleteQuality';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice, type DeleteRefusal, type DeleteStatement } from './catalogDelete';
 import { externalText, groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
 import type { Salida } from './borradorPanel';
@@ -31,7 +36,7 @@ import { EditorEscala } from './EditorEscala';
 import { EnlacesPool } from './EnlacesPool';
 import { EvaluacionRiesgo, type PeticionEvaluacion } from './EvaluacionRiesgo';
 import { sinDobleClic } from './confirmacion';
-import { useStrings } from './i18n';
+import { useLocale, useStrings } from './i18n';
 import { ListaCatalogo } from './ListaCatalogo';
 import { cicloAlReemplazar, ProductFields } from './ProductFields';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
@@ -87,6 +92,7 @@ const ES_URL = /^https?:\/\/\S+$/i;
 export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onValoresKpi, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
+  const locale = useLocale();
   // A risk scale is invalid without its levels (RM-03 § 4.4): a new one is the default 5 × 5.
   const catalogo: CatalogoPanel = { ...catalogoBase, crear: (tipo, nombre) => catalogoBase.crear(tipo, nombre, tipo === 'risk-scale' ? S.catalogo.escalaPorDefecto : undefined) };
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -135,7 +141,10 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   // A refusal or a review that just appeared takes the focus: its first control, or itself. (`uses`
   // is new with each refusal, and the same when only the replacement is chosen.)
   useEffect(() => {
-    if (pedido !== null) ((pedido.cambio ? null : rechazo.current?.querySelector<HTMLElement>('input, .acciones button')) ?? rechazo.current)?.focus();
+    if (pedido === null) return;
+    const { evidence, quality } = pedido.dice;
+    const leer = pedido.cambio || evidence !== null || quality.qualityUses > 0 || quality.unreadableRecords > 0;
+    ((leer ? null : rechazo.current?.querySelector<HTMLElement>('input, .acciones button')) ?? rechazo.current)?.focus();
   }, [pedido?.dice.uses]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (adopcion !== null) revision.current?.querySelector<HTMLElement>('.acciones button:not(:disabled)')?.focus();
@@ -407,6 +416,11 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     /** One made from the picker is not in `objetos` yet when it is chosen. */
     let creado: CatalogObject | null = null;
     const ciclo = objeto.type === 'product' && dice?.replacement != null ? cicloAlReemplazar(objetos, objeto.id, dice.replacement.id) : null;
+    // RM-10 § 5.3: for evidence its text, which says how many records name it; else the two numbers.
+    const calidad = dice === null ? null : (dice.evidence === null ? qualityNumberLines(dice.quality, locale) : [evidenceWarning(dice.evidence, locale)])
+      .map((linea) => <p key={linea} className="catalogo-aviso" role="alert">{linea}</p>);
+    /** A double click on «Delete» must not land on what answers a question it did not read. */
+    const sinPrisa = pedido?.cambio === true || (calidad?.length ?? 0) > 0 ? sinDobleClic : undefined;
     const reemplazar = (id: string): void => {
       const con = objetos.find((o) => o.type === objeto.type && o.id === id) ?? creado;
       setPedido((p) => p && { ...p, dice: { ...p.dice, replacement: id === '' || con === null ? null : { id, name: con.name } } });
@@ -588,11 +602,12 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         </div>}
         {editable && isPanelType(objeto.type) && dice !== null && dice.uses.length > 0 && dice.unreadable === null && (
           // The refusal (RM-01 § 3.4): why, where it is used, and the two ways out. No forced delete.
-          <div ref={rechazo} className="campo catalogo-en-uso" role="group" aria-label={P.enUsoGrupo(dice.name)} tabIndex={-1} onClickCapture={pedido?.cambio === true ? sinDobleClic : undefined}>
+          <div ref={rechazo} className="campo catalogo-en-uso" role="group" aria-label={P.enUsoGrupo(dice.name)} tabIndex={-1} onClickCapture={sinPrisa}>
             {pedido?.cambio === true && <p className="catalogo-aviso" role="alert">{S.app.confirmarCambio}</p>}
             <p className="catalogo-aviso" role="alert">{P.enUso(dice.name, dice.uses.length)}</p>
             {objeto.type === 'risk-scale' && <p className="catalogo-aviso">{P.escala.quitarBorraEvaluaciones}</p>}
             {dice.measurements > 0 && <p className="catalogo-aviso">{S.kpi.seBorranConElla(dice.measurements)}</p>}
+            {calidad}
             <ul className="catalogo-usos" aria-label={P.enUsoLista}>
               {dice.uses.map((uso, i) => ('map' in uso
                 // Not a button: going to a node of a map, and naming both, is #1164.
@@ -621,9 +636,10 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         {editable && dice !== null && (dice.uses.length === 0 || dice.unreadable !== null) && (
           // RM-05 § 10.4: the measurements go with the KPI only after their number is said. With none, it
           // is here because something else changed (#1045).
-          <div ref={rechazo} className="campo catalogo-en-uso" role="group" aria-label={P.borrarDe(dice.name)} tabIndex={-1} onClickCapture={pedido?.cambio === true ? sinDobleClic : undefined}>
+          <div ref={rechazo} className="campo catalogo-en-uso" role="group" aria-label={P.borrarDe(dice.name)} tabIndex={-1} onClickCapture={sinPrisa}>
             {pedido?.cambio === true && <p className="catalogo-aviso" role="alert">{S.app.confirmarCambio}</p>}
             {(dice.unreadable !== null || dice.measurements > 0) && <p className="catalogo-aviso" role="alert">{dice.unreadable === null ? S.kpi.confirmarBorrado(dice.name, dice.measurements) : S.kpi.ilegible(dice.name, dice.unreadable)}</p>}
+            {calidad}
             <div className="acciones">
               {dice.unreadable === null && <button type="button" className="boton" onClick={() => borrar(objeto, {})}>{dice.measurements > 0 ? S.kpi.borrarConMediciones : P.borrarDe(dice.name)}</button>}
               <button type="button" className="boton" onClick={() => { setPedido(null); buscador.current?.focus(); }}>{S.app.cancelar}</button>

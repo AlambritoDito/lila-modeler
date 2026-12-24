@@ -13,6 +13,7 @@ import '../theme/tokens.css';
 import '../app.css';
 import { decodeLilaArchive, processesOf, versionFileReader } from '@lila-modeler/engine/project';
 import { setLocale, strings } from '../i18n';
+import { en } from '../strings.en';
 import { temaDeLaDemo } from '../temaDemo';
 import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
 import type { QualityHost } from './host';
@@ -23,6 +24,8 @@ import { ProcessCard } from '../ProcessCard';
 import { PanelPropiedades } from '../PropertiesPanel';
 import type { Modelador } from '../Modeler';
 import type { QualityCards } from './QualitySection';
+import { PestanasProcesos } from '../PestanasProcesos';
+import { qualityDeleteLines } from './DeleteQuality';
 import './calidad.css';
 
 const query = new URLSearchParams(location.search);
@@ -51,6 +54,18 @@ const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: 
       quality={cards(host)} onExportar={() => {}} onIr={() => {}} onFicha={() => {}} onCerrar={close}
     />
   ),
+  // The delete confirmation of a process with its quality line (#1308).
+  Tabs: (_host, slug) => {
+    const of = window.quality!.document;
+    const all = processesOf(of);
+    return (
+      <PestanasProcesos
+        procesos={all} activo={all.findIndex((p) => p.slug === slug)} archivo="hotel.lila" deshabilitado={false} origen={null} idRegion="tabs"
+        onVolver={() => {}} onCambiar={() => {}} onNuevo={() => {}} onRenombrar={() => {}} onBorrar={() => {}} onCerrarProyecto={() => {}}
+        registrosDeProceso={(i) => qualityDeleteLines(of, { process: all[i]!.id }, strings() === en ? 'en' : 'es')}
+      />
+    );
+  },
   Panel: (host, slug) => <Panel host={host} slug={slug} />,
   Window: (_host, slug, close) => <Ventana title={strings().calidad.ventana.titulo} onClose={close}><p>{slug}</p></Ventana>,
 };
