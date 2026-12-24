@@ -42,7 +42,7 @@ import type { ProcessIR } from '../core/ir.js';
 import { toCsv } from '../csv.js';
 import { assertFolder } from '../cli-shared.js';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
-import { JSON_DEPTH, tooDeepScenario } from '../project/json-bounds.js';
+import { JSON_DEPTH, localizedReason, tooDeepScenario } from '../project/json-bounds.js';
 import { raciMatrix, type RaciMatrix } from '../process-document.js';
 import {
   applyCatalogBatch,
@@ -1385,7 +1385,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   try {
     encodeLila(document); // every format problem surfaces here, before the disk is touched
   } catch (error) {
-    if (error instanceof ProjectFormatError) throw new Error(messages(locale).cli.lilaUnreadable(target, `${error.code}: ${error.message}`));
+    if (error instanceof ProjectFormatError) throw new Error(messages(locale).cli.lilaUnreadable(target, `${error.code}: ${localizedReason(error.message, locale)}`));
     throw error;
   }
 

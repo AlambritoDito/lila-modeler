@@ -5,6 +5,8 @@
  * stays as it is. Every pattern is anchored and takes linear time: a reason may quote a long file.
  */
 
+import { agentToolMessages } from './agent-tools.js';
+
 /** What is said after the reason of a file that was excluded or loaded read-only. */
 const ENDINGS: readonly (readonly [string, string])[] = [
   [' Not loaded; kept as is.', ' No se cargó; se conserva tal cual.'],
@@ -74,6 +76,11 @@ const RULES: readonly Rule[] = [
   [/^a coordinate or size is outside the limits \((\d+)\)\.$/, (limit) => `una coordenada o un tamaño está fuera de los límites (${limit}).`],
   [/^the file is larger than 1 MiB\.$/, () => 'el archivo ocupa más de 1 MiB.'],
   [/^the content is nested more than (\d+) levels deep\.$/, (levels) => `el contenido está anidado a más de ${levels} niveles.`],
+  // A write refused for what the next open would not read (#1414, #1440).
+  [/^"([\s\S]*)" is nested more than (\d+) levels deep, so the next open would leave it out\. Nothing was written\.$/, (file, levels) =>
+    agentToolMessages('es').jsonTooDeepToWrite(file!, Number(levels))],
+  [/^"([\s\S]*)" would be written with too many values for its length, so the next open would leave it out\. Nothing was written\.$/, (file) =>
+    agentToolMessages('es').jsonTooManyValuesToWrite(file!)],
   [/^"formatVersion" ([\s\S]*) is not understood by this version\.$/, (value) => `esta versión no entiende "formatVersion" ${value}.`],
   [/^a stored run has an invalid shape \(id\/scenarioName\/inputs\/result\)\.$/, () => 'una corrida guardada no tiene la forma esperada (id/scenarioName/inputs/result).'],
   [/^a stored run keeps inputs that no longer describe a runnable scenario\.$/, () => 'una corrida guardada conserva entradas que ya no describen un escenario que se pueda ejecutar.'],

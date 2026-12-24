@@ -36,6 +36,7 @@ import {
   withAttachments,
 } from '../project/index.js';
 import { agentToolMessages } from '../messages/agent-tools.js';
+import { localizedReason } from '../project/json-bounds.js';
 import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
@@ -181,6 +182,8 @@ export function asProjectIOError(error: unknown): never {
         'El archivo .lila dice que descomprimido ocuparía 2 GiB o más: esta versión no puede abrirlo. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
       );
     }
+    // #1440: the reason names the file and why.
+    if (error.reason === 'unreadable') throw Object.assign(new ProjectIOError(code, localizedReason(error.message, 'es')), { cause: error });
     if (error.file !== undefined && isQualityEntry(error.file)) {
       throw new ProjectIOError(code, refusedQuality(error.file, error.reason === 'too-large' ? 'too-large' : 'unreadable'));
     }

@@ -68,7 +68,7 @@ import {
 import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, runProblem } from './document.js';
 import { agentToolMessages } from '../messages/agent-tools.js';
 import type { Locale } from '../messages/types.js';
-import { JSON_DEPTH, JsonBoundsError, overBounds, parseProjectEntry, parseProjectJson, tooDeepScenario } from './json-bounds.js';
+import { isDeeper, JSON_DEPTH, JsonBoundsError, overBounds, parseProjectEntry, parseProjectJson, tooDeepScenario, writtenExcess } from './json-bounds.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
 import {
@@ -686,6 +686,38 @@ function json(value: unknown): Uint8Array {
   return strToU8(`${JSON.stringify(value, null, 2)}\n`);
 }
 
+function unreadableOnceWritten(name: string, over: 'depth' | 'values'): ProjectFormatError {
+  const T = agentToolMessages('en');
+  const message = over === 'depth' ? T.jsonTooDeepToWrite(name, JSON_DEPTH) : T.jsonTooManyValuesToWrite(name);
+  return new ProjectFormatError('LILA-DOCUMENT', message, name, undefined, 'unreadable');
+}
+
+/** `make()`, the composing of entry `name` from `value`. A value too deep to be composed at all is refused as any deep one. */
+export function composeEntry<T>(name: string, value: unknown, make: () => T): T {
+  try {
+    return make();
+  } catch (error) {
+    if (error instanceof RangeError && isDeeper(value)) throw unreadableOnceWritten(name, 'depth');
+    throw error;
+  }
+}
+
+/**
+ * `made`, what a writer composed for the scenario, run, catalog object, measurement file or version
+ * card `name`, refused when the next open would leave it out (#1440). Not for bytes read from a file:
+ * those were read. Both writers ask before anything is written.
+ */
+export function assertReadBack<T extends string | Uint8Array>(name: string, made: T): T {
+  const over = writtenExcess(made);
+  if (over !== null) throw unreadableOnceWritten(name, over);
+  return made;
+}
+
+/** The bytes of a scenario or run that is composed anew. */
+function newEntry(name: string, value: unknown): Uint8Array {
+  return strToU8(assertReadBack(name, composeEntry(name, value, () => `${JSON.stringify(value, null, 2)}\n`)));
+}
+
 /**
  * What every writer puts in `lila-project.json`: indented, or compact where the next open would refuse
  * that, so that members written back as found do not make the manifest grow past its bounds (#1414).
@@ -802,7 +834,7 @@ export function encodeLila(
   assertNotSkipped(preserved);
   const valid = readProjectDocument(document);
   const deep = tooDeepScenario(processesOf(valid));
-  if (deep !== undefined) throw new ProjectFormatError('LILA-DOCUMENT', agentToolMessages('en').jsonTooDeepToWrite(deep, JSON_DEPTH));
+  if (deep !== undefined) throw unreadableOnceWritten(deep, 'depth');
   const { files, put } = archiveFiles();
   let slugs: string[] = [];
   /** One process's version 1 layout under `prefix` (`''` for a version 1 archive). */
@@ -823,7 +855,7 @@ export function encodeLila(
       }
       // #1361: a scenario that was not UTF-8 and that still says the same keeps its bytes.
       const own = source === undefined ? undefined : scenarioOriginal(preserved?.objects[`${source}${name}`], process.scenarios[name]);
-      put(`${prefix}${name}`, own ?? json(process.scenarios[name]));
+      put(`${prefix}${name}`, own ?? newEntry(`${prefix}${name}`, process.scenarios[name]));
     }
     for (const run of [...process.runs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
       const name = `${RUNS_DIR}/${run.id}${RUN_SUFFIX}`;
@@ -832,7 +864,7 @@ export function encodeLila(
       }
       // #1421: a run that was not UTF-8 and that still says the same keeps its bytes.
       const own = source === undefined ? undefined : scenarioOriginal(preserved?.objects[`${source}${name}`], run);
-      put(`${prefix}${name}`, own ?? json(run));
+      put(`${prefix}${name}`, own ?? newEntry(`${prefix}${name}`, run));
     }
   };
 
@@ -858,8 +890,8 @@ export function encodeLila(
     for (const [i, process] of processes.entries()) putProcess(`${PROCESSES_DIR}/${process.slug}/`, process, unfolded(i));
     for (const object of [...(valid.catalog ?? [])].sort(compareCatalogObjects)) {
       const path = catalogObjectPath(object);
-      const bytes = json(canonicalCatalogObject(object));
-      put(path, sameObject(preserved?.objects[path], bytes) ?? bytes);
+      const bytes = composeEntry(path, object, () => json(canonicalCatalogObject(object)));
+      put(path, sameObject(preserved?.objects[path], bytes) ?? assertReadBack(path, bytes));
     }
   }
 
@@ -873,8 +905,9 @@ export function encodeLila(
   // Measurement files too (RM-05 § 2.4).
   for (const file of valid.measurements ?? []) {
     const path = measurementPath(file.id);
-    const bytes = measurementFileBytes(file, preserved?.objects[path]);
-    if (bytes !== null) own.set(path, bytes);
+    const original = preserved?.objects[path];
+    const bytes = composeEntry(path, file, () => measurementFileBytes(file, original));
+    if (bytes !== null) own.set(path, bytes === original ? bytes : assertReadBack(path, bytes));
   }
   // And the quality records with their switch (RM-10 § 2.2).
   const refused = refusedQualityFile(valid, (entry) => preserved !== null && Object.hasOwn(preserved.entries, entry), (entry) => preserved?.objects[entry]);
@@ -886,7 +919,9 @@ export function encodeLila(
   // And the version cards (RM-09 § 2.2).
   for (const card of valid.versions ?? []) {
     const path = versionPath(card.id);
-    own.set(path, versionCardBytes(card, preserved?.objects[path]));
+    const original = preserved?.objects[path];
+    const bytes = composeEntry(path, card, () => versionCardBytes(card, original));
+    own.set(path, bytes === original ? bytes : assertReadBack(path, bytes));
   }
   // And the frozen files not saved yet (§ 2.5), which `readProjectDocument` checked.
   const contents = versionContentFiles(valid)!;

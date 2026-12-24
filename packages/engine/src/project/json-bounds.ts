@@ -84,22 +84,63 @@ function parseWithin(text: string, unchecked: number): unknown {
 }
 
 /**
- * The name of the first scenario of `processes` that `parseProjectEntry` would refuse once written, or
- * `undefined`. A scenario is the one document a writer takes as given, a draft included.
+ * `true` when `value` nests more than `JSON_DEPTH` arrays and objects inside one another. Iterative,
+ * and it holds only the arrays and objects still to visit.
+ */
+export function isDeeper(value: unknown): boolean {
+  const open: object[] = [];
+  const depths: number[] = [];
+  const add = (inner: unknown, depth: number): void => {
+    if (typeof inner !== 'object' || inner === null) return;
+    open.push(inner);
+    depths.push(depth);
+  };
+  add(value, 1);
+  for (let next = open.pop(); next !== undefined; next = open.pop()) {
+    const depth = depths.pop()!;
+    if (depth > JSON_DEPTH) return true;
+    if (Array.isArray(next)) for (const inner of next) add(inner, depth + 1);
+    else for (const key of Object.keys(next)) add((next as Record<string, unknown>)[key], depth + 1);
+  }
+  return false;
+}
+
+/**
+ * The name of the first scenario of `processes` that `parseProjectEntry` would refuse for its depth, or
+ * `undefined`. A scenario is the one document a writer takes as given, a draft included, so it is
+ * looked at before it is indented: the text of a very deep one can be too long to make.
  */
 export function tooDeepScenario(processes: readonly { readonly scenarios: Readonly<Record<string, unknown>> }[]): string | undefined {
   for (const { scenarios } of processes) {
-    for (const [name, scenario] of Object.entries(scenarios)) {
-      const open: [unknown, number][] = [[scenario, 1]];
-      for (let next = open.pop(); next !== undefined; next = open.pop()) {
-        const [value, depth] = next;
-        if (typeof value !== 'object' || value === null) continue;
-        if (depth > JSON_DEPTH) return name;
-        for (const inner of Object.values(value)) open.push([inner, depth + 1]);
-      }
-    }
+    for (const [name, scenario] of Object.entries(scenarios)) if (isDeeper(scenario)) return name;
   }
   return undefined;
+}
+
+/** How `JSON.stringify(…, null, 2)` indents a member of an array or object `JSON_DEPTH` levels down. */
+const DEEP_INDENT = ' '.repeat(2 * JSON_DEPTH);
+
+/**
+ * `false` only when `text` cannot be over `JSON_VALUES`. It counts what strings hold too, and takes
+ * native searches: about a quarter of the time of `excess`.
+ */
+function mayHoldTooMany(text: string): boolean {
+  if (text.length <= JSON_VALUES) return false;
+  let values = 0;
+  for (const mark of [',', '[', '{']) {
+    for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + 1)) if (++values > JSON_VALUES) return true;
+  }
+  return false;
+}
+
+/**
+ * Which bound `parseProjectEntry` would refuse `made`, the entry a writer composed, for, or `null`
+ * (#1440). A string is `JSON.stringify(…, null, 2)` output, scanned only when a line of it is that
+ * deep or it may hold too many values; bytes may be laid out any way, and are always scanned.
+ */
+export function writtenExcess(made: string | Uint8Array): 'depth' | 'values' | null {
+  if (typeof made !== 'string') return excess(new TextDecoder().decode(made), JSON_DEPTH);
+  return made.includes(DEEP_INDENT) || mayHoldTooMany(made) ? excess(made, JSON_DEPTH) : null;
 }
 
 export class JsonBoundsError extends Error {}

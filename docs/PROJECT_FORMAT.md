@@ -566,16 +566,25 @@ the writer refuses to write one.
 
 A catalog object, scenario, run, measurement file or version card that nests arrays and objects more
 than 100 levels deep is not parsed, however short it is (#1414): a save indents it, and a short deep
-file would grow until the next open refused it. A writer likewise refuses a scenario that deep (a
-draft, say) before writing anything. A JSON file of a project longer than 1,000,000 characters, the
-manifest included, is not parsed when it is that deep, or holds both more than 2,000,000 values and
-more than one per 8 characters (#1080): a small archive can inflate to such a text, which would cost
-gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any other
-file is left out, reported in `problems` and kept as every file that could not be read
-([above](#what-is-tolerated-and-what-is-not)). A shorter manifest is read at any depth: where a save
-would indent it past these bounds it is written compact, and where that is not possible either, the
-save is refused before anything is written. A map is bounded by its own
-2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
+file would grow until the next open refused it. A JSON file of a project longer than 1,000,000
+characters, the manifest included, is not parsed when it is that deep, or holds both more than
+2,000,000 values and more than one per 8 characters (#1080): a small archive can inflate to such a
+text, which would cost gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in
+a folder); any other file is left out, reported in `problems` and kept as every file that could not
+be read ([above](#what-is-tolerated-and-what-is-not)). A shorter manifest is read at any depth:
+where a save would indent it past these bounds it is written compact, and where that is not possible
+either, the save is refused before anything is written. A map is bounded by its own 2 MiB
+([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
+
+A writer asks the same of each catalog object, scenario, run, measurement file or version card it
+composes, before writing anything (#1414, #1440): one that would be nested too deeply (a draft
+scenario, or a run that came in a `.lila.json` or in browser storage), or written with too many
+values for its length (a long file that was read only because of its padding, since a save lays it
+out again), refuses the whole save, naming that file. Nothing is written and nothing is dropped:
+take the content out of that file, or remove it, and save again. A file that a save does not compose
+again keeps its bytes and does not stop it: an unchanged catalog object, measurement file or version
+card; in a `.lila`, a scenario or run that is not UTF-8 and unchanged; in a folder, an unchanged
+run, and a scenario that is not UTF-8 or starts with a byte order mark and is unchanged.
 
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision

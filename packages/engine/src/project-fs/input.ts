@@ -543,6 +543,10 @@ export function lilaWriteError(error: ProjectIOError, file: string, locale: Loca
   if (error.code === 'E-SOLO-LECTURA') return codedError(C.lilaReadOnly(file), error.code);
   if (error.code === 'E-ENLACE-ROTO') return codedError(C.lilaBrokenLink(file), error.code);
   if (error.code === 'E-MANIFEST-LIMITE') return codedError(`${file}: ${agentToolMessages(locale).manifestNotWritable()}`, error.code);
+  // #1440: the CLI and the MCP server say why in their own language, not in the desktop's.
+  if (error.cause instanceof ProjectFormatError && error.cause.reason === 'unreadable') {
+    return new Error(`${file}: ${error.code}: ${localizedReason(error.cause.message, locale)}`);
+  }
   if (error instanceof LeftoverError) return codedError(C.lilaLeftover(file, error.path, error.kind, error.reason), 'E-DESTINO-INVALIDO');
   return new Error(`${file}: ${error.code}: ${error.message}`);
 }
