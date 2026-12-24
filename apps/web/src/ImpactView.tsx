@@ -232,8 +232,8 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
     onMapa(m.map, m.node);
   }
 
-  function boton(contenido: React.ReactNode, rotulo: string, alPulsar: () => void, enArbol = false): React.JSX.Element {
-    return <button type="button" className="catalogo-uso" title={rotulo} tabIndex={enArbol ? -1 : undefined} onClick={alPulsar}>{contenido}</button>;
+  function boton(contenido: React.ReactNode, rotulo: string, alPulsar: () => void, enArbol = false, nombre?: string): React.JSX.Element {
+    return <button type="button" className="catalogo-uso" title={rotulo} aria-label={nombre} tabIndex={enArbol ? -1 : undefined} onClick={alPulsar}>{contenido}</button>;
   }
   const rotuloObjeto = (t: string, nombre: string): string => (OBJECT_CARD_TYPES.has(t) ? S.fichaObjeto.abrirFicha(nombre) : S.fichaProceso.abrirObjeto(nombre));
 
@@ -265,7 +265,8 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
     const proceso = nombreProceso(e.slug);
     return fila(
       JSON.stringify([e.slug, e.element]),
-      boton(e.processLevel ? nombre : conId(nombre, e.element), S.fichaProceso.irA(nombre, proceso), () => abrirElemento(e)),
+      // Named after its process too: «The process», or a task name, repeats from one to another.
+      boton(e.processLevel ? nombre : conId(nombre, e.element), S.fichaProceso.irA(nombre, proceso), () => abrirElemento(e), false, S.fichaProceso.irA(nombre, proceso)),
       proceso,
       vias(e.through.flatMap((from) => from.relations.map((r) => por(nombreObjeto(from.type, from.id), r)))),
       e.distance,

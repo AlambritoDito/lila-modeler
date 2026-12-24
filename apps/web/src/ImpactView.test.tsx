@@ -237,6 +237,15 @@ describe('list (RM-06 § 6.4)', () => {
 });
 
 describe('rows open their source', () => {
+  it('names an element row after its process too: «The process» or a task name repeats from one to another', async () => {
+    const sujeto = { type: 'unit', id: FRONT_OFFICE };
+    await montar(hotel, sujeto);
+    const r = await informeDe(hotel, sujeto);
+    const nombres = filas('elements').map((li) => abre(li).getAttribute('aria-label'));
+    expect(nombres).toContain(T.fichaProceso.irA(T.registroRiesgos.elProceso, 'Check-in'));
+    expect(new Set(nombres).size).toBe(r.elements.length);
+  });
+
   it('a task goes to the canvas and a map node to its map, closing the view', async () => {
     const m = await montar(hotel, { type: 'system', id: PROPERTY_SYSTEM });
     await pulsar(abre(filas('elements')[0]!));
