@@ -356,6 +356,25 @@ describe('catalog panel: external units (#1014)', () => {
     expect(Object.hasOwn(limpieza(), 'external')).toBe(false);
   });
 
+  it('a stored `false` is not marked and not warned about', async () => {
+    const d = await sipoc([{ type: 'unit', id: 'unit-inside', name: 'Inside', revision: 1, external: false }]);
+    await elegir(d, 'Inside');
+    expect(casilla(d).checked).toBe(false);
+    expect(notas(d)).toEqual([]);
+    expect(detalle(d).textContent).not.toContain(E.invalida);
+  });
+
+  it('the parent picker reads the mark from the whole catalog, not from the units it offers', async () => {
+    // A loop: the unit being edited is left out of its own list, and its current parent stays in it.
+    const d = await sipoc([
+      { type: 'unit', id: 'unit-edited', name: 'Edited', revision: 1, parentRef: 'unit-parent', external: true },
+      { type: 'unit', id: 'unit-parent', name: 'Current parent', revision: 1, parentRef: 'unit-edited' },
+    ]);
+    await elegir(d, 'Edited');
+    await teclear(control(detalle(d), P.campos.parentRef), 'Current');
+    expect([...detalle(d).querySelectorAll('[role="option"]')].map((o) => o.textContent)).toContain('Current parent · External (from Edited)');
+  });
+
   it('a loop with one unit marked marks both', async () => {
     const d = await sipoc([
       { type: 'unit', id: '__proto__', name: 'Loop A', revision: 1, parentRef: 'unit-loop' },

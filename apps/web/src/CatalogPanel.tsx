@@ -383,7 +383,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
               type="checkbox"
               checked={valor === true}
               aria-describedby={[heredada === undefined ? '' : `${base}-heredada`, invalida ? `${base}-invalida` : ''].join(' ').trim() || undefined}
-              onChange={(e) => cambiar({ external: e.target.checked ? true : null })}
+              onChange={(e) => cambiar({ external: e.target.checked })}
             />
             <span>{S.externas.casilla}</span>
           </label>

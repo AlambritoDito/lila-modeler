@@ -55,8 +55,9 @@ export function OrgChart({ catalogo, onAbrir, onCerrar }: Props): React.JSX.Elem
     return (
       <li key={i} aria-level={row.level} style={{ '--nivel': row.level - 1 } as React.CSSProperties}>
         <button type="button" className={`catalogo-objeto org-${row.kind}`} aria-describedby={nota} onClick={() => { cerrar(); onAbrir(row.object); }}>
-          <span className="nombre">{row.object.name}</span>
-          {externa !== undefined && <>{' '}<span className="marca-externa">{externa}</span></>}
+          {externa === undefined ? <span className="nombre">{row.object.name}</span> : (
+            <span className="con-marca"><span className="nombre">{row.object.name}</span>{' '}<span className="marca-externa">{externa}</span></span>
+          )}
           {row.kind === 'unit' && row.cycle && <span className="ciclo">{S.catalogo.panel.ciclo}</span>}
           {row.kind === 'position' && <>
             {row.head && <span className="org-jefe">{O.jefe}</span>}
