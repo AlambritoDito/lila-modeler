@@ -5,7 +5,7 @@
  * - **One node selected:** its name; for a process box **Opens** (nothing, a process, a map: always
  *   an id, § 2.3) and, for a target that resolves to nothing, what is missing with *Pick another*
  *   and *Detach* (§ 8.2: only when asked); the colour (`MAP_PALETTE`, § 2.6) of a group or process;
- *   the category of a group. An object box (RM-07 § 3): its name, what it shows (`ObjectField.tsx`)
+ *   the category of a group. An object box (RM-07 § 3): its name, what it shows (`CampoObjeto.tsx`)
  *   and its colour.
  *   An unknown colour token or category is shown and kept until changed.
  * - **Nothing selected:** the map's name and description (`onMapa`) and its problems (`lintMaps`),
@@ -25,7 +25,7 @@ import {
   type MapColorToken, type MapDocument, type MapIndex, type MapNode, type MapTarget, type MapUse, type MapWarning, type ProcessDocument, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { COLORES } from '../colores';
-import { marcarBorrador } from '../edicionEnCurso';
+import { marcarBorradorDeMapa } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
 import { mapasEnOrden } from '../MapView';
 import { mapasQueCierranCiclo } from './cyclePicker';
@@ -184,8 +184,8 @@ function CampoTexto({ etiqueta, valor, placeholder, multilinea, confirmar }: {
   if (previo !== valor) { setPrevio(valor); setBorrador(valor); }
   // A draft not written yet makes the project unsaved, as a name typed on the canvas (#1046).
   const [campo] = useState(() => ({}));
-  useEffect(() => marcarBorrador(campo, borrador !== valor), [campo, borrador, valor]);
-  useEffect(() => () => marcarBorrador(campo, false), [campo]);
+  useEffect(() => marcarBorradorDeMapa(campo, borrador !== valor), [campo, borrador, valor]);
+  useEffect(() => () => marcarBorradorDeMapa(campo, false), [campo]);
   const fijar = (): void => { if (borrador !== valor && !confirmar(borrador)) setBorrador(valor); };
   const teclas = (e: React.KeyboardEvent): void => {
     if (e.key === 'Escape') { e.stopPropagation(); setBorrador(valor); }

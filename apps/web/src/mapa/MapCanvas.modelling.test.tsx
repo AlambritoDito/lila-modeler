@@ -20,7 +20,7 @@ import {
   isFaultyMapItem, lintMaps, mapGeometry, readMap, renderMapSvg, serializeMap,
   type MapDocument, type MapLink, type MapNode, type MapWarning, type ProjectDocument,
 } from '@lila-modeler/engine/project';
-import { hayBorradorPendiente } from '../edicionEnCurso';
+import { hayBorradorDeMapa, hayBorradorPendiente } from '../edicionEnCurso';
 import { setLocale } from '../i18n';
 import { HOTEL_MAP, HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture';
 import { CONSTRUCTOR_MAP } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
@@ -540,6 +540,7 @@ describe('names in place (#808, RM-02 § 2.2)', () => {
     };
     await teclear('node-pl4nn1ng0001', 'Plan the season TYPED');
     expect(hayBorradorPendiente()).toBe(true);
+    expect(hayBorradorDeMapa(), 'an undo must not draw the map over it (#1164)').toBe(true);
     await reescribir('Plan the season');
     expect(hayBorradorPendiente(), 'typed back').toBe(false);
     await escribir('Other', 'Escape');
@@ -1052,6 +1053,26 @@ describe('object boxes are modelled as process boxes, without links (#1165)', ()
     expect(ids(m.actual())).not.toContain(PAY);
     await deshacer(m);
     expect(ids(m.actual())).toContain(PAY);
+  });
+
+  it('F2, Enter and double-click on a box whose object is unknown or a person open an empty name: never its id (§ 19)', async () => {
+    for (const target of [{ type: 'person', object: 'person-ana' }, { type: 'ship', object: 'ship-1' }, { type: 'system', object: 'system-gone' }]) {
+      const base = mapKindsHotel();
+      const caja = { id: 'constructor', kind: 'object', x: 0, y: 300, width: 180, height: 72, target } as const;
+      const doc = { ...base, maps: base.maps!.map((mapa) => (mapa.id === APPLICATIONS_MAP_ID ? { ...mapa, nodes: [...mapa.nodes, caja] } : mapa)) };
+      const m = await montar(doc, APPLICATIONS_MAP_ID);
+      await un(() => m.seleccion.select(m.el('constructor')));
+      const abrirCon = [() => tecla(m, 'F2'), () => tecla(m, 'Enter'), () => un(() => m.eventos.fire('element.dblclick', { element: m.el('constructor') }))];
+      for (const abre of abrirCon) {
+        await abre();
+        const editor = container.querySelector<HTMLElement>('.djs-direct-editing-content')!;
+        expect(editor.innerText ?? editor.textContent, target.type).toBe('');
+        await escribir('', 'Escape');
+      }
+      expect(m.cambios).toEqual([]);
+      await act(async () => root.unmount());
+      root = createRoot(container);
+    }
   });
 
   it('Enter and double-click hand up the target; F2 renames; without the handler they edit the name', async () => {
