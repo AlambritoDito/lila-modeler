@@ -23,6 +23,7 @@ import { DeleteProcessVersions, processVersionIds } from './DeleteProcessVersion
 import { CatalogPanel } from '../CatalogPanel';
 import { attemptDelete } from '../catalogDelete';
 import { VersionsWindow } from './VersionsView';
+import { CompareVersionsWindow } from './CompareVersions';
 import { VersionWindow, type VersionExport } from './VersionViewer';
 import { descargar, imprimirSvg } from '../exportarDiagrama';
 
@@ -78,6 +79,7 @@ const SCREENS: Readonly<Record<string, (host: MemoryHost, slug: string, close: (
   Catalog: (host, _slug, close) => <Objects host={host} close={close} />,
   Process: (host, slug, close) => <ProcessChoice host={host} slug={slug} close={close} />,
   Window: (_host, slug, close) => <Ventana title={slug} onClose={close}><p>{slug}</p></Ventana>,
+  Compare: (host, _slug, close) => <CompareVersionsWindow host={host} before={null} after={null} onClose={close} />,
   // ?version=<id>; without it, the released version of the fixture.
   Version: (host, _slug, close) => <VersionWindow host={host} version={query.get('version') ?? 'version-4k9w2m7q1z8c'} onExport={save} onClose={close} />,
   // ?version=<id>, as above.

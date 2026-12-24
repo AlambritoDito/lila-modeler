@@ -30,6 +30,27 @@
 .versiones-formulario textarea { max-width: none; }
 .versiones-confirmar { display: flex; flex-direction: column; gap: 8px; }
 .versiones-formulario .campo { align-items: stretch; text-align: start; }
+/* CompareVersions */
+.versiones-lados { align-items: end; display: flex; flex-wrap: wrap; gap: 8px; }
+.versiones-lado { display: flex; flex: 1 1 14rem; flex-direction: column; gap: 4px; min-width: 0; }
+.versiones-lado select { max-width: 100%; }
+.versiones-compare ul { list-style: none; margin: 0; padding: 0; }
+.versiones-compare li { border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.versiones-grupo h3 { font-size: 14px; margin: 14px 0 4px; }
+.versiones-grupo h3 button, .versiones-fila { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; text-align: left; width: 100%; }
+.versiones-grupo h3 button { font-weight: 600; padding: 4px 0; }
+.versiones-grupo h3 button::before { content: '▸ '; }
+.versiones-grupo h3 button[aria-expanded='true']::before { content: '▾ '; }
+.versiones-fila { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 6px 4px; }
+.versiones-fila:hover { background: var(--bg-hover); }
+.versiones-fila[aria-current='true'] { box-shadow: inset 3px 0 var(--accent-primary); }
+.versiones-cambio, .versiones-cual, .versiones-nota { color: var(--fg-muted); }
+.versiones-campos { margin: 0 0 8px 12px; }
+.versiones-campos > div { margin-top: 6px; }
+.versiones-campos dt { font-weight: 600; }
+.versiones-campos dd { margin: 2px 0 0 12px; }
+.versiones-valor { white-space: pre-wrap; }
+.versiones-aviso { border-left: 3px solid var(--border-strong); padding-left: 8px; }
 /* VersionViewer and VersionCanvas */
 .versiones-fallo { border: 1px solid var(--border-strong); margin: 8px 0; overflow-wrap: anywhere; padding: 8px 10px; }
 .versiones-fallo::before { content: '! '; font-weight: 600; }
@@ -61,7 +82,9 @@
 .versiones-lienzo-caja .djs-container svg:focus { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
 .versiones-lienzo-caja .bjs-powered-by path { fill: var(--fg-muted); }
 /* The viewer draws no outline of its own. Dashed and thick: not by colour alone, nor like the thick border of a call activity. Over the inline style. */
-.versiones-lienzo-caja .djs-element.selected .djs-visual > :first-child { stroke: var(--accent-tertiary) !important; stroke-dasharray: 6 3 !important; stroke-width: 4px !important; }
+/* A connection starts with the <defs> of its arrow: its line is the next one. */
+.versiones-lienzo-caja .djs-element.selected .djs-visual > :first-child:not(defs),
+.versiones-lienzo-caja .djs-element.selected .djs-visual > defs + * { stroke: var(--accent-tertiary) !important; stroke-dasharray: 6 3 !important; stroke-width: 4px !important; }
 /* bpmn-js's breadcrumbs take no theme, write ids and take no keyboard: the button over the canvas leaves a sub-process. */
 .versiones-lienzo-caja .bjs-breadcrumbs { display: none; }
 .versiones-lienzo-ayuda { color: var(--fg-muted); font-size: 11.5px; margin: 4px 0 0; }
@@ -88,3 +111,29 @@
 .versiones-proceso input { flex: none; margin: 0; width: auto; }
 .versiones-proceso p { overflow-wrap: anywhere; }
 .versiones-en-versiones p { overflow-wrap: anywhere; }
+/* CompareDiagram. Outlines and badges in the colours of the diagram, which every theme keeps readable; the sign and the dashes tell the four apart. */
+.versiones-partes { align-items: flex-start; display: flex; flex-wrap: wrap; gap: 16px; }
+.versiones-lista { flex: 1 1 18rem; min-width: 0; }
+.versiones-diagrama { flex: 2 1 30rem; min-width: 0; position: sticky; top: 0; }
+.versiones-diagrama-controles { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 6px; }
+.versiones-diagrama-lados { display: flex; gap: 4px; }
+.versiones-diagrama-lados [aria-pressed='true'] { box-shadow: inset 0 -3px var(--accent-primary); font-weight: 600; }
+.versiones-diagrama-leyenda { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 6px; }
+.versiones-diagrama-leyenda > span { align-items: center; display: inline-flex; gap: 5px; }
+.versiones-marca { align-items: center; background: var(--diagram-fill); border: 2px solid var(--diagram-stroke); border-radius: 50%; box-sizing: border-box; color: var(--diagram-label); display: inline-flex; flex: none; font: 700 14px/1 var(--font-ui, system-ui); height: 24px; justify-content: center; padding: 0; width: 24px; }
+button.versiones-marca { cursor: pointer; }
+button.versiones-marca:focus-visible { outline: 3px solid var(--diagram-stroke); outline-offset: 3px; }
+.versiones-marca.removed { border-style: dashed; border-radius: 3px; }
+.versiones-marca.changed { border-style: dotted; }
+.versiones-marca.visual { border-radius: 3px; }
+.versiones-contorno { pointer-events: none; }
+.versiones-contorno rect { fill: none; stroke: var(--diagram-stroke); stroke-width: 3px; }
+.versiones-contorno .rail { fill: none; stroke: var(--diagram-stroke); stroke-width: 10px; }
+.versiones-contorno .gap { fill: none; stroke: var(--canvas-bg); stroke-width: 5px; }
+.versiones-contorno.removed rect, .versiones-contorno.removed .rail { stroke-dasharray: 12 6; }
+.versiones-contorno.changed rect, .versiones-contorno.changed .rail { stroke-dasharray: 3 4; }
+.versiones-contorno.visual rect, .versiones-contorno.visual .rail { stroke-dasharray: 12 4 3 4; }
+.versiones-ir { margin: 0 0 6px 4px; }
+.versiones-fuera { font-size: 12px; margin: -4px 0 4px 4px; }
+/* A side that cannot be drawn leaves its reason, without a canvas or its buttons. */
+.versiones-diagrama.sin-dibujo :is(.versiones-lienzo-botones, .versiones-lienzo-caja, .versiones-lienzo-ayuda) { display: none; }
