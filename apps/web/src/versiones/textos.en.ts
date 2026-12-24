@@ -41,4 +41,17 @@ export const versionesEn = {
     aspects: { drawn: 'drawn', position: 'position', size: 'size', route: 'route', label: 'label', appearance: 'appearance' },
     sections: { run: 'Run', elements: 'Elements', resources: 'Resources', calendars: 'Calendars' },
   },
+  results: {
+    title: 'Results',
+    loading: 'Looking for saved runs…',
+    failed: 'The saved runs could not be read.',
+    retry: 'Try again',
+    noScenario: 'No scenario is on both sides.',
+    saved: 'Saved run',
+    session: 'Simulated in this session. Not saved.',
+    notSaved: (side: string): string => `${side}, not saved`,
+    none: 'No saved run',
+    why: 'A saved run counts for a version only when it ran exactly that diagram and that scenario, names included. Simulate this version to see its results.',
+    simulate: 'Simulate this version',
+  },
 } as const;

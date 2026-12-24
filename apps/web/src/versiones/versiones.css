@@ -33,3 +33,13 @@
 .versiones-campos dd { margin: 2px 0 0 12px; }
 .versiones-valor { white-space: pre-wrap; }
 .versiones-aviso { border-left: 3px solid var(--border-strong); padding-left: 8px; }
+
+/* VersionResults */
+.versiones-resultados { border-top: 1px solid var(--border-strong); margin-top: 20px; }
+.versiones-resultados h3 { font-size: 14px; margin: 14px 0 4px; }
+.versiones-escenario { margin-bottom: 20px; min-width: 0; }
+.versiones-escenario h4 { font-size: 14px; margin: 12px 0 4px; overflow-wrap: anywhere; }
+.versiones-corridas { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 8px; }
+.versiones-corridas > div { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.versiones-corridas p { margin: 4px 0; }
+.versiones-corriendo { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }

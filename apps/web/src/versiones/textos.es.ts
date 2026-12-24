@@ -40,4 +40,17 @@ export const versionesEs: Widen<typeof versionesEn> = {
     aspects: { drawn: 'dibujo', position: 'posición', size: 'tamaño', route: 'trazo', label: 'etiqueta', appearance: 'apariencia' },
     sections: { run: 'Corrida', elements: 'Elementos', resources: 'Recursos', calendars: 'Calendarios' },
   },
+  results: {
+    title: 'Resultados',
+    loading: 'Buscando corridas guardadas…',
+    failed: 'No se pudieron leer las corridas guardadas.',
+    retry: 'Reintentar',
+    noScenario: 'Ningún escenario está en los dos lados.',
+    saved: 'Corrida guardada',
+    session: 'Simulada en esta sesión. Sin guardar.',
+    notSaved: (side: string): string => `${side}, sin guardar`,
+    none: 'Sin corrida guardada',
+    why: 'Una corrida guardada cuenta para una versión solo si simuló exactamente ese diagrama y ese escenario, nombres incluidos. Simula esta versión para ver sus resultados.',
+    simulate: 'Simular esta versión',
+  },
 };

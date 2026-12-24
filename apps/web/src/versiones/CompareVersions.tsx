@@ -1,8 +1,8 @@
 /**
  * Two versions of a process, or a version and its working draft, as a list (RM-09, `docs/VERSIONS.md`
  * §§ 6.1, 6.7; #1239). Every difference is the engine's: the view orders nothing and compares
- * nothing, it adds words. The diagram (#1240) and the results (#1241) come in by `diagram` and
- * `results`.
+ * nothing, it adds words. The diagram (#1240) comes in by `diagram`; the results are
+ * `VersionResults` (#1241), unless `results` gives something else.
  */
 import { messages } from '@lila-modeler/engine/messages';
 import {
@@ -14,11 +14,12 @@ import { useLocale, useStrings } from '../i18n';
 import { texto } from '../KpiList';
 import { BotonMas } from '../ProcessCard';
 import { nombreEscenario } from '../SelectorEscenario';
-import { compareInWorker, type Compare } from './compareClient';
+import { compareInWorker, type Compare, type LoadResults } from './compareClient';
 import type { Comparison, SideNames } from './compareWithNames';
 import { reason, versionTexts } from './comun';
 import type { VersionsHost } from './host';
 import { Ventana } from './Ventana';
+import { VersionResults, type SessionResults } from './VersionResults';
 import './versiones.css';
 
 /** What the diagram and the results of the screen are given. */
@@ -39,6 +40,9 @@ export interface CompareVersionsProps {
   readonly compare?: Compare | undefined;
   readonly diagram?: ((shown: CompareShown) => ReactNode) | undefined;
   readonly results?: ((shown: CompareShown) => ReactNode) | undefined;
+  /** Where *Simulate this version* keeps its results; the mounter holds it for as long as the project is open. */
+  readonly session?: SessionResults | undefined;
+  readonly loadResults?: LoadResults | undefined;
 }
 
 type Pair = readonly [before: string | null, after: string | null];
@@ -82,8 +86,10 @@ export function CompareVersionsWindow({ onClose, ...props }: CompareVersionsProp
 }
 
 export function CompareVersions(props: CompareVersionsProps): React.JSX.Element {
+  // Without a store of the mounter the results last as long as the screen.
+  const [own] = useState<SessionResults>(() => new Map());
   // Other sides asked for by the mounter start the screen again.
-  return <Screen key={JSON.stringify([props.before, props.after])} {...props} />;
+  return <Screen key={JSON.stringify([props.before, props.after])} {...props} session={props.session ?? own} />;
 }
 
 interface Outcome {
@@ -95,7 +101,8 @@ interface Outcome {
   readonly error?: unknown;
 }
 
-function Screen({ host, before, after, compare = compareInWorker, diagram, results }: CompareVersionsProps): React.JSX.Element {
+function Screen({ host, before, after, compare = compareInWorker, diagram, results, session, loadResults }: CompareVersionsProps & { readonly session: SessionResults }): React.JSX.Element {
+  const ofResults = results ?? ((shown: CompareShown) => <VersionResults {...shown} host={host} session={session} load={loadResults} />);
   const S = useStrings();
   const T = S.versiones.compare;
   const locale = useLocale();
@@ -225,7 +232,7 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
       {current?.answer !== undefined && (
         <Compared
           key={JSON.stringify(current.pair)} answer={current.answer} document={current.document!}
-          showIds={host.showIds} stale={busy} diagram={diagram} results={results}
+          showIds={host.showIds} stale={busy} diagram={diagram} results={ofResults}
         />
       )}
     </div>
