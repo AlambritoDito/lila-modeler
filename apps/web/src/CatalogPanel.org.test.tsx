@@ -23,6 +23,7 @@ import { AUDITOR, FINANCE } from './RaciView.fixture';
 import {
   CASHIER, DAY_RECEPTIONIST, FRONT_OFFICE_MANAGER, GHOST_POSITION, HOTEL_ORG_CATALOG, hotelOrgRepository, NIGHT_RECEPTIONIST,
 } from './catalogOrg.fixture';
+import { BOOKING_DESK, NIGHT_CLEANING, sipocHotelRepository } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
 import { setLocale } from './i18n';
 import { en as T } from './strings.en';
 import { es as ES } from './strings.es';
@@ -255,5 +256,130 @@ describe('catalog panel: positions and persons (#789)', () => {
     await elegir(d, 'Broken');
     expect(detalle(d).textContent).toContain(P.soloLecturaCampo('position', 'position-bad'));
     expect(detalle(d).querySelector('input, textarea, .acciones')).toBeNull();
+  });
+});
+
+describe('catalog panel: external units (#1014)', () => {
+  const E = T.externas;
+  const sipoc = async (extra: CatalogObject[] = []): Promise<HTMLElement> => {
+    const documento = await sipocHotelRepository();
+    return montar({ ...documento, catalog: [...documento.catalog!, ...extra] });
+  };
+  /** The marked rows of the list, by name. */
+  const marcadas = (d: HTMLElement): Record<string, string> => Object.fromEntries([...d.querySelectorAll('.catalogo-objeto')]
+    .flatMap((fila) => { const marca = fila.querySelector('.marca-externa'); return marca === null ? [] : [[fila.querySelector('.nombre')!.textContent!, marca.textContent!]]; }));
+  const casilla = (d: HTMLElement): HTMLInputElement => [...detalle(d).querySelectorAll('label')].find((l) => l.textContent === T.externas.casilla)!.querySelector('input')!;
+  const notas = (d: HTMLElement): string[] => (casilla(d).getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id !== '')
+    .map((id) => document.getElementById(id)!.textContent!);
+
+  it('marks units and roles in the list, inside the name of their row, and no position or person', async () => {
+    const d = await sipoc([
+      { type: 'position', id: 'position-desk', name: 'Desk lead', revision: 1, unitRef: BOOKING_DESK },
+      { type: 'person', id: 'person-desk', name: 'Dana Diaz', revision: 1, positionRefs: ['position-desk'] },
+    ]);
+    expect(marcadas(d)).toEqual({
+      'Travel agency': 'External', 'Booking desk': 'External (from Travel agency)', Guests: 'External', Guest: 'External (from Guests)',
+    });
+    expect([...d.querySelectorAll('.catalogo-arbol .catalogo-objeto')].find((b) => b.textContent!.startsWith('Booking desk'))!.textContent)
+      .toContain('Booking desk External (from Travel agency)');
+    act(() => setLocale('es'));
+    expect(marcadas(d)).toEqual({
+      'Travel agency': 'Externa', 'Booking desk': 'Externa (por Travel agency)', Guests: 'Externa', Guest: 'Externo (por Guests)',
+    });
+  });
+
+  it('the pickers of units and of roles say it beside the name', async () => {
+    const d = await sipoc([{ type: 'position', id: 'position-desk', name: 'Desk lead', revision: 1 }]);
+    const opciones = async (campo: string): Promise<string[]> => {
+      await teclear(control(detalle(d), campo), 'guest');
+      const leidas = [...detalle(d).querySelectorAll('[role="option"]')].map((o) => o.textContent!);
+      await tecla(control(detalle(d), campo), 'Escape');
+      return leidas;
+    };
+    await elegir(d, 'Desk lead');
+    expect(await opciones(P.campos.unitRef)).toContain('Guests · External');
+    await pulsar(boton(detalle(d), P.listaAnadir));
+    expect(await opciones(`${P.campos.roleRefs} 1`)).toContain('Guest · External (from Guests)');
+  });
+
+  it('ticking Finance writes `external` after `parentRef`, undo gives back the original, clearing removes the key', async () => {
+    const d = await sipoc();
+    const antes = JSON.stringify(doc.catalog);
+    await elegir(d, 'Finance');
+    expect(casilla(d).checked).toBe(false);
+    expect(notas(d)).toEqual([]);
+    await pulsar(casilla(d));
+    expect(objeto(FINANCE)['external']).toBe(true);
+    const claves = Object.keys(objeto(FINANCE));
+    expect(claves.indexOf('external')).toBe(claves.includes('parentRef') ? claves.indexOf('parentRef') + 1 : claves.length - 1);
+    expect(casilla(d).checked).toBe(true);
+    expect(marcadas(d)).toMatchObject({ Finance: 'External', 'Billing clerk': 'External (from Finance)' });
+    await pulsar(boton(d, T.catalogo.deshacer));
+    expect(JSON.stringify(doc.catalog)).toBe(antes);
+    await pulsar(casilla(d));
+    await pulsar(casilla(d));
+    expect(Object.hasOwn(objeto(FINANCE), 'external')).toBe(false);
+    expect(marcadas(d)['Finance']).toBeUndefined();
+  });
+
+  it('a unit external through another says from which, and its box stays usable', async () => {
+    const d = await sipoc();
+    await elegir(d, 'Booking desk');
+    expect(casilla(d).checked).toBe(false);
+    expect(casilla(d).disabled).toBe(false);
+    expect(notas(d)).toEqual(['External (from Travel agency)']);
+    // Moved to the top level: the mark goes at once.
+    const padre = control(detalle(d), P.campos.parentRef);
+    await teclear(padre, '');
+    await tecla(padre, 'Enter');
+    expect(objeto(BOOKING_DESK).parentRef).toBeUndefined();
+    expect(notas(d)).toEqual([]);
+    expect(marcadas(d)['Booking desk']).toBeUndefined();
+  });
+
+  it('a value that is not a boolean is said, survives a rename, and ticking writes `true`', async () => {
+    const d = await sipoc();
+    // A risk of the fixture has the id `constructor` too: found by type.
+    const limpieza = (): CatalogObject => doc.catalog!.find((o) => o.type === 'unit' && o.id === NIGHT_CLEANING)!;
+    await elegir(d, 'Night cleaning');
+    expect(casilla(d).checked).toBe(false);
+    expect(notas(d)).toEqual([E.invalida]);
+    const nombre = control(detalle(d), P.nombre);
+    await teclear(nombre, 'Night shift');
+    await tecla(nombre, 'Enter');
+    expect(limpieza()).toMatchObject({ name: 'Night shift', external: 'yes' });
+    await pulsar(casilla(d));
+    expect(limpieza()['external']).toBe(true);
+    expect(notas(d)).toEqual([]);
+    expect(marcadas(d)['Night shift']).toBe('External');
+    await pulsar(casilla(d));
+    expect(Object.hasOwn(limpieza(), 'external')).toBe(false);
+  });
+
+  it('a stored `false` is not marked and not warned about', async () => {
+    const d = await sipoc([{ type: 'unit', id: 'unit-inside', name: 'Inside', revision: 1, external: false }]);
+    await elegir(d, 'Inside');
+    expect(casilla(d).checked).toBe(false);
+    expect(notas(d)).toEqual([]);
+    expect(detalle(d).textContent).not.toContain(E.invalida);
+  });
+
+  it('the parent picker reads the mark from the whole catalog, not from the units it offers', async () => {
+    // A loop: the unit being edited is left out of its own list, and its current parent stays in it.
+    const d = await sipoc([
+      { type: 'unit', id: 'unit-edited', name: 'Edited', revision: 1, parentRef: 'unit-parent', external: true },
+      { type: 'unit', id: 'unit-parent', name: 'Current parent', revision: 1, parentRef: 'unit-edited' },
+    ]);
+    await elegir(d, 'Edited');
+    await teclear(control(detalle(d), P.campos.parentRef), 'Current');
+    expect([...detalle(d).querySelectorAll('[role="option"]')].map((o) => o.textContent)).toContain('Current parent · External (from Edited)');
+  });
+
+  it('a loop with one unit marked marks both', async () => {
+    const d = await sipoc([
+      { type: 'unit', id: '__proto__', name: 'Loop A', revision: 1, parentRef: 'unit-loop' },
+      { type: 'unit', id: 'unit-loop', name: 'Loop B', revision: 1, parentRef: '__proto__', external: true },
+    ]);
+    expect(marcadas(d)).toMatchObject({ 'Loop A': 'External (from Loop B)', 'Loop B': 'External' });
   });
 });
