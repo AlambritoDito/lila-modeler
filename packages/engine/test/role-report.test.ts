@@ -126,3 +126,32 @@ test('with a saved version in the repository, the report says it is made from th
   expect(report({ versions, locale: 'es' }).blocks[3]).toEqual({ kind: 'paragraph', text: 'Hecho con los borradores de trabajo, no con versiones guardadas.' });
   expect(report({ versions: [] })).toEqual(report({}));
 });
+
+describe('the unit line of an external role (#1014, RM-06 § 3.3)', () => {
+  const unit = (id: string, name: string, more: Record<string, unknown> = {}): CatalogObject => ({ type: 'unit', id, name, revision: 1, ...more });
+  const clerk: CatalogObject = { type: 'role', id: 'constructor', name: 'Clerk', revision: 1, unitRef: '__proto__' };
+  const line = (catalog: readonly CatalogObject[], locale: 'en' | 'es' = 'en'): string | undefined =>
+    labelled(buildRoleReport({ role: clerk, assignments: [], date: DATE, catalog, locale }).blocks, locale === 'en' ? 'Unit' : 'Unidad');
+
+  test('names the marked unit, its own or the nearest above, in both languages and in Word and HTML', () => {
+    const own = [unit('__proto__', 'Finance', { external: true })];
+    expect(line(own)).toBe('Finance, external (from Finance)');
+    expect(line(own, 'es')).toBe('Finance, externa (por Finance)');
+    const under = [unit('__proto__', 'Desk', { parentRef: 'unit-a' }), unit('unit-a', 'Agency', { external: true })];
+    expect(line(under)).toBe('Desk, external (from Agency)');
+    const report = buildRoleReport({ role: clerk, assignments: [], date: DATE, catalog: under });
+    expect(toHtml(report)).toContain('Desk, external (from Agency)');
+    expect(strFromU8(unzipSync(toDocx(report))['word/document.xml']!)).toContain('Desk, external (from Agency)');
+    // A loop of two units ends, and the marked one answers for both.
+    const loop = [unit('__proto__', 'A', { parentRef: 'unit-b' }), unit('unit-b', 'B', { parentRef: '__proto__', external: true })];
+    expect(line(loop)).toBe('A, external (from B)');
+  });
+
+  test('an internal unit, `false`, another value or a unit not in the catalog leave the line as it was', () => {
+    for (const external of [undefined, false, 'yes', 1]) {
+      expect(line([unit('__proto__', 'Finance', external === undefined ? {} : { external })])).toBe('Finance');
+    }
+    expect(line([])).toBe('__proto__ (not in catalog)');
+    expect(labelled(buildRoleReport({ role: clerk, assignments: [], date: DATE }).blocks, 'Unit')).toBe('__proto__');
+  });
+});

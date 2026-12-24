@@ -185,7 +185,7 @@ describe('catalog panel (#674)', () => {
       goal: [['Overbooking', P.usos(0)]],
     });
     // A known type with no objects is still there, empty; the search field has the focus.
-    expect([...dialogo().querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toEqual([P.tipos.role, P.tipos.unit, P.tipos.system, P.tipos.document, P.tipos.position, P.tipos.person, P.tipos.control, P.tipos['risk-scale'], P.tipos.risk, P.tipos.kpi, 'goal', P.sinResolver]);
+    expect([...dialogo().querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toEqual([P.tipos.role, P.tipos.unit, P.tipos.system, P.tipos.document, P.tipos.position, P.tipos.person, P.tipos.control, P.tipos['risk-scale'], P.tipos.risk, P.tipos.kpi, P.tipos.product, P.tipos['data-entity'], 'goal', P.sinResolver]);
     expect(document.activeElement).toBe(campo(dialogo(), P.buscar));
   });
 
@@ -468,7 +468,7 @@ describe('catalog panel (#674)', () => {
     expect(d.querySelectorAll('input, textarea, select')).toHaveLength(0);
     expect([...d.querySelectorAll('button')].filter((b) => !b.classList.contains('catalogo-uso'))).toHaveLength(0);
     // And no type to create it under.
-    expect([...campo<HTMLSelectElement>(dialogo(), P.nuevoTipo).options].map((o) => o.value)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi']);
+    expect([...campo<HTMLSelectElement>(dialogo(), P.nuevoTipo).options].map((o) => o.value)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi', 'product', 'data-entity']);
     expect(estado().doc.catalog).toContainEqual(RISK);
   });
 

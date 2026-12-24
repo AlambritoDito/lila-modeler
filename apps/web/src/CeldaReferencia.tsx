@@ -17,6 +17,8 @@ import { useStrings } from './i18n';
 export interface OpcionReferencia {
   readonly id: string;
   readonly label: string;
+  /** #1014: words drawn after the label; typing does not match them. */
+  readonly marca?: string;
 }
 
 /** The options drawn at once; the rest are reached by typing (5,000 objects in a large repository). */
@@ -116,7 +118,7 @@ export function CeldaReferencia({ editor, opciones, actual }: Props): React.JSX.
             onMouseDown={(e) => { e.preventDefault(); mover(i); }}
             // The choice is drawn by now (mousedown's update is flushed): commit it as Enter would.
             onClick={() => campo.current?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))}
-          >{o.label}</li>
+          >{o.label}{o.marca !== undefined && <>{' '}<span className="marca-externa">{o.marca}</span></>}</li>
         ))}
         {mostradas.length === 0 && <li role="option" aria-disabled="true" aria-selected={false} className="vacia">{S.catalogo.sinResultados}</li>}
         {lista.length > MAX_OPCIONES && <li role="option" aria-disabled="true" aria-selected={false} className="vacia">{S.tabla.masOpciones(lista.length - MAX_OPCIONES)}</li>}
