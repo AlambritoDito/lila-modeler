@@ -560,7 +560,13 @@ async function openInClassic(win: BrowserWindow): Promise<void> {
       await recoveryQueue; // A copy still being written.
       const copy = await readRecoveryFile(recoveryPath).catch(() => null);
       if (dirty && copy === null && !(await confirmClose(win))) return;
+      // A reload asked before the process is gone is lost. Not forever: one already gone says nothing.
+      const gone = new Promise<void>((resolve) => {
+        win.webContents.once('render-process-gone', () => resolve());
+        setTimeout(resolve, ANSWER_TIMEOUT_MS);
+      });
       win.webContents.forcefullyCrashRenderer();
+      await gone;
     }
     // A copy still on disk has not reached a saved document: the window hung, or it took the copy and
     // has no canvas to restore it on. The new page is offered it as at a launch; otherwise its first

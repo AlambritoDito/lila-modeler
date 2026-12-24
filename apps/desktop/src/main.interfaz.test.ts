@@ -26,11 +26,15 @@ const electron = vi.hoisted(() => {
   };
   const nothing = () => {};
   class BrowserWindow {
+    gone = nothing as () => void;
+    going = false;
     webContents = {
       mainFrame: state.frame, on: nothing, send: nothing, setWindowOpenHandler: nothing,
       executeJavaScript: () => (state.hung ? new Promise(nothing) : Promise.resolve(0)),
-      forcefullyCrashRenderer: () => { state.log.push('crash'); },
-      reload: () => { state.log.push('reload'); },
+      // As Electron does it: the process goes a moment later, and a reload asked before that is lost.
+      once: (_event: string, listener: () => void) => { this.gone = listener; },
+      forcefullyCrashRenderer: () => { state.log.push('crash'); this.going = true; setImmediate(() => { this.going = false; this.gone(); }); },
+      reload: () => { state.log.push(this.going ? 'lost reload' : 'reload'); },
     };
     on = nothing;
     isDestroyed = () => false;
