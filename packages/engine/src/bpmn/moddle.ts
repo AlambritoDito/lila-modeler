@@ -14,7 +14,8 @@
 
 import { BpmnModdle as createModdle } from 'bpmn-moddle';
 import { Reader } from 'moddle-xml';
-import { collapseSpace, unescapeXml } from './ids.js';
+import { collapseSpace, trimSpace, unescapeXml } from './ids.js';
+import { LILA_MODDLE } from './moddle-extensions.js';
 
 /** Nodo del árbol moddle. Solo los campos que lee el parser. */
 export interface ModdleElement {
@@ -181,17 +182,77 @@ export function renameReferences(moddle: object, sanitizedToOriginal: ReadonlyMa
   renames.set(moddle, new Map([...sanitizedToOriginal].map(([sanitized, original]) => [unescapeXml(original), sanitized])));
 }
 
+/** The property of each Lila element that names something: `ref`, or `roleRef` of a responsibility. */
+const LILA_REFERENCES: ReadonlyMap<string, 'ref' | 'roleRef'> = new Map(
+  Object.values(LILA_MODDLE).flatMap(({ prefix, types }) =>
+    types.flatMap(({ name, properties }) =>
+      properties.flatMap((property) => {
+        // The `ref` of an attribute value names a definition of the file, not a catalog object.
+        if (name === 'AttributeValue' || (property.name !== 'ref' && property.name !== 'roleRef')) return [];
+        return [[`${prefix}:${name}`, property.name as 'ref' | 'roleRef'] as const];
+      }),
+    ),
+  ),
+);
+
+interface Padded {
+  element: Record<string, unknown>;
+  property: string;
+  written: string;
+  read: string;
+}
+
+/** By the root read, the Lila references the file writes with white space around them. */
+const padded = new WeakMap<object, Padded[]>();
+
+/**
+ * Reads each Lila reference without the white space around its id (#1426), and keeps what the file
+ * says so that a write of an untouched one gives it back.
+ */
+function trimReferences(root: object | undefined, elements: readonly Record<string, unknown>[]): void {
+  const found: Padded[] = [];
+  for (const element of elements) {
+    const property = LILA_REFERENCES.get(element['$type'] as string);
+    const written = property === undefined ? undefined : element[property];
+    if (property === undefined || typeof written !== 'string') continue;
+    const read = trimSpace(written);
+    if (read === written) continue;
+    element[property] = read;
+    found.push({ element, property, written, read });
+  }
+  if (root !== undefined && found.length > 0) padded.set(root, found);
+}
+
+/** `moddle.toXML` with the references of `trimReferences` as the file has them, but for those changed since. */
+function writeAsRead(moddle: Moddle): void {
+  const write = moddle.toXML;
+  if (write === undefined) return;
+  moddle.toXML = function (root, options) {
+    const same = (padded.get(root) ?? []).filter(({ element, property, read }) => element[property] === read);
+    for (const { element, property, written } of same) element[property] = written;
+    try {
+      // The writer runs inside the call, before its promise: the tree is put back at once.
+      return write.call(this, root, options);
+    } finally {
+      for (const { element, property, read } of same) element[property] = read;
+    }
+  };
+}
+
 /**
  * Makes `moddle.fromXML` safe for those ids, and reads a reference whatever white space surrounds
- * it (`collapseSpace`); bpmn-js reads with its own instance of moddle.
+ * it (`collapseSpace`, and `trimReferences` for the Lila ones, which `moddle.toXML` writes back);
+ * bpmn-js reads with its own instance of moddle.
  */
 export function idSafe<T extends object>(moddle: T, unicodeIds = false, observe?: Observe): T {
   const target = moddle as unknown as Moddle;
+  writeAsRead(target);
   target.fromXML = (xml, typeName = 'bpmn:Definitions') => {
     // The same three steps as `BpmnModdle.prototype.fromXML`.
     const reader = new Reader({ model: target, lax: true });
     const rootHandler = reader.handler(typeName);
     let context: unknown;
+    const read: Record<string, unknown>[] = [];
     Object.defineProperty(rootHandler, 'context', {
       get: () => context,
       set: (created: ReadContext) => {
@@ -210,6 +271,7 @@ export function idSafe<T extends object>(moddle: T, unicodeIds = false, observe?
             return;
           }
           add.call(this, element);
+          read.push(element as Record<string, unknown>);
         };
         context = created;
       },
@@ -228,6 +290,7 @@ export function idSafe<T extends object>(moddle: T, unicodeIds = false, observe?
         reference.id = elementsById[id] === undefined ? (renamed?.get(id) ?? id) : id;
       }
       end.call(this);
+      trimReferences((this as { element?: object }).element, read);
     };
     observe?.(rootHandler as object);
     return reader.fromXML(xml, rootHandler) as ReturnType<Moddle['fromXML']>;
