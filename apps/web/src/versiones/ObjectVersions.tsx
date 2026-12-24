@@ -111,7 +111,9 @@ export function useObjectVersions({ source, selected, question, objects, run }: 
       if (over()) return;
       const same = answered !== null && JSON.stringify(answered.says) === JSON.stringify(says);
       // With an answer the panel is asking already. Without one it may ask, or delete at once.
-      const asked = choice !== undefined || await attemptDelete(document, object).then((a) => a.state !== 'deleted', () => true);
+      // With the object as it is there: an older revision is refused, and would count as asked.
+      const held = document.catalog?.find((o) => catalogKey(o) === key) ?? object;
+      const asked = choice !== undefined || await attemptDelete(document, held).then((a) => a.state !== 'deleted', () => true);
       if (over()) return;
       const changed = !same && (answered !== null || (choice !== undefined && says !== null));
       const own = !asked && !same && (says !== null || answered !== null);

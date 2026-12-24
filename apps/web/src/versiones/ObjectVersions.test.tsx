@@ -125,6 +125,21 @@ describe('deleting a catalog object that versions use', () => {
     expect(shown.document().versions).toEqual(hotel.cards);
   });
 
+  it('asks too when the object was edited while the project was being read', async () => {
+    const d = project();
+    const edited = { ...d, catalog: d.catalog!.map((o) => (o.id === PROPERTY_SYSTEM ? { ...o, revision: o.revision + 1 } : o)) };
+    const eliminar = vi.fn();
+    act(() => root.render(<CatalogPanel
+      catalogo={{ objetos: d.catalog!, conCatalogo: true, crear: async () => null, adoptar: async () => null }}
+      indice="unavailable" procesos={[]} actualizar={async () => null} eliminar={eliminar}
+      versiones={{ current: async () => ({ document: edited, onCanvas: '' }), read, any: () => true }}
+      objeto={`system/${PROPERTY_SYSTEM}`} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={() => {}} />));
+    press('Property system');
+    await until(() => expect(page()).toContain(APPEARS));
+    expect(document.activeElement).toBe(button('Cancel'));
+    expect(eliminar).not.toHaveBeenCalled();
+  });
+
   it('deletes without a question what no version uses, as before', async () => {
     const made = await createCatalogObject(project(), { type: 'system', name: 'Spare' });
     const shown = await show(made.document, `system/${made.object.id}`);
