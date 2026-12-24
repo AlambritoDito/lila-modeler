@@ -3504,6 +3504,14 @@ export const es: Strings = {
       mapa: (id: string): string => `Esta caja abre el mapa ${id}, que no está en este repositorio.`,
       objeto: 'Esta caja muestra un objeto que no está en este repositorio.',
     },
+    relaciones: {
+      titulo: 'Relaciones',
+      mostrar: 'Mostrar las relaciones',
+      leyendo: 'Leyendo los procesos…',
+      fallo: 'No se pudieron leer los procesos, así que no se muestran relaciones ni números.',
+      noExportado: (motivo: string): string => `No se exportó el mapa: ${motivo}`,
+      proyectoCambiado: 'el proyecto se cerró o se reemplazó mientras se leían los procesos.',
+    },
     indice: {
       titulo: 'Esquema',
       categorias: { management: 'estratégico', core: 'clave', support: 'apoyo' },

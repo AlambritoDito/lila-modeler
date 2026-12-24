@@ -10603,3 +10603,41 @@ describe('the object tools of a map (#1166)', () => {
     expect(catalogo().objetos.map((o) => o.name)).not.toContain('Booking portal');
   });
 });
+
+describe('the relations of a map (#1167)', () => {
+  const lienzoDeMapa = () => mocks.mapaCanvas as unknown as { mapa: { revision: number }; relaciones?: import('./mapa/useIndiceDeUsos').RelacionesDelMapa; catalogo: import('./SelectorCatalogo').CatalogoPanel };
+  async function abrirAplicaciones(lectura?: Promise<string>): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    if (lectura !== undefined) mocks.exportXml.mockImplementation(() => lectura);
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith('Applications'))!.click());
+    await asentarReparse();
+  }
+  const frases = (): string[] => [...container.querySelectorAll('.mapa-indice-relacion')].map((li) => li.textContent!);
+
+  it('canvas and text list get them without the catalog panel, and a catalog edit updates them without touching the map', async () => {
+    await abrirAplicaciones();
+    await vi.waitFor(() => expect(lienzoDeMapa().relaciones?.estado).toBe('listas'));
+    await vi.waitFor(() => expect(frases()).toHaveLength(2));
+    const revision = lienzoDeMapa().mapa.revision;
+    await act(async () => { await lienzoDeMapa().catalogo.crear('system', 'Booking portal'); });
+    expect(frases()).toHaveLength(2);
+    expect(lienzoDeMapa().mapa.revision).toBe(revision);
+  });
+
+  it('an export started while the processes are read waits, and has the lines', async () => {
+    const lectura = deferred<string>();
+    const xml = mapKindsHotel().model.xml;
+    await abrirAplicaciones(lectura.promise);
+    expect(lienzoDeMapa().relaciones).toEqual({ estado: 'leyendo' });
+    await act(async () => ejecutarArchivo(T.app.exportarSvg));
+    expect(mocks.descargar).not.toHaveBeenCalled();
+    await act(async () => { lectura.resolve(xml); });
+    await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+    expect(await (mocks.descargar.mock.calls[0]![0] as Blob).text()).toContain('data-map-relation="depends-on"');
+  });
+});

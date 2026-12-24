@@ -3665,6 +3665,14 @@ export const en = {
       objeto: 'This box shows an object that is not in this repository.',
     },
     /** #796: the map as a list beside the canvas (RM-02 § 11). */
+    relaciones: {
+      titulo: 'Relations',
+      mostrar: 'Show relations',
+      leyendo: 'Reading the processes…',
+      fallo: 'The processes could not be read, so no relations or numbers are shown.',
+      noExportado: (motivo: string): string => `The map was not exported: ${motivo}`,
+      proyectoCambiado: 'the project was closed or replaced while the processes were being read.',
+    },
     indice: {
       titulo: 'Outline',
       categorias: { management: 'management', core: 'core', support: 'support' },
