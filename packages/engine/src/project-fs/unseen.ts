@@ -12,7 +12,7 @@ import { processesOf, processSlug, type ProcessDocument, type ProcessManifest, t
 /**
  * Keys: `s:<slug>` (a process, with its id as value), `p:<id>`, `r:<model id>` (the one process of a
  * version 1 project), `<slug>/<file>` (a scenario) and `<slug>/runs/<id>`; the slug is empty in a
- * version 1 project.
+ * version 1 project, whose folder notes its runs too (#1399).
  */
 export interface Known {
   /** What was read or written: what may be taken for deleted. */
@@ -24,7 +24,7 @@ export interface Known {
 /** Exported for `rememberState`. */
 export const known = new Map<string, Known>();
 
-/** `files`: the scenarios and runs too, which only a `.lila` needs (a folder keeps theirs itself). */
+/** `files`: the scenarios and runs too, which only a `.lila` needs (a folder keeps theirs itself, but see #1399). */
 function keysOf(document: ProjectDocument, files: boolean): Map<string, string> {
   const keys = new Map<string, string>();
   const repository = document.process !== undefined || (document.processes?.length ?? 0) > 0;
@@ -32,9 +32,8 @@ function keysOf(document: ProjectDocument, files: boolean): Map<string, string> 
     const at = repository ? p.slug : '';
     keys.set(repository ? `s:${p.slug}` : `r:${p.model.id}`, repository ? (p.id ?? '') : '');
     if (p.id !== undefined) keys.set(`p:${p.id}`, '');
-    if (!files) continue;
-    for (const name of Object.keys(p.scenarios)) keys.set(`${at}/${name}`, '');
-    for (const run of p.runs) keys.set(`${at}/runs/${run.id}`, '');
+    if (files) for (const name of Object.keys(p.scenarios)) keys.set(`${at}/${name}`, '');
+    if (files || !repository) for (const run of p.runs) keys.set(`${at}/runs/${run.id}`, '');
   }
   return keys;
 }

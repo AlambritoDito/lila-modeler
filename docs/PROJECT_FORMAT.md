@@ -52,24 +52,23 @@ the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save over
   deleted process's folder stays, [below](#version-2-the-repository)), and the stored runs of a
   removed scenario stay in `runs/`.
 
-**A replaced process** (#1399). A version 1 folder holds one process at its root. When the project
-replaces it (a second process added and the first deleted, say), the next save in place first moves
-what the root holds of the old one to `processes/<slug>/`, byte for byte and in the same
-all-or-nothing commit: `model.bpmn`, every `*.scenario.json` (also one the session never read, or one
-it cannot read) and every `runs/*.result.json`. The slug comes from the old manifest's `name` and is
-one that nothing under `processes/` has (`pedido-2`); nothing is written over. That folder is never
-read back, like a [deleted process's](#version-2-the-repository), and «Save as» and other copies of
-the project do not carry it. The same applies when the save turns the folder into a repository that
-no longer has the old process.
+**A replaced process** (#1399). A version 1 folder holds one process at its root. When a save in
+place of the same project writes none with the `model.id` of its manifest, what the old process
+leaves there and the new one does not hold moves to `processes/<slug>-old/` (then `-old-2`, …), byte
+for byte and in the same all-or-nothing commit: each scenario the session may delete (above) and each
+stored run that its last read or write of the folder found. The folder is never read back, and «Save
+as» and other copies do not carry it.
 
-The process counts as another one only when the version 1 manifest of this project names another
-`model.id`, and the model at the root shares no element id with any model that the save writes, nor
-do those processes hold a run stored there. A process id edited in the diagram leaves the elements as
-they were, so nothing moves. In doubt the save is as above: a manifest that is missing or does not
-read, a model that does not read, or a shared id such as `StartEvent_1` leaves the root files where
-they are, and the new process reads them. A symbolic link at the root stays where it is (a save that
-makes the folder a repository refuses it, `E-SYMLINK`). «Save as», a copy, a save of a single `.bpmn`
-and a `.lila` move nothing.
+- **What the new process writes under the same name is written over**, as `model.bpmn` is: its own
+  `as-is.scenario.json` replaces the old one, which the person deleted with its process.
+- **Nothing else moves.** A diagram drawn again, whatever ids it gets, still holds its scenarios and
+  runs. A file the session never knew (one another program added), a file that does not read, a
+  symbolic link and a name too long for the writer stay at the root, and the new process reads or
+  reports them. So does everything when the manifest is missing or does not read, when the new
+  process has the same `model.id`, and after a recovery whose record says nothing of a file.
+- **Not in a save that is not in place:** «Save as», a copy, a save of a single `.bpmn`, a `.lila`.
+- A save cut off by a killed process can leave old files at the root; their copies are already in the
+  side folder.
 
 **A read that does not open.** A read that is refused changes nothing of what the next save compares
 with or may delete, and in the desktop app neither does an Open that does not open (a BPMN that does

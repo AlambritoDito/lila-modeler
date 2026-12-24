@@ -57,25 +57,25 @@ guardado sobrescriba.
   de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)), y las corridas guardadas de un
   escenario quitado se quedan en `runs/`.
 
-**Un proceso sustituido** (#1399). Una carpeta versión 1 guarda un solo proceso en su raíz. Cuando el
-proyecto lo sustituye (se añade un segundo proceso y se borra el primero, por ejemplo), el siguiente
-guardado en el mismo sitio mueve antes a `processes/<slug>/` lo que la raíz tiene del anterior, byte
-a byte y en el mismo commit de todo o nada: `model.bpmn`, cada `*.scenario.json` (también uno que la
-sesión nunca leyó, o uno que no puede leer) y cada `runs/*.result.json`. El slug sale del `name` del
-manifiesto anterior y es uno que nada bajo `processes/` tiene (`pedido-2`); no se escribe encima de
-nada. Esa carpeta no se vuelve a leer, como la de un [proceso borrado](#versión-2-el-repositorio), y
-«Guardar como» y las demás copias del proyecto no la llevan. Vale igual cuando el guardado convierte
-la carpeta en un repositorio que ya no tiene el proceso anterior.
+**Un proceso sustituido** (#1399). Una carpeta versión 1 guarda un solo proceso en su raíz. Cuando un
+guardado en el mismo sitio del mismo proyecto no escribe ninguno con el `model.id` de su manifiesto,
+lo que el proceso anterior deja allí y el nuevo no tiene se mueve a `processes/<slug>-old/` (luego
+`-old-2`, …), byte a byte y en el mismo commit de todo o nada: cada escenario que la sesión puede
+borrar (arriba) y cada corrida guardada que encontró su última lectura o escritura de la carpeta. Esa
+carpeta no se vuelve a leer, y «Guardar como» y las demás copias no la llevan.
 
-El proceso cuenta como otro solo cuando el manifiesto versión 1 de este proyecto nombra otro
-`model.id`, y el modelo de la raíz no comparte ningún id de elemento con ningún modelo que el
-guardado escribe, ni esos procesos tienen una corrida guardada allí. Un id de proceso editado en el
-diagrama deja los elementos como estaban, así que nada se mueve. Ante la duda el guardado es como el
-de arriba: un manifiesto que falta o no se puede leer, un modelo que no se puede leer o un id
-compartido como `StartEvent_1` dejan los archivos de la raíz donde están, y el proceso nuevo los lee.
-Un enlace simbólico en la raíz se queda donde está (un guardado que convierte la carpeta en
-repositorio lo rechaza, `E-SYMLINK`). «Guardar como», una copia, guardar un solo `.bpmn` y un `.lila`
-no mueven nada.
+- **Lo que el proceso nuevo escribe con el mismo nombre se escribe encima**, igual que `model.bpmn`:
+  su `as-is.scenario.json` sustituye al anterior, que la persona borró con su proceso.
+- **Nada más se mueve.** Un diagrama vuelto a dibujar, tenga los ids que tenga, sigue teniendo sus
+  escenarios y corridas. Un archivo que la sesión nunca conoció (uno que añadió otro programa), un
+  archivo que no se puede leer, un enlace simbólico y un nombre demasiado largo para escribirlo se
+  quedan en la raíz, y el proceso nuevo los lee o los informa. También se queda todo cuando el
+  manifiesto falta o no se puede leer, cuando el proceso nuevo tiene el mismo `model.id`, y tras una
+  recuperación cuyo registro no dice nada de un archivo.
+- **No en un guardado que no sea en el mismo sitio:** «Guardar como», una copia, guardar un solo
+  `.bpmn`, un `.lila`.
+- Un guardado cortado por un proceso al que se mata puede dejar archivos anteriores en la raíz; sus
+  copias ya están en la carpeta aparte.
 
 **Una lectura que no llega a abrirse.** Una lectura rechazada no cambia nada de aquello con lo que
 compara el siguiente guardado ni de lo que puede borrar, y en la app de escritorio tampoco un «Abrir»
