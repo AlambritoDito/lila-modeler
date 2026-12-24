@@ -296,7 +296,9 @@ describe('a scenario a later read saw for the first time stays', () => {
     manifest.processes.push({ ...manifest.processes[0]!, slug: 'three' });
     await writeFile(join(path, 'lila-project.json'), JSON.stringify(manifest));
     await expect(read(path)).rejects.toMatchObject({ code: 'E-SIN-MODELO' });
-    await writeProjectFolder(path, opened);
+    // #1398: the rejected read recorded nothing, so the save says that the manifest changed.
+    await expect(writeProjectFolder(path, opened)).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    await writeProjectFolder(path, opened, { overwrite: true });
     expect(await files(folder)).toEqual([added, A, B]);
   });
 

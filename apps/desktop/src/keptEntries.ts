@@ -41,6 +41,7 @@ import {
   readProjectFolder,
   readQuietly,
   rememberLilaCards,
+  rememberState,
   writeLilaFile,
   writeProjectFolder,
   type FolderKept,
@@ -58,6 +59,30 @@ export type Source =
 /** The registered source of each open project, by project id. */
 export type SourceRegistry = Map<string, Source>;
 
+/** How to take back the last read, while it may still turn out not to have opened (#1398). */
+const lastRead = new WeakMap<SourceRegistry, (doubt: boolean) => void>();
+
+/**
+ * The last `readProjectKeeping` did not become the open project: what a save compares with and may
+ * delete, and the source registered for that id, go back to what they were before it. Once, and only
+ * while nothing was written since. `doubt`: as for `rememberState`, for a caller that cannot tell
+ * whether it opened.
+ */
+export function undoLastRead(registry: SourceRegistry, doubt = false): void {
+  const undo = lastRead.get(registry);
+  lastRead.delete(registry);
+  undo?.(doubt);
+}
+
+function keepUndo(registry: SourceRegistry, id: string, restore: (doubt: boolean) => void): void {
+  const before = registry.get(id);
+  lastRead.set(registry, (doubt) => {
+    restore(doubt);
+    if (before === undefined) registry.delete(id);
+    else registry.set(id, before);
+  });
+}
+
 /**
  * Reads the project at `dir` (a `.lila` or a folder; `modelFile` as `readProjectFolder`) and
  * registers `dir` as its source. A loose diagram has no container: whatever was registered for its
@@ -68,8 +93,10 @@ export async function readProjectKeeping(
   dir: string,
   modelFile?: string,
 ): Promise<ProjectFolderReply & { readonly attachments: readonly AttachmentEntry[] }> {
+  const restore = rememberState(dir);
   if (isLilaPath(dir)) {
     const { preserved, document, problems, loose } = await readLilaFile(dir);
+    keepUndo(registry, document.id, restore);
     registry.set(document.id, { kind: 'lila', path: dir, preserved });
     const attachments = Object.keys(preserved.entries)
       .filter(underAttachments)
@@ -77,6 +104,7 @@ export async function readProjectKeeping(
     return { document, problems, loose, attachments };
   }
   const { kept, document, problems, loose } = await readProjectFolder(dir, modelFile);
+  keepUndo(registry, document.id, restore);
   if (loose) registry.delete(document.id);
   else registry.set(document.id, { kind: 'folder', path: dir, kept });
   return { document, problems, loose, attachments: loose ? [] : kept.entries.filter(({ file }) => underAttachments(file)) };
@@ -131,6 +159,7 @@ export async function writeProjectKeeping(
     // `keptFromFolder` throws and `preservedFromFolder` rejects before anything is written.
     throw copy?.kind === 'folder' ? asCopySourceError(error, copy.path, folderKept ?? copy.kept) : error;
   }
+  lastRead.delete(registry); // What was written is what is known now.
   if (isLilaPath(dir)) {
     let written: ReturnType<typeof readLilaPreserved> | null = null;
     try {
@@ -261,6 +290,7 @@ export async function restoreSource(
   record: { readonly project: string; readonly source: string | null; readonly files?: DiskState } | null,
 ): Promise<RestoredSource> {
   if (record === null || record.source === null) return { kind: 'none' };
+  lastRead.delete(registry); // What is adopted below is not to be taken back.
   let recovery: ReturnType<typeof readLilaPreserved>;
   try {
     recovery = readLilaPreserved(recoveryBytes);

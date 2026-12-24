@@ -33,6 +33,7 @@ import {
   diskErrorMessage,
   projectHash,
   readProjectKeeping,
+  undoLastRead,
   restoreSource,
   writeProjectKeeping,
   type SourceRegistry,
@@ -791,9 +792,15 @@ function registerIpcHandlers(win: BrowserWindow): void {
   });
 
   // A project with no file behind it (a gallery example) replaces the one being watched (#539).
-  guardedOn(win, 'lila:forgetProject', () => unwatchProject(win));
+  // Also sent when an Open did not open and there was no project before: that read is taken back too
+  // (#1398), but what it saw first is left in doubt, since an example sends the same after opening.
+  guardedOn(win, 'lila:forgetProject', () => {
+    undoLastRead(sources, true);
+    unwatchProject(win);
+  });
   // What `openRecent` just read did not open (QA of #593): back to the project still on screen.
   guardedOn(win, 'lila:watchProject', (_event, dirArg: unknown, fileArg: unknown) => {
+    undoLastRead(sources); // #1398: before anything async, so that the next save finds it done.
     void (async () => {
       const real = await requireAuthorizedDir(dirArg);
       const file = isLilaPath(real) ? undefined : requireBpmnName(real, fileArg);

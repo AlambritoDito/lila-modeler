@@ -184,3 +184,32 @@ describe('attachments in main.ts (#938)', () => {
     expect(await folders()).toEqual([]);
   });
 });
+
+describe('an Open that did not open (#1398)', () => {
+  it('is taken back even when the project on screen can no longer be watched', async () => {
+    await launch();
+    const dir = await repository('a', 'project-a');
+    const reply = await invoke('lila:openRecent', dir);
+    const manifest = join(dir, 'lila-project.json');
+    await writeFile(manifest, `${await readFile(manifest, 'utf8')}\n`);
+    await invoke('lila:openRecent', dir);
+    await invoke('lila:watchProject', join(tmp, 'gone'));
+    await expect(save(dir, reply)).rejects.toThrow('E-CAMBIO-EXTERNO');
+  });
+
+  it.each(['lila:watchProject', 'lila:forgetProject'])('%s takes the read back before the save that follows', async (channel) => {
+    await launch();
+    const dir = await repository('a', 'project-a');
+    const reply = await invoke('lila:openRecent', dir);
+    if (channel === 'lila:forgetProject') {
+      // No project before: a first read of another one, whose save must ask.
+      await invoke(channel);
+    } else {
+      const manifest = join(dir, 'lila-project.json');
+      await writeFile(manifest, `${await readFile(manifest, 'utf8')}\n`);
+      await invoke('lila:openRecent', dir);
+    }
+    if (channel === 'lila:watchProject') void invoke(channel, dir); // not awaited: it is one-way
+    await expect(save(dir, reply)).rejects.toThrow('E-CAMBIO-EXTERNO');
+  });
+});
