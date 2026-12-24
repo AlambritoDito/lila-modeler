@@ -1122,6 +1122,14 @@ describe('the object tools and their placement (#1166)', () => {
     expect(herramientas()).toEqual([]);
   });
 
+  it('keeps the wheel over the rail from the canvas, so that a short rail scrolls (200 % zoom)', async () => {
+    await abrir();
+    const llega = vi.fn();
+    container.querySelector('.lienzo-mapa')!.addEventListener('wheel', llega);
+    container.querySelector('.lila-mapa-objeto-system')!.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }));
+    expect(llega).not.toHaveBeenCalled();
+  });
+
   it('a document map offers the Document tool, and its picker marks the object on the map', async () => {
     const doc = mapKindsHotel();
     await montar(doc, DOCUMENTS_MAP_ID, undefined, catalogoDe(doc));
@@ -1131,6 +1139,25 @@ describe('the object tools and their placement (#1166)', () => {
     await act(async () => container.querySelector('.selector-varios input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
     expect(container.querySelector('.selector-varios')).toBeNull();
     expect(document.activeElement).toBe(container.querySelector('.lila-mapa-objeto-document'));
+  });
+
+  it('keeps the focus when the second click of a double click on «Add» lands behind the dialog', async () => {
+    await abrir();
+    await act(async () => container.querySelector<HTMLButtonElement>('.lila-mapa-objeto-system')!.click());
+    await act(async () => container.querySelector<HTMLLIElement>('.selector-varios [role="option"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('.selector-varios .primario')!.click());
+    expect(container.querySelector('.selector-varios')).toBeNull();
+    const detras = document.createElement('button');
+    const pulsado = vi.fn();
+    detras.addEventListener('click', pulsado);
+    container.append(detras);
+    const abajo = new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail: 2 });
+    detras.dispatchEvent(abajo);
+    detras.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }));
+    expect([abajo.defaultPrevented, pulsado.mock.calls.length]).toEqual([true, 0]);
+    detras.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    expect(pulsado).toHaveBeenCalledOnce();
+    detras.remove();
   });
 
   it('places both systems as 180 × 72 boxes that cover nothing, in one command', async () => {
@@ -1178,5 +1205,47 @@ describe('the object tools and their placement (#1166)', () => {
     expect(m.cambios).toEqual([]);
     expect(m.pila.canUndo()).toBe(false);
     expect(await colocar(m, 'system', [PAYMENT_GATEWAY])).toBeNull();
+  });
+
+  /** A map with `cajas` for nodes, and the view looking at `vista` (jsdom lays nothing out). */
+  const enElBorde = async (cajas: MapNode[], vista: { x: number; y: number }): Promise<Montado> => {
+    const doc = mapKindsHotel();
+    const mapa = { ...mapaDe(doc, APPLICATIONS_MAP_ID), nodes: cajas };
+    const m = await montar(conMapa(doc, mapa), APPLICATIONS_MAP_ID, undefined, catalogoDe(doc));
+    const lienzo = m.handle.diagrama()!.get<{ viewbox(caja?: object): object }>('canvas');
+    const real = lienzo.viewbox.bind(lienzo);
+    vi.spyOn(lienzo, 'viewbox').mockImplementation((caja?: object) => (caja === undefined
+      ? { x: vista.x, y: vista.y, width: 800, height: 600, scale: 1, outer: { width: 0, height: 0 } } : real(caja)));
+    return m;
+  };
+  const caja = (x: number, y: number, lado?: number): MapNode => ({ ...nodoNuevo(lado === undefined ? 'process' : 'group'), x, y, ...(lado === undefined ? {} : { width: lado, height: lado }) });
+  const L = 1_000_000;
+
+  it.each([
+    ['right', L - 200, 0], ['left', -L, 0], ['bottom', 0, L - 100], ['top', 0, -L], ['bottom right', L - 200, L - 200],
+  ])('keeps every box within the coordinates at the %s edge, and the map reads back', async (_borde, x, y) => {
+    for (const vista of [{ x: x - 20, y: y - 20 }, { x: 3 * L, y: -3 * L }]) {
+      const m = await enElBorde([caja(x, y)], vista);
+      expect(await colocar(m, 'system', Array.from({ length: 9 }, () => PAYMENT_GATEWAY))).toBeNull();
+      const leido = readMap(APPLICATIONS_MAP_ID, serializeMap(m.actual()));
+      expect(leido).toHaveProperty('map');
+      const todas = sinFallos(m.actual());
+      expect(todas).toHaveLength(10);
+      for (const a of todas) {
+        expect(Math.max(Math.abs(a.x), Math.abs(a.y))).toBeLessThanOrEqual(L);
+        for (const b of todas) if (a !== b) expect(pisa(a, b)).toBe(false);
+        // Near the content, wherever the view was.
+        expect(Math.max(Math.abs(a.x - x), Math.abs(a.y - y))).toBeLessThan(2000);
+      }
+      await act(async () => root.unmount());
+      vi.restoreAllMocks();
+      root = createRoot(container);
+    }
+  });
+
+  it('says there is no room, and places nothing, when the boxes cover the whole plane', async () => {
+    const m = await enElBorde([caja(-L, -L, L), caja(0, -L, L), caja(-L, 0, L), caja(0, 0, L)], { x: 0, y: 0 });
+    expect(await colocar(m, 'system', [PAYMENT_GATEWAY])).toBe('There is no room left inside the map’s coordinates: nothing was placed.');
+    expect(m.cambios).toEqual([]);
   });
 });

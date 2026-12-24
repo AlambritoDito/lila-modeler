@@ -896,6 +896,12 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
   /** #1166: closes the picker; the focus goes back to its tool, or to the canvas once it placed. */
   const cerrarSelector = (tipo: string, colocado: boolean): void => {
     flushSync(() => setEligiendo(null));
+    // The second click of a double click on the dialog's button falls on what was behind it.
+    const tragar = (e: MouseEvent): void => { if (e.detail > 1) { e.preventDefault(); e.stopPropagation(); } };
+    for (const tipoDeEvento of ['mousedown', 'click', 'dblclick'] as const) {
+      document.addEventListener(tipoDeEvento, tragar, true);
+      setTimeout(() => document.removeEventListener(tipoDeEvento, tragar, true), 500);
+    }
     if (colocado) diagrama.current?.get<Canvas>('canvas').focus();
     else contenedor.current?.querySelector<HTMLElement>(`.lila-mapa-objeto-${tipo}`)?.focus();
   };

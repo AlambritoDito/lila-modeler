@@ -7,6 +7,7 @@
 import { MAP_OBJECT_TYPES, type KnownCatalogType } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createName, pickerOptions } from '../catalogPicker';
+import { sinDobleClic } from '../confirmacion';
 import { useLocale, useStrings } from '../i18n';
 import type { CatalogoPanel } from '../SelectorCatalogo';
 
@@ -71,7 +72,8 @@ export function SelectorVarios({ tipo, catalogo, enElMapa, onColocar, onCerrar }
     setCreando(true);
     void catalogo.crear(tipo, texto).then((objeto) => {
       setCreando(false);
-      if (objeto === null) return;
+      // The shell's own message may be behind this dialog.
+      if (objeto === null) { setAviso(T.noCreado); return; }
       setElegidos((antes) => new Set(antes).add(objeto.id));
       setConsulta('');
       setAviso('');
@@ -86,6 +88,11 @@ export function SelectorVarios({ tipo, catalogo, enElMapa, onColocar, onCerrar }
       onCancel={(e) => { e.preventDefault(); onCerrar(); }}
       // The browser may close a dialog on a second Esc without asking.
       onClose={onCerrar}
+      // The list and the buttons move as it is used: the second click of a double click, and the
+      // repeats of a held Enter, were meant for what was there before.
+      onClickCapture={sinDobleClic}
+      onMouseDownCapture={(e) => { if (e.detail > 1 && !(e.target instanceof HTMLInputElement)) e.preventDefault(); }}
+      onKeyDownCapture={(e) => { if (e.key === 'Enter' && e.repeat) { e.preventDefault(); e.stopPropagation(); } }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
         e.preventDefault();
@@ -111,8 +118,10 @@ export function SelectorVarios({ tipo, catalogo, enElMapa, onColocar, onCerrar }
         {filas.map((o, i) => (
           <li key={o.object.id} id={filaId(i)} role="option" aria-selected={elegidos.has(o.object.id)} className={i === indice ? 'activa' : undefined}
             onClick={() => { setActivo(i); alternar(o.object.id); }}>
-            {o.label}
-            {enElMapa.has(o.object.id) && <small> · {T.enElMapa}</small>}
+            <span>
+              {o.label}
+              {enElMapa.has(o.object.id) && <small> · {T.enElMapa}</small>}
+            </span>
           </li>
         ))}
       </ul>
