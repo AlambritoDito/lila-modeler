@@ -1363,6 +1363,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         puedeDeshacer={deshacerCatalogo !== null}
         onDeshacer={() => void deshacerCambioCatalogo()}
         onIr={(uso, proceso) => { soltarVistas(); void irAUso(uso, proceso); }}
+        onMapa={(uso) => { soltarVistas(); abrirMapaEnNodo(uso.map, uso.node, true); }}
         onFicha={fichaDesdeCatalogo}
         onValoresKpi={(kpi) => setKpiVisto({ kpi, lugar: null })}
         error={errorCatalogo}
@@ -1427,6 +1428,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         tapada={fichaTapada}
         onExportar={(datos, nombre) => exportarRaci('xlsx', datos, `${S.fichaObjeto.archivo} ${nombre}`)}
         onIr={irDesdeFichaObjeto}
+        onMapa={(mapa, nodo) => { soltarVistas(); abrirMapaEnNodo(mapa, nodo, true); }}
         onCatalogo={catalogoDesdeFicha}
         onCerrar={() => { setFichaObjeto(null); setFichaTapada(false); }}
       />}
