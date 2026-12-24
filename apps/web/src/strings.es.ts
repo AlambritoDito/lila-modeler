@@ -1804,7 +1804,7 @@ export const es: Strings = {
       'Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*). Vuelve a abrirlo y revisa, o usa «Guardar como» para escribir la tuya entera en otro sitio.',
     /** `E-CAMBIO-EXTERNO` del disco (#539): `nombre` cambió fuera de Lila desde la última lectura. */
     errorCambioExterno: (nombre: string): string =>
-      `E-CAMBIO-EXTERNO: ${nombre} cambió o se quitó fuera de Lila desde que Lila lo leyó o guardó por última vez, así que no se guardó nada. ` +
+      `E-CAMBIO-EXTERNO: ${nombre} se añadió, cambió o quitó fuera de Lila desde que Lila leyó o guardó el proyecto por última vez, así que no se guardó nada. ` +
       'Usa «Guardar como» para conservar la tuya en otro archivo. Si la otra versión sigue ahí, vuelve a abrirlo para traerla.',
     /** `E-CARPETA-OCUPADA` del disco (#517): `ruta` tiene archivos de otro proyecto. */
     errorCarpetaOcupada: (ruta: string): string =>
@@ -2250,6 +2250,14 @@ export const es: Strings = {
     pistaRecursosCarril: 'Elige una tarea o el nombre de un carril',
     sinNombre: { 'bpmn:Participant': 'Pool sin nombre', 'bpmn:Lane': 'Carril sin nombre' },
     finCorto: 'Fin',
+  },
+  estudio: {
+    titulo: 'Studio (vista previa)',
+    volver: 'Ir a la interfaz clásica',
+    fallo: 'Studio no pudo continuar. Tu trabajo sigue aquí',
+    noArranco: 'Studio no terminó de abrirse la última vez, así que esta es la interfaz clásica.',
+    noCargo: 'No se pudo cargar Studio, así que esta es la interfaz clásica.',
+    cerrar: 'Cerrar',
   },
   canal: {
     betaTexto: 'Beta: lo que viene después de la versión 1.0, empezando por el repositorio de la organización, construido con lo último de main. Los proyectos de aquí se guardan aparte de la app estable.',
@@ -3098,6 +3106,7 @@ export const es: Strings = {
       noEsId: (tipo: string, columna: string): string => `No es un id: elige el objeto de tipo ${tipo} por su nombre en la columna ${columna}.`,
       sinReferencia: (tipo: string, id: string): string => `Ningún objeto de tipo ${tipo} tiene el id ${id}.`,
       cicloComponentes: 'Un componente de este producto es el propio producto o lo contiene: cerraría un ciclo de componentes.',
+      dependeDeSi: (sistema: string): string => `${sistema} no puede depender de sí mismo.`,
       ciclo: (unidad: string, padre: string): string => `${padre} es ${unidad} o está debajo de ella: como su padre cerraría un ciclo.`,
       sinOpcion: (texto: string): string => `Nada coincide con «${texto}»: elige una opción de la lista.`,
       noExiste: 'Este objeto ya no está en el catálogo.',

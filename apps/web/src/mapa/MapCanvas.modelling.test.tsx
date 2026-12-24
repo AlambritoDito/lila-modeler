@@ -26,6 +26,7 @@ import { HOTEL_MAP, HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture'
 import { CONSTRUCTOR_MAP } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import type { CatalogoPanel } from '../SelectorCatalogo';
+import { createCanvasKeeper } from '../useLienzos';
 import { MapCanvas, type MapCanvasHandle } from './MapCanvas';
 import type { MapContextPad } from './MapContextPad';
 import type { MapPalette } from './MapPalette';
@@ -1139,6 +1140,19 @@ describe('the object tools and their placement (#1166)', () => {
     await act(async () => container.querySelector('.selector-varios input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
     expect(container.querySelector('.selector-varios')).toBeNull();
     expect(document.activeElement).toBe(container.querySelector('.lila-mapa-objeto-document'));
+  });
+
+  it('the tools of a canvas that was set aside and comes back open the picker on screen (#1098)', async () => {
+    const doc = mapKindsHotel();
+    const keeper = createCanvasKeeper();
+    const lienzo = <MapCanvas keeper={keeper} documento={doc} mapa={mapaDe(doc, APPLICATIONS_MAP_ID)} canvas="light" tema={1} onCambio={() => {}} catalogo={catalogoDe(doc)} />;
+    keeper.showing(APPLICATIONS_MAP_ID);
+    await act(async () => root.render(lienzo));
+    await act(async () => root.render(null));
+    await act(async () => root.render(lienzo));
+    await act(async () => container.querySelector<HTMLButtonElement>('.lila-mapa-objeto-system')!.click());
+    expect(container.querySelector('.selector-varios')).not.toBeNull();
+    keeper.close();
   });
 
   it('keeps the focus when the second click of a double click on «Add» lands behind the dialog', async () => {
