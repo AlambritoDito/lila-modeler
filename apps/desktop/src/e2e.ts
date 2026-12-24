@@ -21,6 +21,9 @@
  *   previous one.
  * - `LILA_E2E_ATTACH_FILE=<absolute path>` (#938): the file `stageAttachment` takes, instead of the
  *   native open dialog; `cancel` simulates cancelling it.
+ * - `LILA_E2E_OPEN_ATTACHMENT=log` (#939): the path `openAttachment` would hand to the operating system
+ *   is only logged, and nothing is opened. `exportAttachment` takes `LILA_E2E_EXPORT_FILE`.
+ * - `LILA_E2E_MARK=fail` (#939): marking a file as downloaded fails.
  * - `LILA_E2E_CLOSE=save|discard|cancel`: el diálogo nativo Guardar/Descartar/Cancelar del cierre
  *   se resuelve con esa opción sin mostrarse. Cualquier otro valor es inválido y se ignora (se
  *   sigue mostrando el diálogo real, como si la variable no existiera).
@@ -56,6 +59,10 @@ export interface E2EOverrides {
   readonly exportFile?: string | null;
   /** The same as `folder`, for the open dialog of `stageAttachment` (`LILA_E2E_ATTACH_FILE`, #938). */
   readonly attachFile?: string | null;
+  /** `openAttachment` logs the path and opens nothing (`LILA_E2E_OPEN_ATTACHMENT`, #939). */
+  readonly openAttachment?: 'log';
+  /** The downloaded-file mark fails (`LILA_E2E_MARK`, #939). */
+  readonly mark?: 'fail';
   readonly close?: E2ECloseChoice;
   readonly recovery?: RecoveryChoice;
   readonly logPath?: string;
@@ -95,6 +102,9 @@ export function e2eOverrides(env: Readonly<Record<string, string | undefined>>):
   if (typeof attachFile === 'string' && attachFile.length > 0) {
     result.attachFile = attachFile === 'cancel' ? null : attachFile;
   }
+
+  if (env.LILA_E2E_OPEN_ATTACHMENT === 'log') result.openAttachment = 'log';
+  if (env.LILA_E2E_MARK === 'fail') result.mark = 'fail';
 
   const close = env.LILA_E2E_CLOSE;
   if (typeof close === 'string' && isCloseChoice(close)) {

@@ -55,7 +55,10 @@ guardado sobrescriba.
   (mayúsculas, forma Unicode) y uno que una lectura posterior encontró cambiado o ausente. «Guardar
   como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran ninguno (la carpeta
   de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)), y las corridas guardadas de un
-  escenario quitado se quedan en `runs/`.
+  escenario quitado se quedan en `runs/`. Tras restaurar una copia de recuperación, el primer guardado
+  en la carpeta de origen es un «Guardar como», así que el archivo de un escenario quitado antes del
+  cierre se queda y se vuelve a leer en la siguiente apertura (#1402). Para borrarlo, cierra la
+  aplicación, abre la carpeta, quita el escenario y guarda en el mismo sitio.
 - **Una carpeta que otro programa convirtió en repositorio** (#1506). Un escenario que la sesión
   puede borrar en la raíz de una carpeta versión 1 abierta, y que el proyecto ya no tiene, se borra
   en el `processes/<slug>/` del proceso con ese `model.id`, y en ningún otro. Un guardado que no
