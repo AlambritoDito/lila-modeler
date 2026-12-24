@@ -222,7 +222,8 @@ export interface LilaBridge {
   /**
    * Asks once per launch, with a native dialog, whether to restore the copy the previous session
    * left behind. Resolves to its bytes on «Restore», and to `null` when there was no copy or the
-   * user discarded it (which deletes it).
+   * user discarded it (which deletes it). A copy that cannot be read also resolves to `null`: main
+   * moves it aside and says where (#1271).
    */
   takeRecovery?(): Promise<{ readonly bytes: Uint8Array; readonly problems?: readonly { readonly file: string; readonly message: string }[] } | null>;
 }

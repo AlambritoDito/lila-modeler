@@ -11,9 +11,10 @@
  * tested without Electron; the IPC, the queue and the launch-time protection live in `main.ts`.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { MessageBoxOptions } from 'electron';
+import { decodeLilaArchive, unsupportedLilaVersion } from '@lila-modeler/engine/project';
 import type { DiskState } from '@lila-modeler/engine/project-fs';
 import type { Strings } from './strings/index.js';
 
@@ -100,7 +101,8 @@ export async function readRecoveryFile(file: string): Promise<{ bytes: Uint8Arra
   const huerfanos = (await readdir(dir).catch(() => [])).filter(
     (n) => n.startsWith(`${path.basename(file)}.tmp-`) || n.startsWith(`${path.basename(recoverySourcePath(file))}.tmp-`),
   );
-  await Promise.all(huerfanos.map((n) => rm(path.join(dir, n), { force: true })));
+  // One that cannot be removed does not stop the copy from being read.
+  await Promise.all(huerfanos.map((n) => rm(path.join(dir, n), { force: true }).catch(() => {})));
   try {
     const [bytes, info] = await Promise.all([readFile(file), stat(file)]);
     return { bytes: new Uint8Array(bytes), savedAt: info.mtime };
@@ -108,6 +110,49 @@ export async function readRecoveryFile(file: string): Promise<{ bytes: Uint8Arra
     if ((error as { code?: unknown }).code === 'ENOENT') return null;
     throw error;
   }
+}
+
+/** `null` when the copy opens; else the format version it declares that this build cannot read, or `'damaged'`. */
+export function unreadableCopy(bytes: Uint8Array): number | 'damaged' | null {
+  try {
+    decodeLilaArchive(bytes);
+    return null;
+  } catch {
+    return unsupportedLilaVersion(bytes) ?? 'damaged';
+  }
+}
+
+/** A kept copy has a folder of its own, beside `recovery.lila`. */
+const KEPT_PREFIX = 'recovery-kept-';
+
+/**
+ * Keeps a copy that could not be opened (#1271): moves it, with its record, into a new folder
+ * beside it, and answers where it is now. Nothing here ever removes a kept copy. The folder is new,
+ * so nothing is replaced; the copy moves with one `rename`, after its record is there, so a crash
+ * leaves it whole under one name or the other. Throws with the copy left where it was.
+ */
+export async function keepRecoveryFile(file: string): Promise<string> {
+  const dir = await mkdtemp(path.join(path.dirname(file), KEPT_PREFIX));
+  const kept = path.join(dir, path.basename(file));
+  try {
+    await copyFile(recoverySourcePath(file), recoverySourcePath(kept)).catch((error: unknown) => {
+      if ((error as { code?: unknown }).code !== 'ENOENT') throw error;
+    });
+    await rename(file, kept);
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  }
+  await rm(recoverySourcePath(file), { force: true }).catch(() => {});
+  return kept;
+}
+
+/** The project hashes of the kept copies, whose staged attachments are not swept either. */
+export async function keptRecoveryProjects(file: string): Promise<string[]> {
+  const dir = path.dirname(file);
+  const names = (await readdir(dir).catch(() => [])).filter((n) => n.startsWith(KEPT_PREFIX));
+  const records = await Promise.all(names.map((n) => readRecoverySource(path.join(dir, n, path.basename(file)))));
+  return records.flatMap((record) => (record === null ? [] : [record.project]));
 }
 
 /** Deletes the copy and its `recovery-source.json`; a missing one is fine. */

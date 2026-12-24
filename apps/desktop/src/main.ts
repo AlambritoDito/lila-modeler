@@ -62,10 +62,13 @@ import { desktopStrings, type Strings } from './strings/index.js';
 import { pickUpdate, RELEASES_URL, updateDialogOptions } from './updateCheck.js';
 import {
   clearRecoveryFile,
+  keepRecoveryFile,
+  keptRecoveryProjects,
   readRecoveryFile,
   readRecoverySource,
   recoveryChoice,
   recoveryDialogOptions,
+  unreadableCopy,
   writeRecoveryCopy,
   type RecoverySource,
 } from './recovery.js';
@@ -436,6 +439,13 @@ const recoveryPath = path.join(app.getPath('userData'), 'recovery.lila');
  */
 let recoveryAtLaunch: { bytes: Uint8Array; savedAt: Date } | null = null;
 let recoveryOffered = false;
+/** #1271: the copy on disk could not be read or moved aside: this session neither writes over it nor deletes it. */
+let recoveryHeld = false;
+/**
+ * #1271: what Restore handed over, until something shows whether it opened: the hash of its project,
+ * and whether the renderer has reported a dirty document since (a restored copy opens unsaved).
+ */
+let recoveryRestored: { readonly project: string; dirty: boolean } | null = null;
 let recoveryQueue: Promise<void> = Promise.resolve();
 /** 256 MB: far above any real project, low enough that a bad renderer cannot fill the disk. */
 const MAX_RECOVERY = 256 * 1024 * 1024;
@@ -448,12 +458,50 @@ function queueRecovery(task: () => Promise<void>): Promise<void> {
 
 /** Deletes the copy: the document is clean (saved, or its changes discarded). */
 function clearRecovery(): Promise<void> {
-  return recoveryAtLaunch === null ? queueRecovery(() => clearRecoveryFile(recoveryPath)) : recoveryQueue;
+  // #1271: clean right after Restore, never dirty: the renderer could not open the copy.
+  if (recoveryRestored?.dirty === false) return keepRecovery('noAbierta');
+  recoveryRestored = null;
+  return recoveryAtLaunch === null && !recoveryHeld ? queueRecovery(() => clearRecoveryFile(recoveryPath)) : recoveryQueue;
+}
+
+/** Why a copy was not opened, for the message. A number is the format version it declares. */
+type Unopened = number | 'damaged' | 'noAbierta' | 'sinLeer';
+
+/** Says why the copy was not opened and where it is now: `kept`, or still in its place (`null`). */
+function tellRecovery(why: Unopened, kept: string | null): void {
+  void e2eLog('recoveryKept', { why, kept });
+  if (e2e.recovery !== undefined || mainWindow === null) return;
+  const S = strings().copiaGuardada;
+  const message = typeof why === 'number' ? S.masNueva(why) : why === 'damaged' ? S.danada : why === 'noAbierta' ? S.noAbierta : S.sinLeer;
+  const detail = kept === null ? S.enSuSitio(recoveryPath) : S.guardada(kept);
+  void dialog.showMessageBox(mainWindow, { type: 'warning', message, detail });
+}
+
+/** Moves the copy aside instead of deleting it (#1271). Held until it is moved: nothing else touches it. */
+function keepRecovery(why: Unopened): Promise<void> {
+  recoveryRestored = null;
+  recoveryHeld = true;
+  return queueRecovery(async () => {
+    const kept = await keepRecoveryFile(recoveryPath).catch(() => null);
+    recoveryHeld = kept === null;
+    tellRecovery(why, kept);
+  });
+}
+
+/** Reads the copy left on disk, to offer it. One that cannot be read now (permissions, disk) stays. */
+async function loadRecovery(): Promise<void> {
+  recoveryOffered = false;
+  recoveryRestored = null;
+  recoveryHeld = false;
+  recoveryAtLaunch = await readRecoveryFile(recoveryPath).catch(() => {
+    recoveryHeld = true;
+    return null;
+  });
 }
 
 /** Attachments added and not saved yet (#938, `attachments.ts`). */
 const staging = createStaging(path.join(app.getPath('userData'), 'attachments'), {
-  protectedProject: async () => (await readRecoverySource(recoveryPath))?.project ?? null,
+  protectedProject: async () => [(await readRecoverySource(recoveryPath))?.project ?? null, ...(await keptRecoveryProjects(recoveryPath))],
 });
 
 const sessionWriter = createSessionStateWriter(sessionStatePath);
@@ -556,7 +604,7 @@ async function openInClassic(win: BrowserWindow): Promise<void> {
   try {
     const answers = await windowAnswers(win);
     if (!answers) await recoveryQueue; // A copy still being written.
-    const hasCopy = !answers && (await readRecoveryFile(recoveryPath).catch(() => null)) !== null;
+    const hasCopy = !answers && !recoveryHeld && (await readRecoveryFile(recoveryPath).catch(() => null)) !== null;
     if (dirty && !hasCopy && !(await confirmClose(win))) return;
     // Only now: after «Cancel» Studio is still the stored interface, with the Help entry and the
     // argument still there should it hang later.
@@ -575,8 +623,7 @@ async function openInClassic(win: BrowserWindow): Promise<void> {
     // has no canvas to restore it on. The new page is offered it as at a launch; otherwise its first
     // clean document would delete it. Read after the question, whose «Discard» deletes it.
     await recoveryQueue;
-    recoveryAtLaunch = await readRecoveryFile(recoveryPath).catch(() => null);
-    recoveryOffered = false;
+    await loadRecovery();
     if (win.isDestroyed()) return;
     dirty = false;
     unwatchProject(win);
@@ -957,7 +1004,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
     }
     // A timer that fired just before a save, or a write before the launch offer is answered,
     // would bring back a copy nobody wants.
-    if (!dirty || recoveryAtLaunch !== null) return;
+    if (!dirty || recoveryAtLaunch !== null || recoveryHeld) return;
     // #817, RM-04 § 11: beside the copy, where its project came from. The id is the copy's own.
     let record: RecoverySource | null = null;
     try {
@@ -967,19 +1014,40 @@ function registerIpcHandlers(win: BrowserWindow): void {
     } catch {
       // Not a readable `.lila`: the copy is written as before, with no record.
     }
+    // #1271: the first copy after Restore is of another project, so the restored one is not on
+    // screen (the canvas refused it, say): that one is moved aside, not written over.
+    if (recoveryRestored !== null) {
+      if (record?.project === recoveryRestored.project) recoveryRestored = null;
+      else await keepRecovery('noAbierta');
+      if (recoveryHeld) return;
+    }
     await queueRecovery(() => writeRecoveryCopy(recoveryPath, bytes, record));
   });
 
   guardedHandle(win, 'lila:takeRecovery', async (): Promise<{ bytes: Uint8Array; problems: readonly { file: string; message: string }[] } | null> => {
-    if (recoveryOffered || recoveryAtLaunch === null) return null;
+    if (recoveryOffered) return null;
+    if (recoveryAtLaunch === null) {
+      if (recoveryHeld) {
+        recoveryOffered = true;
+        tellRecovery('sinLeer', null);
+      }
+      return null;
+    }
     recoveryOffered = true;
     const cuando = recoveryAtLaunch.savedAt.toLocaleString(desktopLocale, { dateStyle: 'medium', timeStyle: 'short' });
     // E2E seam (`LILA_E2E_RECOVERY`, see `e2e.ts`): no native dialog.
     const choice = e2e.recovery
       ?? recoveryChoice((await dialog.showMessageBox(win, recoveryDialogOptions(strings(), cuando))).response);
     const { bytes } = recoveryAtLaunch;
+    // #1271: decided here, before anything can reach the copy: the renderer is not given one it cannot read.
+    const unreadable = choice === 'restore' ? unreadableCopy(bytes) : null;
+    const moved = unreadable === null ? null : keepRecovery(unreadable);
     recoveryAtLaunch = null;
     await e2eLog('recovery', { choice });
+    if (moved !== null) {
+      await moved;
+      return null;
+    }
     // On «Restore» the copy stays on disk until the restored project is saved or discarded.
     if (choice === 'restore') {
       // #817, RM-04 § 11: the restored project finds its source again, or says it cannot.
@@ -992,6 +1060,8 @@ function registerIpcHandlers(win: BrowserWindow): void {
       if (found.kind === 'gone' && e2e.recovery === undefined) {
         void dialog.showMessageBox(win, { type: 'warning', message: strings().recuperacionOrigen.perdido(found.path) });
       }
+      // A copy that decodes has an id.
+      recoveryRestored = { project: projectHash(readLilaPreserved(bytes).id), dirty: false };
       return { bytes, problems: found.kind === 'registered' ? found.problems : [] };
     }
     await clearRecovery();
@@ -1180,6 +1250,7 @@ let allowQuit = false;
 
 function setDirty(value: boolean): void {
   dirty = value;
+  if (value && recoveryRestored !== null) recoveryRestored.dirty = true;
   if (!value) void clearRecovery();
 }
 
@@ -1481,7 +1552,7 @@ app.whenReady().then(async () => {
   registerLilaProtocol();
 
   sessionState = await readSessionState(sessionStatePath);
-  recoveryAtLaunch = await readRecoveryFile(recoveryPath).catch(() => null);
+  await loadRecovery();
   // #938: nothing staged outlives its session, but for what the recovery copy needs. Not from a
   // second instance, which is quitting and shares the folder with the running one.
   if (gotSingleInstanceLock) await staging.sweep();

@@ -1180,6 +1180,14 @@ Lo que estos números dicen y lo que no:
   lista en cada cambio del origen. Los adjuntos que solo tenía el origen se muestran como no
   incluidos, documento a documento; los preparados siguen ahí. La restauración nunca falla por una
   entrada conservada.
+- **Una copia que no se puede abrir se conserva** (#1271). Al restaurar, una copia que esta versión
+  no puede leer (una versión de formato más nueva, o un archivo dañado) se mueve, con su
+  `recovery-source.json`, a una carpeta `recovery-kept-*` nueva a su lado, y el mensaje dice dónde.
+  Lo mismo pasa con una copia que la ventana no consigue abrir: cuando la ventana informa después de
+  un documento limpio, o antes del primer autoguardado de otro proyecto. Lila nunca borra esas
+  carpetas, ni las carpetas de preparación de sus proyectos. Una copia que no se puede mover, o que
+  no se puede leer del disco al arrancar, se queda donde está y el autoguardado queda desactivado
+  hasta el siguiente arranque. Descartar borra la copia, como antes.
 - **Un `recovery.lila` escrito por una versión anterior** es un proyecto entero y se restaura como
   hoy.
 - **Navegador.** El espejo de `localStorage` restaura el documento; el almacén de bytes en

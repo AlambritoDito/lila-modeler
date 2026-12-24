@@ -1103,6 +1103,13 @@ What these numbers do and do not say:
   name them one by one, and that is the rule: a list would have to be rewritten on every change of the
   source. Attachments only the source held show as not included, document by document; staged ones are
   still there. The restore never fails because of a kept entry.
+- **A copy that cannot be opened is kept** (#1271). On Restore, a copy this build cannot read (a
+  newer format version, or a damaged file) is moved, with its `recovery-source.json`, into a new
+  `recovery-kept-*` folder beside it, and the message says where. The same happens to a copy the
+  window fails to open: when the window then reports a clean document, or before the first autosave
+  of another project. Lila never deletes those folders, nor the staging folders of their projects.
+  A copy that cannot be moved, or cannot be read from disk at launch, stays where it is, and
+  autosave is off until the next launch. Discard deletes the copy, as before.
 - **A `recovery.lila` written by an older build** is a whole project and restores as today.
 - **Browser.** The `localStorage` mirror restores the document; the IndexedDB byte store restores
   every kept entry (§ 5.3). An attachment entry that is not there is `missing`.

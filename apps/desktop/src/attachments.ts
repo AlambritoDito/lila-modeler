@@ -36,8 +36,8 @@ export interface StagingRecord {
 }
 
 export interface StagingOptions {
-  /** The project hash `recovery-source.json` names, never deleted (§ 11); `null` when none. */
-  readonly protectedProject: () => Promise<string | null>;
+  /** The project hashes the recovery copies name (`recovery-source.json`, § 11; kept ones too), never deleted. */
+  readonly protectedProject: () => Promise<string | null | readonly (string | null)[]>;
   /** Test seam: runs between the `fstat` of the source and the copy. */
   readonly afterStat?: () => Promise<void>;
   /** Test seam: the bytes of each read of the source. */
@@ -111,9 +111,9 @@ export function createStaging(root: string, options: StagingOptions) {
     try {
       // A linked root is left alone: nothing outside `root` is ever deleted.
       if (!(await lstat(root)).isDirectory()) return;
-      const kept = await options.protectedProject();
+      const kept = [await options.protectedProject()].flat();
       for (const name of await readdir(root)) {
-        if (!PROJECT_FOLDER.test(name) || name === kept || keep.has(name)) continue;
+        if (!PROJECT_FOLDER.test(name) || kept.includes(name) || keep.has(name)) continue;
         // `rm` removes a link itself, at any depth, and does not follow it.
         await rm(path.join(root, name), { recursive: true, force: true }).catch(() => {});
       }
