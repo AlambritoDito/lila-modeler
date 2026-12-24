@@ -488,7 +488,8 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   run of a name that the project also writes is the same one: the project's is written. A process is
   its id (version 3) or its slug. When another program's process has the slug of one the project
   adds, or of one the session never read that differs from the project's, both cannot be written:
-  nothing is (`E-CARPETA-OCUPADA`), and «Save as» to another destination keeps yours. Not covered: a
+  nothing is (`E-CARPETA-OCUPADA`), and «Save as» to another destination keeps yours; the other one
+  then stays only in the source. Not covered: a
   process whose `model.bpmn` is missing, a «Save as» to a destination this session never read or
   wrote, and, in a folder that the save turns from version 1 into a repository, a scenario added at
   the root, which stays there unused.
@@ -504,11 +505,18 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   is read again, and the copy also carries what a save in place over it would keep: the records,
   scenarios, runs and whole processes above, and the files added to a folder, whether or not the
   session overwrote it before. What the session deleted stays deleted, what it changed is written as
-  the document has it, and the source is not touched. Where another program's process has the slug
-  of one of the project's and both cannot be written, nothing is (`E-CAMBIO-ORIGEN`). Folders of
-  processes the manifest no longer lists are not carried. A `.lila` source that is gone or cannot
-  be read as this project adds nothing: the copy is written from what was last read. The engine's
-  part is `carryFromLila` and `carryFromFolder`, with `held` for the writer.
+  the document has it, and the source is not touched. **A copy is never refused over what it would
+  add.** What cannot go in it is left out, and stays only in the source: another program's process
+  whose slug one of the project's has (whole, with its files), a process whose model cannot be read,
+  a file or folder that cannot be read or is not a regular file, a second file of a name the copy
+  already writes, and the folders of processes the manifest no longer lists. Damaged files are not
+  repaired: where a copy carries them, it carries their bytes. When the source cannot be sorted out
+  (it is gone, it is not this project, its manifest does not read) or a copy with the additions
+  cannot be written, the copy holds what was last read and none of them. In a folder that cannot be
+  read as a whole (a model or a folder in it cannot be opened), records and files added to it are not
+  found. A file read before that has
+  since gone from a `.lila` source, such as a version's frozen file, is still written, from memory.
+  The engine's part is `carryFromLila` and `carryFromFolder`, with `held` for the writer.
 - **On Windows, names it cannot hold are refused.** A write to a folder (a copy, a save in place,
   a scenario `patch_scenario` creates) that would create a reserved device name (`con`, `nul`,
   `com1`…, also with an extension), a name ending in a dot or a space, or one with `< > : " | ? *`

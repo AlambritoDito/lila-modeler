@@ -523,7 +523,7 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   su id (versión 3) o su slug. Cuando el proceso de otro programa tiene el slug de uno que el proyecto
   añade, o el de uno que la sesión nunca leyó y que difiere del que tiene el proyecto, no se pueden
   escribir los dos: no se escribe nada (`E-CARPETA-OCUPADA`), y «Guardar como» en otro destino
-  conserva lo tuyo. No entra: un proceso al que le falta su `model.bpmn`, un «Guardar como» sobre un
+  conserva lo tuyo; el otro se queda entonces solo en el origen. No entra: un proceso al que le falta su `model.bpmn`, un «Guardar como» sobre un
   destino que esta sesión nunca leyó ni escribió y, en una carpeta que el guardado convierte de
   versión 1 en repositorio, un escenario añadido en la raíz, que se queda ahí sin usarse.
 - **Toda copia las lleva, byte a byte, en las dos direcciones**: `.lila` → `.lila`, `.lila` →
@@ -538,12 +538,18 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   origen se vuelve a leer, y la copia lleva además lo que conservaría un guardado en el sitio sobre
   él: los registros, escenarios, corridas y procesos enteros de arriba, y los archivos añadidos a
   una carpeta, lo hayas sobrescrito antes o no. Lo que borraste en la sesión sigue borrado, lo que
-  cambiaste se escribe como está en el documento, y el origen no se toca. Si el proceso de otro
-  programa tiene el slug de uno de los del proyecto y no se pueden escribir los dos, no se escribe
-  nada (`E-CAMBIO-ORIGEN`). Las carpetas de procesos que el manifiesto ya no lista no se llevan. Un
-  origen `.lila` que ya no está o que no se puede leer como este proyecto no añade nada: la copia se
-  escribe con lo último que se leyó. La parte del motor es `carryFromLila` y `carryFromFolder`, con
-  `held` para el escritor.
+  cambiaste se escribe como está en el documento, y el origen no se toca. **Una copia nunca se
+  rechaza por lo que añadiría.** Lo que no puede ir en ella se queda fuera, solo en el origen: el
+  proceso de otro programa que tiene el slug de uno de los del proyecto (entero, con sus archivos),
+  un proceso cuyo modelo no se puede leer, un archivo o carpeta que no se puede leer o que no es un
+  archivo normal, un segundo archivo de un nombre que la copia ya escribe, y las carpetas de procesos
+  que el manifiesto ya no lista. Los archivos dañados no se reparan: donde una copia los lleva, lleva
+  sus bytes. Cuando el origen no se puede interpretar (ya no está, no es este proyecto, su
+  manifiesto no se lee) o una copia con los añadidos no se puede escribir, la copia lleva lo último
+  que se leyó y ninguno de ellos. En una carpeta que no se puede leer entera (un modelo o una
+  carpeta que no se puede abrir), no se encuentran los registros ni los archivos que se le añadieron. Un archivo ya leído que después desapareció de un origen `.lila`,
+  como el archivo congelado de una versión, se sigue escribiendo, desde la memoria. La parte del
+  motor es `carryFromLila` y `carryFromFolder`, con `held` para el escritor.
 - **En Windows, se rechazan los nombres que no puede tener.** Una escritura a una carpeta (una
   copia, un guardado en el sitio, un escenario que crea `patch_scenario`) que crearía un nombre de
   dispositivo reservado (`con`, `nul`, `com1`…, también con extensión), un nombre acabado en punto o

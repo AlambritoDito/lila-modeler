@@ -5,13 +5,14 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodeLila, processesOf, readLilaPreserved, withProcesses, type ProjectDocument } from '@lila-modeler/engine/project';
-import { adoptDiskState, diskState, FolderGoneError, readLilaFile, writeProjectFolder, type NewerLilaError } from '@lila-modeler/engine/project-fs';
+import { adoptDiskState, diskState, FolderGoneError, keptFromFolder, keptFromPreserved, preservedFromFolder, readLilaFile, readProjectFolder, readQuietly, writeLilaFile, writeProjectFolder, type NewerLilaError } from '@lila-modeler/engine/project-fs';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { ARCHIVED, cardEntry, contentOf, filesWithout, frozenEntry, RELEASED, versionsHotel, versionsHotelLila } from '../../../packages/engine/test/project/fixtures/versions-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
@@ -1229,16 +1230,44 @@ describe('«Save as» after another program added to the source (#1393)', () => 
     expect(await listed(copy)).toContain('night');
   });
 
-  it.each(DIRECTIONS)('%s → %s: another program\'s process where the document has another is refused, nothing written', async (from, to) => {
-    const { src, document } = await opened(from, false);
+  it.each(DIRECTIONS)('%s → %s: another program\'s process of a slug the document has is left out, whole; the rest is carried', async (from, to) => {
+    const { before, after, added } = await fixture();
+    const src = sources_(from);
+    await put(src, before);
+    const { document } = await readProjectKeeping(sources, src);
+    await put(src, {
+      ...after,
+      'processes/night/broken.scenario.json': strToU8('{'),
+      'processes/night/process.json': strToU8('{}'),
+      'processes/night/runs/x.result.json': strToU8('{'),
+    });
     const night = { ...processesOf(document)[0]!, id: 'process-m1ne00000001', slug: 'night', name: 'Mine', scenarios: {}, scenarioRevisions: {}, runs: [] };
     const mine = withProcesses(document, [...processesOf(document), night]);
     const original = await hashes(src);
     const copy = copies(to);
-    if (!isLila(copy)) await mkdir(copy);
-    await expect(writeProjectKeeping(sources, copy, mine, { saveAs: true })).rejects.toMatchObject({ code: 'E-CAMBIO-ORIGEN', entry: 'processes/night', source: src });
-    expect(isLila(copy) ? await readdir(dir) : await readdir(copy)).not.toContain(isLila(copy) ? 'copy.lila' : 'lila-project.json');
+    await saveAs(copy, mine);
+    const theirs = added.filter((n) => !n.startsWith('processes/night/'));
+    const got = await hashes(copy);
+    expect(pick(got, theirs)).toEqual(pick(original, theirs));
+    expect(Object.keys(got).filter((n) => n.startsWith('processes/night/'))).toEqual([NIGHT_MODEL]);
+    expect(got[NIGHT_MODEL]).not.toBe(original[NIGHT_MODEL]);
     expect(await hashes(src)).toEqual(original);
+    await writeProjectKeeping(sources, copy, mine, {});
+  });
+
+  it.each(DIRECTIONS)('%s → %s: a new process with the name of a carried one: the save in place is refused, «Save as» works', async (from, to) => {
+    const { document } = await opened(from, false);
+    const copy = copies(to);
+    await saveAs(copy, document);
+    const night = { ...processesOf(document)[0]!, id: 'process-m1ne00000001', slug: 'night', name: 'Mine', scenarios: {}, scenarioRevisions: {}, runs: [] };
+    const mine = withProcesses(document, [...processesOf(document), night]);
+    await expect(writeProjectKeeping(sources, copy, mine, {})).rejects.toMatchObject({ code: 'E-CARPETA-OCUPADA' });
+    const third = copies(to, 'third');
+    await saveAs(third, mine);
+    expect((await listed(third)).filter((slug) => slug === 'night')).toHaveLength(1);
+    expect(Object.keys(await hashes(third))).toContain(ROLE_ADDED);
+    expect(Object.keys(await hashes(third))).not.toContain('processes/night/n.scenario.json');
+    await writeProjectKeeping(sources, third, mine, {});
   });
 
   it.each(['gone', 'not a .lila', 'another project'])('a .lila source %s: the copy is written from what was last read', async (what) => {
@@ -1395,5 +1424,269 @@ describe('«Save as» after another program added to the source (#1393)', () => 
     await saveAs(copy, document);
     expect(Object.keys(await folderHashes(copy))).not.toContain(ROLE_ADDED);
     expect(await listed(copy)).not.toContain('night');
+  });
+
+  // -- A «Save as» the base wrote is never refused: what cannot be carried is left out --------------
+
+  /** «Save as» as it was before anything was carried (#1393): what was read, and nothing else. */
+  async function asBefore(document: ProjectDocument, to: string): Promise<void> {
+    const source = sources.get(document.id)!;
+    let preserved = source.kind === 'lila' ? source.preserved : undefined;
+    let kept = source.kind === 'folder' ? source.kept : undefined;
+    if (source.kind === 'folder') kept = await readQuietly(() => readProjectFolder(source.path)).then((r) => r.kept, () => source.kept);
+    if (isLila(to)) {
+      preserved ??= await preservedFromFolder(source.path, kept!, document);
+      await writeLilaFile(to, document, { saveAs: true, preserved });
+    } else {
+      await mkdir(to);
+      await writeProjectFolder(to, document, { saveAs: true, kept: preserved === undefined ? keptFromFolder(source.path, kept!) : keptFromPreserved(preserved) });
+    }
+  }
+
+  const opens = (path: string): Promise<boolean> => readQuietly(() => readProjectKeeping(new Map(), path)).then(() => true, () => false);
+
+  /**
+   * «Save as» of `document` against `asBefore`: written whenever that one is, with every file it holds,
+   * byte for byte (but the manifest, which may list more), and readable if that one is. `null` when both
+   * refuse, else the copy.
+   */
+  async function atLeastAsBefore(to: string, document: ProjectDocument, what: string, except = /^lila-project\.json$/): Promise<string | null> {
+    const base = copies(to, 'base');
+    const copy = copies(to);
+    const before = await asBefore(document, base).then(() => true, () => false);
+    if (!isLila(copy)) await mkdir(copy);
+    const error = await writeProjectKeeping(sources, copy, document, { saveAs: true }).then(() => undefined, (e: Error) => e);
+    if (!before) return error === undefined ? copy : null;
+    expect(error, what).toBeUndefined();
+    const [had, has] = [await hashes(base), await hashes(copy)];
+    const names = Object.keys(had).filter((n) => !except.test(n));
+    expect(pick(has, names), what).toEqual(pick(had, names));
+    if (await opens(base)) expect(await opens(copy), what).toBe(true);
+    return copy;
+  }
+
+  type Entries = Record<string, Uint8Array>;
+  const without = (entries: Entries, pattern: RegExp): Entries => Object.fromEntries(Object.entries(entries).filter(([name]) => !pattern.test(name)));
+  const relisted = (entries: Entries, change: (m: { processes: { slug: string }[] }) => void): Entries => {
+    const m = JSON.parse(read(entries, 'lila-project.json')) as { processes: { slug: string }[] };
+    change(m);
+    return { ...entries, 'lila-project.json': strToU8(text(m)) };
+  };
+  const unlisted = (entries: Entries, slug: string): Entries =>
+    relisted(without(entries, new RegExp(`^processes/${slug}/`)), (m) => { m.processes = m.processes.filter((p) => p.slug !== slug); });
+  const BROKEN = strToU8('{');
+
+  /** `[what, what the project holds when read, what another program makes of it]`. */
+  const CHANGED: readonly (readonly [string, Entries, (entries: Entries) => Entries])[] = [
+    ...['{', '', 'null', '['.repeat(100_000)].map((bytes, i) => [`a run that does not read (${i})`, { 'processes/check-in/runs/x.result.json': strToU8(bytes) }, (e: Entries) => e] as const),
+    ['a manifest holding null', {}, (e) => ({ ...e, 'lila-project.json': strToU8('null') })],
+    ['a note renamed by letter case', { 'analysis/Notes.md': strToU8('n') }, (e) => ({ ...without(e, /Notes/), 'analysis/notes.md': strToU8('n') })],
+    ['a note renamed by Unicode form', { 'analysis/caf\u00e9.md': strToU8('n') }, (e) => ({ ...without(e, /^analysis/), 'analysis/cafe\u0301.md': strToU8('n') })],
+    ['a process with an unreadable scenario deleted', { 'processes/billing/broken.scenario.json': BROKEN }, (e) => unlisted(e, 'billing')],
+    ['every other process deleted, the project back to one', { 'processes/check-in/broken.scenario.json': BROKEN }, (e) => {
+      const m = JSON.parse(read(e, 'lila-project.json')) as { id: string; name: string; processes: { model: object }[] };
+      return {
+        ...without(e, /^(processes|catalog|records|maps)\//),
+        'model.bpmn': e['processes/check-in/model.bpmn']!,
+        'as-is.scenario.json': e['processes/check-in/as-is.scenario.json']!,
+        'broken.scenario.json': BROKEN,
+        'lila-project.json': strToU8(text({ version: 1, id: m.id, name: m.name, model: m.processes[0]!.model, scenarioRevisions: {} })),
+      };
+    }],
+    ['a process folder moved to another slug, with a scenario added', {}, (e) => {
+      const moved = Object.fromEntries(Object.entries(e).map(([n, b]) => [n.replace(/^processes\/billing\//, 'processes/invoices/'), b]));
+      moved['processes/invoices/n.scenario.json'] = strToU8(text({ version: 1, name: 'N' }));
+      return relisted(moved, (m) => { m.processes.find((p) => p.slug === 'billing')!.slug = 'invoices'; });
+    }],
+    ['a catalog object damaged', {}, (e) => ({ ...e, [Object.keys(e).find((n) => n.startsWith('catalog/role/'))!]: BROKEN })],
+    ['a catalog object whose id differs only in letter case', {}, (e) => ({ ...e, 'catalog/role/role-ADDED0outside.json': strToU8(text({ type: 'role', id: 'role-ADDED0outside', name: 'n', revision: 1 })), [ROLE_ADDED]: strToU8(text({ type: 'role', id: 'role-added0outside', name: 'n', revision: 1 })) })],
+  ];
+
+  it.each(DIRECTIONS.flatMap(([from, to]) => CHANGED.map(([what, had, change]) => ({ from, to, what, had, change }))))(
+    '$from → $to, $what: written as before, and what can be carried with it',
+    async ({ from, to, what, had, change }) => {
+      const { before } = await fixture();
+      const src = sources_(from);
+      const start = { ...before, ...had };
+      await put(src, start);
+      const { document } = await readProjectKeeping(sources, src);
+      const added = { [SCENARIO_ENTRY]: strToU8(text({ version: 1, name: 'Night' })), 'analysis/added.md': strToU8('a') };
+      if (!isLila(src)) await rm(src, { recursive: true });
+      await put(src, { ...change(start), ...added });
+      const copy = await atLeastAsBefore(to, document, what);
+      // With a manifest that does not read, nothing says what the source holds.
+      const carried = what === 'a manifest holding null' ? [] : what.endsWith('back to one') ? ['analysis/added.md'] : Object.keys(added);
+      if (copy !== null) expect(Object.keys(await hashes(copy)), what).toEqual(expect.arrayContaining(carried));
+      // A file the other program moved is in the copy once.
+      if (copy !== null && what.endsWith('back to one')) expect(Object.keys(await hashes(copy)).filter((n) => n.includes('broken'))).toEqual(['processes/check-in/broken.scenario.json']);
+    },
+  );
+
+  it.each(DIRECTIONS)('%s → %s: a project of one version 1 process made a repository by another program: what was deleted stays deleted', async (from, to) => {
+    const scenario = (name: string): object => ({ version: 1, name });
+    const first: ProjectDocument = {
+      version: 1, id: 'p1', name: 'One', model: { id: 'Process_1', name: 'model.bpmn', revision: 1, xml: XML },
+      scenarios: { 'as-is.scenario.json': scenario('AS-IS'), 'to-be.scenario.json': scenario('TO-BE') }, scenarioRevisions: {}, runs: [],
+    };
+    const src = sources_(from);
+    await put(src, unzipSync(encodeLila(first)));
+    const { document } = await readProjectKeeping(sources, src);
+    const mine = processesOf(document)[0]!;
+    const theirs = { ...mine, slug: 'night', name: 'Night', model: { ...mine.model, id: 'Process_Night' }, scenarios: {} };
+    if (!isLila(src)) await rm(src, { recursive: true });
+    // Theirs first: the session's process is not the first the manifest lists.
+    await put(src, unzipSync(encodeLila(withProcesses(document, [theirs, mine], { repository: true }))));
+    const copy = copies(to);
+    await saveAs(copy, { ...document, scenarios: { 'as-is.scenario.json': scenario('AS-IS') } });
+    const names = Object.keys(await hashes(copy));
+    expect(names.filter((n) => n.includes('to-be'))).toEqual([]);
+    expect(names).toContain(NIGHT_MODEL);
+  });
+
+  it.each(['.lila', 'folder'])('folder → %s: a run behind a linked runs/ is not read', async (to) => {
+    const { before, after } = await fixture();
+    const src = sources_('folder');
+    await put(src, before);
+    const { document } = await readProjectKeeping(sources, src);
+    await writeFolder(join(dir, 'elsewhere'), { 'r9.result.json': after[RUN_ENTRY]! });
+    await symlink(join(dir, 'elsewhere'), join(src, 'processes', 'check-in', 'runs'));
+    await writeFile(join(src, ...SCENARIO_ENTRY.split('/')), after[SCENARIO_ENTRY]!);
+    const copy = copies(to);
+    await saveAs(copy, document);
+    expect(Object.keys(await hashes(copy))).not.toContain(RUN_ENTRY);
+    expect(Object.keys(await hashes(copy))).toContain(SCENARIO_ENTRY);
+  });
+
+  it('a .lila that became a link after it was read: what this session deleted stays deleted', async () => {
+    const { src, document } = await opened('.lila', false);
+    const reread = (await readProjectKeeping(sources, src)).document;
+    const real = join(dir, 'real.lila');
+    await rename(src, real);
+    await symlink(real, src);
+    const gone = reread.catalog!.find((o) => o.type === 'system')!;
+    const copy = copies('.lila');
+    await saveAs(copy, { ...document, ...reread, catalog: reread.catalog!.filter((o) => o !== gone) });
+    expect(Object.keys(await hashes(copy))).not.toContain(`catalog/system/${gone.id}.json`);
+  });
+
+  it('a linked .lila keeps one history under both names, as a save in place does', async () => {
+    const real = join(dir, 'real.lila');
+    const src = sources_('.lila');
+    const { before } = await fixture();
+    await put(real, { ...before, [ROLE_ADDED]: strToU8(text({ type: 'role', id: 'role-added0outside', name: 'Added', revision: 1 })) });
+    const added = await readFile(real);
+    await put(real, before);
+    await symlink(real, src);
+    const { document } = await readProjectKeeping(sources, src);
+    await writeFile(real, added);
+    await readLilaFile(real); // this session saw the role under the file's own name
+    const copy = copies('.lila');
+    await saveAs(copy, document);
+    expect(Object.keys(await hashes(copy))).not.toContain(ROLE_ADDED);
+  });
+
+  it.skipIf(process.platform === 'win32')('a FIFO where a file of the source was added is never opened, and the copy is written', async () => {
+    const { before } = await fixture();
+    const src = sources_('folder');
+    await put(src, before);
+    const { document } = await readProjectKeeping(sources, src);
+    await mkdir(join(src, 'processes', 'check-in', 'runs'));
+    execFileSync('mkfifo', [join(src, 'processes', 'check-in', 'runs', 'f.result.json'), join(src, 'processes', 'check-in', 'f.scenario.json')]);
+    await writeFile(join(src, 'processes', 'check-in', 'n.scenario.json'), text({ version: 1, name: 'N' }));
+    const copy = (await atLeastAsBefore('.lila', document, 'FIFO'))!;
+    expect(Object.keys(await hashes(copy))).toContain('processes/check-in/n.scenario.json');
+  });
+
+  it.each(DIRECTIONS)('%s → %s: a process added by both under one slug, in a repository without ids, is the document\'s', async (from, to) => {
+    const process = (slug: string, name: string): ReturnType<typeof processesOf>[number] => ({
+      slug, name, model: { id: `Process_${slug}`, name: 'model.bpmn', revision: 1, xml: XML }, scenarios: {}, scenarioRevisions: {}, runs: [],
+    });
+    const base: ProjectDocument = {
+      version: 1, id: 'p2', name: 'Two', model: process('a', 'A').model,
+      scenarios: {}, scenarioRevisions: {}, runs: [],
+    };
+    const repository = withProcesses(base, [process('a', 'A'), process('b', 'B')], { repository: true });
+    const src = sources_(from);
+    await put(src, unzipSync(encodeLila(repository)));
+    const { document } = await readProjectKeeping(sources, src);
+    const theirs = withProcesses(document, [...processesOf(document), process('night', 'Theirs')]);
+    if (!isLila(src)) await rm(src, { recursive: true });
+    await put(src, { ...unzipSync(encodeLila(theirs)), 'processes/night/broken.scenario.json': strToU8('{'), 'analysis/added.md': strToU8('a') });
+    const copy = copies(to);
+    await saveAs(copy, withProcesses(document, [...processesOf(document), process('night', 'Mine')]));
+    const names = Object.keys(await hashes(copy));
+    expect(names.filter((n) => n.startsWith('processes/night/'))).toEqual([NIGHT_MODEL]);
+    expect(names).toContain('analysis/added.md');
+  });
+
+  it.each(['.lila', 'folder'])('.lila → %s: a project of one process with an unreadable scenario, made a repository: the file goes with its process, once', async (to) => {
+    const one: ProjectDocument = {
+      version: 1, id: 'p3', name: 'One', model: { id: 'Process_1', name: 'model.bpmn', revision: 1, xml: XML },
+      scenarios: {}, scenarioRevisions: {}, runs: [],
+    };
+    const src = sources_('.lila');
+    await put(src, { ...unzipSync(encodeLila(one)), 'broken.scenario.json': strToU8('{') });
+    const { document } = await readProjectKeeping(sources, src);
+    const mine = processesOf(document)[0]!;
+    const night = { ...mine, slug: 'night', name: 'Night', model: { ...mine.model, id: 'Process_Night' }, scenarios: {} };
+    const repository = withProcesses(document, [mine, night], { repository: true });
+    const slug = mine.slug || 'one';
+    await put(src, { ...unzipSync(encodeLila(repository)), [`processes/${slug}/broken.scenario.json`]: strToU8('{') });
+    const copy = copies(to);
+    await saveAs(copy, document);
+    const names = Object.keys(await hashes(copy));
+    expect(names.filter((n) => n.includes('broken'))).toEqual([expect.stringMatching(/^processes\/.+\/broken\.scenario\.json$/)]);
+    expect(names).toContain(NIGHT_MODEL);
+  });
+
+  // -- Any one file of the source damaged ----------------------------------------------------------
+
+  const DAMAGE = ['truncated', 'empty', 'null', 'unreadable', 'renamed', 'deleted', 'another kind'] as const;
+  /** `name` of the source `src` (`''`: a `.lila` itself) damaged; `entries`: what it holds. */
+  async function damage(src: string, entries: Entries, name: string, how: (typeof DAMAGE)[number]): Promise<void> {
+    const inside = isLila(src) && name !== '';
+    const path = name === '' ? src : join(src, name);
+    const renamed = name.replace(/[^/]+$/, (base) => base.toUpperCase());
+    const bytes = inside ? entries[name]! : how === 'truncated' ? new Uint8Array(await readFile(path)) : new Uint8Array();
+    const next = how === 'truncated' ? bytes.slice(0, bytes.length >> 1) : strToU8(how === 'null' ? 'null' : '');
+    if (inside) {
+      const { [name]: was, ...rest } = entries;
+      await put(src, how === 'deleted' ? rest : how === 'renamed' ? { ...rest, [renamed]: was! } : { ...rest, [name]: next });
+    } else if (how === 'unreadable') await chmod(path, 0);
+    else if (how === 'renamed') await rename(path, name === '' ? `${path}.away` : join(src, renamed));
+    else if (how === 'deleted') await rm(path);
+    else if (how === 'another kind') {
+      await rm(path);
+      await mkdir(path);
+    } else await writeFile(path, next);
+  }
+
+  // `LILA_FUZZ=<cases per direction> npx vitest run …` for more; the seed is fixed, so a failure repeats.
+  const CASES_PER_DIRECTION = Number(process.env['LILA_FUZZ'] ?? 40);
+  it.each(DIRECTIONS)('%s → %s: any one file of the source damaged, the copy is written whenever it was before, with at least the same', { timeout: 600_000 }, async (from, to) => {
+    let seed = 1393;
+    const random = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
+    const { before, after } = await fixture();
+    const top = dir;
+    for (let i = 0; i < CASES_PER_DIRECTION; i++) {
+      dir = join(top, String(i));
+      await mkdir(dir);
+      sources = new Map();
+      const src = sources_(from);
+      const had = { ...before, 'processes/billing/broken.scenario.json': BROKEN, 'analysis/Kept.md': strToU8('k') };
+      const has = { ...after, 'processes/billing/broken.scenario.json': BROKEN, 'analysis/Kept.md': strToU8('k') };
+      await put(src, had);
+      const { document } = await readProjectKeeping(sources, src);
+      await put(src, has);
+      const names = Object.keys(has).sort();
+      // One `.lila` in eight is damaged as a file; `another kind` and `unreadable` are only for files on disk.
+      const name = isLila(src) && random(8) === 0 ? '' : names[random(names.length)]!;
+      const ways = isLila(src) && name !== '' ? DAMAGE.filter((d) => d !== 'unreadable' && d !== 'another kind') : DAMAGE;
+      const how = ways[random(ways.length)]!;
+      await damage(src, has, name, how);
+      await atLeastAsBefore(to, document, `case ${i}: ${name || 'the file'} ${how}`);
+      await rm(dir, { recursive: true, force: true });
+    }
+    dir = top;
   });
 });
