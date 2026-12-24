@@ -282,16 +282,28 @@ export class DesktopStore implements ProjectSessionStore {
   /** #938: `dir` is this store's, `null` while `project` was never saved. */
   async stage(project: string, id: string): Promise<AttachmentRef | null> {
     if (this.bridge.stageAttachment === undefined) return null;
-    const dir = this.activeDocument?.id === project ? this.activeDir : null;
-    try {
-      return await this.bridge.stageAttachment({ project, dir, id });
-    } catch (error) {
-      // Only the message crosses IPC: the reason travels in it (`attachments.ts`).
-      const found = error instanceof Error ? /E-ADJUNTO \(([a-z-]+)(?: (\d+))?\)/.exec(error.message) : null;
-      if (found === null) throw error;
-      const [, reason, limit] = found;
-      throw new AttachmentError({ reason: reason as AttachmentRefusal, ...(limit === undefined ? {} : { limit: Number(limit) }) });
-    }
+    return this.bridge.stageAttachment({ project, dir: this.dirOf(project), id }).catch(rechazoAdjunto);
+  }
+
+  /** The container of `project`: the open one, or `null` while it was never saved. */
+  private dirOf(project: string): string | null {
+    return this.activeDocument?.id === project ? this.activeDir : null;
+  }
+
+  // #939: main finds the file and its name from the document id and the hash. The app's own bridge has
+  // the three channels; only a test double lacks them.
+  async open(id: string, sha256: string, project: string): Promise<void> {
+    await this.bridge.openAttachment!({ project, dir: this.dirOf(project), id, sha256 }).catch(rechazoAdjunto);
+  }
+
+  /** Without the path main answers: nothing in the app needs it. */
+  async export(id: string, sha256: string, project: string): Promise<{ readonly marked: boolean } | null> {
+    const saved = await this.bridge.exportAttachment!({ project, dir: this.dirOf(project), id, sha256 }).catch(rechazoAdjunto);
+    return saved === null ? null : { marked: saved.marked };
+  }
+
+  async read(id: string, sha256: string, project: string): Promise<Uint8Array> {
+    return this.bridge.readAttachment!({ project, dir: this.dirOf(project), id, sha256 }).catch(rechazoAdjunto);
   }
 
   /**
@@ -459,6 +471,22 @@ export class DesktopStore implements ProjectSessionStore {
     };
     await this.saveProject({ ...base, runs: [...base.runs, run] });
   }
+}
+
+/**
+ * A refusal of an attachment channel, back as it was in main (`attachments.ts`, `attachmentFiles.ts`).
+ * Only the message crosses IPC: the reason travels in it. A place an export cannot go to, a file the
+ * system did not open and a copy that could not be written come with their text for the user.
+ */
+function rechazoAdjunto(error: unknown): never {
+  const message = error instanceof Error ? error.message : '';
+  const found = /E-ADJUNTO \(([a-z-]+)(?: (\d+))?\)/.exec(message);
+  if (found !== null) {
+    const [, reason, limit] = found;
+    throw new AttachmentError({ reason: reason as AttachmentRefusal, ...(limit === undefined ? {} : { limit: Number(limit) }) });
+  }
+  const text = /Error: (?:E-DESTINO-INVALIDO|E-APERTURA|E-ADJUNTO): (.+)$/s.exec(message)?.[1];
+  throw text === undefined ? error : new Error(text);
 }
 
 /**

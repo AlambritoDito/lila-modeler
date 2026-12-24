@@ -114,6 +114,8 @@ export const en = {
     tipoJson: 'JSON file',
     adjuntar: 'Attach a file',
     adjuntables: 'Files that can be attached',
+    guardarCopia: 'Save a copy',
+    archivoAdjunto: 'Attached file',
   },
   /** `lila:stageAttachment` (#938): why a file was not attached. */
   adjunto: {
@@ -130,6 +132,14 @@ export const en = {
     noConservado:
       'The attached files this save removes could not be copied first, and without that copy the removal could not be undone. Nothing was saved. Check the free disk space and save again.',
     yMas: (n: number) => `and ${n} more`,
+    /** Open, export and read (#939). No path in any of them. */
+    falta: 'The attached file is not included in this project, or it cannot be read.',
+    distinto: 'The attached file is damaged: it is not the one the document describes.',
+    noAbrible: 'Files with this extension are not opened from here.',
+    noMarcado: 'The file could not be marked as downloaded, so it was not opened. Use "Save a copy" instead.',
+    destino: 'The copy was not written: the chosen place is the open project, or is not a file. Choose another one.',
+    noAbierto: (detalle: string) => `The system could not open the file: ${detalle}`,
+    noEscrito: (codigo: string) => `The copy of the file could not be written (${codigo}).`,
   },
   /** Close-with-unsaved-changes dialogs (`closeGuard.ts`, shown by `main.ts`). */
   cierre: {

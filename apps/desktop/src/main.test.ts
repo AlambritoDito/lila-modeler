@@ -4,7 +4,7 @@
  * real window closing) is left to the run of the built app.
  */
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
@@ -23,6 +23,7 @@ const electron = vi.hoisted(() => {
     loaded: false,
     quits: 0,
     sent: [] as unknown[][],
+    opened: [] as string[],
   };
   const nothing = () => {};
   class BrowserWindow {
@@ -50,7 +51,7 @@ const electron = vi.hoisted(() => {
     nativeTheme: { shouldUseDarkColors: false },
     protocol: { registerSchemesAsPrivileged: nothing, handle: nothing },
     screen: { getAllDisplays: () => [] },
-    shell: {},
+    shell: { openPath: async (file: string) => { state.opened.push(file); return ''; } },
   };
   return { state, module };
 });
@@ -370,5 +371,74 @@ describe('an Open that did not open (#1398)', () => {
     }
     if (channel === 'lila:watchProject') void invoke(channel, dir); // not awaited: it is one-way
     await expect(save(dir, reply)).rejects.toThrow('E-CAMBIO-EXTERNO');
+  });
+});
+
+describe('open, export and read an attachment in main.ts (#939)', () => {
+  const PDF = createHash('sha256').update('%PDF-1.4 qa synthetic\n').digest('hex');
+  const log = async (event: string) => (await readFile(join(tmp, 'log.jsonl'), 'utf8')).trim().split('\n')
+    .map((line) => JSON.parse(line) as Record<string, any>).filter((line) => line['event'] === event);
+  const quit = async () => {
+    const quits = state.quits;
+    state.events.get('will-quit')!({ preventDefault: () => {} });
+    await vi.waitFor(() => expect(state.quits).toBe(quits + 1));
+  };
+  const temporary = async () => (await readdir(state.userData)).filter((name) => name.startsWith('lila-open'));
+  beforeEach(() => {
+    state.opened = [];
+    vi.stubEnv('LILA_E2E_LOG', join(tmp, 'log.jsonl'));
+  });
+
+  it('opens with the system, or only logs the path with the seam; the copies go at quit or at the next launch', async () => {
+    await launch();
+    const dir = await repository('a', 'a');
+    await invoke('lila:openRecent', dir);
+    const target = { project: 'a', dir, id: ID, sha256: PDF };
+    await invoke('lila:openAttachment', target);
+    expect(state.opened).toEqual([(await log('openAttachment'))[0]!['path']]);
+    expect((await lstat(state.opened[0]!)).isFile()).toBe(true);
+    await quit();
+    expect(await temporary()).toEqual([]);
+
+    vi.stubEnv('LILA_E2E_OPEN_ATTACHMENT', 'log');
+    await launch();
+    await invoke('lila:openRecent', dir);
+    // Nothing the renderer sends turns the seam on or off, or reaches the path.
+    await invoke('lila:openAttachment', { ...target, openAttachment: 'open', path: '/etc/passwd' });
+    expect(state.opened).toHaveLength(1);
+    expect((await log('openAttachment'))[1]!['path']).toMatch(/Check-in form\.pdf$/);
+    expect(await temporary()).toHaveLength(1);
+    // A crash: no quit.
+    await launch();
+    expect(await temporary()).toEqual([]);
+  });
+
+  it('exports where the seam says, reads bytes, and the three channels have the sender guard', async () => {
+    const chosen = join(tmp, 'out.pdf');
+    vi.stubEnv('LILA_E2E_EXPORT_FILE', chosen);
+    await launch();
+    const dir = await repository('a', 'a');
+    await invoke('lila:openRecent', dir);
+    const target = { project: 'a', dir, id: ID, sha256: PDF };
+    expect(await invoke('lila:exportAttachment', target)).toEqual({ path: chosen, marked: true });
+    expect(createHash('sha256').update(await readFile(chosen)).digest('hex')).toBe(PDF);
+    expect((await log('exportAttachment'))[0]).toMatchObject({ proposed: 'Check-in form.pdf' });
+    await expect(invoke('lila:readAttachment', target)).rejects.toThrow('E-ADJUNTO (not-openable)');
+    for (const channel of ['lila:openAttachment', 'lila:exportAttachment', 'lila:readAttachment']) {
+      expect(() => state.handlers.get(channel)!({ senderFrame: { url: state.frame.url } }, target), channel).toThrow('E-ORIGEN');
+      await expect(invoke(channel, { ...target, dir: tmp }), channel).rejects.toThrow('E-NO-AUTORIZADO');
+    }
+  });
+
+  it('with the mark made to fail, opens nothing and exports with `marked: false`', async () => {
+    vi.stubEnv('LILA_E2E_MARK', 'fail');
+    vi.stubEnv('LILA_E2E_EXPORT_FILE', join(tmp, 'out.pdf'));
+    await launch();
+    const dir = await repository('a', 'a');
+    await invoke('lila:openRecent', dir);
+    const target = { project: 'a', dir, id: ID, sha256: PDF };
+    await expect(invoke('lila:openAttachment', target)).rejects.toThrow('E-ADJUNTO (not-marked)');
+    expect(state.opened).toEqual([]);
+    expect(await invoke('lila:exportAttachment', target)).toMatchObject({ marked: false });
   });
 });

@@ -86,6 +86,8 @@ export const es: Strings = {
     tipoJson: 'Archivo JSON',
     adjuntar: 'Adjuntar un archivo',
     adjuntables: 'Archivos que se pueden adjuntar',
+    guardarCopia: 'Guardar una copia',
+    archivoAdjunto: 'Archivo adjunto',
   },
   adjunto: {
     demasiadoGrande: (bytes: number) => `El archivo es demasiado grande (como máximo ${bytes} bytes).`,
@@ -100,6 +102,13 @@ export const es: Strings = {
     noConservado:
       'Los archivos adjuntos que este guardado quita no se pudieron copiar antes, y sin esa copia no se podría deshacer. No se guardó nada. Revisa el espacio libre del disco y guarda otra vez.',
     yMas: (n: number) => `y ${n} más`,
+    falta: 'El archivo adjunto no está incluido en este proyecto, o no se puede leer.',
+    distinto: 'El archivo adjunto está dañado: no es el que describe el documento.',
+    noAbrible: 'Los archivos con esta extensión no se abren desde aquí.',
+    noMarcado: 'El archivo no se pudo marcar como descargado, así que no se abrió. Usa «Guardar una copia».',
+    destino: 'No se escribió la copia: el lugar elegido es el proyecto abierto, o no es un archivo. Elige otro.',
+    noAbierto: (detalle: string) => `El sistema no pudo abrir el archivo: ${detalle}`,
+    noEscrito: (codigo: string) => `No se pudo escribir la copia del archivo (${codigo}).`,
   },
   cierre: {
     guardar: 'Guardar',

@@ -1773,6 +1773,7 @@ export const es: Strings = {
   },
 
   almacen: {
+    adjuntoSinMarca: 'La copia se guardó, pero no está marcada como descargada: el sistema no te avisará al abrirla.',
     tipoLila: 'Proyecto de Lila Modeler',
     tipoLilaJson: 'Proyecto de Lila Modeler (JSON)',
     errorCambioExternoWeb: (nombre: string): string =>

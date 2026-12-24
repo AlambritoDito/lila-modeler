@@ -22,6 +22,7 @@ import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } f
 import path from 'node:path';
 import type { SaveOutcome, Ajustes, ImportedBpmn, LilaBridge, MenuState, OpenPathRequest, Recent } from './bridge.js';
 import { createStaging, handleStage, listNames, saveRefusal } from './attachments.js';
+import { createAttachmentFiles, createOpenedFolders, downloadMark } from './attachmentFiles.js';
 import { closeDialogOptions, decideClose, readSaveOutcome, saveOutcomeDialogOptions, type CloseChoice } from './closeGuard.js';
 import { requireAuthorizedPath } from './authorizedPaths.js';
 import { e2eOverrides, type E2EOverrides } from './e2e.js';
@@ -457,9 +458,12 @@ function clearRecovery(): Promise<void> {
 }
 
 /** Attachments added and not saved yet (#938, `attachments.ts`). */
-const staging = createStaging(path.join(app.getPath('userData'), 'attachments'), {
+const stagingRoot = path.join(app.getPath('userData'), 'attachments');
+const staging = createStaging(stagingRoot, {
   protectedProject: async () => (await readRecoverySource(recoveryPath))?.project ?? null,
 });
+/** The temporary copies of the attachments that were opened (#939, `attachmentFiles.ts`). */
+const openedFolders = createOpenedFolders(path.join(app.getPath('userData'), 'opened-attachments.txt'), app.getPath('temp'));
 
 const sessionWriter = createSessionStateWriter(sessionStatePath);
 /** Set once the queued session-state writes have drained at quit (#565, see `will-quit` below). */
@@ -805,6 +809,47 @@ function registerIpcHandlers(win: BrowserWindow): void {
     await e2eLog('stageAttachment', { result: ref });
     return ref;
   });
+
+  // #939: the renderer names a document and a hash; the entry, its name and every path are found here.
+  const attachmentFiles = createAttachmentFiles({
+    sources,
+    staging,
+    stagingRoot,
+    authorize: requireAuthorizedDir,
+    opened: openedFolders,
+    openPath: async (file) => {
+      await e2eLog('openAttachment', { path: file });
+      // E2E seam (`LILA_E2E_OPEN_ATTACHMENT`, see `e2e.ts`): nothing is opened.
+      return e2e.openAttachment === 'log' ? '' : shell.openPath(file);
+    },
+    choose: async (name) => {
+      await e2eLog('exportAttachment', { proposed: name });
+      if (e2e.exportFile !== undefined) return e2e.exportFile; // E2E seam, as `lila:exportar`.
+      const D = strings().dialogos;
+      const extension = path.extname(name).slice(1);
+      const result = await dialog.showSaveDialog(win, {
+        title: D.guardarCopia,
+        defaultPath: name,
+        ...(extension === '' ? {} : { filters: [{ name: D.archivoAdjunto, extensions: [extension] }] }),
+      });
+      return result.canceled || result.filePath === '' ? null : result.filePath;
+    },
+    mark: e2e.mark === 'fail' ? async () => { throw new Error('LILA_E2E_MARK'); } : downloadMark(process.platform),
+    strings,
+  });
+  const refused = (event: string) => async (error: unknown): Promise<never> => {
+    await e2eLog(event, { error: (error as Error).message });
+    throw error;
+  };
+  guardedHandle(win, 'lila:openAttachment', (_event, value: unknown): Promise<void> =>
+    attachmentFiles.open(value).catch(refused('openAttachment')));
+  guardedHandle(win, 'lila:exportAttachment', async (_event, value: unknown) => {
+    const result = await attachmentFiles.export(value).catch(refused('exportAttachment'));
+    await e2eLog('exportAttachment', { result });
+    return result;
+  });
+  guardedHandle(win, 'lila:readAttachment', (_event, value: unknown): Promise<Uint8Array> =>
+    attachmentFiles.read(value).catch(refused('readAttachment')));
 
   // A project with no file behind it (a gallery example) replaces the one being watched (#539).
   // Also sent when an Open did not open and there was no project before: that read is taken back too
@@ -1430,7 +1475,7 @@ app.whenReady().then(async () => {
   recoveryAtLaunch = await readRecoveryFile(recoveryPath).catch(() => null);
   // #938: nothing staged outlives its session, but for what the recovery copy needs. Not from a
   // second instance, which is quitting and shares the folder with the running one.
-  if (gotSingleInstanceLock) await staging.sweep();
+  if (gotSingleInstanceLock) await Promise.all([staging.sweep(), openedFolders.clean()]);
   // The shell's language (LILA-213), before the menu is built: the persisted preference wins and,
   // when it says `auto` (or there is none), the system language decides. `app.getLocale()` can
   // only be read with the app ready, which is exactly where we are.
@@ -1487,7 +1532,7 @@ app.on('will-quit', (event) => {
   // process alive; whatever temporary it leaves is swept at the next launch.
   const limit = new Promise<void>((resolve) => setTimeout(resolve, 3000));
   // The recovery queue first: the copy that protects a staging folder may be about to be deleted.
-  const staged = gotSingleInstanceLock ? recoveryQueue.then(() => staging.sweep()) : undefined;
+  const staged = gotSingleInstanceLock ? Promise.all([recoveryQueue.then(() => staging.sweep()), openedFolders.clean()]) : undefined;
   void Promise.race([Promise.all([sessionWriter.idle(), staged]), limit]).then(() => {
     sessionFlushed = true;
     app.quit();
