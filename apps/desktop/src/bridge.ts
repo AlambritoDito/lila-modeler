@@ -34,7 +34,8 @@
  *   § 2.6; a system failure while copying keeps its own code (`ENOSPC`…) and names no path.
  */
 import type { EncodingNote } from '@lila-modeler/engine/bpmn';
-import type { AttachmentEntry, AttachmentRef } from '@lila-modeler/engine/project';
+import type { AttachmentEntry, AttachmentRef, VersionCard } from '@lila-modeler/engine/project';
+import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { ProjectDocument, ProjectProblem } from './projectTypes.js';
 
 /** Valor fijo de `LilaBridge.platform`: distingue esta modalidad de `BrowserStore`/`RemoteStore`. */
@@ -109,8 +110,13 @@ export interface LilaBridge {
    * (`E-SYMLINK`), si `options.saveAs` y la carpeta ya tiene otro proyecto (`E-CARPETA-OCUPADA`,
    * OP-14), o si algún archivo cambió en disco desde la última lectura/escritura y no se pidió
    * `options.overwrite` (`E-CAMBIO-EXTERNO`, OP-14 incremento 2).
+   *
+   * #948 (RM-04 § 5.2): also writes the attachments staged for the project and removes those it no
+   * longer refers to, and resolves to the engine's report, with the entries under `attachments/` as
+   * they are after the save (absent when they could not be listed). A staged file the save needs and
+   * that is gone refuses it: `E-ADJUNTO (unreadable): <text for the user>`.
    */
-  writeProject(dir: string, document: ProjectDocument, options?: WriteProjectOptions): Promise<void>;
+  writeProject(dir: string, document: ProjectDocument, options?: WriteProjectOptions): Promise<WriteReport & { readonly attachments?: readonly AttachmentEntry[] }>;
 
   /**
    * #938 (RM-04 § 14): main shows the native open dialog, checks the file and copies it into the
@@ -222,18 +228,30 @@ export interface LilaBridge {
   /**
    * Asks once per launch, with a native dialog, whether to restore the copy the previous session
    * left behind. Resolves to its bytes on «Restore», and to `null` when there was no copy or the
-   * user discarded it (which deletes it).
+   * user discarded it (which deletes it). `attachments` (#948): the entries its source and the
+   * staging folder hold, for `presentEntries`.
    */
-  takeRecovery?(): Promise<{ readonly bytes: Uint8Array; readonly problems?: readonly { readonly file: string; readonly message: string }[] } | null>;
+  takeRecovery?(): Promise<{
+    readonly bytes: Uint8Array;
+    readonly problems?: readonly { readonly file: string; readonly message: string }[];
+    /** #1234: version cards of the source that the copy lacks, loaded again (RM-09 § 2.5). */
+    readonly versions?: readonly VersionCard[];
+    readonly attachments?: readonly AttachmentEntry[];
+  } | null>;
+  /**
+   * #1234: the frozen files of version `version` of the open project `project`, as `[name, bytes]`;
+   * only the names its card lists, a missing one left out. `null` when there is no such version.
+   */
+  readVersion?(project: string, version: string): Promise<readonly (readonly [string, Uint8Array])[] | null>;
 }
 
 /**
  * What `exportar` saves: the diagram (#451), the process document (#454), and the results'
- * workbook and CSV and a theme (#564).
+ * workbook and CSV and a theme (#564), and the BPMN of a saved version as its bytes (#1236).
  */
 export type Exportacion =
   | { readonly nombre: string; readonly tipo: 'svg' | 'pdf' | 'html' | 'csv' | 'json'; readonly datos: string }
-  | { readonly nombre: string; readonly tipo: 'png' | 'docx' | 'xlsx'; readonly datos: Uint8Array };
+  | { readonly nombre: string; readonly tipo: 'png' | 'docx' | 'xlsx' | 'bpmn'; readonly datos: Uint8Array };
 
 /**
  * Preferencias de apariencia persistidas (LILA-113). Las dos son opcionales: un `estado.json`
@@ -242,6 +260,12 @@ export type Exportacion =
  * quien las lee (`App.tsx`) descarta el valor que ya no exista y sigue con el de fábrica.
  */
 export interface Ajustes {
+  /** #1099: which interface starts. Any other value is Classic. */
+  readonly interfaz?: 'clasica' | 'estudio';
+  /** #1099: set while Studio is being drawn at a start; still set at the next one means it did not finish. */
+  readonly estudioArrancando?: boolean;
+  /** #1099: Studio's layouts (design 4.2): a plain object of at most 64 KB of JSON, sanitised by its reader. */
+  readonly espacio?: { readonly [clave: string]: unknown };
   readonly tema?: string;
   readonly densidad?: string;
   /**
@@ -357,6 +381,10 @@ export type MenuAction =
   // #994: the organization chart, the process card and the repository summary, enabled as «RACI matrix…».
   | 'organigrama'
   | 'fichaProceso'
+  // #1235: the versions of a process.
+  | 'versiones'
+  // #1015: the SIPOC view, enabled as «RACI matrix…».
+  | 'sipoc'
   | 'resumenRepositorio'
   // #994: the Maps list, enabled as «RACI matrix…».
   | 'mapas'
@@ -388,6 +416,8 @@ export interface WriteProjectOptions {
   readonly modelFile?: string;
   /** `true` para escribir SOLO ese `.bpmn` (diagrama suelto): sin manifiesto, escenarios ni corridas. */
   readonly diagramOnly?: boolean;
+  /** #948, RM-04 § 4.3: in place, also remove the attachments nothing refers to. */
+  readonly prune?: boolean;
 }
 
 /** Entrada de `listRecents()`: carpeta autorizable de nuevo sin diálogo, y cuándo se abrió. */

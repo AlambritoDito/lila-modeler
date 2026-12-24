@@ -12,24 +12,6 @@
   .versiones-ventana, .versiones-ventana.estrecha, .versiones-ventana.ancha { width: 100vw; }
 }
 
-/* VersionsView, CreateVersion, EditVersion */
-.versiones-lista, .versiones-lista section { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
-.versiones-lista :is(h3, h4, p) { margin: 0; }
-.versiones-lista > button { align-self: flex-start; }
-.versiones-dicho:empty { display: none; }
-.versiones-filas { list-style: none; margin: 0; padding: 0; }
-.versiones-filas > li { border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; padding: 10px 0; }
-.versiones-titulo { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 10px; }
-.versiones-estado { border: 1px solid var(--border-strong); font-size: 0.85em; padding: 0 6px; }
-.versiones-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
-.versiones-nota { color: var(--fg-muted); }
-.versiones-aviso { color: var(--status-warning); }
-.versiones-error { color: var(--status-error); }
-.versiones-formulario { border: 1px solid var(--border-strong); }
-.versiones-formulario select, .versiones-formulario input, .versiones-formulario textarea { box-sizing: border-box; max-width: 24rem; }
-.versiones-formulario textarea { max-width: none; }
-.versiones-confirmar { display: flex; flex-direction: column; gap: 8px; }
-.versiones-formulario .campo { align-items: stretch; text-align: start; }
 /* VersionViewer and VersionCanvas */
 .versiones-fallo { border: 1px solid var(--border-strong); margin: 8px 0; overflow-wrap: anywhere; padding: 8px 10px; }
 .versiones-fallo::before { content: '! '; font-weight: 600; }
@@ -61,7 +43,9 @@
 .versiones-lienzo-caja .djs-container svg:focus { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
 .versiones-lienzo-caja .bjs-powered-by path { fill: var(--fg-muted); }
 /* The viewer draws no outline of its own. Dashed and thick: not by colour alone, nor like the thick border of a call activity. Over the inline style. */
-.versiones-lienzo-caja .djs-element.selected .djs-visual > :first-child { stroke: var(--accent-tertiary) !important; stroke-dasharray: 6 3 !important; stroke-width: 4px !important; }
+/* A connection starts with the <defs> of its arrow: its line is the next one. */
+.versiones-lienzo-caja .djs-element.selected .djs-visual > :first-child:not(defs),
+.versiones-lienzo-caja .djs-element.selected .djs-visual > defs + * { stroke: var(--accent-tertiary) !important; stroke-dasharray: 6 3 !important; stroke-width: 4px !important; }
 /* bpmn-js's breadcrumbs take no theme, write ids and take no keyboard: the button over the canvas leaves a sub-process. */
 .versiones-lienzo-caja .bjs-breadcrumbs { display: none; }
 .versiones-lienzo-ayuda { color: var(--fg-muted); font-size: 11.5px; margin: 4px 0 0; }
@@ -69,6 +53,25 @@
   .versiones-visor-partes { grid-template-columns: minmax(0, 1fr); }
   .versiones-lienzo-caja { height: 50dvh; }
 }
+/* VersionsView, CreateVersion, EditVersion */
+.versiones-lista, .versiones-lista section { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.versiones-lista :is(h3, h4, p) { margin: 0; }
+.versiones-lista > button { align-self: flex-start; }
+.versiones-dicho:empty { display: none; }
+.versiones-filas { list-style: none; margin: 0; padding: 0; }
+.versiones-filas > li { border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; padding: 10px 0; }
+.versiones-titulo { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.versiones-estado { border: 1px solid var(--border-strong); font-size: 0.85em; padding: 0 6px; }
+.versiones-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.versiones-nota { color: var(--fg-muted); }
+.versiones-aviso { color: var(--status-warning); }
+.versiones-error { color: var(--status-error); }
+.versiones-formulario { border: 1px solid var(--border-strong); }
+.versiones-formulario select, .versiones-formulario input, .versiones-formulario textarea { box-sizing: border-box; max-width: 24rem; }
+.versiones-formulario textarea { max-width: none; }
+.versiones-confirmar { display: flex; flex-direction: column; gap: 8px; }
+.versiones-formulario .campo { align-items: stretch; text-align: start; }
+
 /* RecoverVersion */
 .versiones-recuperar h3 { font-size: 14px; margin: 0; overflow-wrap: anywhere; }
 .versiones-recuperar p { margin: 0; overflow-wrap: anywhere; }

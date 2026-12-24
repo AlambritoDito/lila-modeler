@@ -13,8 +13,8 @@ export const MAX_EXPORTACION = 64 * 1024 * 1024;
 
 /** Types whose `datos` is text: SVG, and the SVG main prints to PDF; HTML; CSV; a theme's JSON. */
 const TEXTO: ReadonlySet<string> = new Set(['svg', 'pdf', 'html', 'csv', 'json']);
-/** Types whose `datos` is bytes: PNG, Word and Excel. */
-const BYTES: ReadonlySet<string> = new Set(['png', 'docx', 'xlsx']);
+/** Types whose `datos` is bytes: PNG, Word, Excel and BPMN. */
+const BYTES: ReadonlySet<string> = new Set(['png', 'docx', 'xlsx', 'bpmn']);
 
 /**
  * What no file name may hold: Windows' reserved characters and the control characters. A
@@ -42,7 +42,7 @@ export function requireExportacion(value: unknown): Exportacion {
     && (BYTES.has(tipo) ? datos instanceof Uint8Array : TEXTO.has(tipo) && typeof datos === 'string')
     && (datos as { length: number }).length <= MAX_EXPORTACION;
   if (!valido) {
-    throw new Error('E-ARGUMENTO: "exportacion" debe ser { nombre, tipo: svg|png|pdf|docx|html|xlsx|csv|json, datos }.');
+    throw new Error('E-ARGUMENTO: "exportacion" debe ser { nombre, tipo: svg|png|pdf|docx|html|xlsx|csv|json|bpmn, datos }.');
   }
   return { nombre, tipo, datos } as Exportacion;
 }
@@ -51,7 +51,7 @@ export function requireExportacion(value: unknown): Exportacion {
 export function filtroExportacion(tipo: Exportacion['tipo'], D: Strings['dialogos']): FileFilter {
   const nombres: Record<Exportacion['tipo'], string> = {
     svg: D.tipoSvg, png: D.tipoPng, pdf: D.tipoPdf, docx: D.tipoDocx,
-    html: D.tipoHtml, xlsx: D.tipoXlsx, csv: D.tipoCsv, json: D.tipoJson,
+    html: D.tipoHtml, xlsx: D.tipoXlsx, csv: D.tipoCsv, json: D.tipoJson, bpmn: D.diagramaBpmn,
   };
   return { name: nombres[tipo], extensions: [tipo] };
 }

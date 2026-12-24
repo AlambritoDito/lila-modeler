@@ -39,6 +39,7 @@ class FakeBridge implements LilaBridge {
   private readonly chooseFolderQueue: (string | null)[] = [];
   readonly writes: { dir: string; document: ProjectDocument; options?: WriteProjectOptions }[] = [];
   writeShouldFail = false;
+  writeReply: Awaited<ReturnType<LilaBridge['writeProject']>> = { attachmentsWritten: [], attachmentsRemoved: [], attachmentsNotIncluded: [], attachmentsDamaged: [] };
   readProjectImpl: ((dir: string) => Promise<LilaProjectDocument>) | null = null;
   readonly dirtyHistory: boolean[] = [];
   private closeRequestedCb: (() => Promise<SaveOutcome>) | null = null;
@@ -84,9 +85,10 @@ class FakeBridge implements LilaBridge {
     return this.readProjectImpl(dir);
   }
 
-  async writeProject(dir: string, document: ProjectDocument, options?: WriteProjectOptions): Promise<void> {
+  async writeProject(dir: string, document: ProjectDocument, options?: WriteProjectOptions): ReturnType<LilaBridge['writeProject']> {
     if (this.writeShouldFail) throw new Error('E-FALLO-SIMULADO: escritura rechazada por el test.');
     this.writes.push(options === undefined ? { dir, document } : { dir, document, options });
+    return this.writeReply;
   }
 
   setDirty(dirty: boolean): void {
@@ -194,6 +196,7 @@ describe('DesktopStore.createProject', () => {
     bridge.queueChooseFolder('/carpeta/ocupada');
     bridge.writeProject = async (_dir, _document, options) => {
       if (options?.saveAs === true) throw new Error('E-CARPETA-OCUPADA: la carpeta ya contiene otro proyecto.');
+      return bridge.writeReply;
     };
     const store = new DesktopStore(bridge);
 
@@ -659,6 +662,9 @@ describe('DesktopStore — extensiones de OP-14 incremento 2 (recientes, apertur
         expect(error?.message).toMatch(/^E-CAMBIO-EXTERNO: pedido\.lila /);
       }
       expect(S.almacen.errorCambioExterno('x')).toMatch(/Save As/);
+      // #1401: said of a file another program added too.
+      expect(S.almacen.errorCambioExterno('x')).toMatch(/was added, changed or removed/);
+      expect(es.almacen.errorCambioExterno('x')).toMatch(/se añadió, cambió o quitó/);
       expect(es.almacen.errorCambioExterno('x')).toMatch(/vuelve a abrirlo/);
     } finally {
       setLocale('en');
@@ -969,6 +975,48 @@ describe('DesktopStore and attachments (#938)', () => {
     expect(JSON.stringify(bridge.writes[0]!.document)).toBe(JSON.stringify({ ...documentoBase(), problems: [] }));
   });
 
+  it('a save that wrote gives its report once and refreshes presentEntries; a refusal does neither (#948)', async () => {
+    const bridge = new FakeBridge();
+    bridge.openRecentImpl = async () => reply({ attachments });
+    const store = new DesktopStore(bridge);
+    const document = (await store.openRecent('/a.lila'))!;
+    const other = { file: `attachments/${'b'.repeat(64)}.pdf`, size: 7 };
+    const report = { attachmentsWritten: [other.file], attachmentsRemoved: [attachments[0]!.file], attachmentsNotIncluded: [], attachmentsDamaged: [] };
+    bridge.writeReply = { ...report, attachments: [other] };
+    const reports: unknown[] = [];
+    await store.saveProject(document, { onReport: (given) => reports.push(given) });
+    expect(reports).toEqual([report]);
+    expect(store.presentEntries()).toEqual([other]);
+    expect(bridge.writes[0]!.options).not.toHaveProperty('onReport');
+    // Not known after the save: what was known stays.
+    bridge.writeReply = report;
+    await store.saveProject(document);
+    expect(store.presentEntries()).toEqual([other]);
+    bridge.writeShouldFail = true;
+    await expect(store.saveProject(document, { onReport: (given) => reports.push(given) })).rejects.toThrow();
+    expect(reports).toHaveLength(1);
+    expect(store.presentEntries()).toEqual([other]);
+  });
+
+  it('restored gives the entries of a recovery copy until the first save (#948)', () => {
+    const store = new DesktopStore(new FakeBridge());
+    store.restored(attachments);
+    expect(store.presentEntries()).toEqual(attachments);
+    store.forget();
+    expect(store.presentEntries()).toEqual([]);
+  });
+
+  it('shows the refusal of a save over a staged file that is gone without its code (#948)', async () => {
+    const bridge = new FakeBridge();
+    bridge.openRecentImpl = async () => reply({ attachments });
+    const store = new DesktopStore(bridge);
+    const document = (await store.openRecent('/a.lila'))!;
+    bridge.writeProject = async () => {
+      throw new Error('Error invoking remote method \'lila:writeProject\': Error: E-ADJUNTO (unreadable): The attached file "a.pdf" can no longer be read.');
+    };
+    await expect(store.saveProject(document)).rejects.toThrow(/^The attached file "a\.pdf" can no longer be read\.$/);
+  });
+
   it('presentEntries follows the open repository: undoOpen goes back, forget empties it', async () => {
     const bridge = new FakeBridge();
     bridge.openRecentImpl = async (dir) => reply(dir === '/a.lila' ? { attachments } : {});
@@ -1008,5 +1056,44 @@ describe('DesktopStore and attachments (#938)', () => {
     await expect(store.stage('p', 'd')).rejects.toMatchObject({ code: 'LILA-ATTACHMENT', problem: { reason: 'too-large', limit: 10 } });
     bridge.stageAttachment = remote('ENOSPC: The file could not be copied; nothing was attached.');
     await expect(store.stage('p', 'd')).rejects.toThrow('ENOSPC');
+  });
+});
+
+describe('DesktopStore.readVersionFile (#1234)', () => {
+  const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+  function withVersion(): { store: DesktopStore; calls: string[] } {
+    const bridge = new FakeBridge();
+    const calls: string[] = [];
+    Object.assign(bridge, {
+      readVersion: async (project: string, version: string) => {
+        calls.push(`${project} ${version}`);
+        return version === 'constructor' ? [['model.bpmn', bytes(`m${calls.length}`)], ['as-is.scenario.json', bytes('s')]] : null;
+      },
+    });
+    return { store: new DesktopStore(bridge), calls };
+  }
+
+  it('asks main once per version read, not once per file, and again when the version is read again', async () => {
+    const { store, calls } = withVersion();
+    const read = (name: string): Promise<Uint8Array | null> => store.readVersionFile('p', 'constructor', name);
+    expect(await read('model.bpmn')).toEqual(bytes('m1'));
+    expect(await read('as-is.scenario.json')).toEqual(bytes('s'));
+    expect(await read('to-be.scenario.json')).toBeNull();
+    expect(calls).toEqual(['p constructor']);
+    expect(await read('model.bpmn')).toEqual(bytes('m2'));
+    expect(await store.readVersionFile('p', 'other', 'model.bpmn')).toBeNull();
+    expect(calls).toHaveLength(3);
+  });
+
+  it('asks again after a save, and does not keep the texts that save wrote', async () => {
+    const { store, calls } = withVersion();
+    const document = documentoBase({ versionContents: { constructor: { model: XML_MINIMO, scenarios: {} } } });
+    await store.readVersionFile(document.id, 'constructor', 'model.bpmn');
+    (store as unknown as { bridge: FakeBridge }).bridge.queueChooseFolder('/p.lila');
+    await store.saveProject(document);
+    await store.readVersionFile(document.id, 'constructor', 'as-is.scenario.json');
+    expect(calls).toHaveLength(2);
+    expect((store as unknown as { activeDocument: ProjectDocument }).activeDocument).not.toHaveProperty('versionContents');
   });
 });

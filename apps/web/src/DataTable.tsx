@@ -137,6 +137,8 @@ interface Props<Row> {
   empty?: ReactNode;
   /** #807: a cell that edit mode can enter. None by default. */
   editable?: ((row: Row, column: DataColumn) => boolean) | undefined;
+  /** #1254: a cell that is not typed into but takes part in a paste, which `onLote` leaves out. */
+  pegable?: ((row: Row, column: DataColumn) => boolean) | undefined;
   /** #807: why a cell that cannot be edited cannot be; `null` when there is nothing to say. */
   readOnlyReason?: ((row: Row, column: DataColumn) => string | null) | undefined;
   /**
@@ -258,7 +260,7 @@ const SIN_ALTO = 60;
 
 export function DataTable<Row>({
   id, label, columns, rows, rowKey, cellValue, renderCell, onActivate, inapplicable, rowHeader, toolbar, empty,
-  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard, onPending, onHeld, onLote, filterText,
+  editable, pegable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard, onPending, onHeld, onLote, filterText,
 }: Props<Row>): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
@@ -670,8 +672,9 @@ export function DataTable<Row>({
       // An editable cell whose text is already the cell's is unchanged: not written, not refused, not
       // counted (QA of #811: copy → paste back must be a no-op). Fill down and ⌘Enter carry the source
       // row (`origen`), whose ids may differ under the same names: those are compared by `onLote`.
-      if (esEditable(row, column) && o.origen === undefined && o.text === texto(cellValue(row, column.key))) continue;
-      if (esEditable(row, column)) {
+      const recibe = esEditable(row, column) || (modo === 'paste' && pegable?.(row, column) === true);
+      if (recibe && o.origen === undefined && o.text === texto(cellValue(row, column.key))) continue;
+      if (recibe) {
         celdas.push({ row, rowKey: clave, column, text: o.text, ...(o.origen === undefined ? {} : { origen: o.origen }) });
       } else if (modo === 'clear') {
         intactas += 1;

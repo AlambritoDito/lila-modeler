@@ -16,25 +16,35 @@
  * with real files and no Electron.
  */
 import { createHash } from 'node:crypto';
-import { readFile, realpath } from 'node:fs/promises';
-import { sep } from 'node:path';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import {
+  decodeLilaArchive,
+  isCatalogId,
   isVersionCardPath,
   keepUnseenVersions,
   ProjectFormatError,
   readLilaPreserved,
+  readVersionCardBytes,
   versionCardPaths,
+  versionFileReader,
+  versionPath,
+  VERSIONS_DIR,
   type AttachmentEntry,
+  type CatalogObject,
   type LilaPreserved,
   type ProjectDocument,
+  type VersionCard,
 } from '@lila-modeler/engine/project';
 import {
+  folderVersionReader,
   isLilaPath,
   keptFromFolder,
   keptFromPreserved,
   preservedFromFolder,
   FolderGoneError,
   NewerLilaError,
+  NotRegularFileError,
   ProjectIOError,
   readLilaFile,
   adoptDiskState,
@@ -49,16 +59,65 @@ import {
   type ProjectFolderReply,
   type WriteLilaOptions,
   type DiskState,
+  type WriteReport,
 } from '@lila-modeler/engine/project-fs';
+import type { Staging } from './attachments.js';
 import type { Strings } from './strings/index.js';
 
-/** The container a project was last read from or written to, and what it keeps beside the document. */
-export type Source =
-  | { readonly kind: 'lila'; readonly path: string; readonly preserved: LilaPreserved }
-  | { readonly kind: 'folder'; readonly path: string; readonly kept: FolderKept };
+/**
+ * The container a project was last read from or written to, and what it keeps beside the document.
+ * `baseline`: the document last read from it, or last written to it (RM-04 § 4.3): what a save there
+ * may remove an attachment by. Never the document of a recovery copy. See `knownBaseline`.
+ */
+export type Source = { readonly path: string; readonly baseline: ProjectDocument } & (
+  | { readonly kind: 'lila'; readonly preserved: LilaPreserved }
+  | { readonly kind: 'folder'; readonly kept: FolderKept }
+);
 
 /** The registered source of each open project, by project id. */
 export type SourceRegistry = Map<string, Source>;
+
+/** The id of the project on screen, when it has a source: the only one whose versions are read (#1234). */
+const onScreen = new WeakMap<SourceRegistry, string>();
+
+function setOnScreen(registry: SourceRegistry, id: string | undefined): void {
+  if (id === undefined) onScreen.delete(registry);
+  else onScreen.set(registry, id);
+}
+
+/** The window shows a project with no file behind it: the last read is taken back and nothing is open. */
+export function forgetProject(registry: SourceRegistry): void {
+  undoLastRead(registry, true);
+  onScreen.delete(registry);
+}
+
+/**
+ * The frozen files of version `version` of the open project, by name, from its source (RM-09 § 2.5):
+ * only the names its card lists, and those not there are left out. `null` when `project` is not the
+ * open one or its source has no card with that id that can be read.
+ */
+export async function readVersionFiles(registry: SourceRegistry, project: unknown, version: unknown): Promise<[string, Uint8Array][] | null> {
+  const source = typeof project === 'string' && onScreen.get(registry) === project ? registry.get(project) : undefined;
+  if (source === undefined || !isCatalogId(version)) return null;
+  const entry = versionPath(version);
+  const bytes =
+    source.kind === 'folder' ? source.kept.objects.get(entry) : Object.hasOwn(source.preserved.objects, entry) ? source.preserved.objects[entry] : undefined;
+  if (bytes === undefined) return null;
+  const read = readVersionCardBytes(version, bytes);
+  if (!('card' in read)) return null;
+  const names = read.card.files.map((file) => file.name);
+  // A folder is read now, not from its listing: only what the card names, never through a link.
+  const reader =
+    source.kind === 'lila'
+      ? versionFileReader(source.preserved)
+      : folderVersionReader(source.path, { entries: names.map((name) => ({ file: `${VERSIONS_DIR}/${version}/${name}`, size: 0 })) });
+  const files: [string, Uint8Array][] = [];
+  for (const name of names) {
+    const held = await reader(version, name);
+    if (held !== null) files.push([name, held]);
+  }
+  return files;
+}
 
 /** How to take back the last read, while it may still turn out not to have opened (#1398). */
 const lastRead = new WeakMap<SourceRegistry, (doubt: boolean) => void>();
@@ -77,8 +136,10 @@ export function undoLastRead(registry: SourceRegistry, doubt = false): void {
 
 function keepUndo(registry: SourceRegistry, id: string, restore: (doubt: boolean) => void): void {
   const before = registry.get(id);
+  const shown = onScreen.get(registry);
   lastRead.set(registry, (doubt) => {
     restore(doubt);
+    setOnScreen(registry, shown);
     if (before === undefined) registry.delete(id);
     else registry.set(id, before);
   });
@@ -98,17 +159,18 @@ export async function readProjectKeeping(
   if (isLilaPath(dir)) {
     const { preserved, document, problems, loose } = await readLilaFile(dir);
     keepUndo(registry, document.id, restore);
-    registry.set(document.id, { kind: 'lila', path: dir, preserved });
-    const attachments = Object.keys(preserved.entries)
-      .filter(underAttachments)
-      .map((file) => ({ file, size: preserved.entries[file]!.length }));
-    return { document, problems, loose, attachments };
+    const source: Source = { kind: 'lila', path: dir, preserved, baseline: knownBaseline(document, registry.get(document.id)?.baseline) };
+    registry.set(document.id, source);
+    setOnScreen(registry, document.id);
+    return { document, problems, loose, attachments: attachmentsOf(source) };
   }
   const { kept, document, problems, loose } = await readProjectFolder(dir, modelFile);
   keepUndo(registry, document.id, restore);
+  const source: Source = { kind: 'folder', path: dir, kept, baseline: knownBaseline(document, registry.get(document.id)?.baseline) };
   if (loose) registry.delete(document.id);
-  else registry.set(document.id, { kind: 'folder', path: dir, kept });
-  return { document, problems, loose, attachments: loose ? [] : kept.entries.filter(({ file }) => underAttachments(file)) };
+  else registry.set(document.id, source);
+  setOnScreen(registry, loose ? undefined : document.id);
+  return { document, problems, loose, attachments: loose ? [] : attachmentsOf(source) };
 }
 
 /**
@@ -131,8 +193,34 @@ export async function readAndOpen<T>(
   }
 }
 
-/** What `attachments` of a read reply lists (RM-04 § 5.2): names outside the entry grammar too. */
-const underAttachments = (file: string): boolean => file.startsWith('attachments/');
+/** The hashes the `attachment` of `object` names, valid or not. */
+function hashesNamed(object: CatalogObject): string[] {
+  const { sha256, file } = (object['attachment'] ?? {}) as { sha256?: unknown; file?: unknown };
+  return [sha256, typeof file === 'string' ? file.slice('attachments/'.length, 'attachments/'.length + 64) : undefined].filter((hash) => typeof hash === 'string');
+}
+
+/**
+ * `document`, just read, as a baseline. Reading does not mean showing: a reload whose diagram does not
+ * open leaves the earlier document on screen, and its save must not remove what only the new one
+ * refers to (RM-04 § 4.3: in doubt, it stays). So, while `before` is a baseline of the same project,
+ * an attachment that some document has and did not have there cannot be removed until a save writes it.
+ */
+function knownBaseline(document: ProjectDocument, before: ProjectDocument | undefined): ProjectDocument {
+  if (before === undefined) return document;
+  const keys = (object: CatalogObject): string[] => hashesNamed(object).map((hash) => JSON.stringify([object.type, object.id, hash]));
+  const known = new Set((before.catalog ?? []).flatMap(keys));
+  const doubtful = new Set((document.catalog ?? []).filter((object) => keys(object).some((key) => !known.has(key))).flatMap(hashesNamed));
+  if (doubtful.size === 0) return document;
+  return { ...document, catalog: document.catalog!.filter((object) => !hashesNamed(object).some((hash) => doubtful.has(hash))) };
+}
+
+/** What `attachments` of a reply lists (RM-04 § 5.2): names outside the entry grammar too. */
+function attachmentsOf(source: Source): readonly AttachmentEntry[] {
+  const underAttachments = (file: string): boolean => file.startsWith('attachments/');
+  if (source.kind === 'folder') return source.kept.entries.filter(({ file }) => underAttachments(file));
+  const { entries } = source.preserved;
+  return Object.keys(entries).filter(underAttachments).map((file) => ({ file, size: entries[file]!.length }));
+}
 
 /**
  * What the folder `source` keeps now: the listing is re-done at write time (#816), so an entry
@@ -156,31 +244,86 @@ async function freshKept(source: Extract<Source, { kind: 'folder' }>): Promise<F
  * back from what was written, so a later copy does not bring back the files of a process deleted
  * since the project was opened. A loose diagram's save (`diagramOnly`) writes only its `.bpmn` and
  * registers nothing.
+ *
+ * With `staging` (#948) the save also writes the attachments staged for the project that `document`
+ * refers to and, in place, removes those `document` no longer refers to, copied to the staging folder
+ * first: an undo needs them. Without it nothing is removed. A save that is refused or fails leaves the
+ * container, the staging index and the baseline as they were. The reply is the engine's report, with
+ * the entries under `attachments/` as they are now, when `dir` could be read back.
  */
-export async function writeProjectKeeping(
+export function writeProjectKeeping(
   registry: SourceRegistry,
   dir: string,
   document: ProjectDocument,
   options: WriteLilaOptions,
-): Promise<void> {
+  staging?: Staging,
+): Promise<SaveReply> {
+  // A loose diagram's save has no attachments.
+  if (staging === undefined || options.diagramOnly === true) return writeKeeping(registry, dir, document, options);
+  return staging.saving(document.id, async ({ staged, keep, undo }) => {
+    const source = registry.get(document.id);
+    const baseline = source?.path === dir ? source.baseline : null;
+    let names: string[] = [];
+    /** What tells whether the container still holds `names`: a folder's files, or the archive not replaced. */
+    const holds = async (): Promise<string> => {
+      const paths = isLilaPath(dir) ? [dir] : names.map((name) => join(dir, ...name.split('/')));
+      const seen = [];
+      for (const path of paths) seen.push(await lstat(path, { bigint: true }).then((i) => `${i.ino} ${i.size} ${i.mtimeNs}`, () => ''));
+      return seen.join('|');
+    };
+    let before: string | undefined;
+    try {
+      return await writeKeeping(registry, dir, document, {
+        ...options,
+        staged,
+        baseline,
+        beforeRemove: async (entries) => {
+          names = [...entries.keys()];
+          before = await holds();
+          await keep(entries, baseline);
+        },
+      });
+    } catch (error) {
+      // Not when the save was cut half-way (`E-GUARDADO-CORTADO`): the copy may be the only one left.
+      if (before !== undefined && before === (await holds())) await undo();
+      throw error;
+    }
+  });
+}
+
+/** `writeProjectKeeping`'s answer. */
+export type SaveReply = WriteReport & { readonly attachments?: readonly AttachmentEntry[] };
+
+async function writeKeeping(
+  registry: SourceRegistry,
+  dir: string,
+  document: ProjectDocument,
+  options: WriteLilaOptions,
+): Promise<SaveReply> {
   const source = registry.get(document.id);
   const copy = source !== undefined && source.path !== dir && options.diagramOnly !== true ? source : undefined;
   const folderKept = copy?.kind === 'folder' ? await freshKept(copy) : undefined;
+  let report: WriteReport;
   try {
     if (isLilaPath(dir)) {
       const preserved =
         copy === undefined ? undefined : copy.kind === 'lila' ? copy.preserved : await preservedFromFolder(copy.path, folderKept ?? copy.kept, document);
-      await writeLilaFile(dir, document, preserved === undefined ? options : { ...options, preserved });
+      report = await writeLilaFile(dir, document, preserved === undefined ? options : { ...options, preserved });
     } else {
       const kept =
         copy === undefined ? undefined : copy.kind === 'lila' ? keptFromPreserved(copy.preserved) : keptFromFolder(copy.path, folderKept ?? copy.kept);
-      await writeProjectFolder(dir, document, kept === undefined ? options : { ...options, kept });
+      report = await writeProjectFolder(dir, document, kept === undefined ? options : { ...options, kept });
     }
   } catch (error) {
     // `keptFromFolder` throws and `preservedFromFolder` rejects before anything is written.
     throw copy?.kind === 'folder' ? asCopySourceError(error, copy.path, folderKept ?? copy.kept) : error;
   }
   lastRead.delete(registry); // What was written is what is known now.
+  if (options.diagramOnly !== true) setOnScreen(registry, document.id);
+  const register = (source: Source): SaveReply => {
+    registry.set(document.id, source);
+    return { ...report, attachments: attachmentsOf(source) };
+  };
   if (isLilaPath(dir)) {
     let written: ReturnType<typeof readLilaPreserved> | null = null;
     try {
@@ -190,11 +333,12 @@ export async function writeProjectKeeping(
     }
     // A card the file holds and the document does not is another program's: a later copy carries it.
     if (written?.id === document.id) {
-      registry.set(document.id, { kind: 'lila', path: dir, preserved: keepUnseenVersions(written.preserved, versionCardPaths(document)) });
-    } else registry.delete(document.id);
-    return;
+      return register({ kind: 'lila', path: dir, preserved: keepUnseenVersions(written.preserved, versionCardPaths(document)), baseline: document });
+    }
+    registry.delete(document.id);
+    return report;
   }
-  if (options.diagramOnly === true) return;
+  if (options.diagramOnly === true) return report;
   let written: Awaited<ReturnType<typeof readProjectFolder>> | null = null;
   try {
     // Quiet: what the writer wrote is already recorded, and a file added outside must not become ours (#1002).
@@ -202,8 +346,9 @@ export async function writeProjectKeeping(
   } catch {
     // As for a `.lila` above.
   }
-  if (written?.document.id === document.id) registry.set(document.id, { kind: 'folder', path: dir, kept: written.kept });
-  else registry.delete(document.id);
+  if (written?.document.id === document.id) return register({ kind: 'folder', path: dir, kept: written.kept, baseline: document });
+  registry.delete(document.id);
+  return report;
 }
 
 /**
@@ -266,6 +411,7 @@ export function copySourceMessage(strings: Strings, error: CopySourceError): str
  * the engine says it.
  */
 export function diskErrorMessage(strings: Strings, error: ProjectIOError): string {
+  if (error instanceof NotRegularFileError) return strings.noEsArchivo(error.path);
   if (error instanceof FolderGoneError) return strings.carpetaDesaparecida(error.folder, error.wrote);
   if (error instanceof NewerLilaError) return strings.archivoMasNuevo(error.file, error.version);
   return error.damagedEntry === undefined ? error.message : strings.archivoDanado(JSON.stringify(error.damagedEntry));
@@ -280,9 +426,10 @@ type ProjectProblems = Awaited<ReturnType<typeof readProjectFolder>>['problems']
 
 /**
  * A KPI whose file was excluded is not deleted (RM-05 § 10.4), and a record file that was may name a
- * document as evidence (RM-10 § 5.3): the restored project must know.
+ * document as evidence (RM-10 § 5.3): the restored project must know. Nor is the id of a version card
+ * that was excluded taken again (RM-09 § 2.2).
  */
-const ofRecords = (problems: ProjectProblems): ProjectProblems => problems.filter((p) => /^records($|\/kpi-observation\/|\/quality)/.test(p.file));
+const ofRecords = (problems: ProjectProblems): ProjectProblems => problems.filter((p) => /^records($|\/kpi-observation\/|\/quality|\/process-version($|\/))/.test(p.file));
 
 /** What the restore found at the source `recovery-source.json` names. */
 export type RestoredSource =
@@ -290,9 +437,18 @@ export type RestoredSource =
   | { readonly kind: 'none' }
   /**
    * Found and registered for the restored project: a save to `path` is in place. `problems`: the
-   * measurement (#967) and quality record files of the source that cannot be read, which the recovery copy does not say.
+   * measurement (#967), quality record and version card files of the source that cannot be read, which
+   * the recovery copy does not say. `versions`: the source's cards the copy lacks, loaded again (RM-09 § 2.5).
+   * `attachments`: the entries it holds.
    */
-  | { readonly kind: 'registered'; readonly path: string; readonly container: Source['kind']; readonly problems: ProjectProblems }
+  | {
+      readonly kind: 'registered';
+      readonly path: string;
+      readonly container: Source['kind'];
+      readonly problems: ProjectProblems;
+      readonly attachments: readonly AttachmentEntry[];
+      readonly versions?: readonly VersionCard[];
+    }
   /** `path` is gone, unreadable, or holds another project: the restored copy has the document only. */
   | { readonly kind: 'gone'; readonly path: string };
 
@@ -322,12 +478,17 @@ export async function restoreSource(
   // A record written beside another copy does not describe this one.
   if (projectHash(id) !== record.project) return { kind: 'none' };
   let path = record.source;
-  // A version card the copy lacks is never taken for a deleted one (RM-09 § 2.5): the source's stays.
+  // A version card the copy lacks is never taken for a deleted one (RM-09 § 2.5): the source's stays,
+  // unless the window gets it back (`versions`, only into a version 3 copy, which can hold it).
   const held = new Set(Object.keys(recovery.preserved.objects));
-  const files = record.files?.filter(([name]) => {
+  const version3 = decodeLilaArchive(recoveryBytes).document.formatVersion === 3;
+  const lacked = (document: ProjectDocument): VersionCard[] =>
+    version3 ? (document.versions ?? []).filter((card) => !held.has(versionPath(card.id))) : [];
+  const known = (name: string, back: ReadonlySet<string> = new Set()): boolean => {
     const entry = name.split(sep).join('/');
-    return !isVersionCardPath(entry) || held.has(entry);
-  });
+    return !isVersionCardPath(entry) || held.has(entry) || back.has(entry);
+  };
+  const files = record.files?.filter(([name]) => known(name));
   // A source that cannot be reached or read: what the crashed session saw of it is still adopted, so
   // a later save onto it does not write over what changed or appeared since (#1028).
   const unread = (): RestoredSource => {
@@ -339,17 +500,33 @@ export async function restoreSource(
     if (isLilaPath(path)) {
       const { document, preserved, problems } = await readQuietly(() => readLilaFile(path));
       if (document.id !== id) return { kind: 'gone', path: record.source };
+      const versions = lacked(document);
+      const seen = new Set([...held, ...versions.map((card) => versionPath(card.id))]);
       adoptDiskState(path, files ?? []);
-      rememberLilaCards(path, new Set([...seenLilaCards(path), ...held]));
-      registry.set(id, { kind: 'lila', path, preserved: keepUnseenVersions(preserved, held) });
-      return { kind: 'registered', path, container: 'lila', problems: ofRecords(problems) };
+      rememberLilaCards(path, new Set([...seenLilaCards(path), ...seen]));
+      const source: Source = { kind: 'lila', path, preserved: keepUnseenVersions(preserved, seen), baseline: document };
+      registry.set(id, source);
+      setOnScreen(registry, id);
+      return { kind: 'registered', path, container: 'lila', problems: ofRecords(problems), attachments: attachmentsOf(source), ...(versions.length > 0 ? { versions } : {}) };
     }
     const { document, kept, loose, problems } = await readQuietly(() => readProjectFolder(path));
     if (loose) return unread();
     if (document.id !== id) return { kind: 'gone', path: record.source };
-    adoptDiskState(path, files ?? []);
-    registry.set(id, { kind: 'folder', path, kept });
-    return { kind: 'registered', path, container: 'folder', problems: ofRecords(problems) };
+    // The cards the window gets back are its own, so that deleting one of them deletes its file.
+    const versions = lacked(document);
+    const back = new Set(versions.map((card) => versionPath(card.id)));
+    const adopted = record.files?.filter(([name]) => known(name, back)) ?? [];
+    for (const entry of back) {
+      const name = entry.split('/').join(sep);
+      if (record.files === undefined || adopted.some(([file]) => file === name)) continue;
+      const info = await stat(join(path, name));
+      adopted.push([name, info.mtimeMs, info.size, true]);
+    }
+    adoptDiskState(path, adopted);
+    const source: Source = { kind: 'folder', path, kept, baseline: document };
+    registry.set(id, source);
+    setOnScreen(registry, id);
+    return { kind: 'registered', path, container: 'folder', problems: ofRecords(problems), attachments: attachmentsOf(source), ...(versions.length > 0 ? { versions } : {}) };
   } catch {
     return unread();
   }
