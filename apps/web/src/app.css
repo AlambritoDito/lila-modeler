@@ -1550,6 +1550,51 @@ body {
   color: var(--accent-primary);
 }
 
+/* #1013: suppliers and customers: the name takes the row, its type and actions follow it. */
+.partes ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.partes li {
+  align-items: center;
+  column-gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.partes-nombre {
+  overflow-wrap: anywhere;
+}
+
+.partes-nombre.no-resuelto {
+  color: var(--fg-muted);
+  text-decoration: underline dashed var(--status-warning);
+  text-underline-offset: 3px;
+}
+
+.partes-tipo,
+.partes-nota {
+  color: var(--fg-muted);
+}
+
+.partes .quitar {
+  grid-column: 3;
+}
+
+/* What is wrong with an entry, and its way out, stay under its name. */
+.partes-nota {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  grid-column: 1 / -1;
+}
+
 /* #734: lane → role, in a lane's Documentation tab. */
 .carril-rol p,
 .carril-rol ul {
@@ -1619,6 +1664,12 @@ body {
 .selector-catalogo-lista [role='option'][aria-selected='true'] {
   background: var(--bg-hover);
   box-shadow: inset 2px 0 0 var(--accent-primary);
+}
+
+.selector-catalogo-lista .selector-catalogo-aviso {
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  padding: calc(5px * var(--espacio, 1)) 8px;
 }
 
 .selector-catalogo-lista .vacio {

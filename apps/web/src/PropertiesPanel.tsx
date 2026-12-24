@@ -19,7 +19,7 @@
  *
  * Los literales van escritos donde se usan: `strings.es.ts` es LILA-066.
  */
-import { documentationHolder } from '@lila-modeler/engine/bpmn';
+import { documentationHolder, trimSpace } from '@lila-modeler/engine/bpmn';
 import { processesOf, processIds, type ProcessDocument } from '@lila-modeler/engine/project';
 import { isExpanded } from 'bpmn-js/lib/util/DiUtil';
 import { useEffect, useReducer, useRef, useState, Fragment } from 'react';
@@ -32,6 +32,7 @@ import { COLORES, colorComun, pintable, type ColorId, type ElementoColoreable } 
 import { iconoDeTipo } from './Paleta';
 import { corridaSinLeer, KpiDato, serieDeLectura, useLecturasKpi, type FuenteKpi } from './KpiList';
 import { LaneRole } from './LaneRole';
+import { PARTY_LISTS, ProcessParties, type PartyEntry, type PartyList } from './ProcessParties';
 import { pickerKindOf, resolveReference } from './catalogPicker';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 import { strings, useStrings } from './i18n';
@@ -208,6 +209,133 @@ export function quitarExtension(
   escritor.modeling.updateModdleProperties(elemento, ext, {
     values: (ext.values ?? []).filter((v) => v !== hijo),
   });
+}
+
+/* ------------------------------------------------------------------ *
+ * Suppliers and customers (#1013, RM-06 § 2).
+ * ------------------------------------------------------------------ */
+
+const PARTY_ELEMENT: Readonly<Record<PartyList, string>> = { suppliers: 'lilasipoc:Supplier', customers: 'lilasipoc:Customer' };
+
+/** The participants of the diagram that show `proceso`, in the order of the file. */
+function poolsDe(proceso: ElementoLienzo): ElementoLienzo[] {
+  const definiciones = proceso.businessObject.$parent as { rootElements?: { $type: string; participants?: ElementoModdle[] }[] } | undefined;
+  return (definiciones?.rootElements ?? [])
+    .flatMap((raiz) => raiz.participants ?? [])
+    .filter((pool) => pool.processRef === proceso.businessObject)
+    .map((pool) => ({ id: pool.id ?? '', type: pool.$type, businessObject: pool }));
+}
+
+/**
+ * A list of the parties of a process, as the engine's `processParties` reads it: its own entries and
+ * then those of its pools, the first of each `type` and `ref`, without those that have no `ref`.
+ */
+function partesDe(titulares: readonly ElementoLienzo[], lista: PartyList): Map<string, { entrada: PartyEntry; hijo: ElementoModdle }> {
+  const partes = new Map<string, { entrada: PartyEntry; hijo: ElementoModdle }>();
+  for (const hijo of titulares.flatMap((titular) => leerExtensiones(titular, PARTY_ELEMENT[lista]))) {
+    const entrada = { type: hijo.type ?? '', ref: trimSpace(hijo.ref ?? '') };
+    const clave = JSON.stringify([entrada.type, entrada.ref]);
+    if (entrada.ref.trim() !== '' && !partes.has(clave)) partes.set(clave, { entrada, hijo });
+  }
+  return partes;
+}
+
+/** Sets the values of the `extensionElements` of `titular`; a container left empty goes. */
+function ponerValores(escritor: Escritor, titular: ElementoLienzo, valores: ElementoModdle[]): void {
+  const bo = titular.businessObject;
+  const ext = bo.extensionElements;
+  if (valores.length === 0) {
+    if (ext !== undefined) escritor.modeling.updateModdleProperties(titular, bo, { extensionElements: undefined });
+    return;
+  }
+  if (ext === undefined) {
+    const nuevo = escritor.bpmnFactory.create('bpmn:ExtensionElements', { values: valores });
+    nuevo.$parent = bo;
+    for (const hijo of valores) hijo.$parent = nuevo;
+    escritor.modeling.updateModdleProperties(titular, bo, { extensionElements: nuevo });
+    return;
+  }
+  for (const hijo of valores) hijo.$parent = ext;
+  escritor.modeling.updateModdleProperties(titular, ext, { values: valores });
+}
+
+/** A copy of `hijo` for another parent: as written, with the prefixes its attributes need there. */
+function copiaDeParte(escritor: Escritor, lista: PartyList, hijo: ElementoModdle): ElementoModdle {
+  const copia = escritor.bpmnFactory.create(PARTY_ELEMENT[lista], {
+    ...(hijo.type === undefined ? {} : { type: hijo.type }),
+    ref: hijo.ref,
+  });
+  const atributos = (hijo as { $attrs?: Record<string, unknown> }).$attrs ?? {};
+  const destino = (copia as { $attrs?: Record<string, unknown> }).$attrs ?? {};
+  Object.assign(destino, atributos);
+  for (const nombre of Object.keys(atributos)) {
+    if (!nombre.includes(':') || nombre.startsWith('xmlns:')) continue;
+    const declaracion = `xmlns:${nombre.slice(0, nombre.indexOf(':'))}`;
+    for (let en = hijo as { $attrs?: Record<string, unknown>; $parent?: unknown } | undefined; en !== undefined; en = en.$parent as typeof en) {
+      const uri = en.$attrs?.[declaracion];
+      if (uri === undefined) continue;
+      // The root's declarations hold anywhere; one made nearer goes with the element.
+      if (en.$parent !== undefined) destino[declaracion] = uri;
+      break;
+    }
+  }
+  return copia;
+}
+
+/**
+ * Writes `siguiente` as the list `lista` of `proceso` (RM-06 § 2.4), as `annotateElement` does: an
+ * entry that was there goes as found, each `type` and `ref` once, and the pools of the process keep
+ * none of that list. The other extension elements stay as they are and the list stays where it was.
+ * One undo step.
+ */
+export function escribirPartes(escritor: Escritor, proceso: ElementoLienzo, lista: PartyList, siguiente: readonly PartyEntry[]): void {
+  const tipo = PARTY_ELEMENT[lista];
+  const pools = poolsDe(proceso);
+  const habia = partesDe([proceso, ...pools], lista);
+  const antes = proceso.businessObject.extensionElements?.values ?? [];
+  const nuevos = new Map<string, ElementoModdle>();
+  for (const { type, ref } of siguiente) {
+    const clave = JSON.stringify([type, ref]);
+    const hijo = habia.get(clave)?.hijo;
+    if (!nuevos.has(clave)) {
+      nuevos.set(clave, hijo === undefined ? escritor.bpmnFactory.create(tipo, { type, ref })
+        : antes.includes(hijo) ? hijo : copiaDeParte(escritor, lista, hijo));
+    }
+  }
+  const otros = antes.filter((v) => v.$type !== tipo);
+  const primero = antes.findIndex((v) => v.$type === tipo);
+  const en = primero < 0 ? otros.length : primero;
+  const hacer = (): void => {
+    ponerValores(escritor, proceso, [...otros.slice(0, en), ...nuevos.values(), ...otros.slice(en)]);
+    for (const pool of pools) {
+      if (leerExtensiones(pool, tipo).length === 0) continue;
+      ponerValores(escritor, pool, (pool.businessObject.extensionElements?.values ?? []).filter((v) => v.$type !== tipo));
+    }
+  };
+  if (escritor.lote === undefined) hacer();
+  else escritor.lote(hacer);
+}
+
+/** The two lists of `proceso`, over what the canvas holds. */
+function PartesDelProceso({ proceso, escritor, refrescar, catalogo }: {
+  proceso: ElementoLienzo;
+  escritor: Escritor;
+  refrescar: () => void;
+  catalogo?: CatalogoPanel | undefined;
+}): React.JSX.Element {
+  const pools = poolsDe(proceso);
+  const leer = (lista: PartyList): PartyEntry[] => [...partesDe([proceso, ...pools], lista).values()].map((parte) => parte.entrada);
+  return (
+    <ProcessParties
+      entries={{ suppliers: leer('suppliers'), customers: leer('customers') }}
+      onPool={PARTY_LISTS.filter((lista) => partesDe(pools, lista).size > 0)}
+      catalog={catalogo}
+      onChange={(lista, siguiente) => {
+        escribirPartes(escritor, proceso, lista, siguiente);
+        refrescar();
+      }}
+    />
+  );
 }
 
 /** Cambia atributos de un `lila:*` que ya está puesto. */
@@ -1253,6 +1381,9 @@ function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol, kpi
           </Fragment>
         );
       })}
+
+      {/* #1013: nothing selected (the process) or a pool with a process. */}
+      {proceso !== undefined && <PartesDelProceso key={proceso.id} proceso={proceso} escritor={escritor} refrescar={refrescar} catalogo={catalogo} />}
     </div>
   );
 }
