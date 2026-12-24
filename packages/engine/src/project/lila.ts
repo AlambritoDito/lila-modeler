@@ -884,7 +884,7 @@ export function encodeLila(
     if (card !== undefined) {
       throw new ProjectFormatError('LILA-DOCUMENT', `the version file ${card} could not be read; fix it by hand first. Nothing was written.`, card);
     }
-    const written = (name: string): boolean => Object.hasOwn(files, name) || own.has(name);
+    const written = new Set([...Object.keys(files), ...own.keys()]);
     // Not the files of a deleted version (§ 3.3), nor those the document writes itself.
     const deleted = deletedVersionFiles(valid, Object.entries(preserved.objects));
     const names = Object.keys(preserved.entries).filter((name) => !deleted.has(name) && !contents.has(name));
@@ -1054,8 +1054,12 @@ export function placeKeptEntries(
   names: readonly string[],
   from: Pick<LilaPreserved, 'slugs' | 'models'>,
   to: { readonly version: 1 | 2 | 3; readonly slugs: readonly string[]; readonly survivor: string | undefined },
-  written: (name: string) => boolean,
+  writtenNames: ReadonlySet<string>,
 ): [string, string][] {
+  const written = (name: string): boolean => writtenNames.has(name);
+  const taken = new Set([...writtenNames].map(folderNameKey));
+  /** #1441: scenarios and runs that could not be read and whose name the document writes itself. */
+  const aside: [string, string][] = [];
   const { version, slugs, survivor } = to;
   const fromRepository = from.slugs.length > 0;
   const placed = new Map<string, string>();
@@ -1083,6 +1087,12 @@ export function placeKeptEntries(
         );
       }
     }
+    // `owned` is a scenario or a run of a process: here, one that could not be read. The saved one
+    // takes the name (also in another letter case) and these bytes go under a free one below.
+    if (owned && taken.has(folderNameKey(target))) {
+      aside.push([target, name]);
+      continue;
+    }
     const moved = target !== name;
     const other = placed.get(target);
     if ((moved && written(target)) || other !== undefined) {
@@ -1105,11 +1115,44 @@ export function placeKeptEntries(
         );
       }
     }
-    // The document writes this entry itself now: a scenario of this process fixed since.
+    // Another kept entry that the document writes itself.
     if (written(target)) continue;
     placed.set(target, name);
   }
+  for (const target of placed.keys()) taken.add(folderNameKey(target));
+  const candidates = new Map<string, Generator<string, never>>();
+  for (const [target, name] of aside) {
+    const key = folderNameKey(target);
+    let free = candidates.get(key);
+    if (free === undefined) candidates.set(key, (free = asideNames(target)));
+    let next = free.next().value;
+    while (taken.has(folderNameKey(next))) next = free.next().value;
+    taken.add(folderNameKey(next));
+    placed.set(next, name);
+  }
   return [...placed].sort(([a], [b]) => keptOrder(a, b));
+}
+
+/**
+ * The names (#1441) that keep the bytes of the scenario or run file `name`, which could not be read,
+ * once a save needs `name`: `as-is.unreadable.scenario.json`, `as-is.unreadable-2.scenario.json`…
+ * The stem is cut so that a long one still fits in a folder. Endless: take the first one free.
+ */
+export function* asideNames(name: string): Generator<string, never> {
+  const suffix = name.endsWith(SCENARIO_SUFFIX) ? SCENARIO_SUFFIX : RUN_SUFFIX;
+  const folder = name.slice(0, name.lastIndexOf('/') + 1);
+  const base = name.slice(folder.length, -suffix.length).replace(/(\.unreadable(-\d+)?)+$/, ''); // a kept one is not marked twice
+  for (let n = 1; ; n++) {
+    const tail = `.unreadable${n > 1 ? `-${n}` : ''}${suffix}`;
+    let stem = '';
+    let room = MAX_SEGMENT_BYTES - tail.length;
+    for (const char of base) {
+      room -= strToU8(char).length;
+      if (room < 0) break;
+      stem += char;
+    }
+    yield `${folder}${stem}${tail}`;
+  }
 }
 
 /** The order of the entries after the document's own (RM-01 § 1.5): attachments first, then by name. */

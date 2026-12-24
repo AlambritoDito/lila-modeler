@@ -61,6 +61,7 @@ import {
   writeExportDirectory,
   writeExportFile,
   type ReportRequest,
+  isUnreadableScenario,
   writeProjectFolderScenario,
   type ScenarioSources,
   type JsonPatchOp,
@@ -581,7 +582,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The JSON at `file`, or `undefined` when there is none or it cannot be read (it is then written over). */
+/** The JSON at `file`, or `undefined` when there is none or it cannot be read. */
 function existingJson(file: string, locale: Locale): unknown {
   try {
     return existsSync(file) ? readJsonFile(file, locale) : undefined;
@@ -727,6 +728,10 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   const outcome = await validatePatchedScenario(resolvedCandidate, locale);
   if (!outcome.ok) return fail(outcome.error);
   const existing = existingJson(saveToPath, locale);
+  // #1441: what cannot be read is never written over, as in a `.lila`.
+  if ((existing === undefined && existsSync(saveToPath)) || (await isUnreadableScenario(saveToPath))) {
+    return fail(M.patchTargetFileUnreadable(saveToPath));
+  }
   sources.set(saveToPath, existing === undefined ? undefined : JSON.stringify(existing));
   if (sameScenario(existing, candidate)) {
     return textResult({ scenario: outcome.scenario, file: saveToPath, written: false, dryRun, notes: [M.patchSameTarget(saveToPath), ...outcome.notes] });
