@@ -27,6 +27,7 @@ import { ANCHO_MAXIMO, ANCHO_MINIMO, conAncho, problemaDeMedida } from './ancho'
 import { carrilesDe, eje, elementosDe, nombreCarril, tamanoMinimo, TAMANO_MAXIMO, TAMANO_MINIMO, vertical, type Forma } from './carriles';
 import type { Elemento, Modelador, Servicios } from './Modeler';
 import { atajoPorId, etiqueta, MAC } from './atajos';
+import { QualitySection, type QualityCards } from './calidad/QualitySection';
 import { AtributosDelElemento } from './AtributosExtendidos';
 import { COLORES, colorComun, pintable, type ColorId, type ElementoColoreable } from './colores';
 import { iconoDeTipo } from './Paleta';
@@ -578,6 +579,11 @@ interface Props {
   llamables?: readonly ProcesoLlamable[] | undefined;
   /** #972: the KPIs of the canvas process; without it a picked KPI says nothing of its value. */
   kpis?: FuenteKpi | undefined;
+  /**
+   * #1307: the quality records of the selected element, under the Documentation tab. `proceso` is the
+   * slug of the canvas process. Without it there is no section.
+   */
+  quality?: (QualityCards & { readonly proceso: string }) | undefined;
 }
 
 /** #735: another process of the project, as the «Called process» field offers it. */
@@ -608,7 +614,7 @@ export function procesosLlamables(procesos: readonly ProcessDocument[], activo: 
   });
 }
 
-export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo, llamables, kpis }: Props): React.JSX.Element {
+export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo, llamables, kpis, quality }: Props): React.JSX.Element {
   const S = useStrings();
   const [seleccion, setSeleccion] = useState<ElementoLienzo[]>([]);
   // El moddle no es estado de React: se lee en cada render. Este contador es lo que fuerza a
@@ -666,6 +672,9 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
     return <PanelVacio registro={modelador.servicios.elementRegistry} avisos={avisos} />;
   }
 
+  // The element records name: a floating label stands for what it labels; the process itself has its card.
+  const nombrado = elemento.type === 'label' && elemento.labelTarget !== undefined ? elemento.labelTarget : elemento;
+
   return (
     <>
       <CabeceraElemento elemento={elemento} avanzado={avanzado} simulacion={simulacion} />
@@ -673,6 +682,9 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
         <Propiedades elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} avanzado={avanzado} pintar={modelador.servicios.colores?.pintar} ancho={modelador.servicios.ancho} carriles={modelador.servicios.carriles} raiz={modelador.servicios.rootElement?.() as ElementoLienzo | undefined} llamables={llamables} />
       ) : (
         <Documentacion elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} catalogo={catalogo} carrilRol={modelador.servicios.carrilRol} kpis={kpis === undefined ? undefined : { ...lecturas, onAbrir: kpis.onAbrir }} />
+      )}
+      {quality !== undefined && pestana === 'documentacion' && nombrado.businessObject.$type !== 'bpmn:Process' && (
+        <QualitySection {...quality} className="calidad-en-panel" subject={{ process: quality.proceso, element: nombrado.id }} />
       )}
     </>
   );

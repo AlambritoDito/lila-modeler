@@ -2,7 +2,7 @@
  * The demo page of the screens of quality records (#919): any `.lila`, in memory, with one button per screen,
  * so that each can be tried in a browser before `App.tsx` mounts it. Not part of the build.
  */
-import { StrictMode, useReducer, useState, type ReactNode } from 'react';
+import { StrictMode, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/archivo/400.css';
 import '@fontsource/archivo/600.css';
@@ -18,6 +18,11 @@ import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
 import type { QualityHost } from './host';
 import { Ventana } from '../versiones/Ventana';
 import { QualityRecordsWindow } from './QualityRecords';
+import { ObjectCard } from '../ObjectCard';
+import { ProcessCard } from '../ProcessCard';
+import { PanelPropiedades } from '../PropertiesPanel';
+import type { Modelador } from '../Modeler';
+import type { QualityCards } from './QualitySection';
 import './calidad.css';
 
 const query = new URLSearchParams(location.search);
@@ -28,8 +33,49 @@ document.documentElement.dataset.esquema = temaDeLaDemo();
 const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: () => void) => ReactNode>> = {
   // What the app would open or go to is only written to the console.
   Records: (host, _slug, close) => <QualityRecordsWindow host={host} onClose={close} onOpenVersion={(version, element) => console.log('open version', version, element)} onGoTo={(target) => console.log('go to', target)} />,
+  // The cards and the panel with their section (#1307).
+  ...Object.fromEntries(['risk', 'control', 'role', 'document'].map((type) => [`Card: ${type}`, (host: QualityHost, _slug: string, close: () => void) => {
+    const of = window.quality!.document;
+    const named = new Set((of.qualityRecords ?? []).flatMap((r) => [r.ownerRef, ...r.evidenceRefs ?? [], ...(r.about ?? []).map((e) => (e as { object?: { id: string } }).object?.id)]));
+    const object = of.catalog?.find((o) => o.type === type && named.has(o.id)) ?? of.catalog?.find((o) => o.type === type);
+    return object === undefined ? null : (
+      <ObjectCard
+        leer={async () => ({ documento: await host.current() })} revision={host.revision} pedido={{ type, id: object.id }} mostrarIds={host.showIds} tapada={false}
+        quality={cards(host)} onExportar={async () => null} onIr={() => {}} onCatalogo={() => 'no'} onCerrar={close}
+      />
+    );
+  }])),
+  'Card: process': (host, slug, close) => (
+    <ProcessCard
+      leer={async () => ({ documento: await host.current(), enLienzo: slug })} revision={host.revision} inicial={slug} mostrarIds={host.showIds}
+      quality={cards(host)} onExportar={() => {}} onIr={() => {}} onFicha={() => {}} onCerrar={close}
+    />
+  ),
+  Panel: (host, slug) => <Panel host={host} slug={slug} />,
   Window: (_host, slug, close) => <Ventana title={strings().calidad.ventana.titulo} onClose={close}><p>{slug}</p></Ventana>,
 };
+
+const cards = (host: QualityHost): QualityCards => ({
+  host,
+  onShowAll: (filters) => console.log('show all', filters),
+  onGoTo: (target) => console.log('go to', target),
+});
+
+/** The properties panel on one element, with a canvas that only says what is selected. */
+function Panel({ host, slug }: { readonly host: QualityHost; readonly slug: string }): ReactNode {
+  const [element, setElement] = useState('Task_Verify');
+  // One per element: the panel reads the selection again when the canvas is another.
+  const modeler = useMemo(() => ({
+    servicios: { selection: { get: () => [{ id: element, type: 'bpmn:Task', businessObject: { $type: 'bpmn:Task', id: element, name: element } }] }, elementRegistry: { filter: () => [] } },
+    suscribir: () => () => {},
+  }) as unknown as Modelador, [element]);
+  return (
+    <aside className="panel" style={{ width: 'min(320px, 100%)', flexBasis: '100%' }}>
+      <label>Element <input aria-label="Element" value={element} onChange={(e) => setElement(e.target.value)} /></label>
+      <PanelPropiedades key={element} modelador={modeler} pestana="documentacion" quality={{ ...cards(host), proceso: slug }} />
+    </aside>
+  );
+}
 
 declare global { interface Window { quality?: MemoryQualityHost } }
 

@@ -14,6 +14,7 @@ import {
   type CardElementUse, type CardEntry, type CardRun, type KpiPlace, type KpiReading, type ProcessCard as Ficha, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
+import { QualitySection, type QualityCards } from './calidad/QualitySection';
 import { exactDuration, formatDisplay, formatDisplayDurationWithUnit } from './formatDisplay';
 import { useLocale, useStrings } from './i18n';
 import { corridaSinLeer, KpiList, lecturasDeProceso, serieDeLectura, texto, type LecturasDeProceso } from './KpiList';
@@ -85,6 +86,8 @@ interface Props {
   onKpi?: ((kpi: string, lugar: KpiPlace | null) => void) | undefined;
   /** Which opened document this is: the card of another one is never shown. */
   apertura?: number | undefined;
+  /** #1307: the quality records of the process, beside the card. Without it there is no section. */
+  quality?: QualityCards | undefined;
   onCerrar: () => void;
 }
 
@@ -93,7 +96,7 @@ const LISTAS = [
   ['outputs', 'document'], ['risks', 'risk'], ['controls', 'control'],
 ] as const;
 
-export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onKpi, apertura = 0, onCerrar }: Props): React.JSX.Element {
+export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onKpi, apertura = 0, quality, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaProceso;
   const locale = useLocale();
@@ -362,6 +365,7 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
           {ficha.unreadable !== undefined && <p className="catalogo-error" role="status">{F.ilegible(unaLinea(ficha.unreadable))}</p>}
           {ultimaCorrida(ficha, ficha.lastRun)}
           {seccionKpis(ficha, calculada!.kpis)}
+          {quality !== undefined && <QualitySection key={apertura} {...quality} subject={{ process: ficha.slug }} onLeave={cerrar} />}
           {LISTAS.map(([lista, type]) => {
             const entries = ficha[lista];
             // No list is not an empty one: the model was not read.

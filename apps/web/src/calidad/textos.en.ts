@@ -170,4 +170,14 @@ export const calidadEn = {
     seDescarta: 'What you changed in this form is discarded too.',
     eliminado: (nombre: string): string => `Deleted: ${nombre}`,
   },
+  /** `QualitySection.tsx` (#1307): the section of the cards and of the element panel. */
+  seccion: {
+    pendientes: (n: number): string => `${n} pending`,
+    vencidos: (n: number): string => `${n} overdue`,
+    ninguno: 'None',
+    version: (nombre: string): string => `Version ${nombre}`,
+    mas: (n: number): string => `${n} more`,
+    verLista: 'Open in the list',
+    volver: 'Back',
+  },
 } as const;

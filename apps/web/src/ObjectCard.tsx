@@ -15,6 +15,7 @@ import {
   type CardReference, type ObjectCard as Ficha, type ProjectDocument, type RiskAssessment,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
+import { QualitySection, type QualityCards } from './calidad/QualitySection';
 import { useLocale, useStrings } from './i18n';
 import { BotonMas, devolverFoco, useAnfitrion, useFocoDentro, type DestinoFicha } from './ProcessCard';
 import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
@@ -48,6 +49,8 @@ interface Props {
    * it closes), `'cerrar'` when it was already under the card, `'no'` when it did not open.
    */
   onCatalogo: (objeto: ObjetoFicha) => 'esperar' | 'cerrar' | 'no';
+  /** #1307: the quality records that concern a risk, control, role or document, beside the card. Without it there is no section. */
+  quality?: QualityCards | undefined;
   onCerrar: () => void;
 }
 
@@ -58,7 +61,7 @@ interface Paso {
   readonly limites?: ReadonlyMap<string, number>;
 }
 
-export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExportar, onIr, onCatalogo, onCerrar }: Props): React.JSX.Element {
+export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExportar, onIr, onCatalogo, quality, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaObjeto;
   const C = S.fichaProceso;
@@ -342,6 +345,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
         {!usado && <p className="ficha-sin-uso">{f.unreadable.length === 0 ? F.sinUso : F.sinUsoLegible}</p>}
         {lista('references', f.references, referencia)}
         {f.inherent !== undefined && f.residual !== undefined && evaluacion(f.inherent, f.residual)}
+        {quality !== undefined && <QualitySection {...quality} subject={{ object: { type: object.type, id: object.id } }} onLeave={cerrar} />}
         {f.holders !== undefined && lista('holders', personasDelRol, (quien) => par(
           `${quien.type}/${quien.id}`,
           enlaceObjeto(`quien/${quien.type}/${quien.id}`, quien, quien.name),
