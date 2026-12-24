@@ -467,12 +467,14 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             />
             : <output>{objeto.name}</output>}
         </label>
-        {onFicha !== undefined && OBJECT_CARD_TYPES.has(objeto.type) && (
-          <div className="acciones"><button type="button" className="boton" onClick={() => onFicha(objeto)}>{S.fichaObjeto.abrir}</button></div>
-        )}
-        {onImpacto !== undefined && sinInforme && isKnownCatalogType(objeto.type) && objeto.type !== 'person' && objeto.type !== 'position' && (
-          <div className="acciones"><button type="button" className="boton" onClick={() => onImpacto(objeto)}>{S.impacto.abrir}</button></div>
-        )}
+        {(() => {
+          const ficha = onFicha !== undefined && OBJECT_CARD_TYPES.has(objeto.type) ? onFicha : null;
+          const impacto = onImpacto !== undefined && sinInforme && isKnownCatalogType(objeto.type) && objeto.type !== 'person' && objeto.type !== 'position' ? onImpacto : null;
+          return (ficha !== null || impacto !== null) && <div className="acciones">
+            {ficha !== null && <button type="button" className="boton" onClick={() => ficha(objeto)}>{S.fichaObjeto.abrir}</button>}
+            {impacto !== null && <button type="button" className="boton" onClick={() => impacto(objeto)}>{S.impacto.abrir}</button>}
+          </div>;
+        })()}
         {onValoresKpi !== undefined && objeto.type === 'kpi' && (
           <div className="acciones"><button type="button" className="boton" onClick={() => onValoresKpi(objeto.id)}>{S.detalleKpi.abrir}</button></div>
         )}
