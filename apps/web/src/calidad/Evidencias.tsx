@@ -5,7 +5,7 @@
 import { attachmentOf, type ProjectDocument } from '@lila-modeler/engine/project';
 import { useMemo } from 'react';
 import { useLocale, useStrings } from '../i18n';
-import { shownName, type StagedFile } from './adjuntos';
+import { documentName, shownName, type StagedFile } from './adjuntos';
 import { Buscador, type Choice } from './Buscador';
 import { qualityTexts } from './comun';
 
@@ -72,7 +72,7 @@ export function Evidencias({ document, chosen, choices, onChange, pending, onDro
       {chosen.length + pending.length > 0 && (
         <ul className="calidad-elegidos">
           {chosen.map((v) => row(v, names.get(v) ?? `${v} — ${S.calidad.lista.noEsta}`, names.has(v), about(v), () => onChange(chosen.filter((other) => other !== v))))}
-          {pending.map(({ id, attachment }) => row(id, shownName(attachment.name), true, `${file(attachment.name, attachment.size)} · ${E.porAgregar}`, () => onDrop(id)))}
+          {pending.map(({ id, attachment }) => row(id, documentName(shownName(attachment.name)), true, `${file(attachment.name, attachment.size)} · ${E.porAgregar}`, () => onDrop(id)))}
         </ul>
       )}
       <Buscador label={F.agregarEvidencia} placeholder={F.agregarEvidencia} choices={choices.filter((c) => !chosen.includes(c.value))}

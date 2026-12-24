@@ -18,6 +18,7 @@ import { browserFiles } from './adjuntos';
 import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
 import type { QualityHost } from './host';
 import { Ventana } from '../versiones/Ventana';
+import { PreguntaEvidencia } from './PreguntaEvidencia';
 import { QualityRecordsWindow } from './QualityRecords';
 import './calidad.css';
 
@@ -29,6 +30,8 @@ document.documentElement.dataset.esquema = temaDeLaDemo();
 const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: () => void) => ReactNode>> = {
   // What the app would open or go to is only written to the console.
   Records: (host, _slug, close) => <QualityRecordsWindow host={host} onClose={close} onOpenVersion={(target) => console.log('open version', target)} onGoTo={(target) => console.log('go to', target)} />,
+  // What Replace and Remove of a file (#941) are refused with, over a made-up document.
+  'Evidence question': (_host, _slug, close) => <PreguntaEvidencia problem={{ reason: 'is-evidence', id: 'document-h0ph0t000001', records: 2, files: [], attachment: true, off: true }} onConfirm={close} onCancel={close} />,
   Window: (_host, slug, close) => <Ventana title={strings().calidad.ventana.titulo} onClose={close}><p>{slug}</p></Ventana>,
 };
 

@@ -16,6 +16,12 @@ export type StagedFile = Extract<PickedFile, { readonly id: string }>;
 export const shownName = (name: string): string =>
   name.slice(0, 1_024).normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
 
+/** What the document of a file is called: the name without its extension, or all of it when that leaves nothing. */
+export function documentName(file: string): string {
+  const stem = file.slice(0, file.lastIndexOf('.'));
+  return stem.trim() === '' ? file : stem;
+}
+
 /**
  * `document` with one new `document` object for each file, named after it without its extension, and
  * the file attached to it. `present` are the entries of the container, for `repository-full`; those
@@ -30,8 +36,7 @@ export function addDocuments(document: ProjectDocument, files: readonly StagedFi
       const ref = attachmentOf(object);
       if (ref !== null) held.set(ref.file, ref.size);
     }
-    const stem = name.slice(0, name.lastIndexOf('.'));
-    const made = createCatalogObject(next, { type: 'document', name: stem.trim() === '' ? name : stem });
+    const made = createCatalogObject(next, { type: 'document', name: documentName(name) });
     // The id the bytes were staged for (RM-04 § 5.2), not the one the operation drew.
     const named = withCatalog(made.document, made.document.catalog!.map((o) => (o.id === made.object.id ? { ...o, id } : o)));
     const entries = [...held].map(([file, bytes]) => ({ file, size: bytes }));

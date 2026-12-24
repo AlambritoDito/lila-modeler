@@ -1115,7 +1115,7 @@ describe('evidence with files', () => {
     dialog([fake('one.png'), fake('two.png'), fake('three.png')]);
     await addFile();
     expect(list()).toHaveLength(4);
-    expect(list()[1]).toBe(`one.pngone.png · 7 B · ${E.porAgregar}`);
+    expect(list()[1]).toBe(`oneone.png · 7 B · ${E.porAgregar}`);
     expect(host.document).toBe(before);
     await submit();
     expect(host.before).toHaveLength(1);
@@ -1167,7 +1167,7 @@ describe('evidence with files', () => {
     expect(notes()).toEqual([E.repetido('one.png')]);
     expect(list()).toHaveLength(3);
     // Removed before Save, it is never written.
-    await click(button(F.quitar('one.png')));
+    await click(button(F.quitar('one')));
     await submit();
     expect(documents(host.document).map((o) => o.name)).not.toContain('one');
   });
