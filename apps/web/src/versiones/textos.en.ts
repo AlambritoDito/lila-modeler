@@ -7,4 +7,33 @@ export const versionesEn = {
   ventana: {
     cerrar: 'Close',
   },
+  compare: {
+    title: 'Compare versions',
+    before: 'Before',
+    after: 'After',
+    draft: 'Working draft',
+    swap: 'Swap',
+    comparing: 'Comparing…',
+    sameSide: 'Both sides are the same. Choose another one.',
+    none: 'There are no differences.',
+    onlyVisual: 'Only visual changes exist.',
+    onlyScenarios: 'Only the scenarios differ.',
+    totals: (added: number, removed: number, changed: number, visual: number): string =>
+      `Added ${added}, removed ${removed}, changed ${changed}, visual ${visual}.`,
+    changes: { added: 'Added', removed: 'Removed', changed: 'Changed', visual: 'Moved or redrawn' },
+    file: 'The diagram file',
+    scenarios: 'Scenarios',
+    unreadableScenario: (sides: string): string => `could not be read (${sides})`,
+    incomplete: (side: string): string => `${side}: parts of the diagram could not be read and are not compared.`,
+    nothing: '(nothing)',
+    showAll: 'Show all',
+    more: (shown: number, total: number): string => `Show more (${shown} of ${total})`,
+    fields: {
+      type: 'Type', name: 'Name', documentation: 'Documentation', parent: 'Inside', lane: 'Lane', source: 'From', target: 'To',
+      references: 'References', attributes: 'Attribute', properties: 'Property', order: 'Order', extensions: 'Extension',
+    },
+    orders: { boundaryEvents: 'boundary events', outgoing: 'outgoing flows', startEvents: 'start events', processes: 'processes' },
+    aspects: { drawn: 'drawn', position: 'position', size: 'size', route: 'route', label: 'label', appearance: 'appearance' },
+    sections: { run: 'Run', elements: 'Elements', resources: 'Resources', calendars: 'Calendars' },
+  },
 } as const;

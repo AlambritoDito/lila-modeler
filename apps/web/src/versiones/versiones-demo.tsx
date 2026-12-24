@@ -17,6 +17,7 @@ import { temaDeLaDemo } from '../temaDemo';
 import { memoryHost, type MemoryHost } from './fixture';
 import type { VersionsHost } from './host';
 import { Ventana } from './Ventana';
+import { CompareVersionsWindow } from './CompareVersions';
 
 const query = new URLSearchParams(location.search);
 setLocale(query.get('lang') === 'es' ? 'es' : 'en');
@@ -25,6 +26,7 @@ document.documentElement.dataset.esquema = temaDeLaDemo();
 /** One entry per screen, in the order of the issues. Each branch adds its own. */
 const SCREENS: Readonly<Record<string, (host: VersionsHost, slug: string, close: () => void) => ReactNode>> = {
   Window: (_host, slug, close) => <Ventana title={slug} onClose={close}><p>{slug}</p></Ventana>,
+  Compare: (host, _slug, close) => <CompareVersionsWindow host={host} before={null} after={null} onClose={close} />,
 };
 
 declare global { interface Window { host?: MemoryHost } }

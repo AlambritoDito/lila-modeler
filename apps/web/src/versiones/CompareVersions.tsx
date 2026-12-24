@@ -1,0 +1,467 @@
+/**
+ * Two versions of a process, or a version and its working draft, as a list (RM-09, `docs/VERSIONS.md`
+ * §§ 6.1, 6.7; #1239). Every difference is the engine's: the view orders nothing and compares
+ * nothing, it adds words. The diagram (#1240) and the results (#1241) come in by `diagram` and
+ * `results`.
+ */
+import { messages } from '@lila-modeler/engine/messages';
+import {
+  expectedTypeOf, processesOf, versionsOf,
+  type ComparedSide, type ProjectDocument, type ScenarioChange, type VersionCard, type VersionComparison,
+} from '@lila-modeler/engine/project';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useLocale, useStrings } from '../i18n';
+import { texto } from '../KpiList';
+import { BotonMas } from '../ProcessCard';
+import { nombreEscenario } from '../SelectorEscenario';
+import { compareInWorker, type Compare } from './compareClient';
+import { reason, versionTexts } from './comun';
+import type { VersionsHost } from './host';
+import { Ventana } from './Ventana';
+import './versiones.css';
+
+/** What the diagram and the results of the screen are given. */
+export interface CompareShown {
+  readonly comparison: VersionComparison;
+  /** The document that was compared. */
+  readonly document: ProjectDocument;
+  /** The id of the chosen item, or `null`. */
+  readonly selected: string | null;
+  readonly select: (id: string | null) => void;
+}
+
+export interface CompareVersionsProps {
+  readonly host: VersionsHost;
+  /** The sides to start with: a version id, or `null` for the working draft. The older one is shown as *before*. */
+  readonly before: string | null;
+  readonly after: string | null;
+  readonly compare?: Compare | undefined;
+  readonly diagram?: ((shown: CompareShown) => ReactNode) | undefined;
+  readonly results?: ((shown: CompareShown) => ReactNode) | undefined;
+}
+
+type Pair = readonly [before: string | null, after: string | null];
+type Readable = Extract<VersionComparison, { items: unknown }>;
+type Item = Readable['items'][number];
+type Difference = Item['fields'][number];
+
+const ROWS = 100;
+/** Characters of one value before *Show all*. */
+const CUT = 500;
+/** The value of the draft in a selector: no version id is empty. */
+const DRAFT = '';
+
+/** The process of the sides: that of the first version among them, or else the one on the canvas. */
+function processOf(document: ProjectDocument, pair: Pair, onCanvas: string): string | undefined {
+  const card = document.versions?.find((c) => c.id === pair[0] || c.id === pair[1]);
+  return card?.process ?? processesOf(document).find((p) => p.slug === onCanvas)?.id;
+}
+
+/** § 6.1: *before* is the older by `createdAt` and the working draft is *after*. */
+function initialPair(document: ProjectDocument, before: string | null, after: string | null, onCanvas: string): Pair {
+  // Asked from the draft with nothing chosen: against the newest version of the process on the canvas.
+  if (before === null && after === null) {
+    const process = processOf(document, [null, null], onCanvas);
+    return [process === undefined ? null : (versionsOf(document, process)[0]?.id ?? null), null];
+  }
+  if (before === null) return [after, null];
+  if (after === null) return [before, null];
+  // Newest first.
+  const order = versionsOf(document).map((c) => c.id);
+  return order.indexOf(before) < order.indexOf(after) ? [after, before] : [before, after];
+}
+
+export function CompareVersionsWindow({ onClose, ...props }: CompareVersionsProps & { readonly onClose: () => void }): React.JSX.Element {
+  const T = useStrings().versiones.compare;
+  return (
+    <Ventana title={T.title} size="ancha" onClose={onClose}>
+      <CompareVersions {...props} />
+    </Ventana>
+  );
+}
+
+export function CompareVersions(props: CompareVersionsProps): React.JSX.Element {
+  // Other sides asked for by the mounter start the screen again.
+  return <Screen key={JSON.stringify([props.before, props.after])} {...props} />;
+}
+
+interface Outcome {
+  readonly pair: Pair;
+  /** Absent: the project itself could not be read. */
+  readonly document?: ProjectDocument;
+  readonly onCanvas: string;
+  readonly comparison?: VersionComparison;
+  readonly error?: unknown;
+}
+
+function Screen({ host, before, after, compare = compareInWorker, diagram, results }: CompareVersionsProps): React.JSX.Element {
+  const S = useStrings();
+  const T = S.versiones.compare;
+  const locale = useLocale();
+  const base = useId();
+  const [pair, setPair] = useState<Pair | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [busy, setBusy] = useState(true);
+  const root = useRef<HTMLDivElement>(null);
+  const swap = useRef<HTMLButtonElement>(null);
+  const hadFocus = useRef(false);
+  // A mounter may make a new host or function on each render; only the revision and the sides compare again.
+  const latest = useRef({ host, compare });
+  latest.current = { host, compare };
+
+  useEffect(() => {
+    let live = true;
+    const abort = new AbortController();
+    setBusy(true);
+    void (async () => {
+      const { document: project, onCanvas } = await latest.current.host.current();
+      if (!live) return;
+      const sides = pair ?? initialPair(project, before, after, onCanvas);
+      if (pair === null) {
+        setPair(sides);
+        return;
+      }
+      const shown = { pair, document: project, onCanvas };
+      let next: Outcome = shown;
+      if (pair[0] !== pair[1]) {
+        try {
+          next = { ...shown, comparison: await latest.current.compare(project, latest.current.host.read, pair[0], pair[1], abort.signal) };
+        } catch (error) {
+          next = { ...shown, error };
+        }
+      }
+      if (!live) return;
+      hadFocus.current = root.current?.contains(globalThis.document.activeElement) === true;
+      setOutcome(next);
+      setBusy(false);
+    })().catch((error: unknown) => {
+      if (!live) return;
+      setOutcome({ pair: pair ?? [before, after], onCanvas: '', error });
+      setBusy(false);
+    });
+    return () => {
+      live = false;
+      abort.abort();
+    };
+  }, [pair, host.revision]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A row that had the focus may be gone after the project changed.
+  useEffect(() => {
+    if (hadFocus.current && globalThis.document.activeElement === globalThis.document.body) swap.current?.focus();
+    hadFocus.current = false;
+  }, [outcome]);
+
+  const project = outcome?.document;
+  const process = project === undefined || pair === null ? undefined : processOf(project, pair, outcome!.onCanvas);
+  const cards = project === undefined || process === undefined ? [] : versionsOf(project, process);
+  const hasDraft = project !== undefined && processesOf(project).some((p) => p.id === process);
+  const current = outcome !== null && (outcome.pair === pair || pair === null) ? outcome : null;
+
+  const label = (card: VersionCard): string =>
+    `${card.name} · ${versionTexts(locale).states[card.state]} · ${card.createdAt.slice(0, 10)}${host.showIds ? ` · ${card.id}` : ''}`;
+
+  function selector(side: 0 | 1): ReactNode {
+    const value = pair?.[side] ?? null;
+    const id = `${base}-${side}`;
+    return (
+      <div className="versiones-lado">
+        <label htmlFor={id}>{side === 0 ? T.before : T.after}</label>
+        <select
+          id={id} value={value ?? DRAFT}
+          onChange={(e) => {
+            const chosen = e.target.value === DRAFT ? null : e.target.value;
+            setPair(side === 0 ? [chosen, pair![1]] : [pair![0], chosen]);
+          }}
+        >
+          {(hasDraft || value === null) && <option value={DRAFT}>{T.draft}</option>}
+          {cards.map((c) => <option key={c.id} value={c.id}>{label(c)}</option>)}
+          {/* A version that is no longer in the project stays chosen: the refusal below is about it. */}
+          {value !== null && !cards.some((c) => c.id === value) && <option value={value}>{value}</option>}
+        </select>
+      </div>
+    );
+  }
+
+  return (
+    <div className="versiones-compare" ref={root}>
+      <div className="versiones-lados">
+        {selector(0)}
+        <button
+          type="button" className="boton" ref={swap} disabled={pair === null}
+          onClick={() => setPair([pair![1], pair![0]])}
+        >
+          {T.swap}
+        </button>
+        {selector(1)}
+      </div>
+      <p role="status" className="versiones-estado">{busy ? T.comparing : summary(current, T)}</p>
+      {pair !== null && pair[0] === pair[1] && <p>{T.sameSide}</p>}
+      {current?.error !== undefined && <p role="alert">{reason(current.error, locale)}</p>}
+      {current?.comparison !== undefined && (
+        <Compared
+          key={JSON.stringify(current.pair)} comparison={current.comparison} document={current.document!}
+          showIds={host.showIds} stale={busy} diagram={diagram} results={results}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The one line that says what the comparison found, also read out by a screen reader. */
+function summary(outcome: Outcome | null, T: ReturnType<typeof useStrings>['versiones']['compare']): string {
+  const c = outcome?.comparison;
+  if (c === undefined || 'unreadable' in c) return '';
+  const { added, removed, changed, visual } = c.totals;
+  if (added + removed + changed === 0 && c.file.length === 0) {
+    if (visual > 0) return c.scenarios.length === 0 ? T.onlyVisual : T.totals(added, removed, changed, visual);
+    if (c.scenarios.length === 0) return T.none;
+    return c.scenarios.some((s) => s.change !== 'unreadable') ? T.onlyScenarios : '';
+  }
+  return T.totals(added, removed, changed, visual);
+}
+
+/** One value of the file, cut until asked for whole. */
+function Long({ text }: { text: string }): React.JSX.Element {
+  const T = useStrings().versiones.compare;
+  const [all, setAll] = useState(false);
+  const cut = !all && text.length > CUT;
+  return (
+    <>
+      <span className="versiones-valor">{cut ? `${text.slice(0, CUT)}…` : text}</span>
+      {cut && <> <button type="button" className="boton" onClick={() => setAll(true)}>{T.showAll}</button></>}
+    </>
+  );
+}
+
+/** Rows 100 at a time, with the total. */
+function Rows<R>({ rows, of }: { rows: readonly R[]; of: (row: R) => ReactNode }): React.JSX.Element {
+  const T = useStrings().versiones.compare;
+  const [limit, setLimit] = useState(ROWS);
+  return (
+    <>
+      <ul>{rows.slice(0, limit).map(of)}</ul>
+      <BotonMas vistos={limit} total={rows.length} paso={ROWS} texto={T.more} onMas={setLimit} />
+    </>
+  );
+}
+
+/** A group with its count; its rows are drawn while it is open. */
+function Group({ title, count, closed = false, children }: { title: string; count: number; closed?: boolean; children: ReactNode }): React.JSX.Element {
+  const [open, setOpen] = useState(!closed);
+  return (
+    <section className="versiones-grupo">
+      <h3><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{title} ({count})</button></h3>
+      {open && children}
+    </section>
+  );
+}
+
+interface ComparedProps {
+  readonly comparison: VersionComparison;
+  readonly document: ProjectDocument;
+  readonly showIds: boolean;
+  /** The project or the sides changed and the next answer is not here yet. */
+  readonly stale: boolean;
+  readonly diagram: CompareVersionsProps['diagram'];
+  readonly results: CompareVersionsProps['results'];
+}
+
+function Compared({ comparison, document: project, showIds, stale, diagram, results }: ComparedProps): React.JSX.Element {
+  const S = useStrings();
+  const T = S.versiones.compare;
+  const locale = useLocale();
+  const V = versionTexts(locale);
+  const [selected, select] = useState<string | null>(null);
+  const shown: CompareShown = { comparison, document: project, selected, select };
+  const sideName = (side: 'before' | 'after'): string => {
+    const of: ComparedSide = comparison[side];
+    return `${side === 'before' ? T.before : T.after} (${'draft' in of ? T.draft : of.name})`;
+  };
+  const changed = (['before', 'after'] as const).filter((side) => {
+    const of = comparison[side];
+    return !('draft' in of) && of.integrity === 'changed';
+  });
+  const notices = changed.map((side) => <p key={side} className="versiones-aviso">{sideName(side)}: {V.changed()}</p>);
+
+  if ('unreadable' in comparison) {
+    const C = messages(locale).cli;
+    const why = {
+      'content-missing': C.unreadableContentMissing, 'not-xml': C.unreadableNotXml,
+      'no-definitions': C.unreadableNoDefinitions, 'too-deep': C.unreadableTooDeep,
+    };
+    return (
+      <div aria-busy={stale}>
+        {notices}
+        {comparison.unreadable.map((u) => <p key={u.side} role="alert">{sideName(u.side)}: {why[u.reason]()}</p>)}
+      </div>
+    );
+  }
+
+  const byId = new Map(comparison.items.map((item) => [item.id, item]));
+  const catalog = new Map((project.catalog ?? []).map((o) => [`${o.type} ${o.id}`, o.name]));
+  const typeName = (type: string): string =>
+    Object.hasOwn(S.propiedades.tipos, type) ? S.propiedades.tipos[type]! : type.replace(/^bpmn:/, '');
+  /** An element by the name the answer has for it, or else by its id. */
+  const elementName = (id: string): string => {
+    const name = byId.get(id)?.name;
+    return name === undefined ? id : showIds ? `${name} (${id})` : name;
+  };
+  /** `"<relation> <id>"` (§ 6.3) with today's name of the object. */
+  const reference = (value: string): string => {
+    const at = value.indexOf(' ');
+    const relation = value.slice(0, at);
+    const id = value.slice(at + 1);
+    const colon = relation.indexOf(':');
+    const kind = colon < 0 ? relation : relation.slice(0, colon);
+    const type = expectedTypeOf({ kind, type: relation.slice(colon + 1) } as Parameters<typeof expectedTypeOf>[0]);
+    const name = type === undefined ? undefined : catalog.get(`${type} ${id}`);
+    const labels = S.catalogo.panel.relaciones;
+    const words = Object.hasOwn(labels, relation) ? labels[relation as keyof typeof labels].replace(/ \([RACI]\)$/, '') : relation;
+    return `${words}: ${name === undefined ? id : showIds ? `${name} (${id})` : name}`;
+  };
+
+  /** A value of § 6.3 as text; `undefined`: the side has no such entry. */
+  function valueText(difference: Difference, value: Difference['before']): string {
+    if (value === undefined) return T.nothing;
+    const { field } = difference;
+    if (typeof value === 'string') {
+      if (field === 'type') return typeName(value);
+      if (field === 'parent' || field === 'source' || field === 'target') return elementName(value);
+      return value;
+    }
+    if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
+      if (field === 'references') return value.map(reference).join('\n');
+      if (field === 'lane' || field === 'order') return value.map(elementName).join('\n');
+      return value.join('\n\n');
+    }
+    return JSON.stringify(value, null, 2);
+  }
+
+  function fieldName(d: Difference): string {
+    const name = T.fields[d.field as keyof typeof T.fields] ?? d.field;
+    if (d.path === undefined) return name;
+    if (d.field === 'order') return `${name}: ${T.orders[d.path as keyof typeof T.orders] ?? d.path}`;
+    return `${name}: ${d.path}`;
+  }
+
+  const fields = (list: readonly Difference[]): ReactNode => (
+    <dl className="versiones-campos">
+      {list.map((d) => (
+        <div key={`${d.field} ${d.path ?? ''}`}>
+          <dt>{fieldName(d)}</dt>
+          <dd><span className="versiones-cual">{T.before}</span> <Long text={valueText(d, d.before)} /></dd>
+          <dd><span className="versiones-cual">{T.after}</span> <Long text={valueText(d, d.after)} /></dd>
+        </div>
+      ))}
+    </dl>
+  );
+
+  /** The segments of a JSON pointer in words, or the pointer where one of them has no label. */
+  function pathText(pointer: string): string {
+    const [section, ...rest] = pointer.slice(1).split('/').map((s) => s.replaceAll('~1', '/').replaceAll('~0', '~'));
+    if (!Object.hasOwn(T.sections, section!)) return pointer;
+    const words = [T.sections[section as keyof typeof T.sections] as string];
+    // Under these sections the next segment is the id of an element, a resource or a calendar.
+    if (section !== 'run' && rest.length > 0) {
+      const id = rest.shift()!;
+      words.push(section === 'elements' ? elementName(id) : id);
+    }
+    for (const key of rest) {
+      if (!Object.hasOwn(S.escenario.campos, key)) return pointer;
+      words.push(S.escenario.campos[key]!);
+    }
+    const text = words.join(' › ');
+    return showIds ? `${text} (${pointer})` : text;
+  }
+
+  const working = processesOf(project).find((p) => p.id === comparison.process)?.scenarios ?? {};
+  const scenarioName = (entry: string): string => {
+    const name = Object.hasOwn(working, entry) ? nombreEscenario(entry, working) : entry;
+    return name === entry ? entry.replace(/\.scenario\.json$/, '') : name;
+  };
+  const scenarioRow = (s: ScenarioChange): ReactNode => (
+    <li key={s.name}>
+      <p><strong>{texto(scenarioName(s.name))}</strong>{': '}
+        {s.change === 'unreadable' ? T.unreadableScenario(s.sides!.map(sideName).join(', ')) : T.changes[s.change]}</p>
+      {s.paths !== undefined && <Rows rows={s.paths} of={(path) => <li key={path}><Long text={pathText(path)} /></li>} />}
+    </li>
+  );
+
+  const groups = (['added', 'removed', 'changed', 'visual'] as const)
+    .map((change) => ({ change, items: comparison.items.filter((item) => item.change === change) }))
+    .filter((group) => group.items.length > 0);
+
+  return (
+    <div aria-busy={stale}>
+      {notices}
+      {comparison.incomplete?.map((i) => (
+        <div key={i.side} className="versiones-aviso">
+          <p>{T.incomplete(sideName(i.side))}</p>
+          <Rows rows={i.lost.map((message, at) => [at, message] as const)} of={([at, message]) => <li key={at}><Long text={message} /></li>} />
+        </div>
+      ))}
+      <p className="versiones-nota">{V.namesToday()}</p>
+      {diagram?.(shown)}
+      {comparison.file.length > 0 && <Group title={T.file} count={comparison.file.length}>{fields(comparison.file)}</Group>}
+      {groups.map(({ change, items }) => (
+        <Group key={change} title={T.changes[change]} count={items.length} closed={change === 'visual'}>
+          <Rows
+            rows={items}
+            of={(item) => (
+              <Row
+                key={item.id} item={item} type={typeName(item.type)} showIds={showIds}
+                selected={selected === item.id} onSelect={() => select(item.id)}
+              >
+                {item.fields.length === 0 && item.visual.length === 0 ? null : () => (
+                  <>
+                    {item.fields.length > 0 && fields(item.fields)}
+                    {item.visual.length > 0 && (
+                      <p>{T.changes.visual}: {item.visual.map((a) => T.aspects[a as keyof typeof T.aspects] ?? a).join(', ')}</p>
+                    )}
+                  </>
+                )}
+              </Row>
+            )}
+          />
+        </Group>
+      ))}
+      {comparison.scenarios.length > 0 && (
+        <Group title={T.scenarios} count={comparison.scenarios.length}>
+          <Rows rows={comparison.scenarios} of={scenarioRow} />
+        </Group>
+      )}
+      {results?.(shown)}
+    </div>
+  );
+}
+
+interface RowProps {
+  readonly item: Item;
+  readonly type: string;
+  readonly showIds: boolean;
+  readonly selected: boolean;
+  readonly onSelect: () => void;
+  /** What opening the row shows; `null`: the row says it all. */
+  readonly children: (() => ReactNode) | null;
+}
+
+function Row({ item, type, showIds, selected, onSelect, children }: RowProps): React.JSX.Element {
+  const T = useStrings().versiones.compare;
+  const [open, setOpen] = useState(false);
+  const name = item.name ?? item.id;
+  return (
+    <li>
+      <button
+        type="button" className="versiones-fila" aria-expanded={children === null ? undefined : open}
+        aria-current={selected ? 'true' : undefined}
+        onClick={() => { setOpen(!open); onSelect(); }}
+      >
+        <span className="versiones-cambio">{T.changes[item.change]}</span>
+        <span>{type}</span>
+        <strong>{texto(name.length > CUT ? `${name.slice(0, CUT)}…` : name)}</strong>
+        {showIds && item.name !== undefined && <code>{texto(item.id)}</code>}
+      </button>
+      {open && children !== null && children()}
+    </li>
+  );
+}
