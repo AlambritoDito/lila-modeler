@@ -385,3 +385,21 @@ describe('the KPIs tab (#967)', () => {
     expect(estado.escrituras).toBe(0);
   });
 });
+
+describe('external units in the pickers of the tables editor (#1014)', () => {
+  it('says it beside the option, and typing still matches the name alone', async () => {
+    const unit = id('unit');
+    const name = base.catalog!.find((o) => o.id === unit)!.name;
+    await montar({ ...documento(), catalog: documento().catalog!.map((o) => (o.id === unit ? { ...o, external: true } : o)) });
+    await pestana('Positions');
+    await f2('Front lead', 'Unit');
+    const opciones = (): string[] => [...dialogo().querySelectorAll('.tabla-opciones [role="option"]')].map((o) => o.textContent!);
+    expect(opciones()).toContain(`${name} External`);
+    const editor = dialogo().querySelector<HTMLInputElement>('.tabla-editor')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(editor, 'external');
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(opciones()).toEqual([T.catalogo.sinResultados]);
+  });
+});
