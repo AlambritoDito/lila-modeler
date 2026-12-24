@@ -23,7 +23,8 @@ stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the proj
 its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UTF8`,
 [PROJECT_FORMAT.md](PROJECT_FORMAT.md#layout)). The same holds for a scenario that is not UTF-8, also
 one in a project folder or written by path (`E-ESCENARIO-NO-UTF8`), except that a change leaving no
-U+FFFD in it is accepted.
+U+FFFD in it is accepted. The manifest, runs, catalog objects, maps and a folder's model that are not
+UTF-8 follow the same rules (`E-ARCHIVO-NO-UTF8`), and a scenario read from a path is warned about.
 
 Every tool that opens a process of a `.lila` or a project folder names each of those files that is not
 UTF-8, once per answer and in the language of the call: in `encodingWarning` of the JSON answer (one

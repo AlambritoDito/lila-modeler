@@ -9,7 +9,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { lilaEncodingWarnings, onLilaProcessOpened } from '@lila-modeler/engine/cli-shared';
+import { lilaEncodingWarnings, onLilaProcessOpened, onUnreadableJsonRead } from '@lila-modeler/engine/cli-shared';
 import { messages, type Locale } from '@lila-modeler/engine/messages';
 import { collectDamagedCarried, damagedCarried } from '@lila-modeler/engine/project-fs';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
@@ -178,6 +178,7 @@ export function boundAnswers(server: McpServer, localeOf: (locale: Locale | unde
     if (call === undefined) return;
     for (const { warning, said } of lilaEncodingWarnings(lila, call.locale)) call.warnings.set(warning, said);
   });
+  onUnreadableJsonRead((warning) => calls.getStore()?.warnings.set(warning, warning), () => calls.getStore()?.locale);
   type Handler = (args: Record<string, unknown>, context: unknown) => Promise<CallToolResult> | CallToolResult;
   type Register = (name: string, config: { annotations?: { readOnlyHint?: boolean } }, handler: Handler) => unknown;
   const register = server.registerTool.bind(server) as unknown as Register;
