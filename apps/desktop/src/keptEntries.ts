@@ -6,7 +6,8 @@
  *
  * A write to the registered source is **in place**: the engine reads the container's own kept
  * entries (`writeLilaFile` inside its lock, #814; a folder save never touches them). Any other
- * destination is a **copy**: the registered source's kept entries are passed, in every direction.
+ * destination is a **copy**: the registered source's kept entries are passed, in every direction,
+ * with what another program added to the source and this session never held (#1393).
  * Whether the command was called «Save as» does not matter (RM-04 § 9.1).
  *
  * The bytes stay in the main process (RM-04 § 5.2): the read functions here return the document,
@@ -38,6 +39,8 @@ import {
   ProjectIOError,
   readLilaFile,
   adoptDiskState,
+  carryFromFolder,
+  carryFromLila,
   readProjectFolder,
   readQuietly,
   rememberLilaCards,
@@ -149,6 +152,21 @@ async function freshKept(source: Extract<Source, { kind: 'folder' }>): Promise<F
 }
 
 /**
+ * #1393: what a copy of `document` takes from its source as it is now: what a save in place over it
+ * would keep. Another program's process where the document has a different one cannot be carried:
+ * the source changed, and nothing is written.
+ */
+async function carry(source: Source, document: ProjectDocument) {
+  try {
+    if (source.kind === 'lila') return { kind: source.kind, ...(await carryFromLila(source.path, document, source.preserved)) };
+    return { kind: source.kind, ...(await carryFromFolder(source.path, document, await freshKept(source))) };
+  } catch (error) {
+    if (!(error instanceof ProjectIOError) || error.code !== 'E-CARPETA-OCUPADA') throw error;
+    throw new CopySourceError('changed', /^"([^"]*)"/.exec(error.message)![1]!, source.path, { cause: error });
+  }
+}
+
+/**
  * Writes `document` to `dir` (a `.lila` or a folder). In place when `dir` is the registered source
  * of `document.id`, or when nothing is registered for it (a repository never saved, a loose
  * diagram): the engine handles the container's own kept entries, as before. Otherwise a copy that
@@ -165,20 +183,24 @@ export async function writeProjectKeeping(
 ): Promise<void> {
   const source = registry.get(document.id);
   const copy = source !== undefined && source.path !== dir && options.diagramOnly !== true ? source : undefined;
-  const folderKept = copy?.kind === 'folder' ? await freshKept(copy) : undefined;
+  // What the copy carries, `document` with another program's processes included (#1393).
+  const carried = copy === undefined ? undefined : await carry(copy, document);
+  const whole = carried?.document ?? document;
+  const writeOptions = carried === undefined ? options : { ...options, held: carried.held };
+  const folderKept = carried?.kind === 'folder' ? carried.kept : undefined;
   try {
     if (isLilaPath(dir)) {
       const preserved =
-        copy === undefined ? undefined : copy.kind === 'lila' ? copy.preserved : await preservedFromFolder(copy.path, folderKept ?? copy.kept, document);
-      await writeLilaFile(dir, document, preserved === undefined ? options : { ...options, preserved });
+        carried === undefined ? undefined : carried.kind === 'lila' ? carried.preserved : await preservedFromFolder(copy!.path, carried.kept, whole);
+      await writeLilaFile(dir, whole, preserved === undefined ? writeOptions : { ...writeOptions, preserved });
     } else {
       const kept =
-        copy === undefined ? undefined : copy.kind === 'lila' ? keptFromPreserved(copy.preserved) : keptFromFolder(copy.path, folderKept ?? copy.kept);
-      await writeProjectFolder(dir, document, kept === undefined ? options : { ...options, kept });
+        carried === undefined ? undefined : carried.kind === 'lila' ? keptFromPreserved(carried.preserved) : keptFromFolder(copy!.path, carried.kept);
+      await writeProjectFolder(dir, whole, kept === undefined ? writeOptions : { ...writeOptions, kept });
     }
   } catch (error) {
     // `keptFromFolder` throws and `preservedFromFolder` rejects before anything is written.
-    throw copy?.kind === 'folder' ? asCopySourceError(error, copy.path, folderKept ?? copy.kept) : error;
+    throw folderKept !== undefined ? asCopySourceError(error, copy!.path, folderKept) : error;
   }
   lastRead.delete(registry); // What was written is what is known now.
   if (isLilaPath(dir)) {

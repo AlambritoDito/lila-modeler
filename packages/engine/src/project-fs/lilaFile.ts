@@ -8,8 +8,8 @@
  * checked that `file` is an authorized path before getting here. Nothing in this module decides
  * whether a path may be touched. Moved from `apps/desktop/src/` with `projectIO.ts` (#466).
  */
-import { lstat, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname } from 'node:path';
+import { lstat, open, readdir, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
 import {
   ARCHIVE_BYTES,
@@ -20,7 +20,10 @@ import {
   encodeLila,
   isAttachmentEntry,
   isQualityEntry,
+  isLitter,
+  isUtf8,
   keepUnseenRecords,
+  readRepositoryManifest,
   lilaRecordPaths,
   ProjectFormatError,
   pruneAttachments,
@@ -34,7 +37,7 @@ import {
   withProcesses,
   withAttachments,
 } from '../project/index.js';
-import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
+import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProcessManifest, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
@@ -45,6 +48,15 @@ import {
   forgetSnapshots,
   isQuiet,
   matchesName,
+  MANIFEST_FILE,
+  MODEL_FILE,
+  ownsFile,
+  ownsScenario,
+  PROCESSES_DIR,
+  RUN_SUFFIX,
+  RUNS_DIR,
+  SCENARIO_SUFFIX,
+  type FolderKept,
   readChecked,
   rememberLilaCards,
   rememberSnapshot,
@@ -57,7 +69,10 @@ import {
   type WriteReport,
 } from './projectIO.js';
 import type { Locale } from '../messages/index.js';
-import { fileKeys, knownAt, matchProcesses, noteProcesses } from './unseen.js';
+import { fileKeys, knownAt, matchProcesses, noteProcesses, type Known } from './unseen.js';
+import { isSymlink } from './paths.js';
+import { decodeBpmnBytes } from '../bpmn/decode.js';
+import { parseProjectJson } from '../project/json-bounds.js';
 import { noteDamagedCarried } from './damaged-carried.js';
 
 /**
@@ -380,12 +395,17 @@ function keepUnseen(
   document: ProjectDocument,
   options: WriteLilaOptions,
   there: ReturnType<typeof readLilaPreserved>,
+  /** For a source folder, which keeps what this process knows elsewhere (`carryFromFolder`). */
+  seen: { readonly records: Iterable<string>; readonly known: Known | null } = {
+    records: names.flatMap((name) => [...seenLilaCards(name)]),
+    known: knownAt(names),
+  },
 ): { document: ProjectDocument; written: ProjectDocument; preserved: LilaPreserved } {
   // Read from the disk now, it may hold records of another program: those stay (#1338, RM-09 § 3.3).
-  const seenRecords = [...lilaRecordPaths(document), ...names.flatMap((name) => [...seenLilaCards(name)])];
+  const seenRecords = [...lilaRecordPaths(document), ...seen.records];
   const preserved = keepUnseenRecords(there.preserved, new Set(seenRecords));
   const unchanged = { document, written: document, preserved };
-  const known = knownAt(names);
+  const known = seen.known;
   // «Save as» onto a file never seen here is a new destination, as before.
   if (options.asRead === true || (options.saveAs === true && known === null)) return unchanged;
   const { files, manifest, processes: disk } = there;
@@ -458,7 +478,8 @@ function keepUnseen(
       continue;
     }
     objects[`${prefix}model.bpmn`] = model; // written back with its own bytes
-    added.push({ ...m, model: { ...m.model, xml: textOf(model) }, scenarios: {}, runs: [] });
+    const xml = isUtf8(model) ? textOf(model) : decodeBpmnBytes(model).xml; // a folder's may be Windows-1252
+    added.push({ ...m, model: { ...m.model, xml }, scenarios: {}, runs: [] });
     keepFiles(prefix, undefined, { slug: m.slug, scenarios: {}, runs: [] });
   }
   const withOwn = withProcesses(document, list, { repository: true });
@@ -479,6 +500,128 @@ function keepUnseen(
     merged = { ...merged, formatVersion: 3, catalog: merged.catalog ?? [], ...(limits === undefined ? {} : { limits }) };
   }
   return { document: merged, written: withOwn, preserved: next };
+}
+
+/**
+ * #1393: what a copy of `document` takes from the `.lila` `file` it was read from: what a save in place
+ * over it would keep, so another program's records, processes, scenarios and runs go along. `held`: the
+ * part of `document` this process holds (`WriteProjectOptions.held`). `preserved`: what was last read
+ * there; it stays for what the file no longer has, and alone when the file cannot be read as this project.
+ */
+export async function carryFromLila(
+  file: string,
+  document: ProjectDocument,
+  preserved: LilaPreserved,
+): Promise<{ document: ProjectDocument; held: ProjectDocument; preserved: LilaPreserved }> {
+  let target: string;
+  let there: ReturnType<typeof readLilaPreserved>;
+  try {
+    target = await linkTarget(file);
+    there = readLilaPreserved(await readLilaBytes(target));
+  } catch {
+    return { document, held: document, preserved };
+  }
+  if (there.id !== document.id) return { document, held: document, preserved };
+  const kept = keepUnseen(target === file ? [file] : [file, target], document, {}, there);
+  // What the file lost since, or holds damaged now, is carried as it was read.
+  const lost = Object.entries(preserved.entries).filter(([name]) => !Object.hasOwn(there.files, name) || there.damaged.includes(name));
+  const entries = Object.assign(Object.create(null), kept.preserved.entries, Object.fromEntries(lost)) as Record<string, Uint8Array>;
+  const objects = Object.assign(Object.create(null), kept.preserved.objects) as Record<string, Uint8Array>;
+  // The bytes this session read stay the original ones of what the document still says (RM-04 § 9.1).
+  for (const [name, bytes] of Object.entries(preserved.objects)) if (!Object.hasOwn(entries, name)) objects[name] = bytes;
+  return { document: kept.document, held: kept.written, preserved: { ...kept.preserved, entries, objects } };
+}
+
+/**
+ * `carryFromLila` for the folder `dir` read as `kept` (`readProjectFolder`, now): what a save in place
+ * would leave on disk that `document` does not hold becomes a kept entry of the copy. The folders of
+ * processes the manifest no longer lists (`<slug>-old`, a deleted process) are not looked into.
+ */
+export async function carryFromFolder(
+  dir: string,
+  document: ProjectDocument,
+  kept: FolderKept,
+): Promise<{ document: ProjectDocument; held: ProjectDocument; kept: FolderKept }> {
+  let manifest: Record<string, unknown> = {};
+  let disk: readonly ProcessManifest[] = [];
+  try {
+    const parsed = parseProjectJson(await readFile(join(dir, MANIFEST_FILE), 'utf8'));
+    manifest = parsed as Record<string, unknown>;
+    if (manifest['id'] !== document.id) return { document, held: document, kept };
+    if (manifest['version'] === 2 || manifest['version'] === 3) disk = readRepositoryManifest(manifest);
+  } catch {
+    // No manifest that reads: the records below are still another program's.
+  }
+  const files: Record<string, Uint8Array> = Object.create(null);
+  const known = knownAt([dir]);
+  const held = new Map(known?.held);
+  const runsHeld = new Set(processesOf(document).flatMap((p) => p.runs.map((run) => run.id)));
+  // `lstat` of what is not there, or under what is not a folder, is no link.
+  const linked = (segments: readonly string[]): Promise<boolean> => (segments.length === 0 ? Promise.resolve(false) : isSymlink(join(dir, ...segments)).catch(() => false));
+  /** The regular files of `dir/…segments`, unless that is a linked folder. */
+  const list = async (...segments: string[]): Promise<string[]> => {
+    const path = join(dir, ...segments); // no trailing separator: `lstat` would follow the link
+    if (await linked(segments)) return [];
+    const found = await readdir(path, { withFileTypes: true }).catch((error: unknown) => {
+      if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR') return [];
+      throw error;
+    });
+    return found.filter((entry) => entry.isFile() && !isLitter(entry.name)).map((entry) => entry.name);
+  };
+  for (const slug of disk.length === 0 ? [''] : disk.map((m) => m.slug)) {
+    const folder = slug === '' ? [] : [PROCESSES_DIR, slug];
+    const prefix = folder.map((segment) => `${segment}/`).join('');
+    if (await linked(folder)) continue;
+    for (const name of await list(...folder)) {
+      if (name === MODEL_FILE && slug !== '') files[`${prefix}${name}`] = await readFile(join(dir, prefix, name));
+      if (!name.endsWith(SCENARIO_SUFFIX)) continue;
+      files[`${prefix}${name}`] = new Uint8Array(); // only its name is needed: the copy reads the file
+      if (ownsScenario(join(dir, prefix, name))) held.set(`${slug}/${name}`, '');
+    }
+    for (const name of await list(...folder, RUNS_DIR)) {
+      if (!name.endsWith(RUN_SUFFIX)) continue;
+      // A run the document holds may be in a file that is not named after it.
+      if (!runsHeld.has(name.slice(0, -RUN_SUFFIX.length))) {
+        const id = await readFile(join(dir, prefix, RUNS_DIR, name), 'utf8').then((text) => (parseProjectJson(text) as { id?: string }).id, () => undefined);
+        if (id !== undefined && runsHeld.has(id)) continue;
+      }
+      files[`${prefix}${RUNS_DIR}/${name}`] = new Uint8Array();
+    }
+  }
+  const placeholders = Object.assign(Object.create(null), Object.fromEntries(kept.entries.map((e) => [e.file, new Uint8Array()]))) as Record<string, Uint8Array>;
+  const out = keepUnseen(
+    [dir],
+    document,
+    {},
+    {
+      id: document.id,
+      files,
+      manifest,
+      processes: disk,
+      damaged: [],
+      preserved: { entries: placeholders, objects: Object.fromEntries(kept.objects), slugs: kept.slugs, models: kept.models },
+    },
+    {
+      records: [...kept.objects.keys()].filter((name) => ownsFile(dir, name)),
+      known: { held, informed: known?.informed === true },
+    },
+  );
+  const added = await Promise.all(
+    Object.keys(out.preserved.entries)
+      .filter((name) => !Object.hasOwn(placeholders, name))
+      .map(async (file) => ({ file, size: await stat(join(dir, file)).then((info) => info.size, () => 0) })),
+  );
+  return {
+    document: out.document,
+    held: out.written,
+    kept: {
+      ...kept,
+      entries: [...kept.entries, ...added],
+      objects: new Map(Object.entries(out.preserved.objects)),
+      // `kept` may be an older listing, when the folder could not be read just now.
+      slugs: [...new Set([...kept.slugs, ...disk.map((m) => m.slug)])],
+    },
+  };
 }
 
 /**
@@ -636,7 +779,7 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   for (const name of names) {
     await rememberSnapshot(name);
     rememberLilaCards(name, lilaRecordPaths(document));
-    noteProcesses(name, written, true);
+    noteProcesses(name, options.held ?? written, true);
   }
   if (!(await held())) forgetSnapshots(names);
   noteDamagedCarried(report.damagedCarried ?? [], options.locale);

@@ -500,6 +500,15 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   folder replaces the destination whole, and refuses names that would be the same file on many
   systems (`LILA-NAME-CLASH`, shown as `E-NOMBRE-DUPLICADO`) before writing anything. An engine
   caller that writes a new destination without them writes it without them.
+- **So is what another program added to the source, when the app saves a copy** (#1393). The source
+  is read again, and the copy also carries what a save in place over it would keep: the records,
+  scenarios, runs and whole processes above, and the files added to a folder, whether or not the
+  session overwrote it before. What the session deleted stays deleted, what it changed is written as
+  the document has it, and the source is not touched. Where another program's process has the slug
+  of one of the project's and both cannot be written, nothing is (`E-CAMBIO-ORIGEN`). Folders of
+  processes the manifest no longer lists are not carried. A `.lila` source that is gone or cannot
+  be read as this project adds nothing: the copy is written from what was last read. The engine's
+  part is `carryFromLila` and `carryFromFolder`, with `held` for the writer.
 - **On Windows, names it cannot hold are refused.** A write to a folder (a copy, a save in place,
   a scenario `patch_scenario` creates) that would create a reserved device name (`con`, `nul`,
   `com1`…, also with an extension), a name ending in a dot or a space, or one with `< > : " | ? *`

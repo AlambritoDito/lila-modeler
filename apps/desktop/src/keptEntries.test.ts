@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
@@ -870,7 +870,7 @@ describe('a restored recovery copy and the files added after the crash (#1002)',
   it('a version 1 folder: a new scenario does not overwrite one created outside (#1028)', async () => {
     const one = join(dir, 'one');
     await mkdir(one);
-    const first: ProjectDocument = { id: 'p1', name: 'One', model: { id: 'm', name: 'model.bpmn', revision: 1, xml: '<definitions/>' }, scenarios: {}, scenarioRevisions: {}, runs: [] };
+    const first: ProjectDocument = { version: 1, id: 'p1', name: 'One', model: { id: 'm', name: 'model.bpmn', revision: 1, xml: '<definitions/>' }, scenarios: {}, scenarioRevisions: {}, runs: [] };
     await writeProjectKeeping(sources, one, first, {});
     const { document } = await readProjectKeeping(sources, one);
     await writeFolder(one, { 'night.scenario.json': strToU8('{"outside":true}\n') });
@@ -1068,5 +1068,332 @@ describe('a stored run formatted by another tool', () => {
     const other = { ...document, runs: [{ ...document.runs[0]!, note: 'Other' }] };
     await expect(writeProjectKeeping(sources, path, other, {})).rejects.toMatchObject({ code: 'E-RUN-DUPLICADO' });
     expect((await readFile(join(path, entry))).equals(bytes)).toBe(true);
+  });
+});
+
+// #1393: «Save as» carries what another program added to the source and the open document does not know.
+describe('«Save as» after another program added to the source (#1393)', () => {
+  const DIRECTIONS = [['.lila', '.lila'], ['.lila', 'folder'], ['folder', '.lila'], ['folder', 'folder']] as const;
+  const CASES = DIRECTIONS.flatMap(([from, to]) => [false, true].map((overwrite) => ({ from, to, overwrite })));
+  const TIMES = { min: 0, max: 0, mean: 0, sd: 0, p50: 0, p90: 0, p95: 0 };
+  const ROLE_ADDED = 'catalog/role/role-added0outside.json';
+  const NIGHT_MODEL = 'processes/night/model.bpmn';
+  const NIGHT_PROCESS = { id: 'process-n1ght0000001', slug: 'night', name: 'Night', model: { id: 'Process_Night', name: 'model.bpmn', revision: 1 }, scenarioRevisions: {} };
+  const RUN_ENTRY = 'processes/check-in/runs/r9.result.json';
+  const SCENARIO_ENTRY = 'processes/check-in/night.scenario.json';
+
+  const text = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+  const read = (entries: Record<string, Uint8Array>, name: string): string => Buffer.from(entries[name]!).toString('utf8');
+
+  /** The project as the session reads it, and as another program leaves it: one more of every kind. */
+  async function fixture(): Promise<{ before: Record<string, Uint8Array>; after: Record<string, Uint8Array>; added: string[] }> {
+    const hotel = await versionsHotel();
+    const later = Object.keys(hotel.files).filter((n) => n === cardEntry(RELEASED) || n.startsWith(frozenEntry(RELEASED, '')));
+    const before = unzipSync(await versionsHotelLila(Object.fromEntries(later.map((n) => [n, null]))));
+    const run = {
+      id: 'r9',
+      scenarioName: 'as-is.scenario.json',
+      inputs: { modelRevision: 1, scenarioRevision: 1, xml: read(before, 'processes/check-in/model.bpmn'), scenario: JSON.parse(read(before, 'processes/check-in/as-is.scenario.json')) as object },
+      result: { elements: {}, flows: {}, resources: {}, process: { started: 1, completed: 1, inFlight: 0, cycleTime: TIMES, waitTime: TIMES, throughputPerHour: 1, costPerCase: 0, totalCost: 0 }, bottlenecks: [], warnings: [] },
+    };
+    const added: Record<string, string> = {
+      [ROLE_ADDED]: text({ type: 'role', id: 'role-added0outside', name: 'Added', revision: 1 }),
+      [HOTEL_MAP_ENTRY]: HOTEL_MAP,
+      [TIME_ENTRY]: TIME,
+      ...Object.fromEntries(Object.entries(QUALITY_FILES).filter(([n]) => n.includes('quality-audit-4k9'))),
+      ...Object.fromEntries(later.map((n) => [n, hotel.files[n]!])),
+      [NIGHT_MODEL]: read(before, 'processes/billing/model.bpmn').replace(/process id="[^"]*"/, 'process id="Process_Night"'),
+      'processes/night/n.scenario.json': text({ version: 1, name: 'N' }),
+      [SCENARIO_ENTRY]: text({ version: 1, name: 'Night' }),
+      [RUN_ENTRY]: text(run),
+      [`attachments/${sha256(PDF)}.pdf`]: Buffer.from(PDF).toString('utf8'),
+      'analysis/notes.md': 'added\n',
+    };
+    const manifestNow = JSON.parse(read(before, 'lila-project.json')) as { processes: object[] };
+    manifestNow.processes.push(NIGHT_PROCESS);
+    const after = { ...before, 'lila-project.json': strToU8(text(manifestNow)) };
+    for (const [name, content] of Object.entries(added)) after[name] = strToU8(content);
+    return { before, after, added: Object.keys(added) };
+  }
+
+  const isLila = (path: string): boolean => path.endsWith('.lila');
+  async function put(path: string, entries: Record<string, Uint8Array>): Promise<void> {
+    if (isLila(path)) await writeFile(path, zipSync(entries));
+    else await writeFolder(path, entries);
+  }
+  const hashes = (path: string): Promise<Record<string, string>> => (isLila(path) ? archiveHashes(path) : folderHashes(path));
+  const sources_ = (from: string): string => join(dir, from === '.lila' ? 'src.lila' : 'src');
+  const copies = (to: string, name = 'copy'): string => join(dir, to === '.lila' ? `${name}.lila` : name);
+  async function saveAs(to: string, document: ProjectDocument): Promise<void> {
+    if (!isLila(to)) await mkdir(to);
+    await writeProjectKeeping(sources, to, document, { saveAs: true });
+  }
+  const listed = async (path: string): Promise<string[]> => {
+    const bytes = isLila(path) ? unzipSync(new Uint8Array(await readFile(path)))['lila-project.json']! : await readFile(join(path, 'lila-project.json'));
+    return (JSON.parse(Buffer.from(bytes).toString('utf8')) as { processes: { slug: string }[] }).processes.map((p) => p.slug);
+  };
+
+  /** A source read by the session, then added to by another program. */
+  async function opened(from: string, overwrite: boolean): Promise<{ src: string; document: ProjectDocument; added: string[] }> {
+    const { before, after, added } = await fixture();
+    const src = sources_(from);
+    await put(src, before);
+    const { document } = await readProjectKeeping(sources, src);
+    await put(src, after);
+    if (overwrite) await writeProjectKeeping(sources, src, document, { overwrite: true });
+    return { src, document, added };
+  }
+
+  it.each(CASES)('$from → $to, overwritten before: $overwrite: every file added is in the copy, and stays on the next saves', async ({ from, to, overwrite }) => {
+    const { src, document, added } = await opened(from, overwrite);
+    const original = await hashes(src);
+    const copy = copies(to);
+    await saveAs(copy, document);
+    expect(pick(await hashes(copy), added)).toEqual(pick(original, added));
+    expect(await listed(copy)).toContain('night');
+    expect(await hashes(src)).toEqual(original);
+
+    await writeProjectKeeping(sources, copy, document, {});
+    expect(pick(await hashes(copy), added)).toEqual(pick(original, added));
+    expect(await listed(copy)).toContain('night');
+
+    const second = copies(to, 'second');
+    await saveAs(second, document);
+    expect(pick(await hashes(second), added)).toEqual(pick(original, added));
+
+    const reopened = await readProjectKeeping(new Map(), copy);
+    expect(reopened.document.catalog!.map((o) => o.id)).toContain('role-added0outside');
+    expect(reopened.document.maps!.map((m) => m.id)).toEqual([HOTEL_MAP_ID]);
+    expect(processesOf(reopened.document).map((p) => p.slug)).toContain('night');
+  });
+
+  it.each(CASES)('$from → $to, overwritten before: $overwrite: what this session deleted does not come back, and what it changed wins', async ({ from, to, overwrite }) => {
+    const { before } = await fixture();
+    const src = sources_(from);
+    const note = 'records/process-version/constructor.json';
+    await put(src, before);
+    const { document } = await readProjectKeeping(sources, src);
+    const [checkIn, billing, ...others] = processesOf(document);
+    const gone = document.catalog!.find((o) => o.type === 'system')!;
+    const changed = document.catalog!.find((o) => o.type === 'role')!;
+    const { 'to-be.scenario.json': _toBe, ...scenarios } = checkIn!.scenarios;
+    const edited: ProjectDocument = {
+      ...withProcesses(document, [{ ...checkIn!, scenarios }, ...others]),
+      catalog: document.catalog!.filter((o) => o !== gone).map((o) => (o === changed ? { ...o, name: 'Renamed here' } : o)),
+      versions: document.versions!.filter((v) => v.id !== ARCHIVED),
+    };
+    if (overwrite) await writeProjectKeeping(sources, src, edited, { overwrite: true });
+    const copy = copies(to);
+    await saveAs(copy, edited);
+    const check = async (): Promise<void> => {
+      const names = Object.keys(await hashes(copy));
+      expect(names).not.toContain(`catalog/system/${gone.id}.json`);
+      expect(names.filter((n) => n.startsWith(`processes/${billing!.slug}/`))).toEqual([]);
+      expect(names).not.toContain('processes/check-in/to-be.scenario.json');
+      expect(names).not.toContain(note);
+      expect(await listed(copy)).not.toContain(billing!.slug);
+      const { document: saved } = await readProjectKeeping(new Map(), copy);
+      expect(saved.catalog!.find((o) => o.id === changed.id)!.name).toBe('Renamed here');
+    };
+    await check();
+    await writeProjectKeeping(sources, copy, edited, {});
+    await check();
+  });
+
+  it.each(DIRECTIONS)('%s → %s: a deletion made after the copy still works, and the added files stay', async (from, to) => {
+    const { src, document, added } = await opened(from, false);
+    const copy = copies(to);
+    await saveAs(copy, document);
+    const system = document.catalog!.find((o) => o.type === 'system')!;
+    const later = { ...document, catalog: document.catalog!.filter((o) => o !== system), versions: document.versions!.filter((v) => v.id !== ARCHIVED) };
+    await writeProjectKeeping(sources, copy, later, {});
+    const names = Object.keys(await hashes(copy));
+    expect(names).not.toContain(`catalog/system/${system.id}.json`);
+    expect(names).not.toContain(cardEntry(ARCHIVED));
+    expect(pick(await hashes(copy), added)).toEqual(pick(await hashes(src), added));
+    expect(await listed(copy)).toContain('night');
+  });
+
+  it.each(DIRECTIONS)('%s → %s: a recovery copy of the session on the copy keeps the added files', async (from, to) => {
+    const { src, document, added } = await opened(from, false);
+    const copy = copies(to);
+    await saveAs(copy, document);
+    const bytes = encodeLila(document);
+    const recovery = join(dir, 'userData', 'recovery.lila');
+    await writeRecoveryCopy(recovery, bytes, { version: 1, project: projectHash(document.id), source: copy, files: diskState(copy) });
+    adoptDiskState(copy, []); // the next launch knows nothing of it
+    sources = new Map();
+    expect(await restoreSource(sources, bytes, await readRecoverySource(recovery))).toMatchObject({ kind: 'registered' });
+    await writeProjectKeeping(sources, copy, (await readLilaFile(recovery)).document, {});
+    expect(pick(await hashes(copy), added)).toEqual(pick(await hashes(src), added));
+    expect(await listed(copy)).toContain('night');
+  });
+
+  it.each(DIRECTIONS)('%s → %s: another program\'s process where the document has another is refused, nothing written', async (from, to) => {
+    const { src, document } = await opened(from, false);
+    const night = { ...processesOf(document)[0]!, id: 'process-m1ne00000001', slug: 'night', name: 'Mine', scenarios: {}, scenarioRevisions: {}, runs: [] };
+    const mine = withProcesses(document, [...processesOf(document), night]);
+    const original = await hashes(src);
+    const copy = copies(to);
+    if (!isLila(copy)) await mkdir(copy);
+    await expect(writeProjectKeeping(sources, copy, mine, { saveAs: true })).rejects.toMatchObject({ code: 'E-CAMBIO-ORIGEN', entry: 'processes/night', source: src });
+    expect(isLila(copy) ? await readdir(dir) : await readdir(copy)).not.toContain(isLila(copy) ? 'copy.lila' : 'lila-project.json');
+    expect(await hashes(src)).toEqual(original);
+  });
+
+  it.each(['gone', 'not a .lila', 'another project'])('a .lila source %s: the copy is written from what was last read', async (what) => {
+    const src = join(dir, 'src.lila');
+    await writeFile(src, zipSync(sixEntries()));
+    const { document } = await readProjectKeeping(sources, src);
+    if (what === 'gone') await rm(src);
+    else await writeFile(src, what === 'not a .lila' ? strToU8('x') : zipSync({ ...sixEntries('other'), 'analysis/theirs.md': strToU8('theirs') }));
+    const copy = join(dir, 'copy.lila');
+    await writeProjectKeeping(sources, copy, document, { saveAs: true });
+    expect(pick(await archiveHashes(copy), SIX_KEPT)).toEqual(pick(FIXTURE_HASHES, SIX_KEPT));
+    expect(Object.keys(await archiveHashes(copy))).not.toContain('analysis/theirs.md');
+  });
+
+  it('a .lila source that lost a kept entry since it was read: the copy still has it', async () => {
+    const src = join(dir, 'src.lila');
+    await writeFile(src, zipSync(sixEntries()));
+    const { document } = await readProjectKeeping(sources, src);
+    const { 'notes.md': _notes, ...less } = sixEntries();
+    await writeFile(src, zipSync(less));
+    const copy = join(dir, 'copy.lila');
+    await writeProjectKeeping(sources, copy, document, { saveAs: true });
+    expect(pick(await archiveHashes(copy), SIX_KEPT)).toEqual(pick(FIXTURE_HASHES, SIX_KEPT));
+  });
+
+  it('a .lila source whose object was reformatted outside: the copy keeps the bytes this session read', async () => {
+    const src = join(dir, 'src.lila');
+    await writeFile(src, zipSync({ ...sixEntries(), [ROLE]: HAND_ROLE }));
+    const { document } = await readProjectKeeping(sources, src);
+    await writeFile(src, zipSync({ ...sixEntries(), [ROLE]: json(JSON.parse(Buffer.from(HAND_ROLE).toString('utf8'))) }));
+    const copy = join(dir, 'copy.lila');
+    await writeProjectKeeping(sources, copy, document, { saveAs: true });
+    expect((await archiveHashes(copy))[ROLE]).toBe(sha256(HAND_ROLE));
+  });
+
+  it.each(['.lila', 'folder'])('folder → %s: a run in a file not named after its id is not written twice', async (to) => {
+    const { before, after } = await fixture();
+    const src = sources_('folder');
+    const other = 'processes/check-in/runs/other-name.result.json';
+    await put(src, { ...before, [other]: after[RUN_ENTRY]! });
+    const { document } = await readProjectKeeping(sources, src);
+    const copy = copies(to);
+    await saveAs(copy, document);
+    expect(Object.keys(await hashes(copy)).filter((n) => n.includes('/runs/'))).toEqual([RUN_ENTRY]);
+  });
+
+  it('a folder keeps the folder of a process that is no longer listed out of the copy', async () => {
+    const { src, document } = await opened('folder', false);
+    await writeFolder(src, { 'processes/check-in-old/as-is.scenario.json': strToU8('{}\n') });
+    const copy = join(dir, 'copy');
+    await saveAs(copy, document);
+    expect(Object.keys(await folderHashes(copy)).filter((n) => n.startsWith('processes/check-in-old/'))).toEqual([]);
+  });
+
+  it.each(DIRECTIONS)('%s → %s: a project of one process takes a process another program added, and the open document stays savable', async (from, to) => {
+    const first: ProjectDocument = { version: 1, id: 'p1', name: 'One', model: { id: 'Process_1', name: 'model.bpmn', revision: 1, xml: XML }, scenarios: {}, scenarioRevisions: {}, runs: [] };
+    const src = sources_(from);
+    if (!isLila(src)) await mkdir(src);
+    await writeProjectKeeping(sources, src, first, {});
+    const { document } = await readProjectKeeping(sources, src);
+    const mine = processesOf(document)[0]!;
+    const theirs = { ...mine, slug: 'night', name: 'Night', model: { ...mine.model, id: 'Process_Night' } };
+    const grown = unzipSync(encodeLila(withProcesses(document, [mine, theirs], { repository: true })));
+    await rm(src, { recursive: true });
+    await put(src, grown);
+    const copy = copies(to);
+    await saveAs(copy, document);
+    await writeProjectKeeping(sources, copy, document, {});
+    expect(await listed(copy)).toEqual([mine.slug, 'night']);
+    expect((await hashes(copy))[NIGHT_MODEL]).toBe((await hashes(src))[NIGHT_MODEL]);
+  });
+
+  it('a .lila source with a damaged attachment now: the copy has the bytes that were read', async () => {
+    const src = join(dir, 'src.lila');
+    const good = zipSync(sixEntries(), { level: 0 });
+    await writeFile(src, good);
+    const { document } = await readProjectKeeping(sources, src);
+    const damaged = Buffer.from(good);
+    damaged[damaged.indexOf(Buffer.from(PDF))] = 0x21;
+    await writeFile(src, damaged);
+    const copy = join(dir, 'copy.lila');
+    await writeProjectKeeping(sources, copy, document, { saveAs: true });
+    expect((await archiveHashes(copy))[ATT]).toBe(sha256(PDF));
+  });
+
+  it.each(['.lila', 'folder'])('folder → %s: another program\'s process with a Windows-1252 model, litter and a linked process folder', async (to) => {
+    const { before, after } = await fixture();
+    const src = sources_('folder');
+    await put(src, before);
+    const { document } = await readProjectKeeping(sources, src);
+    const named = read(after, NIGHT_MODEL).replace(/^<\?xml[^>]*>\s*/, '').replace('name="Billing"', 'name="Noche \u00e9"');
+    const model = Buffer.from(`<?xml version="1.0" encoding="windows-1252"?>\n${named}`, 'latin1');
+    const manifestNow = JSON.parse(read(after, 'lila-project.json')) as { processes: object[] };
+    manifestNow.processes.push({ ...NIGHT_PROCESS, id: 'process-l1nk00000001', slug: 'linked', model: { ...NIGHT_PROCESS.model, id: 'Process_Linked' } });
+    await put(src, { ...after, 'lila-project.json': strToU8(text(manifestNow)), [NIGHT_MODEL]: model, 'processes/check-in/x.tmp-1.scenario.json': strToU8('litter') });
+    await mkdir(join(dir, 'elsewhere'));
+    await writeFile(join(dir, 'elsewhere', 'model.bpmn'), XML);
+    await writeFolder(join(dir, 'elsewhere'), { 'runs/out.result.json': strToU8('{}') });
+    await symlink(join(dir, 'elsewhere'), join(src, 'processes', 'linked'));
+    const copy = copies(to);
+    await saveAs(copy, document);
+    expect(Object.keys(await hashes(copy)).filter((n) => n.includes('.tmp-') || n.startsWith('processes/linked/'))).toEqual([]);
+    const got = isLila(copy) ? Buffer.from(unzipSync(new Uint8Array(await readFile(copy)))[NIGHT_MODEL]!) : await readFile(join(copy, NIGHT_MODEL));
+    // Written as UTF-8 with the same characters, as a copy writes the project's own models.
+    expect(got.toString('utf8')).toContain('name="Noche \u00e9"');
+  });
+
+  it.each(['.lila', 'folder'])('a one-process folder: a run the session read is not taken for another program\'s, to %s', async (to) => {
+    const src = sources_('folder');
+    const run = { id: 'r1', scenarioName: 'as-is', inputs: {}, result: {} };
+    await writeFolder(src, {
+      'lila-project.json': strToU8(text({ version: 1, id: 'p1', name: 'One', model: { id: 'Process_1', name: 'model.bpmn', revision: 1 }, scenarioRevisions: {} })),
+      'model.bpmn': strToU8(XML),
+      'runs/r1.result.json': strToU8(text(run)),
+    });
+    const { document } = await readProjectKeeping(sources, src);
+    const copy = copies(to);
+    // The app deletes no run; a document without it is all a deletion would be.
+    await saveAs(copy, { ...document, runs: [] });
+    expect(Object.keys(await hashes(copy)).filter((n) => n.startsWith('runs/'))).toEqual([]);
+  });
+
+  it('a process folder that is a link now: nothing is read through it', async () => {
+    const { before, after } = await fixture();
+    const src = sources_('folder');
+    await put(src, before);
+    const { document } = await readProjectKeeping(sources, src);
+    const moved = join(dir, 'moved');
+    await rename(join(src, 'processes', 'check-in'), moved);
+    await writeFolder(moved, { 'runs/r9.result.json': after[RUN_ENTRY]! });
+    await symlink(moved, join(src, 'processes', 'check-in'));
+    const copy = join(dir, 'copy');
+    await saveAs(copy, document);
+    expect(Object.keys(await folderHashes(copy))).not.toContain(RUN_ENTRY);
+  });
+
+  it.each(['gone', 'a file now'])('a folder source %s, with nothing kept beside the document: the copy is written from what was read', async (what) => {
+    const src = sources_('folder');
+    await mkdir(src);
+    await writeProjectKeeping(sources, src, { version: 1, id: 'p1', name: 'One', model: { id: 'Process_1', name: 'model.bpmn', revision: 1, xml: XML }, scenarios: {}, scenarioRevisions: {}, runs: [] }, {});
+    const { document } = await readProjectKeeping(sources, src);
+    await rm(src, { recursive: true });
+    if (what === 'a file now') await writeFile(src, 'x');
+    const copy = copies('.lila');
+    await saveAs(copy, document);
+    expect(Object.keys(await hashes(copy))).toEqual(['lila-project.json', 'model.bpmn']);
+  });
+
+  it('a folder source that now holds another project: nothing of it is added to the copy', async () => {
+    const { src, document } = await opened('folder', false);
+    const manifestNow = JSON.parse(await readFile(join(src, 'lila-project.json'), 'utf8')) as object;
+    await writeFolder(src, { 'lila-project.json': strToU8(text({ ...manifestNow, id: 'another' })) });
+    const copy = join(dir, 'copy');
+    await saveAs(copy, document);
+    expect(Object.keys(await folderHashes(copy))).not.toContain(ROLE_ADDED);
+    expect(await listed(copy)).not.toContain('night');
   });
 });

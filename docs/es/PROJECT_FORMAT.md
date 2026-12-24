@@ -534,6 +534,16 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   carpeta reemplaza el destino entero, y rechaza los nombres que serían el mismo archivo en muchos
   sistemas (`LILA-NAME-CLASH`, mostrado como `E-NOMBRE-DUPLICADO`) antes de escribir nada. Quien
   llama al motor y escribe un destino nuevo sin pasarlas lo escribe sin ellas.
+- **También lo que otro programa añadió al origen, cuando la app guarda una copia** (#1393). El
+  origen se vuelve a leer, y la copia lleva además lo que conservaría un guardado en el sitio sobre
+  él: los registros, escenarios, corridas y procesos enteros de arriba, y los archivos añadidos a
+  una carpeta, lo hayas sobrescrito antes o no. Lo que borraste en la sesión sigue borrado, lo que
+  cambiaste se escribe como está en el documento, y el origen no se toca. Si el proceso de otro
+  programa tiene el slug de uno de los del proyecto y no se pueden escribir los dos, no se escribe
+  nada (`E-CAMBIO-ORIGEN`). Las carpetas de procesos que el manifiesto ya no lista no se llevan. Un
+  origen `.lila` que ya no está o que no se puede leer como este proyecto no añade nada: la copia se
+  escribe con lo último que se leyó. La parte del motor es `carryFromLila` y `carryFromFolder`, con
+  `held` para el escritor.
 - **En Windows, se rechazan los nombres que no puede tener.** Una escritura a una carpeta (una
   copia, un guardado en el sitio, un escenario que crea `patch_scenario`) que crearía un nombre de
   dispositivo reservado (`con`, `nul`, `com1`…, también con extensión), un nombre acabado en punto o
