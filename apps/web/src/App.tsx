@@ -1,6 +1,7 @@
 /**
  * The web app: it holds what every interface needs — project, files, canvas, scenarios and runs, navigation,
- * exports and preferences — and draws a shell over it (#1098). Classic, the only one today, is `ShellClasico.tsx`.
+ * exports and preferences — and draws a shell over it (#1098). Classic is `ShellClasico.tsx`; Studio (#1099) is
+ * `studio/ShellStudio.tsx`, downloaded only when the stored preference asks for it.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { projectStore } from './project';
@@ -22,7 +23,11 @@ import 'bpmn-js/dist/assets/bpmn-font/css/bpmn.css';
 import './theme/tokens.css';
 import './app.css';
 import './theme/montana.css';
-import { useAplicarPreferencias, usePreferencias } from './usePreferencias';
+import { arranqueDeInterfaz, recordar, useAplicarPreferencias, usePreferencias, VUELTA } from './usePreferencias';
+import type { Ajustes } from '../../desktop/src/bridge.js';
+import { AlAparecer, AvisoEstudio, LimiteEstudio } from './LimiteEstudio';
+// Only the type: what it draws comes by `import()`.
+import type { ShellStudio } from './studio/ShellStudio';
 import { useAbrirDesdeFuera, useArchivo, useFaltantes, useGuardadoPendiente, useGuardarYAbrir } from './useArchivo';
 import { extrasDe, marcaDeMapas, useOperacionesDeProyecto, usePreguntaMejora, useProyecto, useSinGuardar, type ExtrasRepositorio } from './useProyecto';
 import { accionesDeSimulacion, escenarioResuelto, useAbortarAlSalir, useCorridas, useProblemas, useSembrado, useSimulacion, useSimular, type Escenarios } from './useSimulacion';
@@ -39,6 +44,49 @@ export type { ExtrasRepositorio };
 /** Defined in `useSimulacion.ts`, re-exported here (#1095). */
 export type { Escenarios };
 export { temaClaro };
+
+/**
+ * #1099: which shell stands. `estudio` is `null` while it is Classic, `'cargando'` while Studio's
+ * code is on the way, and then Studio's frame.
+ */
+function useInterfaz() {
+  const [estudio, setEstudio] = useState<null | 'cargando' | typeof ShellStudio>(null);
+  const [aviso, setAviso] = useState<'noArranco' | 'noCargo' | null>(null);
+  const decidido = useRef(false);
+  /** A download that ends after the person left is dropped. */
+  const turno = useRef(0);
+  /** Set on leaving Studio or its boundary, until the focus is back on Classic. */
+  const enfocar = useRef(false);
+  function abrir(antes?: void | Promise<void>): void {
+    const mio = ++turno.current;
+    setEstudio('cargando');
+    void Promise.resolve(antes).then(() => import('./studio/ShellStudio')).then(
+      (m) => { if (turno.current === mio) setEstudio(() => m.ShellStudio); },
+      // The preference stays: the next start tries again.
+      () => {
+        if (turno.current !== mio) return;
+        void recordar({ estudioArrancando: false });
+        setEstudio(null);
+        setAviso('noCargo');
+      },
+    );
+  }
+  function dejar(): void {
+    turno.current += 1;
+    enfocar.current = true;
+    setEstudio(null);
+  }
+  /** Once, at start, with what was stored. */
+  function alLeer(guardadas: Ajustes): void {
+    if (decidido.current) return;
+    decidido.current = true;
+    const arranque = arranqueDeInterfaz(guardadas, window.location.search);
+    const escrito = arranque.escribir && recordar(arranque.escribir);
+    if (arranque.estudio) abrir(escrito); // The mark is on disk before anything of Studio runs.
+    if (arranque.aviso) setAviso('noArranco');
+  }
+  return { estudio, aviso, setAviso, enfocar, abrir, dejar, alLeer };
+}
 
 /** What `App` holds and a shell draws. */
 export type Nucleo = ReturnType<typeof useNucleo>;
@@ -107,6 +155,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   const modelosDeEscenarios = suelto && archivo !== 'model.bpmn' ? ['model.bpmn', archivo] : 'model.bpmn';
   const [pestana, setPestana] = useState<PestanaId>('propiedades');
   const preferenciasDeInterfaz = usePreferencias();
+  const interfaz = useInterfaz();
   const {
     tema, avisoTema, decoratedTheme, temaId, temas, seguir, ranuras, avisoSistema, setAvisoSistema, avisoDialog,
     densidad, setDensidad, avanzado, idioma,
@@ -156,7 +205,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     revisionRef, cargaRef, ioLock, respuestaPerdida, extrasDelRepositorio, aperturaActual, idSinLista, slugsBorrados,
     slugsEnDisco, escenariosVivos, setIoError, setErrorCatalogo, setProcesos, setActivo, setSavedToken,
     setDeshacerCatalogo, setRastro, fijarExtras, tomarIoLock, aceptaPerdida, preguntarMejora, alCambiarModelo,
-    cargarProceso, volverAlProceso, abrirMapa, sembrar, sinRastro: SIN_RASTRO,
+    cargarProceso, volverAlProceso, abrirMapa, sembrar, sinRastro: SIN_RASTRO, confirmarEdicion,
   });
   useEnfocarBpmn(navegacion, { ioBusy, modelador });
   const hayMapa = mapaEnLienzo !== undefined;
@@ -166,11 +215,11 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   const documentoDeMapas = useMemo((): ProjectDocument | undefined => {
     if (extras.maps === undefined) return undefined;
     const base: ProjectDocument = { version: 1, id: projectId, name: projectName, model: { id: '', name: archivo, xml: '', revision: 0 },
-      scenarios: {}, scenarioRevisions: {}, runs: [], maps: extras.maps };
+      scenarios: {}, scenarioRevisions: {}, runs: [], maps: extras.maps, ...(extras.catalog === undefined ? {} : { catalog: extras.catalog }) };
     const uno: ProcessDocument = { ...(idSinLista.current !== undefined ? { id: idSinLista.current } : {}), slug: processSlug(projectName), name: projectName,
       model: base.model, scenarios: {}, scenarioRevisions: {}, runs: [] };
     return withProcesses(base, procesos.length > 0 ? procesos : [uno]);
-  }, [extras.maps, procesos, projectId, projectName, archivo]);
+  }, [extras.maps, extras.catalog, procesos, projectId, projectName, archivo]);
   /**
    * #795: `documentoConProcesos()` for the map node panel, one object per change of the extras or
    * the processes: the panel derives its index, lint and lists once per object, not per selection.
@@ -259,7 +308,10 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
 
   useSembrado(simulacion, { setReparseando, sembrar });
 
-  const { cambiarRanura, seleccionarTema, cambiarSeguir, cambiarAvanzado, cambiarIdioma, guardarTemas } = useAplicarPreferencias(preferenciasDeInterfaz, modelador, disposicion.alLeer);
+  const { cambiarRanura, seleccionarTema, cambiarSeguir, cambiarAvanzado, cambiarIdioma, guardarTemas } = useAplicarPreferencias(preferenciasDeInterfaz, modelador, (guardadas) => {
+    disposicion.alLeer(guardadas);
+    interfaz.alLeer(guardadas);
+  });
 
   useAbrirDesdeFuera({
     S, modelador, adapter, tokenRef, setIoError, ioLock, tomarIoLock, respuestaPerdida, pendingAction, bienvenida, setBienvenida, setRecientes,
@@ -284,7 +336,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   });
   return {
     ...disposicion,
-    keeper, confirmarEdicion,
+    keeper, confirmarEdicion, interfaz,
     modo, alineable, suelto, extras, documentoDelCatalogo, cambiarCatalogo, ioBusy, karaoke, modelador, setErrorCatalogo,
     setCatalogoAbierto, catalogoAbierto, irDesdeFicha, setTablasAbierto, bpmnEnLienzo, setIoError, S, procesos, escenarios,
     projectName, revision, runs, activo, carga, cargaRef, idSinLista, projectProblems, procesoId, archivo, revisionRef,
@@ -303,7 +355,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     documentoDeMediciones, escribirMediciones, aperturaActual, tablasAbierto, extrasDelRepositorio, editarCeldaCatalogo,
     abrirProcesoDelArbol, bienvenida, recientes, dirty, recientesMenu, conLienzoMapa, idioma, cambiarIdioma, setDensidad,
     cambiarAvanzado, guardarTemas, seleccionarTema, seguir, ranuras, cambiarRanura, setKaraoke, verCuellos, setVerCuellos,
-    setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa, setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel,
+    setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa, setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada,
     seleccionMapa, activarDestino, hayCarriles, setModelador, setEstado, rutasActivas, reproduciendo, pestanaDock,
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
@@ -314,15 +366,57 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
 
 export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bpmnFilesEnabled?: boolean }): React.JSX.Element {
   const nucleo = useNucleo({ store, bpmnFilesEnabled });
+  const { interfaz, modelador, mapaEnLienzo, lienzoMapa, S } = nucleo;
+  const { estudio, aviso, enfocar } = interfaz;
   const [vacio, setVacio] = useState(false);
   // #1098, dev server only: `lila:dev-shell` with `'empty'` puts an empty component where the shell
-  // is, and anything else puts the shell back. It is how to see that nothing is lost on the way.
+  // is, `'studio'` puts Studio's frame there without storing anything (#1099), and anything else puts
+  // the shell back. It is how to see that nothing is lost on the way.
   useEffect(() => {
     if (!import.meta.env.DEV) return undefined;
-    const cambiar = (e: Event): void => { nucleo.confirmarEdicion(); setVacio((e as CustomEvent).detail === 'empty'); };
+    const cambiar = (e: Event): void => {
+      const { detail } = e as CustomEvent;
+      nucleo.confirmarEdicion();
+      setVacio(detail === 'empty');
+      if (detail === 'studio') interfaz.abrir();
+      else if (estudio !== null) interfaz.dejar();
+    };
     window.addEventListener('lila:dev-shell', cambiar);
     return () => window.removeEventListener('lila:dev-shell', cambiar);
   });
+  // #1099: a question needs a dialog, and Studio and its boundary have none: unanswered, the window
+  // could not close and a save could not finish. So Classic comes, for this session.
+  const preguntando = nucleo.pendingAction !== null || nucleo.confirmarPerdida !== null
+    || nucleo.preguntaMejora !== null || nucleo.faltantes !== null;
+  useEffect(() => { if (preguntando && estudio !== null) interfaz.dejar(); }, [preguntando, estudio]);
+  // #1099: back in Classic, the focus goes to the canvas, or else to the File menu; the canvas of a
+  // start that was in Studio is only now being made. A dialog keeps its own.
+  useEffect(() => {
+    if (!enfocar.current || estudio !== null || modelador === null) return;
+    enfocar.current = false;
+    if (document.querySelector('dialog[open]') !== null) return;
+    // The canvas took the focus when it was made: the welcome screen over it takes it back.
+    const bienvenida = document.querySelector<HTMLElement>('.bienvenida button');
+    if (bienvenida !== null) { bienvenida.focus(); return; }
+    if (mapaEnLienzo === undefined) modelador.enfocar?.();
+    else lienzoMapa.current?.diagrama()?.get<{ focus(): void }>('canvas').focus();
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>('.menu-archivo > summary')?.focus();
+  }, [estudio, modelador]);
   if (import.meta.env.DEV && vacio) return <div data-shell="empty" />;
-  return <ShellClasico {...nucleo} />;
+  if (estudio === 'cargando') return <div data-shell="cargando" />;
+  if (estudio !== null) {
+    const Estudio = estudio;
+    const listo = nucleo.tema !== undefined;
+    const aClasica = (): void => { void recordar(VUELTA); interfaz.dejar(); };
+    return (
+      <LimiteEstudio listo={listo} onClasica={aClasica}>
+        <Estudio S={S.estudio} densidad={nucleo.densidad} onClasica={aClasica} />
+        <AlAparecer listo={listo} luego={() => void recordar({ estudioArrancando: false })} />
+      </LimiteEstudio>
+    );
+  }
+  return <>
+    {aviso !== null && <AvisoEstudio texto={S.estudio[aviso]} onCerrar={() => interfaz.setAviso(null)} />}
+    <ShellClasico {...nucleo} />
+  </>;
 }

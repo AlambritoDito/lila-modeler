@@ -20,11 +20,11 @@ import {
   isFaultyMapItem, lintMaps, mapGeometry, readMap, renderMapSvg, serializeMap,
   type MapDocument, type MapLink, type MapNode, type MapWarning, type ProjectDocument,
 } from '@lila-modeler/engine/project';
-import { hayBorradorPendiente } from '../edicionEnCurso';
+import { hayBorradorDeMapa, hayBorradorPendiente } from '../edicionEnCurso';
 import { setLocale } from '../i18n';
 import { HOTEL_MAP, HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture';
 import { CONSTRUCTOR_MAP } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
-import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { MapCanvas, type MapCanvasHandle } from './MapCanvas';
 import type { MapContextPad } from './MapContextPad';
 import type { MapPalette } from './MapPalette';
@@ -539,6 +539,7 @@ describe('names in place (#808, RM-02 § 2.2)', () => {
     };
     await teclear('node-pl4nn1ng0001', 'Plan the season TYPED');
     expect(hayBorradorPendiente()).toBe(true);
+    expect(hayBorradorDeMapa(), 'an undo must not draw the map over it (#1164)').toBe(true);
     await reescribir('Plan the season');
     expect(hayBorradorPendiente(), 'typed back').toBe(false);
     await escribir('Other', 'Escape');
@@ -1020,5 +1021,75 @@ describe('object nodes (RM-07 §§ 3, 4.2; #1154)', () => {
 
   it('a new one is 180 × 72', () => {
     expect(nodoNuevo('object')).toMatchObject({ kind: 'object', width: 180, height: 72 });
+  });
+});
+
+describe('object boxes are modelled as process boxes, without links (#1165)', () => {
+  const PAY = 'node-pay000000001';
+  const abrir = async (onObjeto?: (destino: unknown) => void): Promise<Montado> => {
+    const doc = mapKindsHotel();
+    if (onObjeto === undefined) return montar(doc, APPLICATIONS_MAP_ID);
+    const ref = createRef<MapCanvasHandle>();
+    await act(async () => root.render(<MapCanvas ref={ref} documento={doc} mapa={mapaDe(doc, APPLICATIONS_MAP_ID)} canvas="light" tema={1} onCambio={() => {}} onObjeto={onObjeto} />));
+    const d = ref.current!.diagrama()!;
+    const registro = d.get<ElementRegistry>('elementRegistry');
+    return { handle: ref.current!, seleccion: d.get<Selection>('selection'), eventos: d.get<EventBus>('eventBus'), svg: container.querySelector<SVGSVGElement>('.djs-container svg')!, el: (i: string) => registro.get(`n:${i}`) as unknown as Elemento } as Montado;
+  };
+
+  it('the link tool starts on none and reaches none', async () => {
+    const m = await abrir();
+    expect(m.reglas.allowed('connection.start', { source: m.el(PAY) })).toBe(false);
+    expect(await enlazar(m, 'node-ch3ck1n00001', PAY)).toBe(false);
+    expect(await enlazar(m, PAY, 'node-ch3ck1n00001')).toBe(false);
+    expect(Object.keys(m.menu.getContextPadEntries(m.el(PAY)))).not.toContain('mapa-enlazar');
+  });
+
+  it('resize, delete and undo, as a process box', async () => {
+    const m = await abrir();
+    await un(() => m.modeling.resizeShape(m.el(PAY), { x: 560, y: 44, width: 200, height: 80 }));
+    expect(nodoDe(m.actual(), PAY)).toMatchObject({ width: 200, height: 80 });
+    await un(() => m.modeling.removeElements([m.el(PAY)]));
+    expect(ids(m.actual())).not.toContain(PAY);
+    await deshacer(m);
+    expect(ids(m.actual())).toContain(PAY);
+  });
+
+  it('F2, Enter and double-click on a box whose object is unknown or a person open an empty name: never its id (§ 19)', async () => {
+    for (const target of [{ type: 'person', object: 'person-ana' }, { type: 'ship', object: 'ship-1' }, { type: 'system', object: 'system-gone' }]) {
+      const base = mapKindsHotel();
+      const caja = { id: 'constructor', kind: 'object', x: 0, y: 300, width: 180, height: 72, target } as const;
+      const doc = { ...base, maps: base.maps!.map((mapa) => (mapa.id === APPLICATIONS_MAP_ID ? { ...mapa, nodes: [...mapa.nodes, caja] } : mapa)) };
+      const m = await montar(doc, APPLICATIONS_MAP_ID);
+      await un(() => m.seleccion.select(m.el('constructor')));
+      const abrirCon = [() => tecla(m, 'F2'), () => tecla(m, 'Enter'), () => un(() => m.eventos.fire('element.dblclick', { element: m.el('constructor') }))];
+      for (const abre of abrirCon) {
+        await abre();
+        const editor = container.querySelector<HTMLElement>('.djs-direct-editing-content')!;
+        expect(editor.innerText ?? editor.textContent, target.type).toBe('');
+        await escribir('', 'Escape');
+      }
+      expect(m.cambios).toEqual([]);
+      await act(async () => root.unmount());
+      root = createRoot(container);
+    }
+  });
+
+  it('Enter and double-click hand up the target; F2 renames; without the handler they edit the name', async () => {
+    const abiertos: unknown[] = [];
+    const m = await abrir((d) => abiertos.push(d));
+    await un(() => m.seleccion.select(m.el(PAY)));
+    await tecla(m, 'Enter');
+    await un(() => m.eventos.fire('element.dblclick', { element: m.el(PAY) }));
+    expect(abiertos).toEqual([{ type: 'system', object: PAYMENT_GATEWAY }, { type: 'system', object: PAYMENT_GATEWAY }]);
+    expect(container.querySelector('.djs-direct-editing-content')).toBeNull();
+    await tecla(m, 'F2');
+    expect((container.querySelector('.djs-direct-editing-content') as HTMLElement).innerText).toBe('Payment gateway');
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    const sin = await abrir();
+    await un(() => sin.seleccion.select(sin.el(PAY)));
+    await tecla(sin, 'Enter');
+    await escribir('Till');
+    expect(nodoDe(sin.actual(), PAY)).toMatchObject({ name: 'Till', target: { object: PAYMENT_GATEWAY } });
   });
 });

@@ -66,7 +66,9 @@ import {
   type CatalogObject,
 } from './catalog.js';
 import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, runProblem } from './document.js';
-import { JsonBoundsError, parseProjectJson } from './json-bounds.js';
+import { agentToolMessages } from '../messages/agent-tools.js';
+import type { Locale } from '../messages/types.js';
+import { JSON_DEPTH, JsonBoundsError, overBounds, parseProjectEntry, parseProjectJson, tooDeepScenario } from './json-bounds.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
 import {
@@ -431,14 +433,14 @@ function checkFolderRecord(name: string, raw: Uint8Array, problems: ProjectProbl
 
 /** A scenario entry's content, or an error saying why it cannot be one. A draft only has to be a JSON object. */
 function readScenarioEntry(raw: Uint8Array): ScenarioDocument {
-  const parsed = parseProjectJson(strFromU8(raw));
+  const parsed = parseProjectEntry(strFromU8(raw));
   if (!isPlainObject(parsed)) throw new Error('the content is not a JSON object.');
   return parsed;
 }
 
 /** A run entry's content, or an error saying why it cannot be one. */
 function readRunEntry(raw: Uint8Array): StoredRun {
-  const parsed = parseProjectJson(strFromU8(raw));
+  const parsed = parseProjectEntry(strFromU8(raw));
   const problem = runProblem(parsed);
   if (problem !== null) throw problem;
   return parsed as unknown as StoredRun;
@@ -684,6 +686,23 @@ function json(value: unknown): Uint8Array {
   return strToU8(`${JSON.stringify(value, null, 2)}\n`);
 }
 
+/**
+ * What every writer puts in `lila-project.json`: indented, or compact where the next open would refuse
+ * that, so that members written back as found do not make the manifest grow past its bounds (#1414).
+ * Refused, before anything is written, when the compact text would be refused too.
+ */
+export function manifestText(manifest: unknown, locale: Locale = 'en'): string {
+  try {
+    const text = `${JSON.stringify(manifest, null, 2)}\n`;
+    if (!overBounds(text)) return text;
+    const compact = `${JSON.stringify(manifest)}\n`;
+    if (!overBounds(compact)) return compact;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error; // nested past what `JSON.stringify` takes
+  }
+  throw new ProjectFormatError('LILA-MANIFEST', agentToolMessages(locale).manifestNotWritable(), undefined, undefined, 'too-large');
+}
+
 /** The entries of an archive to be written; `put` refuses the names no reader would take back. */
 function archiveFiles() {
   // Without a prototype: a kept entry may be called `__proto__`.
@@ -782,6 +801,8 @@ export function encodeLila(
 ): Uint8Array<ArrayBuffer> {
   assertNotSkipped(preserved);
   const valid = readProjectDocument(document);
+  const deep = tooDeepScenario(processesOf(valid));
+  if (deep !== undefined) throw new ProjectFormatError('LILA-DOCUMENT', agentToolMessages('en').jsonTooDeepToWrite(deep, JSON_DEPTH));
   const { files, put } = archiveFiles();
   let slugs: string[] = [];
   /** One process's version 1 layout under `prefix` (`''` for a version 1 archive). */
@@ -819,7 +840,7 @@ export function encodeLila(
   const unfolded = (i: number): string | undefined => (i === 0 && preserved?.slugs.length === 0 ? MODEL_FILE : undefined);
   /** #1421: a manifest that was not UTF-8 and that still says the same keeps its bytes. */
   const putManifest = (manifest: object): void =>
-    put(MANIFEST_FILE, scenarioOriginal(preserved?.objects[MANIFEST_FILE], manifest, manifestValue) ?? json(manifest));
+    put(MANIFEST_FILE, scenarioOriginal(preserved?.objects[MANIFEST_FILE], manifest, manifestValue) ?? strToU8(manifestText(manifest)));
   const version = formatVersionOf(valid);
   if (version === 1) {
     putManifest(manifestOf(valid));
