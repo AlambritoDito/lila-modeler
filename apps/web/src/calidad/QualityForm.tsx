@@ -173,6 +173,8 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   const [deleting, setDeleting] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** A half date in the form while a panel hides its dates: they stay in sight until the panel goes. */
+  const [halfShown, setHalfShown] = useState(false);
   const [more, setMore] = useState(key !== null);
   const [rows, setRows] = useState(FILAS_POR_TANDA);
   /** Bumped after a write that did not happen: the project may have changed while it ran. */
@@ -232,6 +234,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   useFormularioPendiente(dirty, () => setUnsaved(true));
 
   // A new record starts at its name, a stored one at its title.
+  useEffect(() => { if (asked === null) setHalfShown(false); }, [asked]);
   const ready = loaded !== null;
   useEffect(() => {
     if (!ready) return;
@@ -442,12 +445,12 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   }
 
   /** Half a date reads as no date: whatever writes asks this first, so that it never removes a stored one. */
-  function halfDate(): { readonly field: string; readonly text: string } | null {
+  function halfDate(): { readonly field: string; readonly text: string; readonly input: HTMLInputElement } | null {
     const half = [...form.current!.querySelectorAll<HTMLInputElement>('input[type="date"]')].find((i) => i.validity.badInput);
     if (half === undefined) return null;
     setMore(true);
     half.focus();
-    return { field: half.name, text: F.pistaFechaReal };
+    return { field: half.name, text: F.pistaFechaReal, input: half };
   }
 
   async function save(): Promise<void> {
@@ -499,19 +502,29 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   }
 
   /** A change of the state, or of a record linked to this one: the form stays, read from what was written. */
-  async function write(operation: (now: ProjectDocument) => ProjectDocument, sent: Values = {}): Promise<boolean> {
+  async function write(operation: (now: ProjectDocument, merged: Values) => ProjectDocument, sent: Values = {}): Promise<boolean> {
     if (running.current || gone) return false;
     setRefused(null);
     setChangeRefused(null);
-    const half = halfDate();
-    // Said in the panel, which may be far from the field: with its name.
-    if (half !== null) { setChangeRefused({ field: half.field, text: `${label(half.field)}: ${half.text}` }); return false; }
+    // A delete writes no date, so half of one does not stop it.
+    const half = deleting ? null : halfDate();
+    if (half !== null) {
+      // Said in the panel, which may be far from the field: with its name. The panel may have a
+      // field of the same name, so one of the form is not told by that field.
+      if (half.input.closest('.calidad-panel') !== null) setChangeRefused({ field: half.field, text: `${label(half.field)}: ${half.text}` });
+      else {
+        setHalfShown(true);
+        setChangeRefused({ text: F.fechaDelFormulario(label(half.field), half.text) });
+        setTimeout(() => half.input.focus());
+      }
+      return false;
+    }
     running.current = true;
     setBusy(true);
     try {
       const result = await host.change((now) => {
         if (now.id !== project.current) throw new RecordError({ reason: 'no-record', id: key!.id });
-        return { document: operation(now) };
+        return { document: operation(now, mergedLists(sent, loaded!.base, recordOf(now, type, key!.id))) };
       });
       running.current = false;
       if (!alive.current) return false;
@@ -609,7 +622,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   const state = text('state');
   const stateDates = STATE_FIELDS.filter((f) => FIELDS[type].includes(f) && ((REQUIRED[type][state] ?? []).includes(f) || values[f] !== undefined));
   const stateFields = stateDates.length > 0 && (
-    <div className="calidad-fila">
+    <div className={halfShown ? 'calidad-fila del-estado a-la-vista' : 'calidad-fila del-estado'}>
       {stateDates.map((f) => (f !== 'effective' ? <div key={f} className="calidad-dato-caja">{date(f)}</div> : (
         <fieldset key={f} className="calidad-dato calidad-opciones" data-field={f} aria-describedby={described(f)}>
           <legend>{label(f)}</legend>
@@ -707,7 +720,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         <h3 ref={heading} tabIndex={-1} id={`${id}-titulo`}>{name}</h3>
         {key !== null && host.showIds && <span className="registro-id">{key.id}</span>}
       </header>
-      {notice != null && <p className="calidad-nota" role="status">{notice}</p>}
+      {notice != null && <p className="calidad-nota calidad-guardado">{notice}</p>}
       {gone && <p className="calidad-atencion" role="alert">{F.borrado}</p>}
       {elsewhere && !gone && <p className="calidad-atencion" role="status">{F.cambiado}</p>}
       {stored !== undefined && !gone && (

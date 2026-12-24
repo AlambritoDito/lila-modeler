@@ -136,7 +136,7 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-panel { scroll-margin-bottom: 72px; }
 .calidad-panel h4 { font-size: 14px; margin: 0; }
 /* While a transition is being confirmed its dates are in the panel, not twice on screen. */
-.calidad-estado:has(> .calidad-panel[tabindex]) ~ .calidad-fila { display: none; }
+.calidad-estado:has(> .calidad-panel[tabindex]) ~ .calidad-fila.del-estado:not(.a-la-vista) { display: none; }
 .calidad-salidas { list-style: none; margin: 0; max-height: 40vh; overflow-y: auto; padding: 0; }
 .calidad-salidas > li { align-items: center; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 0; }
 .calidad-salidas .calidad-nombre { flex: 0 0 100%; overflow-wrap: anywhere; }
