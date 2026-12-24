@@ -13,9 +13,7 @@ import { basename, dirname } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
 import {
   ARCHIVE_BYTES,
-  attachmentIndex,
   AttachmentError,
-  catalogTextOf,
   decodeLilaArchive,
   encodeLila,
   isAttachmentEntry,
@@ -34,7 +32,8 @@ import {
   withProcesses,
   withAttachments,
 } from '../project/index.js';
-import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
+import { unloadedCatalogOf } from '../project/attachments.js';
+import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
@@ -343,21 +342,6 @@ export async function assertWritable(target: string): Promise<void> {
   if (info?.isFile() === true && (info.mode & 0o222) === 0) {
     throw new ProjectIOError('E-SOLO-LECTURA', `El archivo es de solo lectura; no se guardó nada: ${basename(target)}.`);
   }
-}
-
-/** The kept `catalog/**\/*.json` of an archive, as `attachmentIndex` and `settleAttachments` take them (§ 4.3). */
-function unloadedCatalogOf({ entries }: LilaPreserved, damaged: readonly string[]): UnloadedCatalogFile[] {
-  const untrusted = new Set(damaged);
-  return Object.keys(entries)
-    .filter((name) => name.startsWith('catalog/') && name.toLowerCase().endsWith('.json'))
-    .map((name) => ({ file: name, text: untrusted.has(name) ? null : catalogTextOf(entries[name]!) }));
-}
-
-/** `attachmentIndex` of a decoded archive: the sizes and unloaded catalog files of what it keeps. */
-export function attachmentIndexOf(document: ProjectDocument, preserved: LilaPreserved): AttachmentIndex {
-  const { entries } = preserved;
-  const listed = Object.keys(entries).map((file) => ({ file, size: entries[file]!.length }));
-  return attachmentIndex(document, listed, unloadedCatalogOf(preserved, []));
 }
 
 /** What `writeLilaFile` with `options` would report, writing nothing: a dry run. */

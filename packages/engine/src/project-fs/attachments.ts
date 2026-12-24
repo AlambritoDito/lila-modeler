@@ -14,11 +14,13 @@ import {
   asVersion3,
   AttachmentError,
   attachFile,
+  attachmentIndexOf,
   attachmentOf,
   checkNewAttachment,
   copyLilaEntries,
   detachFile,
   evidenceOf,
+  filesOnlyOf,
   folderNameKey,
   getCatalogObject,
   isAttachmentEntry,
@@ -36,7 +38,7 @@ import { guarded, writeOperation, type LilaCatalogTarget, type LilaCatalogWrite 
 import { assertExportTarget, stageExportFile, writeExportFile } from './exports.js';
 import { lilaWriteError, openLilaProject, writeLilaProject } from './input.js';
 import { errorCode } from './lock.js';
-import { asProjectIOError, assertWritable, attachmentIndexOf, NewerLilaError, planLilaWrite, readLilaBytes, withLilaLock } from './lilaFile.js';
+import { asProjectIOError, assertWritable, NewerLilaError, planLilaWrite, readLilaBytes, withLilaLock } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { LeftoverError, ProjectIOError, writeReport } from './projectIO.js';
 
@@ -212,12 +214,6 @@ export interface LilaRecordsLeftOut {
   readonly recordsUnreadable?: readonly string[];
   /** How many attached files in the copy no document refers to. */
   readonly unreferencedAttachments?: number;
-}
-
-/** The attachment entries `after` no longer refers to and `before` did (RM-04 § 4.3). */
-function filesOnlyOf(before: ProjectDocument, after: ProjectDocument, preserved: LilaPreserved): string[] {
-  const unused = new Set(attachmentIndexOf(before, preserved).unreferenced);
-  return attachmentIndexOf(after, preserved).unreferenced.filter((name) => !unused.has(name));
 }
 
 /**

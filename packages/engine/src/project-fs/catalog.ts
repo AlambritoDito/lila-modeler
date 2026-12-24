@@ -13,6 +13,7 @@
 import { AnnotationContentLossError, describeContentLoss, PrefixInUseError } from '../bpmn/index.js';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import {
+  attachmentIndexOf,
   adoptReference,
   assessRisk,
   AttachmentError,
@@ -50,7 +51,7 @@ import { hasVersions, versionUses, type VersionUses } from '../project/version-u
 import type { ReadVersionFile } from '../project/versions.js';
 import { assertModelBytesKept, openLilaProject, writeLilaProject } from './input.js';
 import { deleteQualityNumbers, type DeleteQualityNumbers } from './quality.js';
-import { attachmentIndexOf, CATALOG_CODES, planLilaWrite } from './lilaFile.js';
+import { CATALOG_CODES, planLilaWrite } from './lilaFile.js';
 import type { WriteReport } from './projectIO.js';
 
 /** The `.lila` a catalog tool works on. */
