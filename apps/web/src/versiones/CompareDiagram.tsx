@@ -54,6 +54,8 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
   const picked = useRef<string | null>(null);
   /** The item whose mark had the focus when the marks were taken away: it gets it back. */
   const refocus = useRef<string | null>(null);
+  /** What the canvas told of the diagram it has: it tells it once, and the screen forgets it with each change of the project. */
+  const last = useRef<{ readonly side: CompareSide; readonly xml: string; readonly ids: ReadonlySet<string> | null } | null>(null);
   const latest = useRef({ read, select });
   latest.current = { read, select };
 
@@ -77,6 +79,11 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
   const failed = (which: CompareSide): boolean => seen[which] === null;
   /** The diagram on screen is the one that was compared. */
   const current = texts?.document === project;
+
+  useEffect(() => {
+    const held = last.current;
+    if (current && held !== null && held.side === side && held.xml === texts?.[held.side] && seen[held.side] === undefined) onDrawn?.(held.side, held.ids);
+  }, [texts, current, side]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const marks = useMemo((): Mark[] => {
     if (drawn === null || items === undefined) return [];
@@ -205,6 +212,10 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
     return `${which === 'before' ? C.before : C.after} (${'draft' in of ? C.draft : texto(of.name)})`;
   };
   const xml = texts?.[side];
+  const tell = (ids: ReadonlySet<string> | null): void => {
+    last.current = { side, xml: xml!, ids };
+    onDrawn?.(side, ids);
+  };
   const onReady = (ready: CanvasReady | null): (() => void) | undefined => {
     if (ready === null) {
       // *Go to it* led here: the focus stays by what says why it could not.
@@ -212,12 +223,12 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
         choice.placed = true;
         box.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
       }
-      onDrawn?.(side, null);
+      tell(null);
       return undefined;
     }
     const made: Shown = { ...ready, side, elements: drawnElements(ready.viewer, ready.originalIds), dead: false };
     setDrawn(made);
-    onDrawn?.(side, new Set(made.elements.keys()));
+    tell(new Set(made.elements.keys()));
     return () => {
       keepFocus();
       const chosen = ready.viewer.get<Selection>('selection').get()[0] as unknown as (Drawn & { labelTarget?: Drawn }) | undefined;
