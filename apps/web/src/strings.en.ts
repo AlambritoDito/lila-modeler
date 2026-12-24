@@ -2939,7 +2939,7 @@ export const en = {
       },
       unusedObjects: {
         titulo: 'Unused objects',
-        hacer: 'Roles, units, systems, documents, risks and controls that nothing uses: use them, or delete them in the catalog.',
+        hacer: 'Roles, units, systems, documents, risks, controls, products and data entities that nothing uses: use them, or delete them in the catalog.',
         huecos: (n: number, m: number): string => `${n} of ${m} ${m === 1 ? 'object' : 'objects'}`,
         sinHuecos: (m: number): string => (m === 0 ? 'No objects to check' : `No gaps in ${m} ${m === 1 ? 'object' : 'objects'}`),
       },

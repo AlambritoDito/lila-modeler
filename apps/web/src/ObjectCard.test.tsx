@@ -14,6 +14,7 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { INSIGHTS_CATALOG, insightsHotelRepository } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
+import { BOOKING, entity, GUEST, HOTEL_STAY, productsHotel, RELATED_BOOKING, withMakesAndUses } from '../../../packages/engine/test/project/fixtures/products-hotel.js';
 import { setLocale } from './i18n';
 import { ObjectCard, type ObjetoFicha } from './ObjectCard';
 import type { DestinoFicha } from './ProcessCard';
@@ -251,5 +252,55 @@ describe('rows, export and keyboard', () => {
     await act(async () => { dialogo().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
     expect(dialogo()).toBeNull();
     expect(document.activeElement).toBe(antes);
+  });
+});
+
+describe('products and data (#1256)', () => {
+  const conProductos = (...mas: CatalogObject[]): ProjectDocument => withMakesAndUses(productsHotel(RELATED_BOOKING, ...mas));
+  const lineas = (): string[] => [...(seccion('dataFields')?.querySelectorAll('.ficha-dato') ?? [])].map(texto);
+  const exportado = async (documento: ProjectDocument, type: string, id: string): Promise<Uint8Array> =>
+    objectCardWorkbook(await objectCard(documento, type, id, { locale: 'en' }), { locale: 'en', includePersons: false }).bytes;
+
+  it('Booking: its data fields in order, the relation to Guest with its words, who makes and uses it', async () => {
+    const documento = conProductos();
+    const { exportar, alCatalogo } = await montar(documento, 'Booking');
+    expect(texto(seccion('dataFields').querySelector('h3'))).toBe('Data fields2');
+    expect(lineas()).toEqual(['Arrival: The first night', 'Nights']);
+    expect(pares('references')).toEqual([['Relations', 'Guestmade by']]);
+    expect(pares('processUses')).toEqual([['Verify booking', 'Uses'], ['Verify booking', 'Makes']]);
+    await act(async () => boton(T.fichaProceso.exportarXlsx).click());
+    expect(exportar.mock.calls[0]![0]).toEqual(await exportado(documento, 'data-entity', BOOKING));
+    await act(async () => boton('Guest', seccion('references')).click());
+    await leido('Guest');
+    expect(pares('objectUses')).toEqual([['Booking', 'Data entity · Relations · made by']]);
+    expect(lineas()).toEqual(['Full name', 'E-mail: Where the invoice goes']);
+    expect(alCatalogo).not.toHaveBeenCalled();
+  });
+
+  it('a product: its components and what contains it, no data fields', async () => {
+    const documento = conProductos();
+    const { exportar } = await montar(documento, 'Hotel stay');
+    expect(seccion('dataFields')).toBeNull();
+    expect(pares('references')).toEqual([['Owner (role)', 'Product manager'], ['Components', 'Room night'], ['Components', 'Breakfast']]);
+    await act(async () => boton(T.fichaProceso.exportarXlsx).click());
+    expect(exportar.mock.calls[0]![0]).toEqual(await exportado(documento, 'product', HOTEL_STAY));
+    await act(async () => boton('Room night', seccion('references')).click());
+    await leido('Room night');
+    expect(pares('objectUses')).toEqual([['Hotel stay', 'Product · Components']]);
+  });
+
+  it('several words to one entity, ids like constructor, and hand-written data fields', async () => {
+    const raro = entity('constructor', 'Odd', [{ name: '__proto__', description: 'constructor' }, null, 'x', { description: 'no name' }],
+      { relatesTo: [{ ref: GUEST, label: 'billed to' }, { ref: GUEST, label: 'sent to' }, { ref: '__proto__' }] });
+    await montar(productsHotel(raro), 'Odd');
+    expect(lineas()).toEqual(['__proto__: constructor']);
+    expect(pares('references')).toEqual([['Relations', 'Guestbilled to; sent to'], ['Relations', `__proto__${T.fichaProceso.noEnCatalogo}`]]);
+  });
+
+  it('reads in Spanish', async () => {
+    setLocale('es');
+    await montar(conProductos(), 'Booking');
+    expect(texto(seccion('dataFields').querySelector('h3'))).toBe('Campos de datos2');
+    expect(pares('references')).toEqual([['Relaciones', 'Guestmade by']]);
   });
 });
