@@ -615,6 +615,7 @@ export async function writeLilaProject(
         ...options,
         locale,
         overwrite: true,
+        asRead: true,
         beforeWrite: async () => {
           if (!sameSnapshot(await snapshotOf(input.file), input.snapshot)) {
             throw codedError(messages(locale).cli.lilaChangedOnDisk(input.file), 'E-CAMBIO-EXTERNO');
