@@ -32,11 +32,12 @@ export function hasVersions(document: ProjectDocument): boolean {
   return (document.versions?.length ?? 0) > 0 || (document.problems ?? []).some(({ file }) => CARD_FILE.test(file));
 }
 
-/** @internal `xml` with its numeric character references decoded as the reader does it, `String.fromCharCode` included. */
+/** @internal `xml` with its numeric character references decoded as the reader does it (`bpmn/moddle.ts`). */
 export function decodedCharacterReferences(xml: string): string {
-  return xml.replace(/&#(?:(\d+)|x([0-9a-f]+));/gi, (_, decimal: string | undefined, hex: string) =>
-    String.fromCharCode(decimal === undefined ? parseInt(hex, 16) : Number(decimal)),
-  );
+  return xml.replace(/&#(?:(\d+)|x([0-9a-f]+));/gi, (_, decimal: string | undefined, hex: string) => {
+    const code = decimal === undefined ? parseInt(hex, 16) : Number(decimal);
+    return code > 0xffff && code <= 0x10ffff ? String.fromCodePoint(code) : String.fromCharCode(code);
+  });
 }
 
 /** `false` only when no reference of `xml` can be `id`: a character reference could spell it. */
