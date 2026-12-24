@@ -44,6 +44,8 @@
 .versiones-lienzo-caja .bjs-powered-by path { fill: var(--fg-muted); }
 /* The viewer draws no outline of its own. Dashed and thick: not by colour alone, nor like the thick border of a call activity. Over the inline style. */
 .versiones-lienzo-caja .djs-element.selected .djs-visual > :first-child { stroke: var(--accent-tertiary) !important; stroke-dasharray: 6 3 !important; stroke-width: 4px !important; }
+/* bpmn-js's breadcrumbs take no theme, write ids and take no keyboard: the button over the canvas leaves a sub-process. */
+.versiones-lienzo-caja .bjs-breadcrumbs { display: none; }
 .versiones-lienzo-ayuda { color: var(--fg-muted); font-size: 11.5px; margin: 4px 0 0; }
 @media (max-width: 700px) {
   .versiones-visor-partes { grid-template-columns: minmax(0, 1fr); }

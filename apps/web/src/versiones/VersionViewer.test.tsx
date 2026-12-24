@@ -7,6 +7,8 @@ import { processesOf, withProcesses, type ProjectDocument, type ReadVersionFile,
 import { setLocale } from '../i18n';
 import { es } from '../strings.es';
 import { memoryHost, type MemoryHost } from './fixture';
+import NavigatedViewer from 'bpmn-js/lib/NavigatedViewer';
+import { VersionCanvas, type CanvasReady } from './VersionCanvas';
 import { VersionViewer, VersionWindow, type VersionExport, type VersionViewerProps } from './VersionViewer';
 
 // The engine's fixture, loaded without bringing it into this project's type check, which it does not pass.
@@ -315,6 +317,96 @@ describe('exports', () => {
     expect(onExport).toHaveBeenCalledTimes(1);
     root = createRoot(container);
   });
+});
+
+/** A collapsed sub-process without a name, with one task inside. */
+const shape = (id: string, x: number, more = ''): string =>
+  `<bpmndi:BPMNShape id="${id}_di" bpmnElement="${id}"${more}><dc:Bounds x="${x}" y="100" width="100" height="80"/></bpmndi:BPMNShape>`;
+const WITH_SUB = `<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="D">
+<bpmn:process id="Proc"><bpmn:task id="Outer" name="Outer"/><bpmn:subProcess id="Sub_raw"><bpmn:task id="Inner" name="Inner"/></bpmn:subProcess></bpmn:process>
+<bpmndi:BPMNDiagram id="d1"><bpmndi:BPMNPlane id="p1" bpmnElement="Proc">${shape('Outer', 100)}${shape('Sub_raw', 300, ' isExpanded="false"')}</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+<bpmndi:BPMNDiagram id="d2"><bpmndi:BPMNPlane id="p2" bpmnElement="Sub_raw">${shape('Inner', 700)}</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>`;
+
+describe('inside a sub-process', () => {
+  const sub = (): MemoryHost => host({ read: reader({ [frozenEntry(RELEASED, 'model.bpmn')]: WITH_SUB }) });
+  const up = (): HTMLButtonElement | undefined => button('Leave sub-process');
+  const svg = (): SVGElement => view().querySelector<SVGElement>('svg[tabindex]')!;
+  const drill = (): HTMLButtonElement => view().querySelector<HTMLButtonElement>('.bjs-drilldown')!;
+  const selected = (): string | null | undefined => view().querySelector('.djs-element.selected')?.getAttribute('data-element-id');
+
+  it('goes in and out with buttons that keep the focus on the diagram and write no id', async () => {
+    await open(sub());
+    await ready();
+    expect(up()).toBeUndefined();
+    expect([drill().title, drill().getAttribute('aria-label')]).toEqual(['Open sub-process', 'Open sub-process']);
+    drill().focus();
+    await act(async () => drill().click());
+    expect(up()).toBeDefined();
+    expect(document.activeElement).toBe(svg());
+    up()!.focus();
+    await act(async () => up()!.click());
+    expect(up()).toBeUndefined();
+    expect(document.activeElement).toBe(svg());
+  });
+
+  it('stays inside, with the selection, when the theme draws it again', async () => {
+    const h = sub();
+    let theme = 'lila-light';
+    Object.defineProperty(h, 'theme', { get: () => theme });
+    const { draw } = await open(h);
+    await ready();
+    await choose('Inner');
+    const old = view().querySelector('.djs-container');
+    theme = 'akira';
+    await draw();
+    await until(() => expect(view().querySelector('.djs-container')).not.toBe(old));
+    await ready();
+    await until(() => expect(selected()).toBe('Inner'));
+    expect(up()).toBeDefined();
+    expect(view().querySelector('select')!.value).toBe('Inner');
+  });
+
+  it.each(['it works', 'the drawing fails'])('exports the whole diagram and stays where it was (%s)', async (how) => {
+    const { onExport } = await open(sub());
+    await ready();
+    await choose('Inner');
+    if (how !== 'it works') vi.spyOn(NavigatedViewer.prototype, 'saveSVG').mockImplementationOnce(() => { throw new Error('no drawing'); });
+    await act(async () => button('Export diagram (SVG)').click());
+    await until(() => expect(button('Export diagram (SVG)').getAttribute('aria-disabled')).toBe('false'));
+    if (how === 'it works') {
+      const data = onExport.mock.calls[0]![0].data as string;
+      expect(data).toContain('data-element-id="Outer"');
+      expect(data).not.toContain('data-element-id="Inner"');
+    } else expect(view().textContent).toContain('no drawing');
+    expect(up()).toBeDefined();
+    expect(selected()).toBe('Inner');
+    expect(view().querySelector('select')!.value).toBe('Inner');
+    expect(facts()['Type']).toBe('Task');
+  });
+});
+
+it('the canvas has its parent drop a viewer before destroying it', async () => {
+  const seen: string[] = [];
+  const onReady = (made: CanvasReady | null): (() => void) => {
+    seen.push('ready');
+    const box = (made!.viewer.get('canvas') as { getContainer: () => HTMLElement }).getContainer();
+    return () => seen.push(box.isConnected ? 'released, still there' : 'released too late');
+  };
+  const draw = (theme: string): Promise<void> => act(async () => root.render(<VersionCanvas xml={WITH_SUB} theme={theme} label="Diagram" onReady={onReady} />));
+  await draw('lila-light');
+  await until(() => expect(seen).toEqual(['ready']));
+  await draw('akira');
+  await until(() => expect(seen).toEqual(['ready', 'released, still there', 'ready']));
+});
+
+it('gives the BPMN as it is held, with its byte order mark and CR LF', async () => {
+  const model = frozenEntry(RELEASED, 'model.bpmn');
+  const held = `\uFEFF${hotel.files[model]!.replaceAll('\n', '\r\n')}`;
+  const { onExport } = await open(host({ read: reader({ [model]: held }) }));
+  await ready();
+  await act(async () => button('Export BPMN').click());
+  await until(() => expect(onExport).toHaveBeenCalledTimes(1));
+  expect([...(onExport.mock.calls[0]![0].data as Uint8Array)]).toEqual([...new TextEncoder().encode(held)]);
 });
 
 it('opens in a window that Escape closes, going back to the row, in Spanish too', async () => {

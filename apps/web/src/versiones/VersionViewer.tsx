@@ -69,7 +69,7 @@ function Version({ host, version, onExport, onClose }: VersionViewerProps): Reac
   const locale = useLocale();
   const [here, setHere] = useState<Opened | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [drawn, setDrawn] = useState<{ readonly ready: CanvasReady | null; readonly root?: unknown } | null>(null);
+  const [drawn, setDrawn] = useState<{ readonly ready: CanvasReady | null } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [notes, setNotes] = useState<{ xml: string; annotations: Record<string, Annotations>; texts: Readonly<Record<string, readonly string[]>> } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -110,15 +110,23 @@ function Version({ host, version, onExport, onClose }: VersionViewerProps): Reac
     return () => { current = false; };
   }, [xml]);
 
-  function onReady(ready: CanvasReady | null): void {
-    if (ready === null) { setDrawn({ ready }); return; }
+  function onReady(ready: CanvasReady | null): () => void {
+    // Until it is drawn again there is nothing to export or to pick from.
+    const release = (): void => setDrawn(null);
+    if (ready === null) { setDrawn({ ready }); return release; }
     ready.viewer.on('selection.changed', ({ newSelection }: { newSelection: { id: string; type: string; labelTarget?: { id: string } }[] }) => {
       const element = newSelection[0];
       setSelected(element === undefined ? null : element.labelTarget?.id ?? element.id);
     });
-    setDrawn({ ready, root: ready.viewer.get<Canvas>('canvas').getRootElement() });
-    // Drawn again (the theme): what was selected stays so.
-    if (selected !== null) select(ready, selected);
+    setDrawn({ ready });
+    // Drawn again (the theme): what was selected stays so, and the view stays where the canvas put it.
+    if (selected !== null) {
+      const element = ready.viewer.get<ElementRegistry>('elementRegistry').get(selected);
+      const canvas = ready.viewer.get<Canvas>('canvas');
+      if (element !== undefined && canvas.findRoot(element) === canvas.getRootElement()) ready.viewer.get<Selection>('selection').select(element);
+      else setSelected(null);
+    }
+    return release;
   }
 
   function select(ready: CanvasReady, id: string | null): void {
@@ -132,15 +140,27 @@ function Version({ host, version, onExport, onClose }: VersionViewerProps): Reac
     canvas.scrollToElement(element);
   }
 
-  /** The frozen diagram as SVG, whatever sub-process is on screen. */
+  /** The frozen diagram as SVG, whatever sub-process is on screen, which stays as it was. */
   async function diagram(paper: boolean): Promise<string> {
-    const { viewer } = drawn!.ready!;
+    const { viewer, top } = drawn!.ready!;
     const canvas = viewer.get<Canvas>('canvas');
+    const selection = viewer.get<Selection>('selection');
     const shown = canvas.getRootElement();
-    const root = drawn!.root as typeof shown;
-    if (shown !== root) canvas.setRootElement(root);
-    const saving = viewer.saveSVG();
-    if (shown !== root) canvas.setRootElement(shown);
+    let saving: ReturnType<typeof viewer.saveSVG>;
+    if (shown === top) saving = viewer.saveSVG();
+    else {
+      // Changing the root drops the selection and may move the view. `saveSVG` reads the diagram before it returns.
+      const chosen = selection.get();
+      const { x, y, width, height } = canvas.viewbox();
+      try {
+        canvas.setRootElement(top);
+        saving = viewer.saveSVG();
+      } finally {
+        canvas.setRootElement(shown);
+        canvas.viewbox({ x, y, width, height });
+        selection.select(chosen);
+      }
+    }
     const c = colores();
     const background = getComputedStyle(document.documentElement).getPropertyValue('--canvas-bg').trim();
     return limpiarSvg((await saving).svg, {
