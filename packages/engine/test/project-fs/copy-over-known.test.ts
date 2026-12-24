@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectDocument } from '../../src/project/index.js';
 import {
@@ -185,6 +186,71 @@ describe.each(LAYOUTS)('a copy over a folder this process knows, $layout (#1401)
     expect(await text(to, 'notes.md')).toBe('carried');
   });
 
+  /** Folder `to` as this process left it after copying `entries` into it, having read neither before. */
+  async function exported(entries: Record<string, Uint8Array | string>): Promise<{ to: string; source: string; document: ProjectDocument }> {
+    const source = await put('exported-from', entries);
+    const read = await readProjectFolder(source);
+    const to = await put('to', {});
+    await mkdir(to, { recursive: true });
+    await writeProjectFolder(to, read.document, { saveAs: true, kept: keptFromFolder(source, read.kept) });
+    adoptDiskState(to, []); // as after starting again: nothing of `to` is remembered
+    return { to, source, document: read.document };
+  }
+
+  it('a run the folder already held is one it knows', async () => {
+    const run = `${at}runs/r1.result.json`;
+    const { to, source, document: full } = await exported({ ...files(), [run]: json({ id: 'r1', scenarioName: 'A', inputs: {} }) });
+    const kept = keptFromFolder(source, (await readProjectFolder(source)).kept);
+    await writeProjectFolder(to, full, { saveAs: true, kept }); // writes no run: it is there
+    await copy(to);
+    expect(await text(to, run)).toBeNull();
+  });
+
+  it('a loose diagram of the folder does not make it a known one', async () => {
+    const to = await put('to', { ...withAttachment(), 'ventas.bpmn': xml('V') });
+    await readProjectFolder(to, 'ventas.bpmn');
+    await copy(to);
+    expect(await text(to, ATTACHMENT)).toBeNull();
+  });
+
+  it('a staged attachment the folder already holds is one it knows', async () => {
+    const bytes = strToU8('staged');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const file = `attachments/${sha256}.txt`;
+    const attached = {
+      ...document,
+      formatVersion: 3 as const,
+      catalog: [{ type: 'document', id: 'document-7k2m9q4x1pzd', name: 'D', revision: 1, attachment: { file, name: 'd.txt', mediaType: 'text/plain', size: bytes.length, sha256 } }],
+    } as unknown as ProjectDocument;
+    const staged = new Map([[file, bytes]]);
+    // A save in place over a folder read before the file appeared there.
+    const to = await put('to', files());
+    await readProjectFolder(to);
+    await put('to', { [file]: bytes });
+    await writeProjectFolder(to, attached, { staged });
+    await copy(to);
+    expect(await text(to, file)).toBeNull();
+
+    // A copy whose destination already holds it, the staged bytes being unreadable as named.
+    const again = await put('again', files());
+    await readProjectFolder(again);
+    await put('again', { [file]: bytes });
+    await writeProjectFolder(again, attached, { ...from, staged: new Map([[file, strToU8('other')]]) });
+    await copy(again);
+    expect(await text(again, file)).toBeNull();
+  });
+
+  it('a save of the diagram alone records none of the other files', async () => {
+    const theirs = `${at}theirs.scenario.json`;
+    if (at !== '') return; // only a version 1 folder saves a diagram alone
+    const to = await put('to', files());
+    const read = await readProjectFolder(to);
+    await put('to', { [theirs]: 'theirs' });
+    await writeProjectFolder(to, { ...read.document, scenarios: { 'theirs.scenario.json': {} } }, { diagramOnly: true });
+    await expect(copy(to)).rejects.toMatchObject(refused);
+    expect(await text(to, theirs)).toBe('theirs');
+  });
+
   it('a recovery record keeps what was read; adopting one forgets what was read after it', async () => {
     const to = await put('to', { ...withAttachment(), [`${at}a.scenario.json`]: json({ version: 1, name: 'A' }) });
     await readProjectFolder(to);
@@ -192,7 +258,7 @@ describe.each(LAYOUTS)('a copy over a folder this process knows, $layout (#1401)
     const state = diskState(to);
     // One row for each file: the kept entry, which only the listing knows, in its own form.
     const rows = state.map(([name]) => name).filter((name) => !name.startsWith('\0@'));
-    expect(rows.sort()).toEqual([`\0#${join(ATTACHMENT)}`, join('lila-project.json'), join(`${at}a.scenario.json`), join(`${at}model.bpmn`)].sort());
+    expect(rows.sort()).toEqual(['\0#', `\0#${join(ATTACHMENT)}`, join('lila-project.json'), join(`${at}a.scenario.json`), join(`${at}model.bpmn`)].sort());
     adoptDiskState(to, []);
     adoptDiskState(to, state);
     expect([...diskState(to)].sort()).toEqual([...state].sort());
