@@ -68,6 +68,8 @@ interface Props {
   pista?: string | undefined;
   /** #1255: the objects of several types under a heading per type, each with its share of the rows. */
   agrupado?: boolean | undefined;
+  /** #1165: offers only objects that exist, no «Create». */
+  sinCrear?: boolean | undefined;
 }
 
 /** #1013: the rows of a list of several types drawn at once; typing narrows the rest. */
@@ -75,7 +77,7 @@ export const FILAS_MAXIMAS = 200;
 
 type Fila = { readonly clave: string; readonly texto: string; readonly elegir: () => void; readonly grupo?: KnownCatalogType };
 
-export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocultos, descripcion, alSalir, pista, agrupado = false }: Props): React.JSX.Element {
+export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocultos, descripcion, alSalir, pista, agrupado = false, sinCrear = false }: Props): React.JSX.Element {
   const S = useStrings();
   const base = useId();
   const entrada = useRef<HTMLInputElement>(null);
@@ -139,7 +141,7 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
         const texto = varios ? `${o.label} · ${nombreDeTipo(de)}` : o.label;
         return { clave: `o:${de}:${o.object.id}`, texto: mark === undefined ? texto : `${texto} · ${mark}`, elegir: () => elegir(o.object.id, de), ...(agrupado && { grupo: de }) };
       }),
-      ...(yaEsta ? [] : tipos).flatMap((de): Fila[] => {
+      ...(yaEsta || sinCrear ? [] : tipos).flatMap((de): Fila[] => {
         const nombre = createName(catalogo.objetos, de, texto);
         return nombre === null ? [] : [{ clave: `crear:${de}`, texto: varios ? S.catalogo.crearDe(nombreDeTipo(de), nombre) : S.catalogo.crear(nombre), elegir: () => crear(de, nombre) }];
       }),

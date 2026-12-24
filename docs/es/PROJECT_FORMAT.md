@@ -56,6 +56,11 @@ guardado sobrescriba.
   como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran ninguno (la carpeta
   de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)), y las corridas guardadas de un
   escenario quitado se quedan en `runs/`.
+- **Una carpeta que otro programa convirtió en repositorio** (#1506). Un escenario que la sesión
+  puede borrar en la raíz de una carpeta versión 1 abierta, y que el proyecto ya no tiene, se borra
+  en el `processes/<slug>/` del proceso con ese `model.id`, y en ningún otro. Un guardado que no
+  sobrescribe lo nombra, porque la sesión nunca lo leyó allí; haya cambiado o no entretanto, se va al
+  sobrescribir. Si la carpeta se ha vuelto a leer, se queda.
 
 **Un proceso sustituido** (#1399). Una carpeta versión 1 guarda un solo proceso en su raíz. Cuando un
 guardado en el mismo sitio del mismo proyecto no escribe ninguno con el `model.id` de su manifiesto,
