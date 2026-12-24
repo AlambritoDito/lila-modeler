@@ -49,6 +49,7 @@ import {
   isOwnSnapshot,
   isRecordableProject,
   occupiedSlugs,
+  NotRegularFileError,
   ProjectIOError,
   type WriteProjectOptions,
 } from '@lila-modeler/engine/project-fs';
@@ -679,7 +680,9 @@ function registerIpcHandlers(win: BrowserWindow): void {
     await e2eLog('importBpmn', { result: chosen });
     // Same cap as an export (QA of #593): a diagram of any real size is far below it, and the
     // whole `.xml` would otherwise be read and sent over IPC.
-    if ((await stat(chosen)).size > MAX_EXPORTACION) {
+    const info = await stat(chosen);
+    if (!info.isFile()) throw ioError(new NotRegularFileError(chosen));
+    if (info.size > MAX_EXPORTACION) {
       throw new Error(`E-ARGUMENTO: "${path.basename(chosen)}" pasa de ${String(MAX_EXPORTACION / 1024 / 1024)} MB.`);
     }
     if (!isBpmnPath(chosen)) return { ...decodeBpmnBytes(await readFile(chosen)), name: path.basename(chosen) };
