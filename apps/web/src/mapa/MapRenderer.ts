@@ -18,8 +18,15 @@
 import BaseRenderer from 'diagram-js/lib/draw/BaseRenderer';
 import type EventBus from 'diagram-js/lib/core/EventBus';
 import Text from 'diagram-js/lib/util/Text';
-import { MAP_PALETTE, mapNodeSvg, printedName, shownName, type MapColorToken, type MapLink, type MapNode, type MapPaletteEntry, type MapPoint, type MapRelations, type ProjectDocument } from '@lila-modeler/engine/project';
+import { MAP_PALETTE, mapMadeBy, mapNodeSvg, mapUsedBy, printedName, resolveMapTarget, shownName, type MapColorToken, type MapLink, type MapNode, type MapPaletteEntry, type MapPoint, type MapRelations, type ProjectDocument } from '@lila-modeler/engine/project';
 import { trazado, type Rectangulo } from './importMap';
+
+/** The numbers `relaciones` gives the box of `nodo`, as one string; '' when it has none to say. */
+export function loQueDice(documento: ProjectDocument, nodo: MapNode, relaciones: MapRelations | undefined): string {
+  if (relaciones === undefined || nodo.kind !== 'object' || nodo.target === undefined) return '';
+  const destino = resolveMapTarget(documento, nodo.target);
+  return destino.kind !== 'object' ? '' : `${mapMadeBy(relaciones, destino.type, destino.id)} ${mapUsedBy(relaciones, destino.type, destino.id)} ${relaciones.partial}`;
+}
 
 /** What the renderer reads at draw time; `MapCanvas` keeps it current. */
 export interface ContextoDelMapa {
@@ -33,6 +40,8 @@ export interface ContextoDelMapa {
   locale: 'en' | 'es';
   /** #1167: once the processes are read, what gives an object box its numbers. */
   relaciones?: MapRelations | undefined;
+  /** What each object box said the last time it was drawn (`loQueDice`). */
+  dicho?: WeakMap<object, string>;
 }
 
 /** A shape of the map canvas (`importMap.ts`). */
@@ -135,6 +144,7 @@ export class MapRenderer extends BaseRenderer {
     const nodo: MapNode = { ...figura.nodo, x: 0, y: 0, width: figura.width, height: figura.height };
     // Engine output whose text is escaped, as `MapView` inserts it.
     visual.innerHTML = mapNodeSvg(nodo, this.impreso.nombre(nodo), { look: 'theme', canvas, colors: colores, locale, ...(relaciones === undefined ? {} : { relations: relaciones }) });
+    this.config.contexto.dicho?.set(figura, loQueDice(documento, figura.nodo, relaciones));
     return visual.querySelector('rect')!;
   }
 

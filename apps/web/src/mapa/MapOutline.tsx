@@ -66,7 +66,9 @@ export function MapOutline(props: {
   const locale = useLocale();
   const [abierto, setAbierto] = useState(true);
   // Thousands of rows: they are rendered after the canvas has its lines.
-  const dadas = useDeferredValue(props.relaciones);
+  // Nothing but the lists waits: old numbers are not kept on screen while the processes are read.
+  const diferidas = useDeferredValue(props.relaciones);
+  const dadas = props.relaciones?.estado === 'listas' ? diferidas : props.relaciones;
   const listas = dadas?.estado === 'listas' ? dadas.relaciones : undefined;
   const items = outlineDe(props.documento, props.mapa, locale, listas);
   const nodos = items.filter(esNodo);

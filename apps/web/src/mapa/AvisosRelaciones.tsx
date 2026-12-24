@@ -7,7 +7,11 @@ import { agentToolMessages, messages } from '@lila-modeler/engine/messages';
 import { useLocale, useStrings } from '../i18n';
 import type { RelacionesDelMapa } from './useIndiceDeUsos';
 
-export function AvisosRelaciones({ de }: { de: RelacionesDelMapa | undefined }): React.JSX.Element | null {
+export function AvisosRelaciones({ de, anunciar = false }: {
+  de: RelacionesDelMapa | undefined;
+  /** The canvas's copy only: a screen reader says it once. */
+  anunciar?: boolean;
+}): React.JSX.Element | null {
   const R = useStrings().mapas.relaciones;
   const locale = useLocale();
   if (de === undefined) return null;
@@ -15,5 +19,5 @@ export function AvisosRelaciones({ de }: { de: RelacionesDelMapa | undefined }):
     ...(de.ilegibles.length > 0 ? [agentToolMessages(locale).mapUnreadable(de.ilegibles.length, de.ilegibles.join(', '))] : []),
     ...(de.relaciones.notListed > 0 ? [messages(locale).cli.mapRelationsLeftOut(de.relaciones.notListed)] : []),
   ];
-  return frases.length === 0 ? null : <div className="mapa-avisos" role="status">{frases.map((f) => <p key={f}>{f}</p>)}</div>;
+  return frases.length === 0 ? null : <div className="mapa-avisos" role={anunciar ? 'status' : undefined}>{frases.map((f) => <p key={f}>{f}</p>)}</div>;
 }

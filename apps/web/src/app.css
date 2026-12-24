@@ -2679,6 +2679,7 @@ button.gcal-uso-fila:hover {
 .mapa-avisos { overflow-wrap: anywhere; }
 .mapa-avisos p { margin: 0; }
 .mapa-indice > .mapa-avisos { color: var(--fg-muted); padding: 4px 12px; }
+.panel-mapa > .mapa-avisos { margin: 0 12px 12px; }
 .mapa-indice-item[aria-current='true'] { border-left-color: var(--fg-primary); font-weight: 600; }
 .mapa-indice :is(summary, .mapa-indice-item):focus-visible { outline: 2px solid var(--fg-primary); outline-offset: -2px; }
 .mapa-titulo { background: var(--bg-surface); border-bottom: 1px solid var(--border); color: var(--fg-primary); font-size: 13px; font-weight: 600; margin: 0; padding: calc(6px * var(--espacio, 1)) 14px; }

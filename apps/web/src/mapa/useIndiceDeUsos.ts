@@ -87,11 +87,13 @@ export function useIndiceDeUsos(de: {
   const S = useStrings();
   const delMapa = documento !== undefined && mapa !== undefined && usaElIndice(mapa);
   const necesario = modelador !== null && (catalogoAbierto || delMapa);
+  // The name is read only for a project without a list of processes (its slug).
+  const nombre = procesos.length > 0 ? '' : projectName;
   const fuente = useMemo(
-    (): Fuente | null => (modelador === null ? null : { procesos, activo, nombre: projectName, modelador }),
+    (): Fuente | null => (modelador === null ? null : { procesos, activo, nombre, modelador }),
     // `revision` and `proyecto`: the canvas process was edited, or is another one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [modelador, procesos, activo, revision, projectName, proyecto],
+    [modelador, procesos, activo, revision, nombre, proyecto],
   );
   const cache = useRef<ScanCache>(new Map());
   const enCurso = useRef<{ fuente: Fuente; lectura: Promise<Lectura> } | null>(null);
@@ -107,22 +109,21 @@ export function useIndiceDeUsos(de: {
   const ahora = useRef({ fuente, proyecto });
   ahora.current = { fuente, proyecto };
 
-  const [leido, setLeido] = useState<{ fuente: Fuente; proyecto: number; lectura: Lectura | 'fallo' } | null>(null);
+  const [leido, setLeido] = useState<{ fuente: Fuente; lectura: Lectura | 'fallo' } | null>(null);
   useEffect(() => {
     // Not needed: the next time counts again, the canvas may have changed in between.
     if (!necesario) { enCurso.current = null; setLeido(null); return undefined; }
     let vigente = true;
-    const poner = (lectura: Lectura | 'fallo'): void => { if (vigente) setLeido({ fuente: fuente!, proyecto, lectura }); };
+    const poner = (lectura: Lectura | 'fallo'): void => { if (vigente) setLeido({ fuente: fuente!, lectura }); };
     leer(fuente!).then(poner, () => poner('fallo'));
     return () => { vigente = false; };
-    // `proyecto` is part of `fuente`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [necesario, fuente]);
 
-  // The panel is told nothing until what it reads is current; a map keeps what it has while its
-  // project is read again, so its lines do not blink.
+  // Nobody is told anything of processes that are no longer these: old numbers joined with the new
+  // catalog would be wrong, and missing is not zero (§ 4.4).
   const alDia = necesario && leido !== null && leido.fuente === fuente ? leido.lectura : undefined;
-  const paraElMapa = delMapa && leido !== null && leido.proyecto === proyecto ? leido.lectura : undefined;
+  const paraElMapa = delMapa ? alDia : undefined;
   const lectura = paraElMapa === 'fallo' ? undefined : paraElMapa;
   const indice = useMemo(() => (lectura === undefined ? undefined : buildIndex(catalogo ?? [], lectura.scans)), [lectura, catalogo]);
   const scansAlDia = alDia === undefined || alDia === 'fallo' || alDia.ilegibles.length > 0 ? undefined : alDia.scans;

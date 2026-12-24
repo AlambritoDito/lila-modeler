@@ -6,6 +6,8 @@
  * put back that write nothing, the problem list and its selection, the unknown colour and category
  * kept, and the ids variant. The real-app check (CDP) is the QA agent's.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, createRef, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -590,4 +592,13 @@ describe('the numbers of an object box (#1167)', () => {
     await pintar(['node-l0yalty00001'], { estado: 'listas', relaciones: r, ilegibles: [] });
     expect(numeros()).toBeUndefined();
   });
+});
+
+it('the notices of the panel are inset as the rest of it, and not announced (#1167)', async () => {
+  const doc = mapKindsHotel();
+  const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  await act(async () => root.render(<MapNodePanel documento={doc} mapa={mapa} seleccion={[]} relaciones={{ estado: 'leyendo' }} onNodo={() => false} onSeleccionar={() => false} onMapa={() => {}} />));
+  const aviso = container.querySelector('.panel-mapa > .mapa-avisos')!;
+  expect(aviso.getAttribute('role')).toBeNull();
+  expect(readFileSync(resolve(import.meta.dirname, '../app.css'), 'utf8')).toContain('.panel-mapa > .mapa-avisos { margin: 0 12px 12px; }');
 });

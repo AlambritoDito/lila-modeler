@@ -10,7 +10,7 @@ import type CommandStack from 'diagram-js/lib/command/CommandStack';
 import type ElementRegistry from 'diagram-js/lib/core/ElementRegistry';
 import type EventBus from 'diagram-js/lib/core/EventBus';
 import { mapRelations, renderMapSvg, usageIndex, withMaps, type MapDocument, type MapRelations, type ProjectDocument } from '@lila-modeler/engine/project';
-import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { setLocale } from '../i18n';
 import { en as T } from '../strings.en';
 import { MapCanvas, type MapCanvasHandle } from './MapCanvas';
@@ -208,6 +208,49 @@ describe('the relations on the canvas', () => {
     const antes = lineas();
     await m.mover('__proto__', 0, 300);
     expect(lineas()[0]).not.toBe(antes[0]);
+  });
+
+  it('keep their number through a detach and its undo, another object and back, and a delete undone', async () => {
+    const doc = hotel();
+    const m = await montar(doc, listas(await relaciones(doc)));
+    const caja = (): string => container.querySelector('[data-element-id="n:node-pms000000001"] .djs-visual')!.textContent!;
+    const figura = () => m.registro.get('n:node-pms000000001') as unknown as { nodo: Record<string, unknown> };
+    const redibujar = async (): Promise<void> => { await act(async () => { m.eventos.fire('elements.changed', { elements: [figura()] }); }); };
+    expect(caja()).toContain('Used by 1 process');
+    // What a detach and an undo of it do to the box: drawn without target, then with it again, while
+    // the relations of the detached state no longer name its object.
+    const entero = figura().nodo;
+    const r = await relaciones(doc);
+    for (const otro of [{ ...entero, target: undefined }, { ...entero, target: { type: 'system', object: PAYMENT_GATEWAY } }]) {
+      figura().nodo = otro;
+      await redibujar();
+      await m.pintar(listas({ ...r, processes: new Map([...r.processes].filter(([k]) => !k.includes(PROPERTY_SYSTEM))) }));
+      figura().nodo = entero;
+      await redibujar();
+      await m.pintar(listas(r));
+      expect(caja()).toContain('Used by 1 process');
+    }
+    await act(async () => m.d.get<{ removeElements(e: unknown[]): void }>('modeling').removeElements([figura()]));
+    await act(async () => m.pila.undo());
+    expect(caja()).toContain('Used by 1 process');
+  });
+
+  it('are hidden while the view moves and shown when it stops; one notice is announced', async () => {
+    const doc = hotel();
+    const m = await montar(doc, listas({ ...(await relaciones(doc)), notListed: 3 }));
+    const capa = container.querySelector('.lila-relaciones')!;
+    vi.useFakeTimers();
+    try {
+      m.eventos.fire('canvas.viewbox.changing', {});
+      expect(capa.getAttribute('display')).toBe('none');
+      vi.advanceTimersByTime(150);
+      m.eventos.fire('canvas.viewbox.changing', {});
+      vi.advanceTimersByTime(150);
+      expect(capa.getAttribute('display')).toBe('none');
+      vi.advanceTimersByTime(100);
+      expect(capa.getAttribute('display')).toBeNull();
+    } finally { vi.useRealTimers(); }
+    expect(container.querySelectorAll('[role="status"].mapa-avisos')).toHaveLength(1);
   });
 
   it('without the relations the canvas is as before: no switch, no layer', async () => {

@@ -71,7 +71,7 @@ import DirectEditingModule from 'diagram-js-direct-editing';
 import {
   linkPath, mapGeometry, newMapItemId, processesOf, serializeMap, shownName,
   type MapDocument, type MapFaultyItem, type MapGeometry, type MapLink, type MapNode, type MapPoint, type ProjectDocument,
-  type KnownCatalogType, MAP_COORDINATE, MAP_KINDS, MAP_OBJECT_TYPES, mapMadeBy, mapUsedBy, resolveMapTarget,
+  type KnownCatalogType, MAP_COORDINATE, MAP_KINDS, MAP_OBJECT_TYPES, 
 } from '@lila-modeler/engine/project';
 import { marcarBorradorDeMapa } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
@@ -87,7 +87,7 @@ import { AvisosRelaciones } from './AvisosRelaciones';
 import { CapaRelaciones } from './capaRelaciones';
 import type { RelacionesDelMapa } from './useIndiceDeUsos';
 import { esEtiquetaNueva, moduloPaleta, type ConfigDelModelado, type MapPalette, type TextosDelModelado } from './MapPalette';
-import { esConexionMapa, esFiguraMapa, MapRenderer, type ConexionMapa, type ContextoDelMapa, type FiguraMapa } from './MapRenderer';
+import { esConexionMapa, esFiguraMapa, MapRenderer, type ConexionMapa, type ContextoDelMapa, type FiguraMapa, loQueDice } from './MapRenderer';
 import { moduloReglas, movimientoDentro, puntoDentro } from './MapRules';
 
 /** A shape or connection as the commands change it. */
@@ -677,7 +677,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
   const contenedor = useRef<HTMLDivElement>(null);
   const diagrama = useRef<Diagram | null>(null);
   const estado = useRef<Estado | null>(null);
-  const contexto = useRef<ContextoDelMapa>({ documento, canvas, colores: coloresDelTema(), locale });
+  const contexto = useRef<ContextoDelMapa>({ documento, canvas, colores: coloresDelTema(), locale, dicho: new WeakMap() });
   contexto.current.documento = documento;
   contexto.current.locale = locale;
   const listas = relaciones?.estado === 'listas' ? relaciones.relaciones : undefined;
@@ -853,32 +853,28 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
   // The language too: an object box says its type (#1165). One repaint for the two.
   useEffect(repintar, [firma, locale]);
   // #1167: the lines, then the boxes whose numbers changed. After the canvas has the map they are of.
-  const numeros = useRef(new WeakMap<object, string>());
   useEffect(() => {
     const d = diagrama.current;
     if (d === null) return;
     capa.current?.pintar({ relaciones: listas, visibles: conLineas, colores: contexto.current.colores });
     const registro = d.get<ElementRegistry>('elementRegistry');
     const graficos = d.get<{ update(tipo: 'shape', el: unknown, gfx: unknown): void }>('graphicsFactory');
-    const cambiadas: [object, string][] = [];
+    const cambiadas: object[] = [];
     for (const el of registro.getAll() as unknown[]) {
-      if (!esFiguraMapa(el) || el.nodo.kind !== 'object' || el.nodo.target === undefined) continue;
-      const destino = resolveMapTarget(contexto.current.documento, el.nodo.target);
-      const dice = listas === undefined || destino.kind !== 'object' ? ''
-        : `${mapMadeBy(listas, destino.type, destino.id)} ${mapUsedBy(listas, destino.type, destino.id)} ${listas.partial}`;
-      if (dice !== (numeros.current.get(el) ?? '')) cambiadas.push([el, dice]);
+      if (!esFiguraMapa(el) || el.nodo.kind !== 'object') continue;
+      // Against what the box last drew, so a detach, another target or an undo are seen too.
+      if (loQueDice(contexto.current.documento, el.nodo, listas) !== (contexto.current.dicho?.get(el) ?? '')) cambiadas.push(el);
     }
     // Drawn in turns: a map of 2,000 boxes would hold the page.
     let i = 0;
     let turno: ReturnType<typeof setTimeout> | undefined;
     const dibujar = (): void => {
       for (const hasta = performance.now() + 30; i < cambiadas.length && performance.now() < hasta; i++) {
-        const [el, dice] = cambiadas[i]!;
+        const el = cambiadas[i]!;
         // Gone with its canvas, or deleted meanwhile.
         const gfx = diagrama.current === d ? registro.getGraphics(el as never) : undefined;
         if (gfx === undefined) continue;
         graficos.update('shape', el, gfx);
-        numeros.current.set(el, dice);
       }
       if (i < cambiadas.length) turno = setTimeout(dibujar);
     };
@@ -920,7 +916,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
       {relaciones !== undefined && (
         <div className="mapa-relaciones">
           <label><input type="checkbox" checked={conLineas} onChange={(e) => setConLineas(e.target.checked)} /> {S.mapas.relaciones.mostrar}</label>
-          <AvisosRelaciones de={relaciones} />
+          <AvisosRelaciones de={relaciones} anunciar />
         </div>
       )}
       <div ref={contenedor} className="lienzo lienzo-mapa" role="group" aria-label={S.mapas.lienzo(mapa.name)} />

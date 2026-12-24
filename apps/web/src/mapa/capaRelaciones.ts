@@ -51,6 +51,13 @@ export class CapaRelaciones {
       if (e.context.newBounds !== undefined) this.arrastrar(new Map([[idDelMapa(e.context.shape.id), e.context.newBounds]]));
     });
     eventos.on(['shape.move.cleanup', 'resize.cleanup'], () => { this.soltar(); });
+    // Painting thousands of dashed lines is what makes a pan or a zoom slow: hidden until it stops.
+    let quieto: ReturnType<typeof setTimeout> | undefined;
+    eventos.on('canvas.viewbox.changing', () => {
+      this.capa.setAttribute('display', 'none');
+      clearTimeout(quieto);
+      quieto = setTimeout(() => this.capa.removeAttribute('display'), 200);
+    });
   }
 
   /** Draws `estado`, or again what it was last given; nothing is redrawn while no line would change. */

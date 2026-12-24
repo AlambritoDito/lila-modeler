@@ -74,7 +74,7 @@ export function MapView({ documento, mapa, canvas, tema, relaciones }: {
   return (
     <section className="mapa" aria-labelledby="mapa-titulo">
       <h2 id="mapa-titulo" className="mapa-titulo">{mapa.name}</h2>
-      {relaciones !== undefined && <div className="mapa-relaciones"><AvisosRelaciones de={relaciones} /></div>}
+      {relaciones !== undefined && <div className="mapa-relaciones"><AvisosRelaciones de={relaciones} anunciar /></div>}
       {dibujo.error !== null ? <p role="alert" className="error mapa-error">{S.mapas.error(dibujo.error)}</p> : (
         <div ref={vista} className="mapa-vista">
           {/* The scroll area has the zoomed size; the drawing inside is scaled from its corner. */}

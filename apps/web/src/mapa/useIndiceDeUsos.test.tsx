@@ -97,6 +97,30 @@ describe('when the processes are read', () => {
     expect(listas().relaciones.processes.get(`system/${PAYMENT_GATEWAY}`)).toHaveLength(1);
   });
 
+  it('while the processes are read again the map says reading, never the old numbers with the new catalog', async () => {
+    const { e, exportar } = entrada();
+    await pintar(e);
+    await asentar();
+    let soltar!: (xml: string) => void;
+    exportar.mockImplementation(() => new Promise<string>((ok) => { soltar = ok; }));
+    const catalogo = DOC.catalog!.filter((o) => o.id !== PAYMENT_GATEWAY);
+    await pintar({ ...e, revision: 1, catalogo, documento: { ...DOC, catalog: catalogo } });
+    expect(ultimo.relaciones).toEqual({ estado: 'leyendo' });
+    await act(async () => { soltar(DOC.model.xml); });
+    await asentar();
+    expect(listas().relaciones.relations.map((r) => r.relation)).toEqual(['uses']);
+  });
+
+  it('a new project name reads nothing when the project lists its processes', async () => {
+    const { e, exportar } = entrada();
+    await pintar(e);
+    await asentar();
+    const antes = listas();
+    await pintar({ ...e, projectName: 'Another name' });
+    expect(listas()).toBe(antes);
+    expect(exportar).toHaveBeenCalledTimes(1);
+  });
+
   it('an unreadable process: the map keeps the rest and names it; the catalog panel gets no answer', async () => {
     const doc = conIlegible();
     await pintar(entrada(doc, { catalogoAbierto: true }).e);
