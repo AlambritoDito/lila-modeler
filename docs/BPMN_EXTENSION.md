@@ -204,6 +204,9 @@ together with `lila.moddle.json` and `lilaobjects.moddle.json`, and is what ever
 - They go on a `bpmn:process`. A write to a pool goes to its process. Entries that another tool left
   on a pool are read as its process's, after the process's own, and move to the process with the
   next write of that list. Any other element is refused.
+- The properties panel of the app lists and edits both lists with nothing selected on a diagram
+  without pools, or with a pool that has a process selected (#1013). It needs the catalog of a repository: without one the entries
+  show their ids, read-only. Adding or removing one is one undo step.
 - The order is the order in the file. A write replaces the whole list, writes each `type` and `ref`
   once, and leaves the entries it carries as they were, with any attribute or content of their own.
 - A write takes only the types `role` and `unit`, unless the process has that entry already. A

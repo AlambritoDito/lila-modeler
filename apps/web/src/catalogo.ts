@@ -25,6 +25,7 @@ import {
   type OrgPosition,
   type OrgUnitNode,
   processIds,
+  externalUnits,
 } from '@lila-modeler/engine/project';
 
 /** Accents and case ignored, as the pickers and ⌘K search. */
@@ -33,11 +34,48 @@ function fold(text: string): string {
 }
 
 /** The types the panel creates and edits, in the order it lists them. */
-export const PANEL_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi'] as const;
+export const PANEL_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi', 'product', 'data-entity'] as const;
 export type PanelType = (typeof PANEL_TYPES)[number];
 
 export function isPanelType(type: string): type is PanelType {
   return (PANEL_TYPES as readonly string[]).includes(type);
+}
+
+/** `strings().externas`, as far as the mark needs it. */
+interface MarkWords {
+  readonly unidad: string;
+  readonly unidadPor: (unidad: string) => string;
+  readonly rolPor: (unidad: string) => string;
+}
+
+/** Per catalog array, which is replaced and never changed in place: the marks are asked row by row. */
+const MARKS = new WeakMap<readonly CatalogObject[], {
+  readonly from: ReadonlyMap<string, string>;
+  readonly names: ReadonlyMap<string, string>;
+  readonly roles: ReadonlyMap<string, unknown>;
+}>();
+
+/**
+ * #1014 (RM-06 § 3.3): the words that mark the unit or the role `type`/`id` as outside the
+ * organization; `undefined` for an internal one and for every other type (§ 3.2: a role is external
+ * when its unit is). `catalog` is the whole one: `externalUnits` walks it once per array.
+ */
+export function externalText(T: MarkWords, catalog: readonly CatalogObject[], type: string, id: string): string | undefined {
+  if (type !== 'unit' && type !== 'role') return undefined;
+  let marks = MARKS.get(catalog);
+  if (marks === undefined) {
+    MARKS.set(catalog, (marks = {
+      from: externalUnits(catalog),
+      names: new Map(catalog.flatMap((o) => (o.type === 'unit' ? [[o.id, o.name] as const] : []))),
+      roles: new Map(catalog.flatMap((o) => (o.type === 'role' ? [[o.id, o.unitRef] as const] : []))),
+    }));
+  }
+  const unit = type === 'unit' ? id : marks.roles.get(id);
+  const from = typeof unit === 'string' ? marks.from.get(unit) : undefined;
+  if (from === undefined) return undefined;
+  const name = marks.names.get(from)!;
+  if (type === 'role') return T.rolPor(name);
+  return from === id ? T.unidad : T.unidadPor(name);
 }
 
 /** The objects of one type, as the panel lists them. */
@@ -139,7 +177,7 @@ export type OrgRow =
   | { readonly kind: 'unit'; readonly object: CatalogObject; readonly level: number; readonly cycle: boolean; readonly cycleWith?: CatalogObject }
   | {
     readonly kind: 'position'; readonly object: CatalogObject; readonly level: number; readonly head: boolean;
-    readonly roles: readonly string[]; readonly unresolvedRoles: readonly string[];
+    readonly roles: readonly CatalogObject[]; readonly unresolvedRoles: readonly string[];
     /** The names of the first positions it reports to, joined (`''` for none), and how many are left out. */
     readonly reportsTo: string;
     readonly moreReportsTo: number;
@@ -179,7 +217,7 @@ export function orgRows(chart: ReturnType<typeof orgChart>): { tree: OrgRow[]; u
   const place = (rows: OrgRow[], p: OrgPosition, level: number): void => {
     rows.push({
       kind: 'position', object: p.position, level, head: p.head,
-      roles: p.roles.map((r) => r.name), unresolvedRoles: p.unresolvedRoles,
+      roles: p.roles, unresolvedRoles: p.unresolvedRoles,
       reportsTo: reportsTo(p.reportsTo), moreReportsTo: Math.max(0, p.reportsTo.length - REPORTS_TO_SHOWN),
     });
     for (const person of p.persons) rows.push({ kind: 'person', object: person, level: level + 1 });
