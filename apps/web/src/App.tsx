@@ -355,7 +355,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     documentoDeMediciones, escribirMediciones, aperturaActual, tablasAbierto, extrasDelRepositorio, editarCeldaCatalogo,
     abrirProcesoDelArbol, bienvenida, recientes, dirty, recientesMenu, conLienzoMapa, idioma, cambiarIdioma, setDensidad,
     cambiarAvanzado, guardarTemas, seleccionarTema, seguir, ranuras, cambiarRanura, setKaraoke, verCuellos, setVerCuellos,
-    setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa, setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel,
+    setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa, setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada,
     seleccionMapa, activarDestino, hayCarriles, setModelador, setEstado, rutasActivas, reproduciendo, pestanaDock,
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,

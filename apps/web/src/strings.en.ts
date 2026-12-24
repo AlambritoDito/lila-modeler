@@ -3552,6 +3552,9 @@ export const en = {
     nuevo: 'New map…',
     tituloNuevo: 'New map',
     nombre: 'Map name',
+    /** #1165: the kind of a map (RM-07 § 2); the other names come from the engine's registry. */
+    tipo: 'Kind',
+    tipoProcesos: 'Process map',
     crear: 'Create',
     /** #793: the ✎ and ✕ of the map tab, and their dialogs. */
     tituloRenombrar: 'Rename map',
@@ -3618,6 +3621,13 @@ export const en = {
       mapaAusente: (id: string): string => `Missing map ${id}`,
       elegirOtro: 'Pick another',
       separar: 'Detach',
+      /** #1165: what an object box stands for. */
+      muestra: 'Shows',
+      abrirObjeto: 'Open',
+      elegir: 'Pick',
+      objeto: 'Object shown',
+      pistaObjeto: 'Search by name',
+      objetoAusente: (tipo: string, id: string): string => `Missing ${tipo} ${id}`,
       color: 'Colour',
       colorDesconocido: (token: string): string => `Unknown colour ${token}`,
       categoria: 'Category',
@@ -3630,6 +3640,7 @@ export const en = {
     destinoAusente: {
       proceso: (id: string): string => `This box opens the process ${id}, which is not in this repository.`,
       mapa: (id: string): string => `This box opens the map ${id}, which is not in this repository.`,
+      objeto: 'This box shows an object that is not in this repository.',
     },
     /** #796: the map as a list beside the canvas (RM-02 § 11). */
     indice: {

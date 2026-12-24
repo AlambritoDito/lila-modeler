@@ -5957,3 +5957,8 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .sipoc-columnas section > .catalogo-vacio { margin-bottom: 4px; }
 .sipoc .sipoc-motivo { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 860px) { .sipoc-columnas { grid-template-columns: minmax(0, 1fr); } }
+
+/* #1165: the kind beside a map's name in the list, and what an object box shows. */
+.mapas-lista .mapas-tipo { color: var(--fg-muted); margin-left: 8px; }
+.panel-mapa .panel-mapa-objeto { margin: 0; overflow-wrap: anywhere; }
+.dialogo-mapa .campo-proceso select { min-width: 0; }

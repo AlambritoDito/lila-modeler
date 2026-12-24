@@ -13,7 +13,8 @@ import type ElementRegistry from 'diagram-js/lib/core/ElementRegistry';
 import { mapGeometry, renderMapSvg, serializeMap, type MapDocument, type MapNode, type ProjectDocument } from '@lila-modeler/engine/project';
 import { BACK_OFFICE_MAP_ID, HOTEL_MAP, HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture';
 import { BACK_OFFICE_CANONICAL } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
-import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
+import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
+import { setLocale } from '../i18n';
 import { exportMap } from './exportMap';
 import { geometriaDelLienzo, MapCanvas, type MapCanvasHandle } from './MapCanvas';
 
@@ -421,4 +422,55 @@ it('#1164: an object renamed while its map is on the canvas is drawn with the ne
   const renombrado = { ...doc, catalog: doc.catalog!.map((o) => (o.id === PAYMENT_GATEWAY ? { ...o, name: 'Payments' } : o)) };
   await act(async () => root.render(<MapCanvas documento={renombrado} mapa={mapaDe(renombrado, APPLICATIONS_MAP_ID)} canvas="light" tema={1} onCambio={() => {}} />));
   expect(texto()).toContain('Payments');
+});
+
+describe('object boxes (#1165)', () => {
+  const caja = (container_: HTMLElement, id: string): Element => container_.querySelector(`[data-element-id="n:${id}"] .djs-visual [data-map-node]`)!;
+  /** The words of a box and the dashes of its rectangle, as drawn. */
+  const dibujo = (g: Element): unknown => [g.querySelector('rect')!.getAttribute('stroke-dasharray'), [...g.querySelectorAll('tspan')].map((t) => t.textContent)];
+
+  it('each box has the type line, names and dashes of renderMapSvg, on every kind and for every registry type', async () => {
+    const base = mapKindsHotel();
+    const catalogo = [...base.catalog!, { type: 'product', id: 'constructor', name: 'Stay', revision: 1 }, { type: 'data-entity', id: 'data-entity-000000000001', name: 'Guest record', revision: 1 }];
+    const extra: MapNode[] = [
+      { id: 'constructor', kind: 'object', x: 0, y: 300, width: 180, height: 72, target: { type: 'product', object: 'constructor' } },
+      { id: 'dato', kind: 'object', x: 200, y: 300, width: 180, height: 72, target: { type: 'data-entity', object: 'data-entity-000000000001' } },
+      { id: 'roto', kind: 'object', x: 400, y: 300, width: 180, height: 72, target: { type: 'system', object: 'system-gone' } },
+      { id: 'bajo', kind: 'object', x: 600, y: 300, width: 180, height: 40, target: { type: 'system', object: PAYMENT_GATEWAY } },
+    ];
+    const doc = { ...base, catalog: catalogo, maps: base.maps!.map((m) => (m.id === APPLICATIONS_MAP_ID ? { ...m, nodes: [...m.nodes, ...extra] } : m)) };
+    for (const id of [APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID]) {
+      await montar(doc, id);
+      const hoja = new DOMParser().parseFromString(renderMapSvg(doc, id), 'image/svg+xml');
+      const objetos = (mapaDe(doc, id).nodes as MapNode[]).filter((n) => n.kind === 'object');
+      for (const n of objetos) expect(dibujo(caja(container, n.id)), n.id).toEqual(dibujo(hoja.querySelector(`[data-map-node="${n.id}"]`)!));
+      await act(async () => root.unmount());
+      root = createRoot(container);
+    }
+  });
+
+  it('a link to an object box in a file is not drawn and is handed back; moving a process box leaves the object nodes as they were', async () => {
+    const base = mapKindsHotel();
+    const enlace = { id: 'link-000000000001', kind: 'flow', from: 'node-ch3ck1n00001', to: 'node-pay000000001' };
+    const doc = { ...base, maps: base.maps!.map((m) => (m.id === APPLICATIONS_MAP_ID ? { ...m, links: [enlace as never] } : m)) };
+    const antes = mapaDe(doc, APPLICATIONS_MAP_ID);
+    const { registro, cambios, mover } = await montar(doc, APPLICATIONS_MAP_ID);
+    expect(registro.get(`l:${enlace.id}`)).toBeUndefined();
+    await mover(['node-ch3ck1n00001'], 10, 0);
+    expect(cambios[0]!.links).toEqual([enlace]);
+    for (const id of ['node-pms000000001', 'node-pay000000001', 'node-l0yalty00001']) expect(nodoDe(cambios[0]!, id), id).toBe(nodoDe(antes, id));
+    expect(cambios[0]!.kind).toBe('applications');
+  });
+
+  it('a rename in the catalog and another language are drawn', async () => {
+    const doc = mapKindsHotel();
+    const ref = createRef<MapCanvasHandle>();
+    const pintar = async (d: ProjectDocument): Promise<void> => act(async () => root.render(<MapCanvas ref={ref} documento={d} mapa={mapaDe(d, APPLICATIONS_MAP_ID)} canvas="light" tema={1} onCambio={() => {}} />));
+    await pintar(doc);
+    const lineas = (): (string | null)[] => [...caja(container, 'node-pay000000001').querySelectorAll('tspan')].map((t) => t.textContent);
+    expect(lineas()).toEqual(['System', 'Payment gateway']);
+    await act(async () => setLocale('es'));
+    expect(lineas()).toEqual(['Sistema', 'Payment gateway']);
+    await act(async () => setLocale('en'));
+  });
 });
