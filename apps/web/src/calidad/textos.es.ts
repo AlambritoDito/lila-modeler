@@ -3,6 +3,14 @@ import type { Widen } from '../strings.types';
 import type { calidadEn } from './textos.en';
 
 export const calidadEs: Widen<typeof calidadEn> = {
+  host: {
+    loose: 'Un diagrama suelto no tiene registros de calidad. Guárdalo primero como proyecto.',
+    projectChanged: 'Ahora hay otro proyecto abierto. No se cambió nada.',
+    undoEdited: (names) => `${names.join(', ')} ${names.length === 1 ? 'cambió' : 'cambiaron'} después de ese cambio, así que no se puede deshacer sin perder lo editado.`,
+    upgradeTitle: '¿Actualizar este proyecto para los registros de calidad?',
+    upgradeText: (version) =>
+      `Activar los registros de calidad guarda este proyecto como repositorio de versión 3. Las versiones de Lila anteriores a ${version} ya no podrán abrirlo. Solo se pregunta una vez por proyecto.`,
+  },
   ventana: {
     titulo: 'Registros de calidad',
   },
@@ -134,6 +142,23 @@ export const calidadEs: Widen<typeof calidadEn> = {
     pistaRespuesta: 'Responde sí o no.',
     pistaNecesaria: (estado: string, campo: string): string => `«${estado}» necesita «${campo}».`,
     caducada: 'caducada',
+  },
+  evidencias: {
+    agregarArchivo: 'Agregar archivo…',
+    alGuardar: 'Los archivos se agregan al proyecto cuando guardas el registro.',
+    porAgregar: 'se agrega al guardar',
+    leyendo: 'Leyendo los archivos…',
+    archivoInvalido: 'el archivo adjunto no es válido',
+    archivoFalta: 'no viene en esta copia',
+    rechazado: (nombre: string, por: string): string => (nombre === '' ? `No se agregó: ${por}.` : `No se agregó ${nombre}: ${por}.`),
+    limite: (tamano: string): string => `como máximo ${tamano}`,
+    repetido: (nombre: string): string => `${nombre} ya es evidencia de este registro.`,
+    sinReponer: (nombre: string): string => `${nombre} ya es un documento de este registro y su archivo no viene en esta copia. No se puede reponer desde este formulario.`,
+    losDemas: 'Los demás archivos están en la lista.',
+    otroProyecto: 'El proyecto cambió mientras se leían los archivos: no se agregaron.',
+    pregunta: 'Este archivo puede ser evidencia',
+    seguir: 'Continuar',
+    conservar: 'Cancelar',
   },
   cambios: {
     titulo: 'Cambiar el estado',

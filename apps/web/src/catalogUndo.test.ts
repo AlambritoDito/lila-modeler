@@ -6,7 +6,11 @@
 import {
   adoptReference,
   createCatalogObject,
+  createQualityRecord,
   deleteCatalogObject,
+  deleteQualityRecord,
+  setQualityEnabled,
+  updateQualityRecord,
   formatVersionOf,
   processesOf,
   updateCatalogObject,
@@ -16,7 +20,9 @@ import {
 } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
 import { rewrittenProcesses } from './catalogDelete';
-import { editedSince, measurementUndo, nextCatalogUndo, recordCatalogChange, undoCatalogChange } from './catalogUndo';
+import { editedSince, measurementUndo, nextCatalogUndo, qualityEditedSince, qualityUndo, recordCatalogChange, undoCatalogChange } from './catalogUndo';
+import { qualityToken } from './project';
+import { AUDIT_DONE, FINDING, FINDING_KEYS, qualityHotel } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 
 const xml = (rol: string): string => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="D" targetNamespace="urn:t">
@@ -163,5 +169,83 @@ describe('catalog undo', () => {
     expect(editedSince(editado, entrada).map((p) => p.slug)).toEqual(['b']);
     // Unless it is the one on the canvas, which is put back in place.
     expect(editedSince(editado, entrada, 'b')).toEqual([]);
+  });
+});
+
+describe('undo of a change of quality records (#1300, RM-10 § 4.4)', () => {
+  const today = '2027-01-05';
+  const HOTEL = qualityHotel();
+  const finding = (id: string) => ({ type: 'quality-finding' as const, id });
+  const create = (doc: ProjectDocument, name: string) => createQualityRecord(doc, 'quality-finding', { name, kind: 'observation' }, { today });
+  const changes: Record<string, (doc: ProjectDocument) => ProjectDocument> = {
+    create: (doc) => create(doc, 'New').document,
+    update: (doc) => updateQualityRecord(doc, finding(FINDING_KEYS), { name: 'Renamed' }, { today }).document,
+    'delete of `constructor`': (doc) => deleteQualityRecord(doc, finding(FINDING_KEYS)).document,
+    'delete with removeReferences of an audit': (doc) => deleteQualityRecord(doc, { type: 'quality-audit', id: AUDIT_DONE }, { removeReferences: true }).document,
+    'delete with removeReferences of a finding': (doc) => deleteQualityRecord(doc, finding(FINDING), { removeReferences: true }).document,
+    'switch off': (doc) => setQualityEnabled(doc, false),
+  };
+
+  it.each(Object.entries(changes))('after a %s restores exactly what there was, token included', (_name, change) => {
+    const after = change(HOTEL);
+    const undone = undoCatalogChange(after, qualityUndo(HOTEL, after)!);
+    expect(undone).toStrictEqual(HOTEL);
+    expect(undone.qualityRecords!.every((r, i) => r === HOTEL.qualityRecords![i])).toBe(true);
+    expect(qualityToken(undone)).toBe(qualityToken(HOTEL));
+  });
+
+  it('keeps the catalog, the processes and the records written after it', () => {
+    const after = changes.update!(HOTEL);
+    const entry = qualityUndo(HOTEL, after)!;
+    const later = createCatalogObject(create(after, 'Later').document, { type: 'role', name: 'Valet' }).document;
+    const drawn = withProcesses(later, processesOf(later).map((p) => ({ ...p, model: { ...p.model, revision: 9 } })));
+    expect(qualityEditedSince(drawn, entry)).toEqual([]);
+    const undone = undoCatalogChange(drawn, entry);
+    expect(undone.catalog).toBe(drawn.catalog);
+    expect(processesOf(undone).map((p) => p.model.revision)).toEqual(processesOf(drawn).map(() => 9));
+    expect(undone.qualityRecords!.map((r) => r.name).sort()).toEqual([...HOTEL.qualityRecords!.map((r) => r.name), 'Later'].sort());
+  });
+
+  it('refuses, changing nothing, when one of its records or the switch was written again', () => {
+    const cases: [ProjectDocument, ProjectDocument, string][] = [
+      [changes.update!(HOTEL), updateQualityRecord(changes.update!(HOTEL), finding(FINDING_KEYS), { name: 'Again' }, { today }).document, 'Again'],
+      [changes.create!(HOTEL), (() => { const d = changes.create!(HOTEL); return deleteQualityRecord(d, finding(d.qualityRecords!.find((r) => r.name === 'New')!.id)).document; })(), 'New'],
+      [changes['switch off']!(HOTEL), setQualityEnabled(changes['switch off']!(HOTEL), true), 'records/quality.json'],
+    ];
+    for (const [after, edited, name] of cases) {
+      const entry = qualityUndo(HOTEL, after)!;
+      expect(qualityEditedSince(edited, entry)).toEqual([name]);
+      expect(undoCatalogChange(edited, entry)).toBe(edited);
+    }
+  });
+
+  it('a change that touched no record and no switch is no entry', () => {
+    expect(qualityUndo(HOTEL, HOTEL)).toBeNull();
+    expect(qualityUndo(HOTEL, setQualityEnabled(HOTEL, true))).toBeNull();
+  });
+
+  it('after the switch of a version 2 project takes the switch away and leaves it version 3', () => {
+    const on = setQualityEnabled(V2, true);
+    const undone = undoCatalogChange(on, qualityUndo(V2, on)!);
+    expect(undone).not.toHaveProperty('quality');
+    expect(undone).not.toHaveProperty('qualityRecords');
+    expect(undone.formatVersion).toBe(3);
+    expect(processesOf(undone)).toEqual(processesOf(on));
+  });
+
+  it('after the first record of a repository leaves no record list', () => {
+    const on = setQualityEnabled(V2, true);
+    const one = create(on, 'First').document;
+    expect(undoCatalogChange(one, qualityUndo(on, one)!)).toStrictEqual(on);
+  });
+
+  it('the undo of a catalog change keeps the records created after it, a version 3 upgrade included', () => {
+    const role = createCatalogObject(V2, { type: 'role', name: 'Temp' });
+    const later = create(setQualityEnabled(role.document, true), 'Later').document;
+    const undone = undoCatalogChange(later, recordCatalogChange(V2, role)!);
+    expect(undone.catalog).toEqual([]);
+    expect(undone.formatVersion).toBe(3);
+    expect(undone.quality).toBe(later.quality);
+    expect(undone.qualityRecords).toBe(later.qualityRecords);
   });
 });

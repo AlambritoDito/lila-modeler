@@ -3,6 +3,15 @@
  * ones of RM-10 § 3.3, the names of the states and the refusals are the engine's: `calidad/comun.ts`. One block per view, named after its file.
  */
 export const calidadEn = {
+  host: {
+    loose: 'A single diagram has no quality records. Save it as a project first.',
+    projectChanged: 'Another project is open now. Nothing was changed.',
+    undoEdited: (names: readonly string[]): string => `${names.join(', ')} changed after that change, so it cannot be undone without losing the edit.`,
+    /** The version 3 question, asked when records are turned on. */
+    upgradeTitle: 'Upgrade this project for quality records?',
+    upgradeText: (version: string): string =>
+      `Turning quality records on saves this project as a version 3 repository. Lila versions earlier than ${version} cannot open it after that. You are asked only once for this project.`,
+  },
   ventana: {
     titulo: 'Quality records',
   },
@@ -137,6 +146,24 @@ export const calidadEn = {
     pistaRespuesta: 'Answer yes or no.',
     pistaNecesaria: (estado: string, campo: string): string => `"${estado}" needs «${campo}».`,
     caducada: 'expired',
+  },
+  /** `Evidencias.tsx` and `PreguntaEvidencia.tsx` (#1306). */
+  evidencias: {
+    agregarArchivo: 'Add file…',
+    alGuardar: 'Files are added to the project when you save the record.',
+    porAgregar: 'added when you save',
+    leyendo: 'Reading the files…',
+    archivoInvalido: 'the attached file is not valid',
+    archivoFalta: 'not included in this copy',
+    rechazado: (nombre: string, por: string): string => (nombre === '' ? `Not added: ${por}.` : `Not added, ${nombre}: ${por}.`),
+    limite: (tamano: string): string => `at most ${tamano}`,
+    repetido: (nombre: string): string => `${nombre} is already evidence of this record.`,
+    sinReponer: (nombre: string): string => `${nombre} is a document of this record already, and its file is not included in this copy. It cannot be put back from this form.`,
+    losDemas: 'The other files are in the list.',
+    otroProyecto: 'The project changed while the files were read: they were not added.',
+    pregunta: 'This file may be evidence',
+    seguir: 'Go on',
+    conservar: 'Cancel',
   },
   /** `QualityState.tsx` (#1305): the transitions of § 4.1, their confirmations, and deleting. */
   cambios: {
