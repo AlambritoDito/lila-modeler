@@ -19,7 +19,7 @@
 // clásica de `require`, no con `import`/`export` de ES — ese es justamente el punto de este
 // archivo (ver comentario de arriba).
 import electron = require('electron');
-import type { SaveOutcome, Ajustes, Exportacion, ImportedBpmn, LilaBridge, MenuAction, MenuState, OpenPathRequest, Recent, WriteProjectOptions } from './bridge.js';
+import type { SaveOutcome, Ajustes, AttachmentTarget, Exportacion, ImportedBpmn, LilaBridge, MenuAction, MenuState, OpenPathRequest, Recent, WriteProjectOptions } from './bridge.js';
 
 const { contextBridge, ipcRenderer } = electron;
 
@@ -37,6 +37,10 @@ const lila = {
     ipcRenderer.invoke('lila:writeProject', dir, document, options) as ReturnType<LilaBridge['writeProject']>,
   stageAttachment: (request: { project: string; dir: string | null; id: string }) =>
     ipcRenderer.invoke('lila:stageAttachment', request) as ReturnType<NonNullable<LilaBridge['stageAttachment']>>,
+  openAttachment: (target: AttachmentTarget) => ipcRenderer.invoke('lila:openAttachment', target) as Promise<void>,
+  exportAttachment: (target: AttachmentTarget) =>
+    ipcRenderer.invoke('lila:exportAttachment', target) as ReturnType<NonNullable<LilaBridge['exportAttachment']>>,
+  readAttachment: (target: AttachmentTarget) => ipcRenderer.invoke('lila:readAttachment', target) as Promise<Uint8Array>,
   setDirty: (dirty: boolean) => {
     ipcRenderer.send('lila:setDirty', dirty);
   },
