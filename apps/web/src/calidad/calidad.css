@@ -19,7 +19,9 @@
 .calidad-interruptor input[aria-disabled='true'] { cursor: not-allowed; opacity: 0.5; }
 .calidad-interruptor input:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: 2px; }
 .calidad-mando { position: relative; }
-.calidad-confirmar { align-items: center; background: var(--bg-elevated); border: 1px solid var(--border-strong); bottom: calc(100% + 8px); box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 8px; left: 0; padding: 10px 12px; position: absolute; width: 100%; z-index: 2; }
+.calidad-confirmar { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+/* Only the question of the switch hangs over it; the one of a form is in its footer. */
+.calidad-mando > .calidad-confirmar { background: var(--bg-elevated); border: 1px solid var(--border-strong); bottom: calc(100% + 8px); box-sizing: border-box; left: 0; padding: 10px 12px; position: absolute; width: 100%; z-index: 2; }
 .calidad-confirmar p { flex: 1 1 100%; }
 
 /* QualityList (#1303). The filters that are always there, the ones behind "More filters", what is set, and the rows. */
@@ -132,10 +134,12 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-panel h4 { font-size: 14px; margin: 0; }
 /* While a transition is being confirmed its dates are in the panel, not twice on screen. */
 .calidad-estado:has(> .calidad-panel[tabindex]) ~ .calidad-fila { display: none; }
-.calidad-salidas { list-style: none; margin: 0; padding: 0; }
-.calidad-salidas > li { align-items: center; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; padding: 6px 0; }
-.calidad-salidas > li > .calidad-nombre { flex: 1 1 12rem; min-width: 0; }
-.calidad-salidas .calidad-sobre-botones { flex-wrap: wrap; }
+.calidad-salidas { list-style: none; margin: 0; max-height: 40vh; overflow-y: auto; padding: 0; }
+.calidad-salidas > li { align-items: center; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 0; }
+.calidad-salidas .calidad-nombre { flex: 0 0 100%; overflow-wrap: anywhere; }
+.calidad-salidas .calidad-opciones { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.calidad-salidas button { margin-left: auto; white-space: nowrap; }
+.calidad-todas { display: flex; flex-wrap: wrap; gap: 14px; }
 .calidad-borrar { border-top: 1px solid var(--border); display: flex; justify-content: flex-end; padding-top: 10px; }
 .calidad-botones { display: contents; }
 .calidad-botones[hidden] { display: none; }

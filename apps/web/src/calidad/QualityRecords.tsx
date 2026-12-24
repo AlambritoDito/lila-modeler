@@ -9,6 +9,7 @@ import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useStat
 import { flushSync } from 'react-dom';
 import { useLocale, useStrings } from '../i18n';
 import { Ventana } from '../versiones/Ventana';
+import { ignoreSecondClick } from './clics';
 import { qualityTexts, reason, recordCount, switchUnreadable } from './comun';
 import type { QualityHost } from './host';
 import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
@@ -68,6 +69,8 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
   /** The forms open over the list: the one shown is the last, the others are what it goes back to. */
   const [forms, setForms] = useState<readonly { readonly target: FormTarget; readonly n: number; readonly name: string }[]>([]);
   const [saved, setSaved] = useState<string | null>(null);
+  /** The action added here after one that did not work, by the id of that one: its offer is not made twice. */
+  const [followed, setFollowed] = useState<ReadonlyMap<string, string>>(new Map());
   const opened = useRef(0);
   const form = useRef<QualityFormHandle>(null);
   const rows = useRef<QualityListHandle>(null);
@@ -109,6 +112,8 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
     // The row of the record the person opened from the list, or of the one just written.
     const [first] = forms;
     if (forms.length === 1) back.current = written?.key ?? ('id' in first!.target ? first!.target : 'new');
+    const { target: done } = forms.at(-1)!;
+    if (written !== undefined && 'after' in done && done.after !== undefined) setFollowed((all) => new Map(all).set(done.after!, written.key.id));
     if (written !== undefined) setSaved(written.deleted === true ? C.eliminado(written.name) : F.guardado(written.name));
     // A form under this one is read again: what was just written is in it.
     setForms((all) => all.slice(0, -1));
@@ -168,6 +173,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
   return (
     <div
       className={read.enabled ? 'calidad-vista encendida' : 'calidad-vista'}
+      onClickCapture={ignoreSecondClick}
       onKeyDown={(e) => {
         // Escape is the question's while it is asked: the window it may be in stays open.
         if (!asking || e.key !== 'Escape') return;
@@ -181,7 +187,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
           key={shown.n} handle={form} host={host} target={shown.target} onClose={closeForm} onOpen={open} onGoTo={goTo}
           opensVersions={onOpenVersion !== undefined}
           backLabel={forms.length > 1 ? F.volver(forms.at(-2)!.name) : undefined}
-          notice={saved}
+          notice={saved} followedBy={'id' in shown.target ? followed.get(shown.target.id) : undefined}
         />
       )}
       {/* Hidden under a form, not gone: the filters and the rows drawn are kept. */}

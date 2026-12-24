@@ -19,7 +19,8 @@ import { FILAS_POR_TANDA } from '../RiskRegister';
 import { Buscador, type Choice } from './Buscador';
 import { qualityTexts, reason } from './comun';
 import type { QualityHost } from './host';
-import { Borrar, Estado } from './QualityState';
+import { ignoreSecondClick } from './clics';
+import { answered, Borrar, Estado, type Asked } from './QualityState';
 import { FIELDS, LISTS, PAIRS, REQUIRED, STATE_FIELDS, type Values } from './registro';
 import { proposedVersion, Sobre, targetKey } from './Sobre';
 import './calidad.css';
@@ -28,6 +29,8 @@ import './calidad.css';
 export interface NewRecord {
   readonly type: RecordType;
   readonly values?: QualityFields | undefined;
+  /** The action that did not work, when this one is added after it. */
+  readonly after?: string | undefined;
 }
 export type FormTarget = RecordKey | NewRecord;
 
@@ -56,6 +59,8 @@ export interface QualityFormProps {
   readonly backLabel?: string | undefined;
   /** What was just written in a form opened over this one. */
   readonly notice?: string | null | undefined;
+  /** For an action that did not work: the one already added after it. */
+  readonly followedBy?: string | undefined;
   readonly handle?: Ref<QualityFormHandle> | undefined;
 }
 
@@ -143,7 +148,7 @@ interface Loaded {
   readonly ownAbout: boolean;
 }
 
-export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersions, backLabel, notice, handle }: QualityFormProps): React.JSX.Element {
+export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersions, backLabel, notice, followedBy, handle }: QualityFormProps): React.JSX.Element {
   const S = useStrings();
   const F = S.calidad.formulario;
   const L = S.calidad.lista;
@@ -160,7 +165,10 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   const [refused, setRefused] = useState<{ readonly field?: string | undefined; readonly text: string; readonly hint?: string | undefined; readonly finding?: string | undefined } | null>(null);
   /** The refusal of a change of state or of a delete, shown by the panel that asked for it. */
   const [changeRefused, setChangeRefused] = useState<{ readonly field?: string | undefined; readonly text: string; readonly hint?: string | undefined } | null>(null);
-  const [asking, setAsking] = useState<(() => void) | null>(null);
+  /** The question before leaving: the form, or only the answers of the panel of a transition. */
+  const [asking, setAsking] = useState<{ readonly then: () => void; readonly only?: 'panel' } | null>(null);
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(key !== null);
@@ -207,7 +215,10 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   }, [host.revision, missed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const values = loaded?.values ?? {};
-  const dirty = loaded !== null && Object.keys(changes(loaded.base, values, type)).length > 0;
+  const edited = loaded !== null && Object.keys(changes(loaded.base, values, type)).length > 0;
+  // What a panel was answered is as much the person's as what a field was typed.
+  const dirty = edited || answered(asked);
+  useEffect(() => { if (gone) { setAsked(null); setDeleting(false); } }, [gone]);
   // Counts as unsaved for the whole app: closing the tab or opening another project asks (#970).
   useFormularioPendiente(dirty, () => setUnsaved(true));
 
@@ -224,7 +235,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     if (running.current) return false;
     if (!dirty) return true;
     if (asking === null) wasAt.current = globalThis.document.activeElement as HTMLElement | null;
-    setAsking(() => then);
+    setAsking({ then });
     return false;
   };
   const leave = (then: () => void): void => { if (mayLeave(then)) then(); };
@@ -234,7 +245,19 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     // Once the footer is back.
     setTimeout(() => (at !== null && form.current?.contains(at) === true ? at : heading.current)?.focus());
   };
-  const escape = (): void => { if (asking === null) leave(() => onClose()); else keep(); };
+  /** "Keep as it is": the panel of a transition goes, after asking about what was answered in it. */
+  const drop = (): void => {
+    const close = (): void => { setAsked(null); setChangeRefused(null); };
+    if (!answered(asked)) { close(); return; }
+    wasAt.current = globalThis.document.activeElement as HTMLElement | null;
+    setAsking({ then: close, only: 'panel' });
+  };
+  const escape = (): void => {
+    if (asking !== null) keep();
+    else if (deleting) { setDeleting(false); setChangeRefused(null); }
+    else if (asked !== null) drop();
+    else leave(() => onClose());
+  };
   useImperativeHandle(handle, () => ({ mayLeave, escape }));
 
   const document = loaded?.document;
@@ -329,11 +352,14 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   }
 
   /** A refusal as it is shown: the engine's text, its field and what that field needs. */
-  function said(error: unknown): { readonly field: string | undefined; readonly text: string; readonly hint: string | undefined; readonly finding: string | undefined } {
+  function said(error: unknown, given: Values = {}): { readonly field: string | undefined; readonly text: string; readonly hint: string | undefined; readonly finding: string | undefined } {
     const problem = error instanceof RecordError ? error.problem : undefined;
     const field = problem?.reason === 'invalid' || problem?.reason === 'no-reference' ? problem.field : undefined;
     const finding = problem?.reason === 'open-actions' && type === 'quality-action' ? problem.id : undefined;
-    return { field, finding, text: reason(error, locale), hint: field === undefined || problem?.reason !== 'invalid' ? undefined : hint(field, {}) };
+    // What a panel refuses is said in the words of the screen, not with ids.
+    const words = problem?.reason === 'in-use' ? S.calidad.cambios.masNombran(problem.uses.length)
+      : problem?.reason === 'open-actions' && type === 'quality-finding' ? S.calidad.cambios.elige : reason(error, locale);
+    return { field, finding, text: words, hint: field === undefined || problem?.reason !== 'invalid' ? undefined : hint(field, given) };
   }
   function refuse(error: unknown): void {
     const shown = said(error);
@@ -345,13 +371,23 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     }
   }
 
+  /** Half a date reads as no date: whatever writes asks this first, so that it never removes a stored one. */
+  function halfDate(): { readonly field: string; readonly text: string } | null {
+    const half = [...form.current!.querySelectorAll<HTMLInputElement>('input[type="date"]')].find((i) => i.validity.badInput);
+    if (half === undefined) return null;
+    setMore(true);
+    half.focus();
+    return { field: half.name, text: F.pistaFechaReal };
+  }
+
   async function save(): Promise<void> {
     if (running.current || gone) return;
+    // A panel is open: it is confirmed or left first, and Save writes nothing over it.
+    if (asked !== null || deleting) { form.current!.querySelector<HTMLElement>('.calidad-panel[aria-labelledby]')?.focus(); return; }
     setRefused(null);
     setUnsaved(false);
-    // Half a date reads as no date: it must not remove the stored one.
-    const half = [...form.current!.querySelectorAll<HTMLInputElement>('input[type="date"]')].find((i) => i.validity.badInput);
-    if (half !== undefined) { setRefused({ field: half.name, text: F.pistaFechaReal }); half.focus(); return; }
+    const half = halfDate();
+    if (half !== null) { setRefused(half); return; }
     const today = host.today();
     const sent = key === null
       ? Object.fromEntries(Object.entries(values).filter(([, v]) => !absent(v)))
@@ -387,10 +423,13 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   }
 
   /** A change of the state, or of a record linked to this one: the form stays, read from what was written. */
-  async function write(operation: (now: ProjectDocument) => ProjectDocument): Promise<boolean> {
+  async function write(operation: (now: ProjectDocument) => ProjectDocument, sent: Values = {}): Promise<boolean> {
     if (running.current || gone) return false;
     setRefused(null);
     setChangeRefused(null);
+    const half = halfDate();
+    // Said in the panel, which may be far from the field: with its name.
+    if (half !== null) { setChangeRefused({ field: half.field, text: `${label(half.field)}: ${half.text}` }); return false; }
     running.current = true;
     setBusy(true);
     try {
@@ -418,7 +457,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       if (!alive.current) return false;
       setBusy(false);
       setMissed((n) => n + 1);
-      setChangeRefused(said(e));
+      setChangeRefused(said(e, sent));
       return false;
     }
   }
@@ -565,7 +604,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
 
   return (
     <form
-      ref={form} className="calidad-formulario" noValidate aria-labelledby={`${id}-titulo`}
+      ref={form} className="calidad-formulario" noValidate aria-labelledby={`${id}-titulo`} onClickCapture={ignoreSecondClick}
       onSubmit={(e) => { e.preventDefault(); void save(); }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -589,8 +628,9 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       {stored !== undefined && !gone && (
         <Estado
           type={type} id={stored.id} document={loaded.document} record={stored} values={values} changed={changes(loaded.base, values, type)}
-          today={host.today} busy={busy} refused={changeRefused} write={write} onReset={() => setChangeRefused(null)}
-          onOpen={(t) => leave(() => onOpen(t))}
+          today={() => host.today()} busy={busy} refused={deleting ? null : changeRefused} write={write} onRefuse={setChangeRefused}
+          asked={deleting ? null : asked} onAsk={(next) => { setDeleting(false); setAsked(next); }} onDrop={drop}
+          followedBy={followedBy} onOpen={(t) => leave(() => onOpen(t))}
         />
       )}
       {stateFields !== false && key !== null && stateFields}
@@ -626,15 +666,21 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       {stored !== undefined && !gone && (
         <Borrar
           type={type} id={stored.id} document={loaded.document} record={stored} dirty={dirty} busy={busy}
-          refused={changeRefused?.text ?? null} write={write} onReset={() => setChangeRefused(null)}
+          refused={deleting ? changeRefused?.text ?? null : null} write={write}
+          asking={deleting} onAsking={(next) => { setDeleting(next); setChangeRefused(null); }}
           onDeleted={() => { setLoaded((now) => ({ ...now!, values: now!.base })); onClose({ key: { type, id: stored.id }, name: stored.name, deleted: true }); }}
         />
       )}
       <div className="calidad-acciones">
         {asking !== null ? (
           <div className="calidad-confirmar" role="group" aria-labelledby={`${id}-pregunta`}>
-            <p id={`${id}-pregunta`}>{F.pregunta}</p>
-            <button type="button" className="boton primario" onClick={() => { const then = asking; setAsking(null); setLoaded({ ...loaded, values: loaded.base }); then(); }}>{F.descartar}</button>
+            <p id={`${id}-pregunta`}>{asking.only === undefined ? F.pregunta : S.calidad.cambios.preguntaRespuestas}</p>
+            <button type="button" className="boton primario" onClick={() => {
+              const { then, only } = asking;
+              setAsking(null);
+              if (only === undefined) { setLoaded({ ...loaded, values: loaded.base }); setAsked(null); }
+              then();
+            }}>{asking.only === undefined ? F.descartar : S.calidad.cambios.descartarRespuestas}</button>
             <button type="button" className="boton" autoFocus onClick={keep}>{F.seguir}</button>
           </div>
         ) : null}
@@ -647,7 +693,8 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
             </button>
           )}
           {unsaved && dirty && <p className="calidad-atencion" role="status">{F.sinGuardar}</p>}
-          <button type="submit" className="boton primario" aria-disabled={busy || gone}>{busy ? F.guardando : key === null ? F.crear : F.guardar}</button>
+          {/* One primary button at a time: with a panel open it is the panel's. */}
+          {asked === null && !deleting && <button type="submit" className="boton primario" aria-disabled={busy || gone}>{busy ? F.guardando : key === null ? F.crear : F.guardar}</button>}
           <button type="button" className="boton" aria-disabled={busy} onClick={() => leave(() => onClose())}>{F.cancelar}</button>
         </div>
       </div>

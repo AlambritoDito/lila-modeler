@@ -146,16 +146,24 @@ export const calidadEs: Widen<typeof calidadEn> = {
     seQuita: (campos: string): string => `Esto quita: ${campos}.`,
     conCambios: 'Tus otros cambios en este formulario se guardan con él.',
     dejar: 'Dejar como está',
-    abiertas: (estado: string): string => `Este hallazgo no puede pasar a «${estado}» mientras estas acciones sigan abiertas. Antes termínalas o desvincúlalas: cada una que cambies es un cambio aparte, que deshacer revierte uno por uno.`,
+    abiertas: (n: number): string => (n === 1 ? '1 acción de este hallazgo está abierta. Di qué pasa con ella: un solo deshacer lo revierte todo.'
+      : `${n} acciones de este hallazgo están abiertas. Di qué pasa con cada una: un solo deshacer lo revierte todo.`),
+    elige: 'Elige «Marcar hecha» o «Desvincular» para cada acción abierta.',
+    todasHechas: 'Marcar todas hechas',
+    todasFuera: 'Desvincular todas',
     marcarHecha: 'Marcar hecha',
-    marcarHechaDe: (nombre: string): string => `Marcar hecha: ${nombre}`,
     desvincular: 'Desvincular',
-    desvincularDe: (nombre: string): string => `Desvincular ${nombre}`,
-    masAcciones: (n: number): string => `y ${n} más`,
     abrirHallazgo: (nombre: string): string => `Abrir el hallazgo ${nombre}`,
     hallazgoCerrado: (nombre: string, estado: string): string => `El hallazgo ${nombre} está en «${estado}»: reábrelo antes de que una acción abierta lo nombre.`,
     sinEfecto: 'Esta acción no funcionó. Puedes agregar una acción nueva para los mismos hallazgos: esta queda como está, igual que los hallazgos y la evaluación de los riesgos.',
     nuevaAccion: 'Agregar una acción nueva',
+    yaSigue: (nombre: string): string => `Esta acción no funcionó. Ya se agregó una nueva: ${nombre}.`,
+    preguntaRespuestas: '¿Perder lo que respondiste sobre este cambio de estado?',
+    descartarRespuestas: 'Perder las respuestas',
+    otroDia: 'Cambió el día mientras esto estaba abierto: revisa las fechas y confirma otra vez.',
+    masNombran: (n: number): string => `Ahora lo nombran más registros (${n}). No se eliminó nada: vuelve a leer la pregunta.`,
+    ilegibles: (n: number): string => (n === 1 ? '1 archivo de registro no se pudo leer: puede que nombre este, y no se modifica.'
+      : `${n} archivos de registro no se pudieron leer: puede que nombren este, y no se modifican.`),
     borrar: 'Eliminar…',
     borrarPregunta: { 'quality-audit': '¿Eliminar esta auditoría?', 'quality-finding': '¿Eliminar este hallazgo?', 'quality-action': '¿Eliminar esta acción?' },
     borrarSi: 'Eliminar',
@@ -165,7 +173,7 @@ export const calidadEs: Widen<typeof calidadEn> = {
     evidenciaQueda: (n: number): string => (n === 1
       ? '1 documento de evidencia se queda en el catálogo. Después, una copia sin registros ya no sabrá que era evidencia.'
       : `${n} documentos de evidencia se quedan en el catálogo. Después, una copia sin registros ya no sabrá que eran evidencia.`),
-    seDescarta: 'Lo que cambiaste en este formulario también se descarta.',
+    seDescarta: 'Lo que cambiaste en este formulario también se pierde.',
     eliminado: (nombre: string): string => `Eliminado: ${nombre}`,
   },
 };
