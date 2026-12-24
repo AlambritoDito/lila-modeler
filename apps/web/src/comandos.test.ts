@@ -199,7 +199,8 @@ describe.each([['browser', false], ['desktop', true]] as const)('the commands of
       const filas = (await paleta()).filter((f) => !f.startsWith('elementos') && !f.startsWith('objetos'));
       expect(filas, locale).toEqual(filasPaleta(S, estado, escritorio));
     }
-  });
+    // The first case also imports the whole app: over 5 s on a loaded machine.
+  }, 30_000);
 });
 
 it('the shortcut map lists the same entries and keys as before (#1097)', () => {
