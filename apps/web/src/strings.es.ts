@@ -2753,8 +2753,6 @@ export const es: Strings = {
     sinProcesos: 'Este archivo no contiene ningún proceso.',
     tipoAjeno: (tipo: string): string => (tipo === '' ? 'sin tipo: ni rol ni unidad' : `tipo ${tipo}: ni rol ni unidad`),
     tipoDesconocido: (tipo: string): string => (tipo === '' ? 'sin tipo' : `tipo desconocido ${tipo}`),
-    externo: 'Externo',
-    externoDe: (unidad: string): string => `Externo (por ${unidad})`,
     dentroDe: (subproceso: string): string => `Dentro de ${subproceso}`,
     nombradoPor: (nombre: string): string => `Dónde se nombra ${nombre}`,
     irA: (elemento: string, proceso: string): string => `Ir a ${elemento} en ${proceso}`,

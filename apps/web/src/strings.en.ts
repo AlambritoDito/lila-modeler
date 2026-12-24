@@ -2853,8 +2853,6 @@ export const en = {
     sinProcesos: 'This file holds no process.',
     tipoAjeno: (tipo: string): string => (tipo === '' ? 'no type: neither a role nor a unit' : `type ${tipo}: neither a role nor a unit`),
     tipoDesconocido: (tipo: string): string => (tipo === '' ? 'no type' : `unknown type ${tipo}`),
-    externo: 'External',
-    externoDe: (unidad: string): string => `External (from ${unidad})`,
     dentroDe: (subproceso: string): string => `Inside ${subproceso}`,
     nombradoPor: (nombre: string): string => `Where ${nombre} is named`,
     irA: (elemento: string, proceso: string): string => `Go to ${elemento} in ${proceso}`,
