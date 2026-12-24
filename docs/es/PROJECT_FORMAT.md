@@ -454,6 +454,15 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   eliges sobrescribir) y, en una carpeta que no cambia de forma, el guardado de una corrida con el id
   de una ilegible (`E-RUN-DUPLICADO`). Una copia en otra carpeta sigue reemplazando esa carpeta
   entera, incluido lo que no puede leer.
+- **Una copia no se lleva por delante nada que no se haya visto en una carpeta que la sesión
+  conoce** (#1401). En una carpeta cuyo proyecto esta sesión ha leído, o ha escrito con una copia o
+  con «Guardar como», una copia solo borra, o escribe encima de, los archivos que vio allí tal como
+  están ahora. Si otro programa añadió o cambió
+  uno después, la copia se rechaza (`E-CAMBIO-EXTERNO`, con su nombre) y no se escribe nada, salvo
+  que ya tenga lo que la copia escribiría o que el guardado sobrescriba. Vale para los archivos de la
+  estructura: los de proceso en la raíz y bajo `processes/`, `catalog/<tipo>/*.json` y las carpetas
+  reservadas. Cualquier otra carpeta se reemplaza entera, también una que la sesión solo conoce por un
+  diagrama suelto o por un registro de recuperación de una versión anterior.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
 - Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
   de su texto, ni en un `.lila` ni en una carpeta (#1070). Guardar una carpeta deja como está un

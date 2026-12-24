@@ -1804,7 +1804,7 @@ export const es: Strings = {
       'Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*). Vuelve a abrirlo y revisa, o usa «Guardar como» para escribir la tuya entera en otro sitio.',
     /** `E-CAMBIO-EXTERNO` del disco (#539): `nombre` cambió fuera de Lila desde la última lectura. */
     errorCambioExterno: (nombre: string): string =>
-      `E-CAMBIO-EXTERNO: ${nombre} cambió o se quitó fuera de Lila desde que Lila lo leyó o guardó por última vez, así que no se guardó nada. ` +
+      `E-CAMBIO-EXTERNO: ${nombre} se añadió, cambió o quitó fuera de Lila desde que Lila leyó o guardó el proyecto por última vez, así que no se guardó nada. ` +
       'Usa «Guardar como» para conservar la tuya en otro archivo. Si la otra versión sigue ahí, vuelve a abrirlo para traerla.',
     /** `E-CARPETA-OCUPADA` del disco (#517): `ruta` tiene archivos de otro proyecto. */
     errorCarpetaOcupada: (ruta: string): string =>
