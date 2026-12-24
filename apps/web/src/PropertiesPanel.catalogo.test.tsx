@@ -16,6 +16,7 @@ import Selection from 'diagram-js/lib/features/selection/Selection';
 import {
   adoptReference,
   createCatalogObject,
+  decodeLila,
   deleteCatalogObject,
   processesOf,
   relationOf,
@@ -30,6 +31,11 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { annotateElement, LILA_MODDLE, readAnnotations, readCatalogReferences } from '@lila-modeler/engine/bpmn';
 import { BOOKING_DESK, GUEST, PERSON_SUPPLIER, SIPOC_PARTIES, sipocHotelRepository, UNIT_MISSING } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { annotateLilaElement } from '@lila-modeler/engine/project-fs';
+import { BOOKING, BREAKFAST, productsHotel, productsHotelLila, ROOM_NIGHT, HOTEL_STAY, withMakesAndUses } from '../../../packages/engine/test/project/fixtures/products-hotel.js';
 import { applyReferenceChanges, type ModdleNode } from './catalogLive';
 import { LilaLote } from './lote';
 import { confirmUpgrade } from './catalogUpgrade';
@@ -825,5 +831,194 @@ describe('suppliers and customers in the properties panel (#1013)', () => {
     teclear(add, 'alpha');
     await elegirFila(contenedor, 'Alpha · Unit');
     expect(names(contenedor, 'Suppliers')).toEqual(['Alpha']);
+  });
+});
+
+/**
+ * #1255: what an element uses and makes (RM-08 § 5) over the Hotel repository with products
+ * (`products-hotel.ts`). The writes on the real editor are in `makesUsesLienzo.test.ts`.
+ */
+describe('makes and uses in the properties panel (#1255)', () => {
+  const O = T.objetos;
+  const xmlOf = (doc: ProjectDocument): string => processesOf(doc).find((p) => p.slug === 'check-in')!.model.xml;
+  const hotel = (task?: string): ProjectDocument => withMakesAndUses(productsHotel(), task);
+  const section = (root: HTMLElement, title: string): HTMLElement | null => root.querySelector(`section[aria-label="${title}"]`);
+  const names = (root: HTMLElement, title: string): string[] => [...section(root, title)!.querySelectorAll('.partes-nombre')].map((n) => n.textContent ?? '');
+  const press = async (root: HTMLElement, label: string): Promise<void> => {
+    const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    expect(button, label).not.toBeNull();
+    await act(async () => { button!.click(); });
+  };
+  const openAdd = async (root: HTMLElement, list: 'uses' | 'makes'): Promise<HTMLInputElement> => {
+    await press(root, T.propiedades.anadirA(O.titulo[list]));
+    return campo(root, O.anadir[list]);
+  };
+  const read = async (b: Banco, id: string): Promise<{ uses?: unknown; makes?: unknown }> => (await readAnnotations(await b.exportar()))[id] ?? {};
+
+  it('Task_Verify shows Booking in both; the process shows Hotel stay in Makes', async () => {
+    const doc = hotel();
+    const b = await banco(xmlOf(doc));
+    const { contenedor } = montar(b.modelador, doc, nunca);
+    b.clic('Task_Verify');
+    expect([names(contenedor, 'Uses'), names(contenedor, 'Makes')]).toEqual([['Booking'], ['Booking']]);
+    expect(section(contenedor, 'Uses')!.querySelector('.partes-tipo')!.textContent).toBe('Data entity');
+    b.clicVarios([]); // nothing selected: the process
+    expect(names(contenedor, 'Makes')).toEqual(['Hotel stay']);
+    expect(section(contenedor, 'Uses')!.querySelector('li')).toBeNull();
+    // Beside inputs and outputs, and before the suppliers and customers.
+    expect([...contenedor.querySelectorAll('h3')].map((h) => h.textContent).slice(-5)).toEqual(['Outputs', 'Uses', 'Makes', 'Suppliers', 'Customers']);
+  });
+
+  it('picking Room night writes what `annotate_element` writes, by keyboard, and one ⌘Z removes it', async () => {
+    const doc = productsHotel();
+    const b = await banco(xmlOf(doc));
+    const { contenedor } = montar(b.modelador, doc, nunca);
+    b.clic('Task_Greet');
+    const before = await b.exportar();
+    const add = await openAdd(contenedor, 'uses');
+    expect(add.placeholder).toBe(O.pista);
+    // Grouped: a heading per type, products first.
+    expect([...contenedor.querySelectorAll('[role="listbox"] li')].map((li) => li.textContent)).toEqual([
+      'Products', 'Breakfast · Product', 'Hotel stay · Product', 'Room night · Product',
+      'Data entities', 'Booking · Data entity', 'Guest · Data entity',
+    ]);
+    teclear(add, 'room');
+    tecla(add, 'Enter');
+    const after = await b.exportar();
+    expect(after).toContain(`<lilaobjects:uses type="product" ref="${ROOM_NIGHT}" />`);
+
+    const dir = mkdtempSync(join(tmpdir(), 'lila-1255-'));
+    try {
+      const file = join(dir, 'hotel.lila');
+      writeFileSync(file, productsHotelLila());
+      await annotateLilaElement({ file, process: 'check-in', elementId: 'Task_Greet', uses: [{ type: 'product', ref: ROOM_NIGHT }] });
+      const byAgent = decodeLila(new Uint8Array(readFileSync(file)));
+      expect((await read(b, 'Task_Greet')).uses).toEqual((await readAnnotations(xmlOf(byAgent)))['Task_Greet']!.uses);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    // Not offered twice, and nothing else moved.
+    await openAdd(contenedor, 'uses');
+    expect(filas(contenedor)).not.toContain('Room night · Product');
+    act(() => { b.commandStack.undo(); });
+    expect(await b.exportar()).toBe(before);
+    expect(b.commandStack.canUndo()).toBe(false);
+  });
+
+  it('create a data entity, then «Undo last catalog change»: the reference stays, not in the catalog, with Adopt', async () => {
+    const doc = productsHotel();
+    const b = await banco(xmlOf(doc));
+    const { contenedor, estado } = montar(b.modelador, doc, nunca);
+    b.clic('Task_Greet');
+    teclear(await openAdd(contenedor, 'makes'), 'Key card');
+    expect(filas(contenedor)).toEqual([T.catalogo.crearDe('Product', 'Key card'), T.catalogo.crearDe('Data entity', 'Key card')]);
+    await elegirFila(contenedor, T.catalogo.crearDe('Data entity', 'Key card'));
+    const card = estado().doc.catalog!.find((o) => o.name === 'Key card')!;
+    expect(card.type).toBe('data-entity');
+    expect((await read(b, 'Task_Greet')).makes).toEqual([{ type: 'data-entity', ref: card.id }]);
+    expect(names(contenedor, 'Makes')).toEqual(['Key card']);
+
+    act(() => { estado().deshacer(); });
+    expect(estado().doc.catalog!.some((o) => o.id === card.id)).toBe(false);
+    expect(names(contenedor, 'Makes')).toEqual([card.id]);
+    expect(section(contenedor, 'Makes')!.textContent).toContain(T.partes.noEnCatalogo);
+    expect(section(contenedor, 'Makes')!.querySelector('.adoptar')).not.toBeNull();
+  });
+
+  it('a hand-written entry of another type shows its text, stays through other changes, and can be removed', async () => {
+    const doc = hotel('<lilaobjects:uses type="__proto__" ref="constructor" />');
+    const b = await banco(xmlOf(doc));
+    const { contenedor } = montar(b.modelador, doc, nunca);
+    b.clic('Task_Verify');
+    expect(names(contenedor, 'Uses')).toEqual(['Booking', 'constructor']);
+    expect(section(contenedor, 'Uses')!.textContent).toContain(O.tipoDesconocido('__proto__'));
+    await press(contenedor, O.quitar.uses('Booking', 'Data entity'));
+    expect((await read(b, 'Task_Verify')).uses).toEqual([{ type: '__proto__', ref: 'constructor' }]);
+    await press(contenedor, O.quitar.uses('constructor', '__proto__'));
+    expect((await read(b, 'Task_Verify')).uses).toBeUndefined();
+    expect((await read(b, 'Task_Verify')).makes).toEqual([{ type: 'data-entity', ref: BOOKING }]);
+    // Removing keeps the keyboard in the list.
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(T.propiedades.anadirA('Uses'));
+  });
+
+  it('a product and a data entity with the id `constructor` are picked and told apart', async () => {
+    const doc = productsHotel(
+      { type: 'product', id: 'constructor', name: 'Parking', revision: 1 },
+      { type: 'data-entity', id: 'constructor', name: 'Plate', revision: 1 },
+    );
+    const b = await banco(xmlOf(doc));
+    const { contenedor } = montar(b.modelador, doc, nunca);
+    b.clic('Task_Greet');
+    await openAdd(contenedor, 'uses');
+    await elegirFila(contenedor, 'Parking · Product');
+    await openAdd(contenedor, 'uses');
+    await elegirFila(contenedor, 'Plate · Data entity');
+    expect((await read(b, 'Task_Greet')).uses).toEqual([{ type: 'product', ref: 'constructor' }, { type: 'data-entity', ref: 'constructor' }]);
+    expect(names(contenedor, 'Uses')).toEqual(['Parking', 'Plate']);
+  });
+
+  it('a data object and a data store offer neither list, even with one written by hand', async () => {
+    const written = `<bpmn:extensionElements><lilaobjects:uses type="product" ref="${HOTEL_STAY}" /></bpmn:extensionElements>`;
+    const doc = hotel();
+    const b = await banco(xmlOf(doc).replace('<bpmn:task id="Task_Greet"', `<bpmn:dataObjectReference id="Data_Form" dataObjectRef="Data">${written}</bpmn:dataObjectReference><bpmn:dataStoreReference id="Store_Pms" /><bpmn:dataObject id="Data" /><bpmn:task id="Task_Greet"`));
+    const { contenedor } = montar(b.modelador, doc, nunca);
+    for (const id of ['Data_Form', 'Store_Pms']) {
+      b.clic(id);
+      expect(contenedor.querySelector('.campos')).not.toBeNull();
+      expect([section(contenedor, 'Uses'), section(contenedor, 'Makes')]).toEqual([null, null]);
+    }
+  });
+
+  it('a loose diagram offers nothing; a version 2 project only shows what there is', async () => {
+    const b = await banco(xmlOf(hotel()));
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const root = createRoot(contenedor);
+    act(() => { root.render(<PanelPropiedades modelador={b.modelador} pestana="documentacion" />); });
+    desmontar.push(() => { act(() => { root.unmount(); }); contenedor.remove(); });
+    b.clic('Task_Verify');
+    expect(section(contenedor, 'Uses')).toBeNull();
+
+    const v2 = montar(b.modelador, V1, nunca).contenedor;
+    b.clic('Task_Verify');
+    expect(names(v2, 'Uses')).toEqual([BOOKING]);
+    expect(section(v2, 'Uses')!.querySelector('button')).toBeNull();
+    b.clic('Task_Greet');
+    expect(section(v2, 'Uses')).toBeNull();
+  });
+
+  it('reads in Spanish with the UI in Spanish', async () => {
+    setLocale('es');
+    const doc = hotel();
+    const b = await banco(xmlOf(doc));
+    const { contenedor } = montar(b.modelador, doc, nunca);
+    b.clic('Task_Verify');
+    expect([names(contenedor, 'Usa'), names(contenedor, 'Produce')]).toEqual([['Booking'], ['Booking']]);
+    await press(contenedor, ES.propiedades.anadirA('Produce'));
+    expect(campo(contenedor, ES.objetos.anadir.makes).placeholder).toBe(ES.objetos.pista);
+    expect(filas(contenedor)[0]).toBe('Breakfast · Producto');
+  });
+
+  it('a pool shows the lists of its process, and Advanced changes nothing', async () => {
+    const doc = hotel();
+    const xml = xmlOf(doc).replace('<bpmn:process ', '<bpmn:collaboration id="C"><bpmn:participant id="Pool_Desk" processRef="Process_CheckIn" /></bpmn:collaboration><bpmn:process ');
+    const b = await banco(xml);
+    const { contenedor } = montar(b.modelador, doc, nunca);
+    b.clic('Pool_Desk');
+    expect(names(contenedor, 'Makes')).toEqual(['Hotel stay']);
+    await openAdd(contenedor, 'uses');
+    await elegirFila(contenedor, 'Breakfast · Product');
+    expect((await read(b, 'Process_CheckIn')).uses).toEqual([{ type: 'product', ref: BREAKFAST }]);
+    expect((await read(b, 'Pool_Desk')).uses).toBeUndefined();
+
+    const advanced = document.createElement('div');
+    document.body.append(advanced);
+    const root = createRoot(advanced);
+    const catalogo: CatalogoPanel = { objetos: doc.catalog!, conCatalogo: true, crear: () => Promise.resolve(null), adoptar: () => Promise.resolve(null) };
+    act(() => { root.render(<PanelPropiedades modelador={b.modelador} pestana="documentacion" catalogo={catalogo} avanzado />); });
+    desmontar.push(() => { act(() => { root.unmount(); }); advanced.remove(); });
+    b.clic('Task_Verify');
+    for (const title of ['Uses', 'Makes']) expect(section(advanced, title)!.innerHTML.replace(/_r_\w+_/g, '')).toBe(section(contenedor, title)!.innerHTML.replace(/_r_\w+_/g, ''));
   });
 });

@@ -6,6 +6,8 @@
  * Without a catalog (a loose diagram, a version 1 or 2 project) the entries show their ids and
  * nothing can be changed. An entry of a type that is neither a role nor a unit shows its id, says
  * so, and can only be removed (§ 2.1, § 5.4).
+ *
+ * The lists themselves (`TypedLists`) are also those of what an element uses and makes (`MakesUses.tsx`).
  */
 import type { KnownCatalogType } from '@lila-modeler/engine/project';
 import { useRef, useState } from 'react';
@@ -25,35 +27,58 @@ export interface PartyEntry {
 
 /** The types a supplier or a customer may be of. */
 const TYPES = ['role', 'unit'] as const satisfies readonly KnownCatalogType[];
-const isPartyType = (type: string): type is (typeof TYPES)[number] => (TYPES as readonly string[]).includes(type);
 
-interface Props {
+interface ListsProps<L extends string> {
   /** Each entry once, in the order the file has them. */
-  entries: Readonly<Record<PartyList, readonly PartyEntry[]>>;
+  entries: Readonly<Record<L, readonly PartyEntry[]>>;
   /** The lists with entries on a pool: the next change of one writes them all on the process. */
-  onPool?: readonly PartyList[];
+  onPool?: readonly L[] | undefined;
   /** The catalog the entries resolve against and are picked from. */
   catalog?: CatalogoPanel | undefined;
   /** The whole `list` as it must be from now on. */
-  onChange: (list: PartyList, next: readonly PartyEntry[]) => void;
+  onChange: (list: L, next: readonly PartyEntry[]) => void;
 }
 
-export function ProcessParties({ entries, onPool = [], catalog, onChange }: Props): React.JSX.Element {
+export function ProcessParties(props: ListsProps<PartyList>): React.JSX.Element {
+  const P = useStrings().partes;
+  return <TypedLists {...props} lists={PARTY_LISTS} types={TYPES} texts={{ ...P, tipoDesconocido: () => P.tipoDesconocido }} />;
+}
+
+/** What the lists say. */
+export interface ListTexts<L extends string> {
+  titulo: Readonly<Record<L, string>>;
+  anadir: Readonly<Record<L, string>>;
+  quitar: Readonly<Record<L, (name: string, type: string) => string>>;
+  noEnCatalogo: string;
+  tipoDesconocido: (type: string) => string;
+  enElPool: string;
+}
+
+/** Lists of entries with a `type` and a `ref`, each picked among the objects of `types`. */
+export function TypedLists<L extends string>({ entries, onPool = [], catalog, onChange, lists, types, texts: P, pista, agrupado }: ListsProps<L> & {
+  lists: readonly L[];
+  types: readonly KnownCatalogType[];
+  texts: ListTexts<L>;
+  /** The hint of the add field, when it is not that of a role or a unit. */
+  pista?: string;
+  /** The add field lists its objects under a heading per type. */
+  agrupado?: boolean;
+}): React.JSX.Element {
   const S = useStrings();
-  const P = S.partes;
+  const isKnown = (type: string): type is KnownCatalogType => (types as readonly string[]).includes(type);
   const editable = catalog?.conCatalogo === true ? catalog : undefined;
   // «Create» answers later: what it adds to is the list of then.
   const now = useRef(entries);
   now.current = entries;
   /** The list whose add field is up, and the one whose «+ Add» takes the focus once it is back. */
-  const [adding, setAdding] = useState<PartyList | null>(null);
-  const refocus = useRef<PartyList | null>(null);
+  const [adding, setAdding] = useState<L | null>(null);
+  const refocus = useRef<L | null>(null);
   /** The button about to be used goes away: the focus stays in the list, on its «+ Add». */
   const keepFocus = (section: Element | null): void => section?.querySelector<HTMLElement>('.anadir, [role="combobox"]')?.focus();
 
   return (
     <>
-      {PARTY_LISTS.map((list) => {
+      {lists.map((list) => {
         const listed = entries[list];
         if (editable === undefined && listed.length === 0) return null;
         return (
@@ -63,7 +88,7 @@ export function ProcessParties({ entries, onPool = [], catalog, onChange }: Prop
             {listed.length > 0 && (
               <ul onMouseDown={(e) => e.preventDefault()}>
                 {listed.map(({ type, ref }, i) => {
-                  const known = isPartyType(type);
+                  const known = isKnown(type);
                   const found = editable !== undefined && known ? resolveReference(editable.objetos, type, ref) : undefined;
                   const name = found?.state === 'object' ? found.label : ref;
                   const kind = known ? S.catalogo.panel.tipo[type as PanelType] : undefined;
@@ -95,8 +120,8 @@ export function ProcessParties({ entries, onPool = [], catalog, onChange }: Prop
                       )}
                       {(!known || (unresolved && found !== undefined)) && (
                         <span className="partes-nota">
-                          <small>{known ? P.noEnCatalogo : P.tipoDesconocido}</small>
-                          {adoptable && isPartyType(type) && (
+                          <small>{known ? P.noEnCatalogo : P.tipoDesconocido(type)}</small>
+                          {adoptable && isKnown(type) && (
                             <button
                               type="button"
                               className="boton adoptar"
@@ -110,7 +135,7 @@ export function ProcessParties({ entries, onPool = [], catalog, onChange }: Prop
                               {S.catalogo.adoptar}
                             </button>
                           )}
-                          {review !== undefined && isPartyType(type) && (
+                          {review !== undefined && isKnown(type) && (
                             <button
                               type="button"
                               className="boton adoptar"
@@ -131,7 +156,9 @@ export function ProcessParties({ entries, onPool = [], catalog, onChange }: Prop
             {editable !== undefined && (adding === list ? (
               <SelectorCatalogo
                 campo={P.anadir[list]}
-                tipo={TYPES}
+                tipo={types}
+                {...(pista !== undefined && { pista })}
+                {...(agrupado === true && { agrupado })}
                 valor={undefined}
                 catalogo={editable}
                 ocultos={new Set(listed.map(({ type, ref }) => `${type}:${ref}`))}

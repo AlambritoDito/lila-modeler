@@ -2273,6 +2273,15 @@ export const es: Strings = {
     tipoDesconocido: 'Su tipo no es ni un rol ni una unidad',
     enElPool: 'Algunos están en el pool. El siguiente cambio de esta lista los mueve a su proceso.',
   },
+  /** #1255: lo que un elemento usa y produce, en el panel de propiedades (RM-08 § 5). */
+  objetos: {
+    titulo: { uses: 'Usa', makes: 'Produce' },
+    anadir: { uses: 'Añadir lo que usa', makes: 'Añadir lo que produce' },
+    quitar: { uses: (nombre: string, tipo: string): string => `Quitar ${nombre}${tipo === '' ? '' : ` (${tipo})`} de Usa`, makes: (nombre: string, tipo: string): string => `Quitar ${nombre}${tipo === '' ? '' : ` (${tipo})`} de Produce` },
+    pista: 'Añade un producto o entidad de datos',
+    tipoDesconocido: (tipo: string): string => `Su tipo${tipo === '' ? '' : ` «${tipo}»`} no es ni un producto ni una entidad de datos`,
+    enElPool: 'Algunos están en el pool. El siguiente cambio de esta lista los mueve a su proceso.',
+  },
 
   catalogo: {
     pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala', kpi: 'Elige un KPI', product: 'Elige un producto', 'data-entity': 'Elige una entidad de datos' },

@@ -32,6 +32,7 @@ import { COLORES, colorComun, pintable, type ColorId, type ElementoColoreable } 
 import { iconoDeTipo } from './Paleta';
 import { corridaSinLeer, KpiDato, serieDeLectura, useLecturasKpi, type FuenteKpi } from './KpiList';
 import { LaneRole } from './LaneRole';
+import { MakesUses, OBJECT_ELEMENT, OBJECT_LISTS, objectPlace, SIN_OBJETOS } from './MakesUses';
 import { PARTY_LISTS, ProcessParties, type PartyEntry, type PartyList } from './ProcessParties';
 import { pickerKindOf, resolveReference } from './catalogPicker';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
@@ -230,9 +231,9 @@ function poolsDe(proceso: ElementoLienzo): ElementoLienzo[] {
  * A list of the parties of a process, as the engine's `processParties` reads it: its own entries and
  * then those of its pools, the first of each `type` and `ref`, without those that have no `ref`.
  */
-function partesDe(titulares: readonly ElementoLienzo[], lista: PartyList): Map<string, { entrada: PartyEntry; hijo: ElementoModdle }> {
+function partesDe(titulares: readonly ElementoLienzo[], tipo: string): Map<string, { entrada: PartyEntry; hijo: ElementoModdle }> {
   const partes = new Map<string, { entrada: PartyEntry; hijo: ElementoModdle }>();
-  for (const hijo of titulares.flatMap((titular) => leerExtensiones(titular, PARTY_ELEMENT[lista]))) {
+  for (const hijo of titulares.flatMap((titular) => leerExtensiones(titular, tipo))) {
     const entrada = { type: hijo.type ?? '', ref: trimSpace(hijo.ref ?? '') };
     const clave = JSON.stringify([entrada.type, entrada.ref]);
     if (entrada.ref.trim() !== '' && !partes.has(clave)) partes.set(clave, { entrada, hijo });
@@ -260,8 +261,8 @@ function ponerValores(escritor: Escritor, titular: ElementoLienzo, valores: Elem
 }
 
 /** A copy of `hijo` for another parent: as written, with the prefixes its attributes need there. */
-function copiaDeParte(escritor: Escritor, lista: PartyList, hijo: ElementoModdle): ElementoModdle {
-  const copia = escritor.bpmnFactory.create(PARTY_ELEMENT[lista], {
+function copiaDeParte(escritor: Escritor, tipo: string, hijo: ElementoModdle): ElementoModdle {
+  const copia = escritor.bpmnFactory.create(tipo, {
     ...(hijo.type === undefined ? {} : { type: hijo.type }),
     ref: hijo.ref,
   });
@@ -290,8 +291,25 @@ function copiaDeParte(escritor: Escritor, lista: PartyList, hijo: ElementoModdle
  */
 export function escribirPartes(escritor: Escritor, proceso: ElementoLienzo, lista: PartyList, siguiente: readonly PartyEntry[]): void {
   const tipo = PARTY_ELEMENT[lista];
+  escribirEntradas(escritor, proceso, tipo, siguiente, (antes, otros) => {
+    const primero = antes.findIndex((v) => v.$type === tipo);
+    return primero < 0 ? otros.length : primero;
+  });
+}
+
+/**
+ * `escribirPartes` for the elements of moddle type `tipo`, also those of what an element uses and
+ * makes (#1255); `lugar` says where the list goes among the other extension elements.
+ */
+export function escribirEntradas(
+  escritor: Escritor,
+  proceso: ElementoLienzo,
+  tipo: string,
+  siguiente: readonly PartyEntry[],
+  lugar: (antes: readonly ElementoModdle[], otros: readonly ElementoModdle[]) => number,
+): void {
   const pools = poolsDe(proceso);
-  const habia = partesDe([proceso, ...pools], lista);
+  const habia = partesDe([proceso, ...pools], tipo);
   const antes = proceso.businessObject.extensionElements?.values ?? [];
   const nuevos = new Map<string, ElementoModdle>();
   for (const { type, ref } of siguiente) {
@@ -299,12 +317,11 @@ export function escribirPartes(escritor: Escritor, proceso: ElementoLienzo, list
     const hijo = habia.get(clave)?.hijo;
     if (!nuevos.has(clave)) {
       nuevos.set(clave, hijo === undefined ? escritor.bpmnFactory.create(tipo, { type, ref })
-        : antes.includes(hijo) ? hijo : copiaDeParte(escritor, lista, hijo));
+        : antes.includes(hijo) ? hijo : copiaDeParte(escritor, tipo, hijo));
     }
   }
   const otros = antes.filter((v) => v.$type !== tipo);
-  const primero = antes.findIndex((v) => v.$type === tipo);
-  const en = primero < 0 ? otros.length : primero;
+  const en = lugar(antes, otros);
   const hacer = (): void => {
     ponerValores(escritor, proceso, [...otros.slice(0, en), ...nuevos.values(), ...otros.slice(en)]);
     for (const pool of pools) {
@@ -324,14 +341,39 @@ function PartesDelProceso({ proceso, escritor, refrescar, catalogo }: {
   catalogo?: CatalogoPanel | undefined;
 }): React.JSX.Element {
   const pools = poolsDe(proceso);
-  const leer = (lista: PartyList): PartyEntry[] => [...partesDe([proceso, ...pools], lista).values()].map((parte) => parte.entrada);
+  const leer = (lista: PartyList): PartyEntry[] => [...partesDe([proceso, ...pools], PARTY_ELEMENT[lista]).values()].map((parte) => parte.entrada);
   return (
     <ProcessParties
       entries={{ suppliers: leer('suppliers'), customers: leer('customers') }}
-      onPool={PARTY_LISTS.filter((lista) => partesDe(pools, lista).size > 0)}
+      onPool={PARTY_LISTS.filter((lista) => partesDe(pools, PARTY_ELEMENT[lista]).size > 0)}
       catalog={catalogo}
       onChange={(lista, siguiente) => {
         escribirPartes(escritor, proceso, lista, siguiente);
+        refrescar();
+      }}
+    />
+  );
+}
+
+/**
+ * What `titular` uses and makes (#1255, RM-08 § 5.3). Its own lists; a process also shows those of
+ * its pools, which count for it, and the next change of one writes it on the process.
+ */
+function ObjetosDelElemento({ titular, escritor, refrescar, catalogo }: {
+  titular: ElementoLienzo;
+  escritor: Escritor;
+  refrescar: () => void;
+  catalogo: CatalogoPanel;
+}): React.JSX.Element {
+  const pools = poolsDe(titular);
+  const leer = (tipo: string): PartyEntry[] => [...partesDe([titular, ...pools], tipo).values()].map((parte) => parte.entrada);
+  return (
+    <MakesUses
+      entries={{ uses: leer(OBJECT_ELEMENT.uses), makes: leer(OBJECT_ELEMENT.makes) }}
+      onPool={OBJECT_LISTS.filter((lista) => partesDe(pools, OBJECT_ELEMENT[lista]).size > 0)}
+      catalog={catalogo}
+      onChange={(lista, siguiente) => {
+        escribirEntradas(escritor, titular, OBJECT_ELEMENT[lista], siguiente, (_, otros) => objectPlace(otros, lista));
         refrescar();
       }}
     />
@@ -1381,6 +1423,11 @@ function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol, kpi
           </Fragment>
         );
       })}
+
+      {/* #1255: beside inputs and outputs; not in a loose diagram, not on data objects and stores. */}
+      {catalogo !== undefined && !SIN_OBJETOS.has(elemento.businessObject.$type) && (
+        <ObjetosDelElemento key={`objetos:${documentado.id}`} titular={documentado} escritor={escritor} refrescar={refrescar} catalogo={catalogo} />
+      )}
 
       {/* #1013: nothing selected (the process) or a pool with a process. */}
       {proceso !== undefined && <PartesDelProceso key={proceso.id} proceso={proceso} escritor={escritor} refrescar={refrescar} catalogo={catalogo} />}
