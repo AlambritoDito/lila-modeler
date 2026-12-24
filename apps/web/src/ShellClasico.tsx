@@ -316,7 +316,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     editarCeldaCatalogo, abrirProcesoDelArbol, bienvenida, recientes, dirty, recientesMenu, conLienzoMapa, idioma,
     cambiarIdioma, setDensidad, cambiarAvanzado, guardarTemas, seleccionarTema, seguir, ranuras, cambiarRanura, setKaraoke,
     arrastreIzquierda, setPaletaAncho, verCuellos, setVerCuellos, setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa,
-    setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada, relacionesDelMapa, seleccionMapa, activarDestino, hayCarriles, setModelador,
+    setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada, relacionesDelMapa, borradorPerdido, setBorradorPerdido, seleccionMapa, activarDestino, hayCarriles, setModelador,
     setEstado, rutasActivas, reproduciendo, arrastreDock, setDockAlto, pestanaDock, setPestanaDock, arrastre,
     setPanelAncho, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
@@ -909,7 +909,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
    * the whole session (QA of #429).
    */
   const hayAlerta = ioError !== null || perdidasAlExportar.length > 0 || estado.error !== null || avisoTema !== null
-    || errorSimOculto !== null || cambioExterno || avisoDatosPerdidos;
+    || errorSimOculto !== null || cambioExterno || avisoDatosPerdidos || borradorPerdido !== null;
   const visible: Record<Region, boolean> = {
     izquierda: hayIzquierda && visibles.izquierda,
     derecha: derechaVisible,
@@ -2081,6 +2081,15 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
             onTipo={escribirCamposDelMapa}
             onObjeto={activarObjeto}
             relaciones={relacionesDelMapa}
+            // #1168: the lists and the dependency editor of an object box. An edit is a change of the catalog.
+            catalogo={catalogoPanel}
+            actualizar={(objeto, campos) => cambiarCatalogo((doc) => updateCatalogObject(doc, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }))}
+            onPonerEnMapa={(destino) => lienzoMapa.current?.ponerEnMapa(destino) ?? null}
+            onAbrir={(destino) => {
+              if ('object' in destino) activarObjeto(destino);
+              else if ('process' in destino) activarDestino(mapaEnLienzo.id, { kind: 'process', id: destino.process, resolved: true });
+            }}
+            onDescartado={(campos, nombre, seAnadio) => setBorradorPerdido({ aviso: S.tabla.descartada(campos, nombre), seAnadio })}
           />
         )}
         {/* In Results the panel is the run's summary (design 05): the six KPIs, the engine's
@@ -2227,6 +2236,17 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
           <span className="aviso">{S.app.diagramaSuelto}</span>
         )}
         {avisoLlamada !== null && <span role="status" className="aviso">{avisoLlamada}</span>}
+        {borradorPerdido !== null && (
+          <span role="alert" className="aviso">
+            {borradorPerdido.aviso}{' '}
+            {/* The button goes with its notice: the focus goes to the canvas on screen. */}
+            <button type="button" className="enlace" onClick={() => {
+              setBorradorPerdido(null);
+              if (lienzoMapa.current !== null) lienzoMapa.current.enfocar();
+              else modelador?.enfocar?.();
+            }}>{S.app.cerrar}</button>
+          </span>
+        )}
         {avisoDatosPerdidos && (
           <span role="alert" className="aviso">
             {S.app.datosDelPoolPerdidos}{' '}
