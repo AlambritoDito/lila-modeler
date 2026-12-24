@@ -601,8 +601,11 @@ same rules. Every subcommand takes the `.lila` as its first positional:
 
 - `lila catalog list <project.lila>` lists the objects, by type then id (`--type t` for one type),
   with the file's format version. `--json` prints `list_catalog`'s `{ file, formatVersion, objects }`.
+  Catalog files that could not be loaded are not listed: a warning on stderr says how many, and
+  `--json` adds `filesNotLoaded` (`lila project show` says which and why).
 - `lila catalog show <project.lila> <id>` prints one object whole, with its revision (pass it as
-  `--base-revision` to `update`). `--json` prints `get_catalog_object`'s `{ file, object }`.
+  `--base-revision` to `update`). `--json` prints `get_catalog_object`'s `{ file, object }`. When the
+  object's file could not be loaded, the command says so, names the file and exits `1`.
 - `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity --name <name>` creates an
   object with a generated id (`<type>-` and 12 characters) and revision 1. `--description text`,
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
@@ -810,7 +813,8 @@ npx lila catalog attachments hotel.lila --verify
   link, a symbolic link). A symbolic link at `--out` is replaced, not written through. A folder, a
   read-only file and a `.lila` of a newer format are not replaced.
 - Each attached file a document refers to is checked against its hash. One that does not match is
-  copied as found and printed. `--json` prints `{ file, attachmentsNotIncluded, attachmentsDamaged }`
+  copied as found and printed (by the warning about damaged entries instead, when its bytes do not
+  match the archive's checksum either). `--json` prints `{ file, attachmentsNotIncluded, attachmentsDamaged }`
   (entry names): the files a document names that the copy does not hold, and those that are not what
   their document says.
 - `--without-records` leaves out the [quality records](QUALITY_RECORDS.md) (§ 8.2) and their switch:
@@ -1354,6 +1358,31 @@ lila process: the edit was refused; nothing was changed:
   operations[1].id: cannot remove "Gateway_ANDFork": with 1 incoming and 2 outgoing flows it is not clear how to reconnect them. Remove or reconnect its flows first.
 ```
 
+## What a write of a model keeps
+
+This holds for the commands and MCP tools that write a BPMN model. The output is written anew from
+what the reader took from the file, not edited as text.
+
+- A tab or carriage return written as a reference (`&#9;`, `&#13;`, `&#xD;`) in an attribute or in
+  the text of an element stays a reference, also when the change moves or copies the value. A value
+  the change sets anew is written with the characters, unless the file has that same text with
+  references. Where a file has one text both ways, each is told by its place, and a copy of it to
+  another place is written with the characters. White space around an id is not part of the id and goes.
+- A write is refused, naming the element, when a BPMN element has twice a child of which only one is
+  read (two conditions on a flow, two `targetRef` in a data association) and the one that would be
+  left out has an attribute or content. Two `conversationAssociation` are the exception: the format
+  allows them, one is read, and the other is lost without a refusal.
+
+These are not kept, and nothing warns of it:
+
+- XML comments (one inside another tool's element may survive) and processing instructions.
+- The order of mixed text in another tool's element: in `<a>one<b/>two</a>`, `one` and `two` come out
+  together, before `<b/>`.
+- Text that is only white space, references included, also next to a CDATA section:
+  `<documentation>&#9;</documentation>` comes out empty.
+- The layout: indentation, the order of attributes and declarations, and CDATA sections, which may
+  come out as escaped text.
+
 ## General options
 
 Apply to every subcommand, in any position on the command line:
@@ -1398,6 +1427,11 @@ The text tables on stdout carry the same numbers; they exist for a human at a te
 parsing.
 
 ## A `.lila` as input (#466)
+
+A command that writes a `.lila` keeps, byte for byte, an entry it cannot use that does not match
+its checksum (CRC-32), and stores it under a valid one, so opening the project never reports it
+again. That command says so once (#1367): a warning on stderr with the first twenty entry
+names and how many more there are and, in a `--json` answer, `damagedCarried` with all of them. An archive without damage prints nothing new.
 
 A `.lila` file is a **zip** of a Lila project folder (`docs/PROJECT_FORMAT.md`). `validate`, `run`
 and `compare` take it wherever they take a `.bpmn`; nothing has to be unzipped first. The

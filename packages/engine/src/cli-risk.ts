@@ -21,6 +21,7 @@ import {
   type LilaRiskSummary,
 } from './project-fs/index.js';
 import type { RiskViewRef } from './project/index.js';
+import { printJson } from './cli-shared.js';
 
 const SUBCOMMANDS = ['heatmap', 'matrix', 'register'] as const;
 /** The same limit as the views themselves, for what only the text repeats. */
@@ -31,7 +32,7 @@ function usageError(command: string, body: string, locale: Locale): number {
   return 1;
 }
 
-const json = (value: unknown): void => console.log(JSON.stringify(value, null, 2));
+const json = (value: unknown): void => printJson(value);
 
 /** `names[id]` for an id of the view; the id itself when the catalog has no name for it. */
 const nameIn = (names: Readonly<Record<string, string>>, id: string): string => (Object.hasOwn(names, id) ? names[id]! : id);

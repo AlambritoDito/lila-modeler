@@ -1390,7 +1390,7 @@ export async function roundTripXml(xmlIn: string): Promise<string> {
   const { xml, sanitizedToOriginal } = sanitizeXmlIds(iris.xml);
   renameReferences(moddle, sanitizedToOriginal);
   const { rootElement } = await moddle.fromXML(xml);
-  const out = await namespacesKept(moddle, iris.restore(await serialise(moddle, rootElement)), rootElement);
+  const out = await namespacesKept(moddle, iris.restore(await serialise(moddle, rootElement, undefined, xml)), rootElement);
   assertNamespacesKept(moddle, xmlIn, out);
   return out;
 }

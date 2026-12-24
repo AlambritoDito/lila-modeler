@@ -92,6 +92,16 @@ export function collapseSpace(text: string): string {
   return single.slice(single.startsWith(' ') ? 1 : 0, single.endsWith(' ') ? -1 : undefined);
 }
 
+/** `text` without the XML white space at its ends; what is inside stays, a Lila reference may be free text (#1426). */
+export function trimSpace(text: string): string {
+  const space = ' \t\r\n';
+  let start = 0;
+  let end = text.length;
+  while (start < end && space.includes(text[start]!)) start++;
+  while (end > start && space.includes(text[end - 1]!)) end--;
+  return text.slice(start, end);
+}
+
 /** Declaración de id XML con comillas dobles o simples. */
 const ID_ATTR = /\sid\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 

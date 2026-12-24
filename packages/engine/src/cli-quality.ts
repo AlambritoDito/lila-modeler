@@ -8,6 +8,7 @@ import { parse } from './cli-catalog.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import { lilaQualityExport, lilaQualityList, lilaQualityShow, writeExportFile } from './project-fs/index.js';
 import type { QualityDetail, QualityReference, QualityRow, QualityTarget, RecordType } from './project/index.js';
+import { printJson } from './cli-shared.js';
 
 const COMMON = { json: { type: 'boolean' }, locale: { type: 'string' }, persons: { type: 'boolean' }, today: { type: 'string' } } as const;
 const text = { type: 'string' } as const;
@@ -72,7 +73,7 @@ async function listCommand(args: readonly string[], locale: Locale): Promise<num
     locale: lang,
   });
   if (json === true) {
-    console.log(JSON.stringify(answer, null, 2));
+    printJson(answer);
     return 0;
   }
   const T = agentToolMessages(lang);
@@ -101,7 +102,7 @@ async function showCommand(args: readonly string[], locale: Locale): Promise<num
   const [file, record] = positionals as [string, string];
   const answer = await lilaQualityShow({ file, record, today: values.today as string | undefined, persons: values.persons === true, locale: lang });
   if (values.json === true) {
-    console.log(JSON.stringify(answer, null, 2));
+    printJson(answer);
     return 0;
   }
   const L = agentToolMessages(lang).qualityLabels();
@@ -136,7 +137,7 @@ async function exportCommand(args: readonly string[], locale: Locale): Promise<n
   });
   const file = writeExportFile(out, data, { overwrite: values.force === true, source, locale: lang });
   if (values.json === true) {
-    console.log(JSON.stringify({ file, project: source, ...answer }, null, 2));
+    printJson({ file, project: source, ...answer });
     return 0;
   }
   const T = agentToolMessages(lang);

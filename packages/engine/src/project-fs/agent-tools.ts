@@ -107,6 +107,7 @@ import {
   impactReport,
   type ImpactReport,
 } from '../project/index.js';
+import { levelsOf } from '../project/risk-exports.js';
 import { impactWithoutPersons, scrubbedMessages, scrubber, withPersonRule } from '../project/insights-persons.js';
 import {
   parseScenario,
@@ -453,10 +454,8 @@ export async function lilaRiskHeatmap(request: RiskHeatmapRequest): Promise<Lila
 /** `lilaRiskHeatmap` with the level labels of its scale, for the text grid (none without a scale). */
 export async function lilaRiskHeatmapWithLevels(request: RiskHeatmapRequest) {
   const { catalog, view, scale, note } = await heatmapOf(request);
-  const found = catalog.find((o) => o.type === 'risk-scale' && o.id === scale);
-  const labels = (value: unknown): readonly string[] => (Array.isArray(value) ? value.map(String) : []);
   const heatmap: LilaRiskHeatmap = { ...view, scale, names: namesOf(catalog, 'risk-scale', 'risk'), ...note };
-  return { heatmap, likelihood: labels(found?.['likelihoodLevels']), impact: labels(found?.['impactLevels']) };
+  return { heatmap, ...levelsOf(catalog, view.scale) };
 }
 
 /** `riskHeatmapCsv` of the same view. */

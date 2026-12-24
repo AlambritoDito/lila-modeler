@@ -300,7 +300,7 @@ function storedSize(archive: Uint8Array, name: string): number {
 describe('placeKeptEntries and folderNameClash (#815)', () => {
   test('placeKeptEntries gives the kept entries encodeLila writes, in its order', () => {
     const { document, preserved } = decodeLilaArchive(keptSix());
-    const placed = placeKeptEntries(Object.keys(preserved.entries), preserved, { version: 3, slugs: ['front-desk'], survivor: undefined }, () => false);
+    const placed = placeKeptEntries(Object.keys(preserved.entries), preserved, { version: 3, slugs: ['front-desk'], survivor: undefined }, new Set<string>());
     const order = [ATTACHMENT, 'maps/m.json', 'notes.md'];
     expect(placed).toEqual(order.map((name) => [name, name]));
     expect(lilaEntryNames(encodeLila(document, preserved)).slice(-order.length)).toEqual(order);
@@ -308,12 +308,12 @@ describe('placeKeptEntries and folderNameClash (#815)', () => {
 
   test('placeKeptEntries moves an unreadable scenario with its process on a fold, and gives way to a written name', () => {
     const from = { slugs: [] };
-    expect(placeKeptEntries(['broken.scenario.json'], from, { version: 3, slugs: ['check-in', 'check-out'], survivor: undefined }, () => false)).toEqual([
+    expect(placeKeptEntries(['broken.scenario.json'], from, { version: 3, slugs: ['check-in', 'check-out'], survivor: undefined }, new Set<string>())).toEqual([
       ['processes/check-in/broken.scenario.json', 'broken.scenario.json'],
     ]);
-    expect(placeKeptEntries(['broken.scenario.json'], from, { version: 1, slugs: [], survivor: undefined }, (name) => name === 'broken.scenario.json')).toEqual([]);
+    expect(placeKeptEntries(['broken.scenario.json'], from, { version: 1, slugs: [], survivor: undefined }, new Set(['broken.scenario.json']))).toEqual([['broken.unreadable.scenario.json', 'broken.scenario.json']]);
     expect(() =>
-      placeKeptEntries(['processes/gone/runs/r.result.json'], { slugs: ['gone', 'kept'] }, { version: 3, slugs: ['kept'], survivor: undefined }, () => false),
+      placeKeptEntries(['processes/gone/runs/r.result.json'], { slugs: ['gone', 'kept'] }, { version: 3, slugs: ['kept'], survivor: undefined }, new Set<string>()),
     ).toThrow(/the process "gone" is no longer in the project/);
   });
 

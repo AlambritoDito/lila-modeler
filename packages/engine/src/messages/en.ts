@@ -1066,12 +1066,22 @@ export const en: Catalog = {
       `"${entry}" in ${file} is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Replace every unreadable character in the same change, or unzip the .lila, convert that file to UTF-8 and zip it again.`,
     scenarioNotUtf8: (file) =>
       `"${file}" is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Convert that file to UTF-8, or replace every unreadable character in the same change.`,
+    manifestNotUtf8: (file) =>
+      `"${file}" is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Convert that file to UTF-8.`,
+    lilaManifestNotUtf8: (file) =>
+      `"lila-project.json" in ${file} is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Unzip the .lila, convert that file to UTF-8 and zip it again.`,
     scenarioHoldsUnreadable: (file) =>
       `"${file}" holds unreadable characters (U+FFFD): what it was made from has them in place of the original ones, which are not in this file. Correct them by hand.`,
     lilaModelNotUtf8: (file, entry) =>
       `"${entry}" in ${file} is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Convert that model to UTF-8 and import it again with "lila process import --replace", or open the project in the app, correct the names and save.`,
     lilaReadOnly: (file) =>
       `${file} is read-only; nothing was written. Make it writable, or save to another file.`,
+    lilaLeftover: (file, path, kind, reason) =>
+      `nothing was written to ${file}: an earlier save was interrupted and ` +
+      (kind === 'folder'
+        ? `the folder ${path} cannot be listed (${reason}) to look for what it left. Give yourself permission to read it, or save somewhere else, `
+        : `the temporary file it left cannot be removed: ${path} (${reason}). Close any program that has it open or delete it by hand, `) +
+      'then try again after 10 seconds.',
     lilaBrokenLink: (file) =>
       `${file} is a symbolic link that leads to no file; nothing was written. Point it at an existing file, or remove the link.`,
     lilaChangedOnDisk: (file) =>
@@ -1447,6 +1457,8 @@ export const en: Catalog = {
       'the patch changes nothing, so nothing was written: the scenario keeps its revision and its runs stay current.',
     patchSameTarget: (target) =>
       `${target} already holds this scenario, so nothing was written: it keeps its revision and its runs stay current.`,
+    patchTargetFileUnreadable: (target) =>
+      `${target} could not be read; it is kept as is, so saveTo will not replace it. Choose another name, or fix or remove the file by hand.`,
     patchTargetUnreadable: (target) =>
       `${target} is an entry of the file that could not be read (see the project's problems); it is kept as is, so saveTo will not replace it. Choose another name, or fix or remove the entry by hand.`,
   },

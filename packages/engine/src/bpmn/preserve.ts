@@ -26,10 +26,10 @@
  * A file without warnings takes none of these paths: its output is what bpmn-moddle writes.
  */
 import type { Moddle, ModdleElement, ModdleWarning } from './moddle.js';
-import { BpmnModdle } from './moddle.js';
+import { BpmnModdle, paddedReferences } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { messages, type CliMessages, type Locale } from '../messages/index.js';
-import { unescapeXml } from './ids.js';
+import { collapseSpace, unescapeXml } from './ids.js';
 
 /** Why a file cannot be written back; `line` is 1-based, in the file as it was read. */
 export type ContentLossIssue =
@@ -487,7 +487,7 @@ interface Name {
 }
 
 /** The start tags of `xml`, each with the namespace a name of theirs stands in by its prefix. */
-function* resolved(xml: string): Generator<readonly [Tag, (name: string) => string]> {
+function* resolved(xml: string): Generator<readonly [Tag, (name: string) => string, depth: number]> {
   const scope = new Map<string, string[]>([['xml', [XML_NS]]]);
   const open: (readonly string[])[] = [];
   const leave = (prefixes: readonly string[] | undefined): void => {
@@ -505,7 +505,7 @@ function* resolved(xml: string): Generator<readonly [Tag, (name: string) => stri
       if (outer === undefined) scope.set(prefix, [attributeValue(raw)]);
       else outer.push(attributeValue(raw));
     }
-    yield [tag, namespaceOf];
+    yield [tag, namespaceOf, open.length];
     if (tag.kind === 'open') open.push([...bindings.keys()]);
     else leave([...bindings.keys()]);
   }
@@ -604,8 +604,102 @@ function namesChanged(moddle: Moddle, before: Map<string, Name>, after: Map<stri
   return namesGained(moddle, before, after);
 }
 
-/** Throws when a write of `source` that removes nothing gave an `out` with other namespaces (#1174). */
+/* ------------------------------------------------------------------------------------------- */
+/* A child the format allows once (#1417)                                                        */
+/* ------------------------------------------------------------------------------------------- */
+
+/** Lists in the schema that bpmn-moddle holds one of: two of them are a valid file, refused by nothing here. */
+const MANY_IN_SCHEMA: ReadonlySet<string> = new Set(['conversationAssociations']);
+const EMPTY_END = /\s*<\//y;
+
+interface Descriptor {
+  readonly properties: readonly Property[];
+  readonly propertiesByName: Readonly<Record<string, Property>>;
+}
+
+interface Property {
+  readonly name: string;
+  readonly type: string;
+  readonly isMany?: boolean;
+  readonly isAttr?: boolean;
+  readonly isVirtual?: boolean;
+  readonly isReference?: boolean;
+  readonly xml?: { readonly serialize?: string };
+}
+
+/** How the package of `prefix` writes its names in XML. */
+const xmlOf = (moddle: Moddle, prefix: string): { readonly tagAlias?: string; readonly typePrefix?: string } =>
+  (moddle.getPackages() as unknown as { prefix: string; xml?: ReturnType<typeof xmlOf> }[]).find((pkg) => pkg.prefix === prefix)?.xml ?? {};
+
+/** The class of a type of bpmn-moddle; `undefined` for `String` and for what it has no type for. */
+function typeNamed(moddle: Moddle, name: string): { readonly $descriptor: Descriptor; hasType(type: string): boolean } | undefined {
+  try {
+    return (moddle as unknown as { getType(n: string): ReturnType<typeof typeNamed> }).getType(name);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The property of `parent` that the reader puts the child `prefix:local` in, and the type it reads it
+ * as; `typed` is the child's `xsi:type`, prefix resolved. The rule of moddle-xml's reader.
+ */
+function childOf(moddle: Moddle, parent: Descriptor, prefix: string, name: string, typed: () => string | undefined): { property: Property; type: string } | undefined {
+  const byName = Object.hasOwn(parent.propertiesByName, `${prefix}:${name}`) ? parent.propertiesByName[`${prefix}:${name}`] : undefined;
+  if (byName !== undefined && byName.isAttr !== true) {
+    return { property: byName, type: (byName.xml?.serialize === 'xsi:type' ? typed() : undefined) ?? byName.type };
+  }
+  const lowerCase = xmlOf(moddle, prefix).tagAlias === 'lowerCase';
+  const type = `${prefix}:${lowerCase ? name.charAt(0).toUpperCase() + name.slice(1) : name}`;
+  const element = typeNamed(moddle, type);
+  if (element === undefined) return undefined;
+  const property = parent.properties.find((p) => p.isVirtual !== true && p.isReference !== true && element.hasType(p.type));
+  return property === undefined ? undefined : { property, type };
+}
+
+/**
+ * The refusal when an element of `xml` has twice a child the reader holds one of (it keeps the last,
+ * without a warning) and the one left out has an attribute or content. Another tool's content is
+ * not looked into.
+ */
+function writtenTwice(moddle: Moddle, xml: string): ContentLossError | undefined {
+  const prefixes = ownPrefixes(moddle);
+  const byNamespace = new Map([...prefixes].map(([prefix, uri]) => [uri, prefix]));
+  /** By depth: the open element's descriptor, and its filled single properties: whether each holds something. */
+  const open: ({ descriptor: Descriptor; filled: Map<string, boolean> } | undefined)[] = [];
+  for (const [tag, namespaceOf, depth] of resolved(xml)) {
+    const prefix = byNamespace.get(namespaceOf(tag.name));
+    const parent = open[depth - 1];
+    open[depth] = undefined;
+    let type: string | undefined;
+    if (depth === 0) type = prefix === 'bpmn' ? 'bpmn:Definitions' : undefined;
+    else if (parent !== undefined && prefix !== undefined) {
+      const typed = (): string | undefined => {
+        const value = tag.attrs.find(([name]) => local(name) === 'type' && namespaceOf(name) === XSI_NS)?.[1];
+        const of = value === undefined ? undefined : byNamespace.get(namespaceOf(value));
+        if (of === undefined) return undefined;
+        const typePrefix = xmlOf(moddle, of).typePrefix ?? '';
+        return `${of}:${local(value!).startsWith(typePrefix) ? local(value!).slice(typePrefix.length) : local(value!)}`;
+      };
+      const child = childOf(moddle, parent.descriptor, prefix, local(tag.name), typed);
+      type = child?.type;
+      if (child !== undefined && child.property.isMany !== true && !MANY_IN_SCHEMA.has(local(child.property.name))) {
+        if (parent.filled.get(child.property.name) === true) return new ContentLossError([{ kind: 'lostName', name: tag.name }]);
+        EMPTY_END.lastIndex = tag.end;
+        const attributes = tag.attrs.some(([name]) => name !== 'xmlns' && !name.startsWith('xmlns:'));
+        parent.filled.set(child.property.name, attributes || (tag.kind === 'open' && !EMPTY_END.test(xml)));
+      }
+    }
+    const descriptor = type === undefined ? undefined : typeNamed(moddle, type)?.$descriptor;
+    if (descriptor !== undefined) open[depth] = { descriptor, filled: new Map() };
+  }
+  return undefined;
+}
+
+/** Throws when a write of `source` that removes nothing gave an `out` with other namespaces (#1174) or lost a repeated child (#1417). */
 export function assertNamespacesKept(moddle: Moddle, source: string, out: string): void {
+  const twice = writtenTwice(moddle, source);
+  if (twice !== undefined) throw twice;
   if (plainNamespaces(moddle, source)) return;
   const error = namesChanged(moddle, expandedNames(moddle, source), expandedNames(moddle, out));
   if (error !== undefined) throw error;
@@ -613,9 +707,10 @@ export function assertNamespacesKept(moddle: Moddle, source: string, out: string
 
 /**
  * bpmn-moddle's XML of `root`. Its writer throws, or warns on the console and leaves the attribute
- * out, when it loses track of a prefix: either is the refusal, in our words.
+ * out, when it loses track of a prefix: either is the refusal, in our words. `source` is what `root`
+ * was read from.
  */
-export async function serialise(moddle: Moddle, root: ModdleElement, options?: { format: boolean }): Promise<string> {
+export async function serialise(moddle: Moddle, root: ModdleElement, options?: { format: boolean }, source = ''): Promise<string> {
   const { warn } = console;
   let dropped = false;
   let pending: Promise<{ xml: string }>;
@@ -624,18 +719,212 @@ export async function serialise(moddle: Moddle, root: ModdleElement, options?: {
     if (String(args[0]).startsWith('missing namespace information')) dropped = true;
     else warn(...args);
   };
+  // Random, as the stand-in of an IRI is.
+  const standIn = `lilaReturn${Math.random().toString(36).slice(2)}-`;
+  const restore = CONTROL_REFERENCE.test(source) && RETURN_AFTER_LINE_FEED.test(source) ? hideReturns(root, standIn) : undefined;
   try {
     pending = moddle.toXML(root, options);
   } finally {
     console.warn = warn;
+    restore?.();
   }
   try {
     const { xml } = await pending;
-    if (!dropped) return xml;
+    if (!dropped) {
+      const out = referencesKept(source, xml, options?.format === true, standIn);
+      // What is left was no reference: gone from an attribute, as the writer has it, and a return in a text.
+      return restore === undefined ? out : out.replaceAll(`&#10;${standIn}`, '&#10;').replaceAll(standIn, '\r');
+    }
   } catch (error) {
     if (!(error instanceof Error && error.message.startsWith('no namespace uri given'))) throw error;
   }
   throw new ContentLossError([{ kind: 'namespaces' }]);
+}
+
+/* ------------------------------------------------------------------------------------------- */
+/* Tabs and carriage returns written as references (#1417)                                       */
+/* ------------------------------------------------------------------------------------------- */
+
+/** A tab or a carriage return written as a reference. */
+const CONTROL_REFERENCE = /&#(?:x0*[9dD]|0*(?:9|13));/;
+/** A line feed and a return, each as itself or as a reference. */
+const RETURN_AFTER_LINE_FEED = /(?:\n|&#(?:x0*[aA]|0*10);)(?:\r|&#(?:x0*[dD]|0*13);)/;
+const SPACE_CHARACTER = /&#(?:x[\da-fA-F]+|\d+);|[\t\r\n]/g;
+/** What the text of an element is made of between two tags. */
+const TEXT_PART = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|([^<]+)/g;
+
+/** An attribute value or the text of an element. */
+interface Value {
+  /** As written, with CDATA escaped. */
+  readonly raw: string;
+  /** What it says; the text of an element that has others in it, without the spaces at the end, where the writer indents. */
+  readonly says: string;
+  readonly from: number;
+  readonly to: number;
+  /**
+   * Where it stands, nearest first; a move or a copy keeps some of them. The element with an id around
+   * it and the names from there down (ids of what is in `extensionElements` are not the model's); then
+   * that element; then any of the same name and id; then the file.
+   */
+  readonly places: readonly string[];
+}
+
+/**
+ * The values of `xml` with a tab, a return, a line feed or a numeric reference. `paths` numbers the
+ * paths, so that a deep tree has no long ones: the same map for two texts to be compared. In what the
+ * writer `formatted`, a text after an element starts with the line feed that ends the element, and
+ * `standIn` is a return (`hideReturns`).
+ */
+function* spacedValues(xml: string, paths: Map<string, number>, formatted = false, standIn = ''): Generator<Value> {
+  const read = (raw: string): string => (standIn === '' ? unescapeXml(raw) : unescapeXml(raw).replaceAll(standIn, '\r'));
+  const path = (from: string): number => paths.get(from) ?? (paths.set(from, paths.size), paths.size - 1);
+  const spaced = (raw: string): boolean => /[\t\r\n]|&#/.test(raw);
+  const open: { at: number; owner: number; kind: number; extension: boolean; nested: boolean; from: number; to: number; text: string }[] = [];
+  let last = 0;
+  for (const tag of tags(xml)) {
+    const parent = open.at(-1);
+    if (parent !== undefined && tag.start > last) {
+      for (const part of xml.slice(last, tag.start).matchAll(TEXT_PART)) {
+        // As the reader does: white space alone between two pieces of markup is nothing.
+        const text = part[1]?.replaceAll('&', '&amp;') ?? (part[2] !== undefined && unescapeXml(part[2]).trim() !== '' ? part[2] : '');
+        if (text === '') continue;
+        const added = formatted && parent.nested && text.startsWith('\n') ? 1 : 0;
+        if (parent.text === '') parent.from = last + part.index + added;
+        parent.to = last + part.index + part[0].length;
+        parent.text += text.slice(added);
+      }
+    }
+    last = tag.end;
+    if (tag.kind === 'close') {
+      const element = open.pop();
+      if (element === undefined || !spaced(element.text)) continue;
+      const said = read(element.text);
+      // The look-behind tries a run of spaces once: without it a long one is quadratic.
+      const says = element.nested ? said.replace(/(?<! ) +$/, '') : said;
+      const places = [`${element.at}#`, `${element.owner}`, `${element.kind}#`, ''];
+      yield { raw: element.text, says, from: element.from, to: element.to, places };
+      continue;
+    }
+    if (parent !== undefined) parent.nested = true;
+    const attribute = (name: string): string => read(tag.attrs.find(([other]) => other === name)?.[1] ?? '');
+    const id = collapseSpace(attribute('id'));
+    const extension = parent?.extension === true || local(tag.name) === 'extensionElements';
+    const named = `/${local(tag.name)} ${id || attribute('ref')}`;
+    const kind = path(named);
+    const root = id !== '' && !extension;
+    const at = path(root ? `#${id}` : `${parent?.at ?? '#'}${named}`);
+    const owner = root ? at : (parent?.owner ?? at);
+    if (tag.attrs.some(([, raw]) => spaced(raw))) {
+      for (const match of xml.slice(tag.start, tag.end).matchAll(ATTRIBUTE)) {
+        const [whole, name, double, single] = match;
+        const raw = double ?? single ?? '';
+        if (!spaced(raw) || name === 'xmlns' || name!.startsWith('xmlns:')) continue;
+        const to = tag.start + match.index + whole.length - 1;
+        yield { raw, says: read(raw), from: to - raw.length, to, places: [`${at}@${name}`, `${owner}`, `${kind}@${name}`, ''] };
+      }
+    }
+    if (tag.kind === 'open') open.push({ at, owner, kind, extension, nested: false, from: 0, to: 0, text: '' });
+  }
+}
+
+/**
+ * The writer drops, from an attribute, a return right after a line feed. Puts `standIn` for each in the
+ * strings of `root`, and returns how to take them out again: it is there only while the writer runs.
+ */
+function hideReturns(root: ModdleElement, standIn: string): () => void {
+  const undo: (() => void)[] = [];
+  const seen = new Set<unknown>();
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const holder = stack.pop();
+    if (typeof holder !== 'object' || holder === null || seen.has(holder)) continue;
+    seen.add(holder);
+    const values = holder as Record<string, unknown>;
+    // `$attrs`, where the attributes bpmn-moddle does not know are, is not enumerable.
+    for (const key of [...Object.keys(values), '$attrs']) {
+      const value = values[key];
+      if (typeof value !== 'string') {
+        if (key !== '$parent') stack.push(value);
+      } else if (value.includes('\n\r')) {
+        values[key] = value.replaceAll('\n\r', `\n${standIn}`);
+        undo.push(() => (values[key] = value));
+      }
+    }
+  }
+  // The white space around a Lila reference is not in the tree: the writer takes it from here (#1426).
+  for (const reference of paddedReferences(root)) {
+    const { written, read } = reference;
+    if (!written.includes('\n\r')) continue;
+    const hidden = (text: string): string => text.replaceAll('\n\r', `\n${standIn}`);
+    Object.assign(reference, { written: hidden(written), read: hidden(read) });
+    undo.push(() => Object.assign(reference, { written, read }));
+  }
+  return () => undo.forEach((step) => step());
+}
+
+/** For each tab, return and line feed of `raw`, the reference that writes the tab or return, or `''`. */
+const referencesIn = (raw: string): string[] =>
+  [...raw.matchAll(SPACE_CHARACTER)].flatMap(([written]) => {
+    const character = unescapeXml(written);
+    if (!/^[\t\r\n]$/.test(character)) return [];
+    return written.length > 1 && character !== '\n' ? [written] : [''];
+  });
+
+/** A value of the file in one place. */
+interface Group {
+  /** `referencesIn` of each time it stands there. */
+  readonly each: string[][];
+  /** Whether all of them have references for the same characters. */
+  agree: boolean;
+  /** How often it stands there in what was written, and how many of those are done. */
+  now: number;
+  done: number;
+}
+
+/**
+ * `out`, what bpmn-moddle wrote of the tree it read from `source`, with the tabs and returns that
+ * `source` writes as references written so again. moddle-xml writes the character, which XML reads
+ * back as a space (a return in text, as a line feed). A value is found by what it says, wherever the
+ * change left or copied it. One that `source` has both with references and with the characters is
+ * told by its place; where that does not tell, it stays as bpmn-moddle wrote it. `standIn`: `hideReturns`.
+ */
+function referencesKept(source: string, out: string, formatted: boolean, standIn: string): string {
+  if (!CONTROL_REFERENCE.test(source)) return out;
+  const paths = new Map<string, number>();
+  const held = [...spacedValues(source, paths)].map(({ raw, says, places }) => ({ value: says, references: referencesIn(raw), places }));
+  const written = new Set(held.filter(({ references }) => references.some((reference) => reference !== '')).map(({ value }) => value));
+  if (written.size === 0) return out;
+  const found = new Map<string, Group>();
+  for (const { value, references, places } of held) {
+    if (!written.has(value)) continue;
+    for (const place of places) {
+      const group = found.get(`${place} ${value}`);
+      if (group === undefined) found.set(`${place} ${value}`, { each: [references], agree: true, now: 0, done: 0 });
+      else {
+        group.agree &&= references.every((reference, n) => (reference === '') === (group.each[0]![n] === ''));
+        group.each.push(references);
+      }
+    }
+  }
+  const candidates: { value: Value; groups: Group[] }[] = [];
+  for (const value of spacedValues(out, paths, formatted, standIn)) {
+    if (!written.has(value.says)) continue;
+    const [nearest, ...wider] = value.places.map((place) => found.get(`${place} ${value.says}`));
+    if (nearest !== undefined) nearest.now += 1;
+    candidates.push({ value, groups: [nearest, ...wider].filter((group) => group !== undefined) });
+  }
+  const edits: TextEdit[] = [];
+  const spaces = new RegExp(`&#10;|[\\t\\r\\n]|${standIn}`, 'g');
+  for (const { value, groups } of candidates) {
+    // As often in its nearest place as before: the same ones, in the same order.
+    const same = groups.find((group) => group.now === group.each.length);
+    const references = same?.each[same.done++] ?? groups.find((group) => group.agree)?.each[0];
+    if (references === undefined) continue;
+    let n = 0;
+    const text = value.raw.replace(spaces, (character) => references[n++] || character);
+    edits.push({ from: value.from, to: value.to, text });
+  }
+  return applyEdits(out, edits);
 }
 
 /** An element set aside: its source text and where it stood. */
@@ -1168,7 +1457,14 @@ export async function readLossless(source: string, { readOnly = false } = {}): P
   const moddle = BpmnModdle(LILA_MODDLE, { unicodeIds: readOnly });
   /** `write`, refused too when it would not keep the namespaces of the file (#1174). */
   const guarded = async (write: LosslessBpmn['write']): Promise<LosslessBpmn['write']> => {
-    if (readOnly || plainNamespaces(moddle, source)) return write;
+    if (readOnly) return write;
+    const twice = writtenTwice(moddle, source);
+    const whole: LosslessBpmn['write'] = async (options) => {
+      const out = await write(options);
+      if (twice !== undefined) throw twice;
+      return out;
+    };
+    if (plainNamespaces(moddle, source)) return whole;
     const before = expandedNames(moddle, source);
     // Asked now, of the model as read, so that what a change removes later is not taken for lost.
     const asRead = await write().then(
@@ -1176,7 +1472,7 @@ export async function readLossless(source: string, { readOnly = false } = {}): P
       (error: unknown) => error,
     );
     return async (options) => {
-      const out = await write(options);
+      const out = await whole(options);
       const error = asRead ?? namesGained(moddle, before, expandedNames(moddle, out));
       if (error !== undefined) throw error;
       return out;
@@ -1191,7 +1487,7 @@ export async function readLossless(source: string, { readOnly = false } = {}): P
     const root = read.rootElement;
     const write = async (): Promise<string> => {
       assertPrefixesFree(source);
-      const out = await serialise(moddle, root, { format: true }).catch((error: unknown) => namedListCrash(source, error));
+      const out = await serialise(moddle, root, { format: true }, xml).catch((error: unknown) => namedListCrash(source, error));
       return namespacesKept(moddle, restoreIris(out), root);
     };
     return { moddle, root, reserved: new Set(), holds: () => false, write: await guarded(write) };
@@ -1200,6 +1496,8 @@ export async function readLossless(source: string, { readOnly = false } = {}): P
   let sorted = sort(xml, read.warnings);
   let fragments: Fragment[] = [];
   const mark = markFor(xml);
+  /** What the tree was read from. */
+  let parsed = xml;
   if (sorted.issues.length === 0) {
     const vendor = vendorContent(xml, new Set(moddle.getPackages().map((pkg) => pkg.uri)), sorted.aside);
     sorted.issues.push(...vendor.issues);
@@ -1207,6 +1505,7 @@ export async function readLossless(source: string, { readOnly = false } = {}): P
     if (sorted.issues.length === 0 && aside.size > 0) {
       const cut = setAside(xml, aside, mark);
       fragments = cut.fragments;
+      parsed = cut.xml;
       read = await moddle.fromXML(cut.xml);
       sorted = sort(cut.xml, read.warnings);
       sorted.issues.push(...cut.issues);
@@ -1234,7 +1533,7 @@ export async function readLossless(source: string, { readOnly = false } = {}): P
     const restore = standIn(danglings, root, removed);
     let out: string;
     try {
-      out = await namespacesKept(moddle, await serialise(moddle, root, { format: true }), root, restoreIris);
+      out = await namespacesKept(moddle, await serialise(moddle, root, { format: true }, parsed), root, restoreIris);
     } catch (error) {
       namedListCrash(source, error);
     } finally {

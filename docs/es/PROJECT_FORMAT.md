@@ -63,7 +63,8 @@ escribir los bytes que tenía. Las herramientas de la CLI y de MCP que editaría
 La aplicación no los conserva para el diagrama que tiene abierto: vuelve a escribirlo, así que al
 guardar, aunque no hayas editado nada, los bytes se sustituyen por UTF-8 con los caracteres de
 sustitución. Solo los conservan los procesos que no se abrieron. «Guardar como» en una carpeta de
-proyecto también escribe los caracteres de sustitución; el `.lila` de origen no se toca.
+proyecto también escribe los caracteres de sustitución del diagrama abierto; el `.lila` de origen no se
+toca.
 
 Un `*.scenario.json` también es UTF-8. De uno que no lo es, en un `.lila` o en una carpeta de
 proyecto, se avisa igual, nombrando el archivo. Un guardado que no cambia lo que dice el escenario (el
@@ -87,6 +88,31 @@ Las herramientas de la CLI y de MCP rechazan un cambio que dejaría U+FFFD en un
 UTF-8 (en un `.lila`, descomprímelo, convierte el archivo y comprímelo de nuevo). Se aceptan escribir
 sobre él un escenario sin U+FFFD y borrarlo. La aplicación escribe en UTF-8 un escenario que edites, con
 los U+FFFD que tenga.
+
+De un `*.scenario.json` que se le da a un comando por su ruta (`lila run`, `lila project create
+--scenario`, `patch_scenario`) y que no es UTF-8 también se avisa; lo que se escribe a partir de él (un
+proyecto nuevo, una corrida guardada) lleva U+FFFD.
+
+Los demás archivos de texto de un proyecto siguen las mismas reglas: `lila-project.json`, las corridas
+guardadas, los objetos del catálogo, los mapas y el `model.bpmn` de una carpeta de proyecto. De uno que
+no es UTF-8 se avisa nombrándolo, y un guardado que no cambia lo que dice vuelve a escribir sus bytes,
+tomados solo de su propio lugar: en el mismo sitio, en una copia entre un `.lila` y una carpeta, y
+cuando la disposición lo mueve. Una corrida guardada nunca se sobrescribe: un guardado deja como está el
+archivo de una corrida que contiene el mismo valor JSON, sea cual sea su formato o codificación, y
+rechaza el que contiene otro (`E-RUN-DUPLICADO`).
+
+- En el manifiesto, lo que dice es su proyecto, sus procesos, sus límites y sus revisiones: el formato,
+  `engine` y los campos que esta versión no conoce no cuentan. Un cambio que lo escribiría con U+FFFD se
+  rechaza (`E-ARCHIVO-NO-UTF8`; `E-ESCENARIO-NO-UTF8` es el de un escenario). La mayoría de las
+  ediciones suben ahí una revisión, así que un manifiesto dañado normalmente hay que convertirlo antes a
+  UTF-8. Una escritura que solo añade una corrida guardada lo deja como está.
+- También se rechaza un cambio en un objeto del catálogo o un mapa dañado que dejaría U+FFFD en él
+  (`E-ARCHIVO-NO-UTF8`).
+- La aplicación, que avisa al abrir, escribe en UTF-8 lo que edites, con los U+FFFD que tenga.
+- Un `model.bpmn` de una carpeta que se lee como Windows-1252 conserva sus bytes al guardar en el mismo
+  sitio; una copia a un `.lila`, que es UTF-8, lleva los mismos caracteres convertidos.
+- Un archivo de mediciones, ficha de versión o registro de calidad que no es UTF-8 no se carga y se
+  conserva tal cual.
 
 ### Cuándo se guardó una corrida
 
@@ -385,6 +411,19 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   Se mueve con su proceso cuando el proyecto pasa a ser un repositorio o vuelve a tener un solo
   proceso. Borrar el proceso que la contiene se rechaza hasta que la arregles o la quites a mano, y
   también cualquier guardado que la pondría donde el proyecto ya escribe una entrada.
+- **Ningún guardado escribe encima de un archivo que no se pudo leer ni lo borra** (#1441). Un
+  escenario o una corrida cuyo nombre necesita el guardado (también con otras mayúsculas) queda como
+  `<nombre>.unreadable.scenario.json` o `<nombre>.unreadable.result.json` (`.unreadable-2`, … si
+  está ocupado), con sus bytes, y la siguiente apertura lo informa ahí; el que se guarda se queda con
+  el nombre. Cuando una carpeta de versión 1 pasa a ser un repositorio, todos los escenarios y
+  corridas ilegibles de su raíz se mueven a `processes/<slug>/` del primer proceso; un enlace
+  simbólico entre ellos, incluida la carpeta `runs`, hace que se rechace ese guardado y se nombra.
+  Una herramienta que nombra su destino lo rechaza: `patch_scenario` con `saveTo` y `lila scenario
+  patch`. También se rechaza el guardado que escribiría un objeto del catálogo o un mapa sobre un
+  archivo que ya no se podía leer al abrir el proyecto (uno que se rompe después se reemplaza si
+  eliges sobrescribir) y, en una carpeta que no cambia de forma, el guardado de una corrida con el id
+  de una ilegible (`E-RUN-DUPLICADO`). Una copia en otra carpeta sigue reemplazando esa carpeta
+  entera, incluido lo que no puede leer.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
 - Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
   de su texto, ni en un `.lila` ni en una carpeta (#1070). Guardar una carpeta deja como está un
@@ -561,7 +600,10 @@ escenario, corrida, medición, mapa u objeto de catálogo que ya no se puede lee
 cualquier archivo ilegible: se excluye, se conserva byte a byte y se informa en `problems`, con la
 suma de verificación, y el resto del proyecto se abre (tras guardar tiene una suma válida y sigue sin
 poder leerse, así que sigue excluido). Una diferencia en una entrada de adjunto
-(`attachments/<sha256>[.<ext>]`) se conserva y se informa igual. Cualquier otra (el manifiesto, un
+(`attachments/<sha256>[.<ext>]`) se conserva y se informa igual. Una escritura que conserva una de
+esas entradas nunca se detiene por ella: guarda los bytes tal como están con una suma válida y, como
+al abrir ya no se avisa de nada, el motor nombra la entrada en el informe de esa escritura
+(`damagedCarried`, #1367), que la CLI y el servidor MCP dicen una vez. Cualquier otra (el manifiesto, un
 modelo, contenido que todavía se lee, una entrada que esta versión no lee) rechaza el archivo y
 nombra la entrada. La basura y las carpetas no se comprueban. Una entrada cuyo nombre solo una de
 sus dos cabeceras marca como UTF-8 se lee como dice el directorio, y un registro de carpeta (un
@@ -587,6 +629,15 @@ procesos distintos (el escritorio, la CLI, servidores MCP) se turnen; quien no c
 3 segundos rechaza con `E-ARCHIVO-OCUPADO` (no se escribe nada). Quien lo tiene lo toca cada 2
 segundos, así que un bloqueo sin tocar durante 10 segundos se borra como restos de un cierre
 inesperado; nadie borra un bloqueo cuyo token (un id aleatorio escrito dentro) no haya comprobado.
+
+Antes de borrar un bloqueo así de un `.lila`, quien escribe borra los temporales de ese archivo
+(`<archivo>.lila.tmp-<id aleatorio>`, y ningún otro). Así, un programa que estuvo suspendido más de
+10 segundos (un equipo que se duerme) no puede reemplazar un guardado más nuevo al despertar: su
+guardado se rechaza con `E-ARCHIVO-OCUPADO`. Si no se pueden borrar (o no se puede listar la carpeta),
+no se escribe nada y la respuesta es `E-DESTINO-INVALIDO`, que nombra el archivo o la carpeta que lo
+impide. El bloqueo se queda: los guardados se rechazan hasta que vuelva a cumplir 10 segundos, y
+entonces se intenta borrarlos otra vez. Un temporal borrado así es de un guardado que
+nunca terminó: el `.lila` conserva el último que sí.
 
 Guardar un `.lila` que es un enlace simbólico escribe el archivo al que apunta, así que el enlace
 sigue siéndolo; el temporal y el bloqueo quedan junto a ese archivo, los mismos para los dos nombres.

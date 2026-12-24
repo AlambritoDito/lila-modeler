@@ -304,7 +304,7 @@ async function kpiTables(
   const reasons = T.kpiReasons();
   const shown = personHider(document, persons, C);
   // As `lila kpi status`: a run that could not be read may have been the newest.
-  const unread = (document.problems ?? []).filter((p) => /(^|\/)runs\//.test(p.file));
+  const unread = (document.problems ?? []).filter((p) => p.encoding === undefined && /(^|\/)runs\//.test(p.file));
   const bySlug = new Map(chosen.map((process) => [process.slug, process]));
   const slugById = new Map(chosen.flatMap((p) => (p.id === undefined ? [] : [[p.id, p.slug] as const])));
 

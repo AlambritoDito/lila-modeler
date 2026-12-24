@@ -380,3 +380,20 @@ test('10,000 scenarios going up copy the revisions of their folder once (#997)',
   expect(copies).toBe(1);
   expect(Object.values(holder.scenarioRevisions).every((v) => v === 2)).toBe(true);
 });
+
+test('#1441: saveTo does not replace a file that cannot be read', async () => {
+  await folder();
+  for (const [name, text] of [
+    ['mine.scenario.json', '{ "version": 1, }'],
+    ['list.scenario.json', '[]'],
+    ['loose.json', '<<<<<<< HEAD'],
+  ] as const) {
+    writeFileSync(join(dir, name), text);
+    for (const dryRun of [true, false]) {
+      const answer = await patch({ scenario: join(dir, AS_IS), saveTo: join(dir, name), dryRun });
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain('could not be read');
+    }
+    expect(readFileSync(join(dir, name), 'utf8')).toBe(text);
+  }
+});

@@ -6,7 +6,7 @@
  * Names and ids of persons are left out unless `--persons`; `impact` has no such option.
  */
 import { parse } from './cli-catalog.js';
-import { alreadyWarned } from './cli-shared.js';
+import { alreadyWarned, printJson } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import {
   lilaObjectCard,
@@ -338,7 +338,7 @@ async function impactCommand(
     : [];
   for (const { file, message } of problems) if (!alreadyWarned(`${file}: ${message}`)) console.error(`${messages(locale).cli.warningLabel()} ${file}: ${message}`);
   // With `--json`, stdout holds the JSON and nothing else.
-  if (values.json === true) console.log(JSON.stringify(report, null, 2));
+  if (values.json === true) printJson(report);
   else if (!exporting) print(locale, (line) => impactText(line, report, locale));
   else {
     print(locale, (line) => {
@@ -367,7 +367,7 @@ async function sipocCommand(
   const written = exporting ? writeExports(answer, { xlsx, csv }, answer.file, values.force === true, locale) : [];
   for (const { file, message } of answer.problems) if (!alreadyWarned(`${file}: ${message}`)) console.error(`${C.warningLabel()} ${file}: ${message}`);
   // With `--json`, stdout holds the JSON and nothing else.
-  if (values.json === true) console.log(JSON.stringify(answer.sipoc, null, 2));
+  if (values.json === true) printJson(answer.sipoc);
   else if (!exporting) print(locale, (line) => sipocText(line, answer.sipoc, answer.units, locale));
   else {
     print(locale, (line) => {
@@ -426,7 +426,7 @@ async function command(sub: (typeof SUBCOMMANDS)[number], argv: readonly string[
   }
 
   const show = <T>(answer: T, render: (line: Line, value: T, locale: Locale) => void): void => {
-    if (values.json === true) console.log(JSON.stringify(answer, null, 2));
+    if (values.json === true) printJson(answer);
     else print(lang, (line) => render(line, answer, lang));
   };
   if (sub === 'process') {

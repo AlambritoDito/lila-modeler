@@ -16,7 +16,7 @@ import { ENTRY_KEYS } from './catalog-cells.js';
 import { formatEntryLines } from './entry-lines.js';
 import { CATALOG_TYPES, catalogObjectPath, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import { CatalogError, listCatalog } from './catalog-ops.js';
-import type { ProjectDocument } from './types.js';
+import type { ProjectDocument, ProjectProblem } from './types.js';
 import { REFERENCE_FIELDS, refOfEntry } from './usage.js';
 
 /** The cell kinds of RM-03 § 10. The four types of today use `text` … `attachmentSize`. */
@@ -196,14 +196,19 @@ export function inspect(input: CatalogTableInput, xlsx: boolean): { rows: (reado
   return { rows, report: { lossy, tooLong } };
 }
 
+/** What `document.problems` says of the catalog files that were not loaded, in its order. */
+export function unloadedCatalogFiles(document: ProjectDocument): ProjectProblem[] {
+  // A repeated id (RM-01 § 2.3) or a bad field is reported under a path that stays loaded.
+  const loaded = new Set((document.catalog ?? []).map(catalogObjectPath));
+  return (document.problems ?? []).filter((p) => p.file.startsWith('catalog/') && !loaded.has(p.file));
+}
+
 /** The objects a catalog export of `document` leaves out: types without a table and files excluded at read. */
 export function leftOut(document: ProjectDocument): { unknownTypes: number; excluded: number } {
   const catalog = document.catalog ?? [];
-  // A repeated id (RM-01 § 2.3) is reported under its own path but stays loaded: not excluded.
-  const loaded = new Set(catalog.map(catalogObjectPath));
   return {
     unknownTypes: catalog.filter((o) => !isTableCatalogType(o.type)).length,
-    excluded: (document.problems ?? []).filter((p) => p.file.startsWith('catalog/') && !loaded.has(p.file)).length,
+    excluded: unloadedCatalogFiles(document).length,
   };
 }
 

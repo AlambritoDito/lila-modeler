@@ -826,7 +826,7 @@ describe('bulk edits in Elements: one escritor.lote, one ⌘Z (#811)', () => {
     expect((await anotaciones(await m.exportar(), 'Task_Greet'))!.documentation).toBeUndefined();
   });
 
-  it('QA of #811 (2): a held id with spaces around it is unchanged by copy → paste back; fill down from it is refused naming it, never trimmed', async () => {
+  it('QA of #811 (2), #1426: a held id with spaces around it reads without them; copy → paste back keeps the file\'s text; fill down from it is refused as an id not in the catalog', async () => {
     const base = hotelTables();
     const fuente = processesOf(base).find((p) => p.slug === 'check-in')!.model.xml;
     // annotateElements trims ids: the spaced id is put in the XML by hand, as an older or edited file holds it.
@@ -834,7 +834,8 @@ describe('bulk edits in Elements: one escritor.lote, one ⌘Z (#811)', () => {
     const m = await montar(conXml(base, 'check-in', sembrado), { mostrarIds: true });
     await elementos();
     const antes = await m.exportar();
-    expect((await anotaciones(antes, 'Task_Greet'))!.responsibilities).toEqual([{ type: 'R', roleRef: ' sp ' }]);
+    expect((await anotaciones(antes, 'Task_Greet'))!.responsibilities).toEqual([{ type: 'R', roleRef: 'sp' }]);
+    expect(antes.match(/(?:roleRef|ref)=" sp "/g)).toEqual(['roleRef=" sp "', 'ref=" sp "']);
     for (const [id, nombre] of [[H.R, H['R.name']], [H.systemRef, H['systemRef.name']]] as const) {
       await seleccionar(celda('Greet guest', id), celda('Greet guest', nombre));
       await pegar(await copiar());
@@ -846,7 +847,7 @@ describe('bulk edits in Elements: one escritor.lote, one ⌘Z (#811)', () => {
     await enfocar(celda('Greet guest', H.R));
     await tecla(document.activeElement!, 'ArrowDown', { shiftKey: true });
     await tecla(document.activeElement!, 'd', { metaKey: true });
-    expect(lista()).toEqual([`Verify booking · ${H.R}: ${T.tabla.lote.espacios(' sp ')}`]);
+    expect(lista()).toEqual([`Verify booking · ${H.R}: ${T.tabla.motivo.sinReferencia('role', 'sp')}`]);
     expect(pasos(m.pila)).toBe(0);
     expect(await m.exportar()).toBe(antes);
   });
