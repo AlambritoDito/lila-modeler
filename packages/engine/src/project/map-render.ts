@@ -8,7 +8,7 @@
  * object box how many processes use it (and, for a product or a data entity, make it) and, below everything, how many relations are left out
  * (RM-07 §§ 4.2–4.5).
  */
-import { textWidth, wrapText } from '../bpmn/render-svg.js';
+import { textWidth, wrapText } from '../bpmn/svg-text.js';
 import { messages, type Locale } from '../messages/index.js';
 import { escapeXml } from '../xlsx.js';
 import { printedName } from './insights-persons.js';

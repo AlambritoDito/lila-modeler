@@ -77,7 +77,12 @@ export default defineConfig({
   // los subconjuntos griego/cirílico de JetBrains Mono (#238) caen ahí, y el CSP de Electron
   // (`font-src 'self'`, `apps/desktop/src/main.ts`) los bloquea. Con archivos sueltos la CSP
   // se queda como está; el smoke (`LILA_SMOKE=1`) es quien lo vigila.
-  build: { assetsInlineLimit: 0 },
+  build: {
+    assetsInlineLimit: 0,
+    // #990: `renderSvg` is only for the repository manual's builder, loaded when an export asks for
+    // it. The engine's `./bpmn` barrel re-exports it, so without this it would land in the app's chunk.
+    rolldownOptions: { output: { codeSplitting: { includeDependenciesRecursively: false, groups: [{ name: 'render-svg', test: /bpmn[\\/]render-svg\./ }] } } },
+  },
   // Ni `results.html` (demo de LILA-062) ni `compare.html` (demo de LILA-063) se declaran como
   // entrada de `build`: en dev Vite sirve cualquier `.html` de la raíz del proyecto, así que
   // `npm run dev` las abre igual, y así el bundle de producción —el que publica LILA-067 en
