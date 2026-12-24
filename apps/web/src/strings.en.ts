@@ -1773,6 +1773,9 @@ export const en = {
     errorManifiesto: 'The file\u2019s "lila-project.json" is invalid or of an unsupported version.',
     errorSinModelo: 'The file has no "model.bpmn": it is not a .lila project.',
     errorEntrada: 'The .lila file holds an entry whose path is not valid inside a project.',
+    /** RM-04 § 10.1 (#933): refused before unpacking it. The file is intact. */
+    errorLimiteDescomprimido:
+      'This .lila file says it would take 2 GiB or more once unpacked, more than Lila opens. It was not changed and it is not damaged: unzip it with any ZIP tool and open the folder as a project in the desktop app, which has no such limit.',
     /** RM-04 § 10.1 and § 9.1: an archive past the ZIP limits, and two names a folder would merge. */
     errorLimiteArchivo:
       'This project would be too large for a .lila file (2 GiB and 65,535 entries at most); nothing was written. Saving it as a folder has no such limit.',

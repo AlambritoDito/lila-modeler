@@ -1342,6 +1342,8 @@ function projectModelOf<T extends { readonly model: { readonly name: string }; r
 export interface DecodedLila {
   readonly document: ProjectDocument;
   readonly preserved: LilaPreserved;
+  /** The kept entries that do not match their CRC-32, sorted; only when there are any. */
+  readonly damaged?: readonly string[];
 }
 
 /**
@@ -1393,7 +1395,7 @@ export function decodeLilaArchive(bytes: Uint8Array, options: { readonly attachm
       ? 'does not match its checksum: the attachment is damaged; kept as is.'
       : 'does not match its checksum: the file is damaged; not loaded, kept as is.',
   }));
-  return withProblemsFirst([...problems, ...nameProblems], read);
+  return { ...withProblemsFirst([...problems, ...nameProblems], read), damaged };
 }
 
 function withProblemsFirst(problems: readonly ProjectProblem[], read: DecodedLila): DecodedLila {

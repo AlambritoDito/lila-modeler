@@ -18,6 +18,7 @@
 import type { ImportedBpmn, Recent, SaveOutcome } from '../../../desktop/src/bridge.js';
 import type { RunResult } from '@lila-modeler/engine';
 import type { Scenario } from '@lila-modeler/engine/schema';
+import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { AttachmentEntry, AttachmentRef, ProjectDocument } from '@lila-modeler/engine/project';
 
 /** Lo mínimo para listar un proceso sin cargar su XML. */
@@ -74,8 +75,9 @@ export interface ProjectSessionStore extends ProjectStore {
    * un `.lila` (ADR-027), que es lo que «Guardar como» elige por defecto. Como `fileOnly`, solo lo
    * usa `DesktopStore` —son dos diálogos nativos distintos— y `BrowserStore` lo ignora, porque en
    * el navegador guardar es siempre descargar un `.lila`.
+   * `options.onReport` is called once after a save that wrote, with what it did with the attachments.
    */
-  saveProject(document: ProjectDocument, options?: { saveAs?: boolean; asFolder?: boolean }): Promise<ProjectDocument | null>;
+  saveProject(document: ProjectDocument, options?: { saveAs?: boolean; asFolder?: boolean; onReport?: (report: WriteReport) => void }): Promise<ProjectDocument | null>;
   /** Browser-only: last explicitly saved project, restored on startup without a file picker. */
   restoreSession?(): ProjectDocument | null;
   setDirty?(dirty: boolean): void;
@@ -128,16 +130,27 @@ export interface ProjectSessionStore extends ProjectStore {
   missingKeptEntries?(id: string): Promise<{ readonly entries: readonly string[]; readonly objects: number }>;
   /** #819: the user chose to save `id` without them. Only `BrowserStore`. */
   acceptMissingKeptEntries?(id: string): void;
+  /**
+   * After a save (RM-04 § 6.4, #940): the warning that a reload will not bring back what the file
+   * keeps beside the document, once the browser's copy of it failed; `null` otherwise, and when it was
+   * already given for those entries. Only `BrowserStore`.
+   */
+  recoveryNotice?(id: string): Promise<string | null>;
 
   // Attachments (RM-04 § 5, § 14; #938). All optional: a store has only what it can really do.
-  // `DesktopStore` has `stage` and `presentEntries`; `open`, `export` and `read` arrive with #939,
-  // and the browser's with #940.
+  // `DesktopStore` has `stage` and `presentEntries`; `open`, `export` and `read` arrive with #939.
+  // `BrowserStore` has all but `open`: there, opening a file is downloading it, `export` (§ 16).
   /**
-   * Asks for a file and stages it for the document `id` of the repository `project`. Resolves to the
+   * Asks for a file, with the system's dialog or the page's file input (call it from the user's
+   * click), and stages it for the document `id` of the repository `project`. Resolves to the
    * `attachment` field to set, or `null` if cancelled; a refusal rejects with an `AttachmentError`.
    */
   stage?(project: string, id: string): Promise<AttachmentRef | null>;
-  /** The entries under `attachments/` of the open container as last read, names and sizes. */
+  /**
+   * The entries under `attachments/` of the open container as last read, names and sizes; not the
+   * staged ones, which are those `stage` answered with. In the browser, after a reload they are there
+   * once `missingKeptEntries` resolved.
+   */
   presentEntries?(): readonly AttachmentEntry[];
   /** Hands the file of the document `id` to the operating system (§ 6.3). */
   open?(id: string, sha256: string): Promise<void>;

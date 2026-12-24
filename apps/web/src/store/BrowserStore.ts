@@ -20,12 +20,18 @@ import { decodeBpmnBytes, type DecodedBpmn } from '@lila-modeler/engine/bpmn';
 import type { Scenario } from '@lila-modeler/engine/schema';
 import { strings } from '../i18n';
 import type { Faltantes } from '../project';
-import { aceptarFaltantes, assertReadableSize, cargarConservadas, conservadasDe, conservadasListas, encodeProject, readLila, readProject, sinAvisoRecuperacion } from '../project';
+import { aceptarFaltantes, assertReadableSize, avisoRecuperacion, cargarConservadas, conservadasDe, conservadasListas, danadasDe, encodeProject, fijarConservadas, fotoConservadas, olvidarConservadas, readLila, readProject, sinAvisoRecuperacion } from '../project';
 import type { ProcessData, ProcessSummary, ProjectSessionStore, ProjectDocument } from './ProjectStore';
 import { storageKey } from '../channel';
 import { byteOrder, createKeptStore, projectHash } from './keptStore';
 import type { KeptStore } from './keptStore';
-import type { LilaPreserved } from '@lila-modeler/engine/project';
+import {
+  AttachmentError, ATTACHMENT_TYPES, attachmentExtension, attachmentName, attachmentOf, attachmentPath, checkNewAttachment,
+  PREVIEW_BYTES, PREVIEWABLE, safeExportName, sha256Hex, verifyAttachment,
+  type AttachmentEntry, type AttachmentRef, type LilaPreserved,
+} from '@lila-modeler/engine/project';
+import type { WriteReport } from '@lila-modeler/engine/project-fs';
+import { keptBytes, settleSave } from './attachments';
 
 /**
  * The version lives in the key, not inside the value: a future format change picks a new key
@@ -260,10 +266,60 @@ function descargar(datos: BlobPart, nombre: string, tipo: string): void {
  * read or wrote it (`null`: unknown, not checked): if it changed since — another window of the
  * app, or another program, saved it — Save refuses instead of overwriting that work.
  */
-interface Destino { readonly handle: ManejadorArchivo; readonly projectId: string; readonly modificado: number | null }
+interface Destino {
+  readonly handle: ManejadorArchivo;
+  readonly projectId: string;
+  readonly modificado: number | null;
+  /** The document that file holds, as `lineaBase` keeps it: what a save in place may remove (RM-04 § 4.3). */
+  readonly base: ProjectDocument;
+}
 
 /** What `escribir` did: `rechazado` is a picker the browser refused (no user activation, policy). */
 type Escritura = 'escrito' | 'cancelado' | 'sin-api' | 'rechazado';
+
+/** `doc` with only what `settleAttachments` reads of a baseline, and a copy of it. */
+const lineaBase = (doc: ProjectDocument): ProjectDocument =>
+  ({ version: 1, id: doc.id, name: doc.name, model: { id: '', name: '', xml: '', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [], catalog: structuredClone((doc.catalog ?? []).filter((o) => o.type === 'document')) });
+
+/** The attachments of `doc`, by `clave`. */
+const adjuntosDe = (doc: ProjectDocument): Map<string, AttachmentRef> =>
+  new Map((doc.catalog ?? []).flatMap((object) => {
+    const ref = attachmentOf(object);
+    return ref === null ? [] : [[clave(object.id, ref.sha256), ref]];
+  }));
+const clave = (id: string, sha256: string): string => `${sha256} ${id}`;
+
+/**
+ * The session byte store of the open project (RM-04 § 5, #940), in memory only: a reload loses what
+ * was never saved. With `conservadas` (`project.ts`), which holds what its file keeps, it has every
+ * entry read or staged until another project is open. By entry name or by hash in a `Map`: a
+ * document may be called `constructor`.
+ */
+interface Sesion {
+  readonly id: string;
+  /** The bytes staged here, and those a save took out of the file: undoing the removal needs them (§ 4.3). */
+  readonly bytes: Map<string, Uint8Array>;
+  /** The attachments of the document as last read or saved, and those only this session knew (§ 5.2's order). */
+  guardados: ReadonlyMap<string, AttachmentRef>;
+  readonly otros: Map<string, AttachmentRef>;
+  /** The `limits` of the document as last read or saved. */
+  limites: ProjectDocument['limits'];
+  /** The kept entries the user was already told a reload will not bring back. */
+  readonly avisadas: Set<string>;
+}
+const sesionNueva = (id: string, doc?: ProjectDocument): Sesion =>
+  ({ id, bytes: new Map(), guardados: doc === undefined ? new Map() : adjuntosDe(doc), otros: new Map(), limites: doc?.limits, avisadas: new Set() });
+
+/** The restored project and the `kept.v1` that names what it kept. */
+interface Restaurado { readonly id: string; readonly registro: Registro }
+
+/** The project left by the last open, until the next one is really in use: `undoOpen` goes back to it. */
+interface Previa {
+  readonly sesion: Sesion | null;
+  readonly destino: Destino | null;
+  readonly restaurado: Restaurado | null;
+  readonly reponer: () => void;
+}
 
 export class BrowserStore implements ProjectSessionStore {
   private project: ProjectDocument | undefined;
@@ -279,8 +335,10 @@ export class BrowserStore implements ProjectSessionStore {
    * a different project (New, a gallery example, an import) never reuses it.
    */
   private destino: Destino | null = null;
-  /** The destination before the last open, for `undoOpen`. */
-  private destinoPrevio: BrowserStore['destino'] = null;
+  private sesion: Sesion | null = null;
+  private previa: Previa | null = null;
+  /** Whether the byte store took what the last save gave it (`recoveryNotice`). */
+  private espejo: Promise<boolean> = Promise.resolve(true);
   /** #818: writes to the byte store run one after another in `cola`, in the background. */
   private cola: Promise<void> = Promise.resolve();
   /**
@@ -288,7 +346,7 @@ export class BrowserStore implements ProjectSessionStore {
    * back — on its first Save or when #819 asks (`missingKeptEntries`), never in the constructor,
    * so the phone viewer, which builds this store too, never opens the database.
    */
-  private restaurado: { readonly id: string; readonly registro: Registro } | null = null;
+  private restaurado: Restaurado | null = null;
   /** This tab wrote the byte store: a later project with nothing kept clears it. */
   private escrito = false;
 
@@ -309,6 +367,7 @@ export class BrowserStore implements ProjectSessionStore {
     // save, and only when `kept.v1` says it kept something: otherwise the database is not even
     // opened (QA N1).
     if (this.project !== undefined) {
+      this.sesion = sesionNueva(this.project.id, this.project);
       const registro = leerRegistro();
       if (registro !== null) this.restaurado = { id: this.project.id, registro };
     }
@@ -396,10 +455,7 @@ export class BrowserStore implements ProjectSessionStore {
       if (elegidos !== null) return elegidos[0] === undefined ? null : this.openHandle(elegidos[0]);
     }
     const file = await elegirArchivo('.lila,.lila.json,.json');
-    if (file === null) return null;
-    this.destinoPrevio = this.destino;
-    this.destino = null;
-    return this.abierto(await leerProyecto(file));
+    return file === null ? null : this.abrir(file, null);
   }
 
   /**
@@ -408,12 +464,41 @@ export class BrowserStore implements ProjectSessionStore {
    * (#573); a `.lila.json` is not — Save turns it into a `.lila`, which is a new file.
    */
   async openHandle(handle: ManejadorArchivo): Promise<ProjectDocument> {
-    const file = await handle.getFile();
+    return this.abrir(await handle.getFile(), handle.name.toLowerCase().endsWith(LILA_EXT) && handle.createWritable !== undefined ? handle : null);
+  }
+
+  /** Reads `file`; until it is read, and if it cannot be, everything stays with the project on screen. */
+  private async abrir(file: File, handle: ManejadorArchivo | null): Promise<ProjectDocument> {
+    // The same project may be read over the one on screen: what is being read back for it goes first.
+    if (this.sesion !== null) await conservadasListas(this.sesion.id);
+    const previa = this.dejar();
     const doc = await leerProyecto(file);
-    this.destinoPrevio = this.destino;
-    this.destino = handle.name.toLowerCase().endsWith(LILA_EXT) && handle.createWritable !== undefined
-      ? { handle, projectId: doc.id, modificado: file.lastModified } : null;
+    this.entrar(sesionNueva(doc.id, doc), previa);
+    this.destino = handle === null ? null : { handle, projectId: doc.id, modificado: file.lastModified, base: lineaBase(doc) };
     return this.abierto(doc);
+  }
+
+  /** The project on screen, as `undoOpen` needs it. */
+  private dejar(): Previa {
+    return { sesion: this.sesion, destino: this.destino, restaurado: this.restaurado, reponer: this.sesion === null ? () => undefined : fotoConservadas(this.sesion.id) };
+  }
+
+  /** `sesion` is the open project now; the one before `previa` can no longer come back. */
+  private entrar(sesion: Sesion | null, previa: Previa | null): void {
+    const ids = [this.sesion?.id, this.previa?.sesion?.id];
+    this.sesion = sesion;
+    this.previa = previa;
+    for (const id of ids) if (id !== undefined && id !== sesion?.id && id !== previa?.sesion?.id) olvidarConservadas(id);
+  }
+
+  /**
+   * The session of `project`, which is being staged into or saved: it is the one on screen, so the
+   * project left by the last open is let go. If it is that one, the open did not take: back to it.
+   */
+  private sesionDe(project: string): Sesion {
+    if (this.sesion?.id !== project) this.entrar(this.previa?.sesion?.id === project ? this.previa.sesion : sesionNueva(project), null);
+    else if (this.previa !== null) this.entrar(this.sesion, null);
+    return this.sesion!;
   }
 
   /**
@@ -428,6 +513,9 @@ export class BrowserStore implements ProjectSessionStore {
     if (conservadasDe(doc.id) !== undefined && this.kept.available
       && await Promise.race([this.kept.ready(), new Promise<false>((resolve) => { setTimeout(resolve, ESPERA_CARGA_MS, false); })])) {
       sinAvisoRecuperacion(doc.id);
+    } else {
+      // The app shows today's warning when it draws the project: a save does not repeat it.
+      for (const nombre of Object.keys(conservadasDe(doc.id)?.entries ?? {})) this.sesion?.avisadas.add(nombre);
     }
     return doc;
   }
@@ -476,6 +564,7 @@ export class BrowserStore implements ProjectSessionStore {
    */
   private async espejado(id: string): Promise<void> {
     const preserved = conservadasDe(id);
+    this.espejo = Promise.resolve(preserved === undefined);
     // Nothing kept and no record: nothing can be in the store, so no database is created to clear it.
     const habia = leerRegistro() !== null;
     let token: string | null = null;
@@ -497,20 +586,118 @@ export class BrowserStore implements ProjectSessionStore {
     if (preserved !== undefined) this.escrito = true;
     // `kept.v1` is written first: a store left behind by a write that never committed holds an
     // older token, and a reload then takes nothing from it.
-    this.cola = this.cola.then(async () => {
+    this.espejo = this.cola.then(async () => {
       if (preserved === undefined) await this.kept.clear();
-      else if (await this.kept.save(id, preserved, token!) === 'failed') console.warn('[lila] the kept entries are only in memory: a reload will not bring them back');
-    }).catch(() => undefined);
+      else if (await this.kept.save(id, preserved, token!) === 'failed') {
+        console.warn('[lila] the kept entries are only in memory: a reload will not bring them back');
+        return false;
+      }
+      return true;
+    }).catch(() => false);
+    this.cola = this.espejo.then(() => undefined);
   }
 
-  /** The project just read did not open (it does not parse): Save goes where it went before. */
+  /** RM-04 § 6.4: said once for each entry, however many saves fail to store it. */
+  async recoveryNotice(id: string): Promise<string | null> {
+    if (await this.espejo || this.sesion?.id !== id) return null;
+    const { avisadas } = this.sesion;
+    const nombres = Object.keys(conservadasDe(id)?.entries ?? {});
+    if (nombres.every((nombre) => avisadas.has(nombre))) return null;
+    for (const nombre of nombres) avisadas.add(nombre);
+    return avisoRecuperacion(nombres);
+  }
+
+  /** The project just read did not open (it does not parse): back to the one before it, its bytes and its file. */
   undoOpen(): void {
-    this.destino = this.destinoPrevio;
+    const { previa } = this;
+    if (previa === null) return;
+    const mismo = this.sesion?.id === previa.sesion?.id;
+    this.previa = null;
+    this.entrar(previa.sesion, null);
+    this.destino = previa.destino;
+    this.restaurado = previa.restaurado;
+    // The same project read again took the place of what this one kept.
+    if (mismo) previa.reponer();
   }
 
   /** A project with no file behind it (a gallery example, an import) is about to be shown. */
   forget(): void {
+    if (this.sesion !== null) this.entrar(null, this.dejar());
     this.destino = null;
+  }
+
+  /** What `conservadas` holds under `attachments/`: read, or saved since. */
+  presentEntries(): readonly AttachmentEntry[] {
+    const entries = (this.sesion === null ? undefined : conservadasDe(this.sesion.id))?.entries ?? {};
+    return Object.keys(entries).filter((file) => file.startsWith('attachments/')).map((file) => ({ file, size: entries[file]!.length }));
+  }
+
+  /**
+   * RM-04 § 6.1. The page's file input, so the form calls it as it calls the desktop's: the file never
+   * leaves this store. The repository's total is checked by `attachFile`, as on the desktop.
+   */
+  async stage(project: string, id: string): Promise<AttachmentRef | null> {
+    const sesion = this.sesionDe(project);
+    const file = await elegirArchivo([...ATTACHMENT_TYPES.keys()].map((extension) => `.${extension}`).join(','));
+    if (file === null) return null;
+    checkNewAttachment({ limits: sesion.limites }, [], file);
+    let bytes: Uint8Array;
+    let sha256: string;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+      sha256 = await sha256Hex(bytes);
+    } catch {
+      throw new AttachmentError({ reason: 'unreadable' });
+    }
+    const name = attachmentName(file.name);
+    checkNewAttachment({ limits: sesion.limites }, [], { name, size: bytes.length });
+    const ref: AttachmentRef = { file: attachmentPath(sha256, name), name, mediaType: ATTACHMENT_TYPES.get(attachmentExtension(name)!)!, size: bytes.length, sha256 };
+    // Over what was held under that name: these bytes are right.
+    sesion.bytes.set(ref.file, bytes);
+    sesion.otros.set(clave(id, sha256), ref);
+    return ref;
+  }
+
+  /** The bytes of the file of the document `id` and what it is, verified (§ 6.3, § 8). `check` runs before they are looked for. */
+  private async verificado(id: string, sha256: string, check?: (ref: AttachmentRef) => void): Promise<{ ref: AttachmentRef; bytes: Uint8Array }> {
+    const { sesion } = this;
+    if (sesion === null) throw new AttachmentError({ reason: 'missing' });
+    // After a reload, what the file kept is still in IndexedDB.
+    await this.missingKeptEntries(sesion.id);
+    const ref = sesion.guardados.get(clave(id, sha256)) ?? sesion.otros.get(clave(id, sha256));
+    if (ref === undefined) throw new AttachmentError({ reason: 'missing' });
+    check?.(ref);
+    let falla = new AttachmentError({ reason: 'missing' });
+    for (const bytes of [sesion.bytes.get(ref.file), keptBytes(conservadasDe(sesion.id), ref.file)]) {
+      if (bytes === undefined) continue;
+      try {
+        await verifyAttachment(ref, bytes);
+        return { ref, bytes };
+      } catch (error) {
+        if (!(error instanceof AttachmentError)) throw error;
+        falla = error;
+      }
+    }
+    throw falla;
+  }
+
+  /**
+   * § 16: a download, never a navigation. As plain bytes, whatever the file says it is: nothing the
+   * browser could draw with this page's origin. `marked`: browsers mark what they download.
+   */
+  async export(id: string, sha256: string): Promise<{ readonly marked: boolean }> {
+    const { ref, bytes } = await this.verificado(id, sha256);
+    descargar(bytes as Uint8Array<ArrayBuffer>, safeExportName(ref.name, ref.file), 'application/octet-stream');
+    return { marked: true };
+  }
+
+  /** A copy, of a raster image up to `PREVIEW_BYTES` only: the extension of the entry decides. */
+  async read(id: string, sha256: string): Promise<Uint8Array> {
+    const { bytes } = await this.verificado(id, sha256, ({ file, size }) => {
+      if (!PREVIEWABLE.has(attachmentExtension(file) ?? '')) throw new AttachmentError({ reason: 'not-openable' });
+      if (size > PREVIEW_BYTES) throw new AttachmentError({ reason: 'too-large', limit: PREVIEW_BYTES });
+    });
+    return bytes.slice();
   }
 
   /**
@@ -519,22 +706,35 @@ export class BrowserStore implements ProjectSessionStore {
    * it is a cancel (`null`). Without the API, or when the browser refuses the picker, it downloads
    * a new copy, as it always has: what the user asked to save is never left unsaved.
    */
-  async saveProject(document: ProjectDocument, options?: { saveAs?: boolean }): Promise<ProjectDocument | null> {
-    return this.guardarProyecto(document, options?.saveAs === true, false);
+  async saveProject(document: ProjectDocument, options?: { saveAs?: boolean; onReport?: (report: WriteReport) => void }): Promise<ProjectDocument | null> {
+    return this.guardarProyecto(document, options?.saveAs === true, false, options?.onReport);
   }
 
-  private async guardarProyecto(document: ProjectDocument, saveAs: boolean, nuevo: boolean): Promise<ProjectDocument | null> {
+  private async guardarProyecto(document: ProjectDocument, saveAs: boolean, nuevo: boolean, onReport?: (report: WriteReport) => void): Promise<ProjectDocument | null> {
     const snapshot = structuredClone(readProject(document));
+    // New asks where before the project on screen is left: nothing of it is touched until it is written.
+    const sesion = nuevo ? sesionNueva(snapshot.id) : this.sesionDe(snapshot.id);
+    const previa = this.dejar();
     // With what the `.lila` it came from kept beside it (#725): entries this version could not use
     // go back into the file, though never into the `localStorage` mirror. After a reload they are
     // read back from IndexedDB first (#818).
     const faltan = await this.missingKeptEntries(snapshot.id);
-    const datos = encodeProject(snapshot);
-    const escrito = await this.escribir(snapshot, datos, saveAs);
+    // In place, on the file this project was last read from or written to (RM-04 § 9.1); if that
+    // cannot be, a copy, prepared again: a copy removes nothing.
+    const base = saveAs ? null : await this.enSitio(snapshot.id);
+    let guardado = base === null ? null : await this.preparar(snapshot, sesion, base.base);
+    let escrito: Escritura | null = guardado === null ? null : await this.reescribir(snapshot, guardado.datos);
+    if (guardado === null || escrito === null) {
+      guardado = null; // One encoded archive in memory, not two.
+      guardado = await this.preparar(snapshot, sesion, null);
+      escrito = await this.escribir(snapshot, guardado.datos);
+    }
     if (escrito === 'cancelado') return null;
-    if (escrito === 'sin-api' || (escrito === 'rechazado' && !nuevo)) descargar(datos, `${snapshot.name}${LILA_EXT}`, LILA_MIME);
+    if (escrito === 'sin-api' || (escrito === 'rechazado' && !nuevo)) descargar(guardado.datos, `${snapshot.name}${LILA_EXT}`, LILA_MIME);
     // Commit only after the download was initiated successfully. Keep the returned document
     // separate so callers cannot mutate the last explicit save through a shared reference.
+    if (nuevo) this.entrar(sesion, previa);
+    this.asentar(snapshot, sesion, guardado);
     this.project = structuredClone(snapshot);
     // Saving also flushes the mirror. Normally it is already up to date — every mutation writes
     // it — but if an earlier write hit the quota and the tab has since freed room, an explicit
@@ -544,45 +744,79 @@ export class BrowserStore implements ProjectSessionStore {
     // can still tell what is missing and a later reload can still read them (QA N2).
     const completas = faltan.entries.length === 0 && faltan.objects === 0;
     if (this.guardar() && completas) await this.espejado(snapshot.id);
+    onReport?.(guardado.report);
     return snapshot;
   }
 
-  /** Writes `datos` to the remembered `.lila` or to a new one the user picks (#573). */
-  private async escribir(snapshot: ProjectDocument, datos: Uint8Array<ArrayBuffer>, saveAs: boolean): Promise<Escritura> {
+  /** The archive a save writes, with its attachments settled (§ 4.3): `base` for a save in place, `null` for a copy. */
+  private async preparar(snapshot: ProjectDocument, sesion: Sesion, base: ProjectDocument | null) {
+    const danadas = danadasDe(snapshot.id);
+    const { preserved, removed, report } = await settleSave(snapshot, conservadasDe(snapshot.id), { held: sesion.bytes, baseline: base, damaged: danadas });
+    // #1367: a damaged entry written as found gets a right CRC-32, so nothing reports it after this.
+    const llevadas: string[] = [];
+    const datos = encodeProject(snapshot, preserved ?? null, (nombre, origen) => {
+      if (danadas.has(origen) && danadas.get(origen) === preserved!.entries[origen]) llevadas.push(nombre);
+    });
+    return { datos, preserved, removed, report: llevadas.length === 0 ? report : { ...report, damagedCarried: llevadas.sort() } };
+  }
+
+  /** `snapshot` is written: memory follows it. The bytes that left the file stay for an undo. */
+  private asentar(snapshot: ProjectDocument, sesion: Sesion, { preserved, removed }: Pick<Awaited<ReturnType<BrowserStore['preparar']>>, 'preserved' | 'removed'>): void {
+    if (preserved !== undefined) fijarConservadas(snapshot.id, preserved);
+    for (const [entrada, bytes] of removed) if (!sesion.bytes.has(entrada)) sesion.bytes.set(entrada, bytes);
+    const guardados = adjuntosDe(snapshot);
+    for (const [nombre, ref] of sesion.guardados) if (!guardados.has(nombre) && !sesion.otros.has(nombre)) sesion.otros.set(nombre, ref);
+    sesion.guardados = guardados;
+    sesion.limites = snapshot.limits;
+  }
+
+  /**
+   * The remembered file of project `id` if it can be written now; `null` when there is none, it is
+   * gone (moved, deleted) or not writable any more: ask where, as on a first save.
+   */
+  private async enSitio(id: string): Promise<Destino | null> {
+    const { destino } = this;
+    if (selectores().showSaveFilePicker === undefined || destino?.projectId !== id) return null;
+    const ahora = await modificado(destino.handle);
+    // Saved elsewhere since this window read it: refuse rather than overwrite that work.
+    if (ahora !== null && destino.modificado !== null && ahora !== destino.modificado) {
+      throw new Error(strings().almacen.errorCambioExternoWeb(destino.handle.name));
+    }
+    return ahora !== null && await puedeEscribir(destino.handle) ? destino : null;
+  }
+
+  /** Writes `datos` over the remembered `.lila` (#573); `null` when it can no longer be written. */
+  private async reescribir(snapshot: ProjectDocument, datos: Uint8Array<ArrayBuffer>): Promise<Escritura | null> {
+    // Again: preparing a large archive takes a while, and it may have changed meanwhile.
+    const destino = await this.enSitio(snapshot.id);
+    if (destino === null) return null;
+    let escritura: EscrituraArchivo;
+    try {
+      escritura = await destino.handle.createWritable!();
+    } catch (error) {
+      if (archivoPerdido(error)) return null;
+      throw error;
+    }
+    return this.volcar(snapshot, datos, destino.handle, escritura);
+  }
+
+  /** Writes `datos` to a new `.lila` the user picks (#573): the picker empties an existing one, so nothing can be refused after it. */
+  private async escribir(snapshot: ProjectDocument, datos: Uint8Array<ArrayBuffer>): Promise<Escritura> {
     const { showSaveFilePicker } = selectores();
     if (showSaveFilePicker === undefined) return 'sin-api';
-    const previo = !saveAs && this.destino?.projectId === snapshot.id ? this.destino : null;
-    let handle: ManejadorArchivo | null = null;
-    let escritura: EscrituraArchivo | null = null;
-    if (previo !== null) {
-      const ahora = await modificado(previo.handle);
-      // Saved elsewhere since this window read it: refuse rather than overwrite that work.
-      if (ahora !== null && previo.modificado !== null && ahora !== previo.modificado) {
-        throw new Error(strings().almacen.errorCambioExternoWeb(previo.handle.name));
-      }
-      // Gone (moved, deleted) or not writable any more: ask where, as on a first save.
-      if (ahora !== null && await puedeEscribir(previo.handle)) {
-        try {
-          escritura = await previo.handle.createWritable!();
-          handle = previo.handle;
-        } catch (error) {
-          if (!archivoPerdido(error)) throw error;
-        }
-      }
+    let elegido: ManejadorArchivo;
+    try {
+      elegido = await showSaveFilePicker.call(globalThis, { suggestedName: `${snapshot.name}${LILA_EXT}`, types: [tipoLila()] });
+    } catch (error) {
+      if (esCancelacion(error)) return 'cancelado';
+      if (esRechazo(error)) return 'rechazado';
+      throw error;
     }
-    if (handle === null || escritura === null) {
-      let elegido: ManejadorArchivo;
-      try {
-        elegido = await showSaveFilePicker.call(globalThis, { suggestedName: `${snapshot.name}${LILA_EXT}`, types: [tipoLila()] });
-      } catch (error) {
-        if (esCancelacion(error)) return 'cancelado';
-        if (esRechazo(error)) return 'rechazado';
-        throw error;
-      }
-      if (elegido.createWritable === undefined) return 'sin-api';
-      handle = elegido;
-      escritura = await elegido.createWritable();
-    }
+    if (elegido.createWritable === undefined) return 'sin-api';
+    return this.volcar(snapshot, datos, elegido, await elegido.createWritable());
+  }
+
+  private async volcar(snapshot: ProjectDocument, datos: Uint8Array<ArrayBuffer>, handle: ManejadorArchivo, escritura: EscrituraArchivo): Promise<Escritura> {
     try {
       await escritura.write(datos);
       await escritura.close();
@@ -591,7 +825,7 @@ export class BrowserStore implements ProjectSessionStore {
       await escritura.abort?.().catch(() => undefined);
       throw error;
     }
-    this.destino = { handle, projectId: snapshot.id, modificado: await modificado(handle) };
+    this.destino = { handle, projectId: snapshot.id, modificado: await modificado(handle), base: lineaBase(snapshot) };
     return 'escrito';
   }
 

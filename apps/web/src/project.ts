@@ -41,6 +41,8 @@ const MENSAJES: Record<ProjectErrorCode, (S: ReturnType<typeof strings>) => stri
 export function localizado(error: unknown): never {
   if (error instanceof ProjectFormatError) {
     const { proyecto } = strings();
+    // Read, not written (RM-04 § 10.1): the file is intact, and the text of a refused save is not true of it.
+    if (error.reason === 'inflated') throw new Error(proyecto.errorLimiteDescomprimido);
     throw new Error(error.damagedEntry === undefined ? MENSAJES[error.code](strings()) : proyecto.errorSumaArchivo(JSON.stringify(error.damagedEntry)));
   }
   throw error;
@@ -64,6 +66,9 @@ export function readProject(value: unknown): ProjectDocument {
  * them, which is what `tomarAvisoRecuperacion` warns about.
  */
 const conservadas = new Map<string, LilaPreserved>();
+
+/** Of those entries, the ones that did not match their CRC-32 when read, with the bytes found. */
+const danadas = new Map<string, ReadonlyMap<string, Uint8Array>>();
 
 /** Projects read with kept entries whose warning has not been shown yet. */
 const avisosPendientes = new Map<string, readonly string[]>();
@@ -118,6 +123,30 @@ export function conservadasDe(id: string): LilaPreserved | undefined {
   return conservadas.get(id);
 }
 
+export function danadasDe(id: string): ReadonlyMap<string, Uint8Array> {
+  return danadas.get(id) ?? new Map();
+}
+
+/** What `encodeProject` passes for `id` from now on: a save changed its attachments (#940). */
+export function fijarConservadas(id: string, preserved: LilaPreserved): void {
+  if (Object.keys(preserved.entries).length > 0 || Object.keys(preserved.objects).length > 0) conservadas.set(id, preserved);
+  else conservadas.delete(id);
+}
+
+/** What memory holds beside project `id`, to put it back when a file read over it does not open (#940). */
+export function fotoConservadas(id: string): () => void {
+  const mapas = [conservadas, danadas, cargas] as Map<string, unknown>[];
+  const antes = mapas.map((mapa) => mapa.get(id));
+  return () => mapas.forEach((mapa, i) => { if (antes[i] === undefined) mapa.delete(id); else mapa.set(id, antes[i]); });
+}
+
+/** Project `id` was left for another one: its bytes are not held for the rest of the session (#940). */
+export function olvidarConservadas(id: string): void {
+  conservadas.delete(id);
+  danadas.delete(id);
+  cargas.delete(id);
+}
+
 /**
  * The browser's byte store took the kept entries of `id` (#818): a reload will bring them back, so
  * the recovery warning is no longer true.
@@ -147,11 +176,12 @@ export function readLila(bytes: Uint8Array): ProjectDocument {
   } catch (error) {
     localizado(error);
   }
-  const { document, preserved } = leido;
+  const { document, preserved, damaged } = leido;
   cargas.delete(document.id);
   const nombres = Object.keys(preserved.entries);
-  if (nombres.length > 0 || Object.keys(preserved.objects).length > 0) conservadas.set(document.id, preserved);
-  else conservadas.delete(document.id);
+  fijarConservadas(document.id, preserved);
+  if (damaged === undefined) danadas.delete(document.id);
+  else danadas.set(document.id, new Map(damaged.map((nombre) => [nombre, preserved.entries[nombre]!])));
   if (nombres.length > 0) avisosPendientes.set(document.id, nombres);
   else avisosPendientes.delete(document.id);
   return document;
@@ -160,11 +190,15 @@ export function readLila(bytes: Uint8Array): ProjectDocument {
 /**
  * `encodeLila` with what the last `readLila` of the same project kept beside it: what every save
  * to a file and the desktop autosave write, so an entry this version does not interpret survives
- * them byte for byte.
+ * them byte for byte. A browser save passes `preserved` with its attachments settled (#940).
  */
-export function encodeProject(doc: ProjectDocument): Uint8Array<ArrayBuffer> {
+export function encodeProject(
+  doc: ProjectDocument,
+  preserved: LilaPreserved | null = conservadas.get(doc.id) ?? null,
+  onKept?: (name: string, source: string) => void,
+): Uint8Array<ArrayBuffer> {
   try {
-    return encodeLila(doc, conservadas.get(doc.id) ?? null);
+    return encodeLila(doc, preserved, onKept);
   } catch (error) {
     localizado(error);
   }
@@ -178,6 +212,11 @@ export function tomarAvisoRecuperacion(id: string): string | null {
   const nombres = avisosPendientes.get(id);
   if (nombres === undefined) return null;
   avisosPendientes.delete(id);
+  return avisoRecuperacion(nombres);
+}
+
+/** That warning, for `nombres`. */
+export function avisoRecuperacion(nombres: readonly string[]): string {
   const lista = nombres.length > 3 ? `${nombres.slice(0, 3).join(', ')}, …` : nombres.join(', ');
   return strings().app.avisoEntradasSinRecuperacion(lista);
 }
