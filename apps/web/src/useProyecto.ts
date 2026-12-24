@@ -11,7 +11,7 @@ import { applyCatalogEdits, createMap, deleteMap, detachProcess, mapIndex, updat
 import type { ProcessIR } from '@lila-modeler/engine';
 import { attemptDeleteOrphan, motivoDelModelo, rewrittenProcesses, type OrphanAttempt, type OrphanStatement, type ReferenceChanges } from './catalogDelete';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
-import { editedSince, measurementUndo, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
+import { editedSince, measurementUndo, nextCatalogUndo, qualityEditedSince, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { useBorradorPendiente } from './edicionEnCurso';
 import { getLocale, type Locale } from './i18n';
 import type { VerboPerdida } from './ids';
@@ -19,7 +19,7 @@ import type { Busy } from './kpiWrite';
 import { etiquetasDeUsos } from './mapa/MapNodePanel';
 import type { Modelador } from './Modeler';
 import { conIds } from './procesoIds';
-import { catalogToken, defaultScenarios, mapsToken, measurementsToken, newModelXml, repositoryToken, tokenPart, type ProcessTokenPart, type projectStore } from './project';
+import { catalogToken, defaultScenarios, mapsToken, measurementsToken, newModelXml, qualityToken, repositoryToken, tokenPart, type ProcessTokenPart, type projectStore } from './project';
 import type { ProjectDocument, StoredRun } from './store/ProjectStore';
 import type { Strings } from './strings.types';
 import type { Rastro } from './trail';
@@ -34,9 +34,9 @@ let ultimaSerieDeMapa = 0;
  * stores that very object again, so the document is clean again. #959: the KPI measurement files too
  * (`measurementsToken`).
  */
-export function marcaDeMapas(doc: Pick<ProjectDocument, 'maps' | 'measurements'>): string {
+export function marcaDeMapas(doc: Pick<ProjectDocument, 'maps' | 'measurements' | 'quality' | 'qualityRecords'>): string {
   const serie = (m: MapDocument): number => { let n = serieDeMapas.get(m); if (n === undefined) { n = ++ultimaSerieDeMapa; serieDeMapas.set(m, n); } return n; };
-  return `${mapsToken(doc)}${(doc.maps ?? []).map(serie).join(',')}${measurementsToken(doc)}`;
+  return `${mapsToken(doc)}${(doc.maps ?? []).map(serie).join(',')}${measurementsToken(doc)}${qualityToken(doc)}`;
 }
 
 /** #92: what a document holds beyond its processes, which the app carries as it is (`extrasDelRepositorio`). */
@@ -160,13 +160,13 @@ export function useSinGuardar(de: {
 export function usePreguntaMejora() {
   /** #93: the version 3 confirmation (`catalogUpgrade.ts`), answered by the dialog below. */
   // #793: `mapa` when the first map asks it: the same question, worded for a map.
-  const [preguntaMejora, setPreguntaMejora] = useState<(UpgradeQuestion & { readonly mapa?: true }) | null>(null);
+  const [preguntaMejora, setPreguntaMejora] = useState<(UpgradeQuestion & { readonly mapa?: true; readonly quality?: true }) | null>(null);
   const respuestaMejora = useRef<((acepta: boolean) => void) | null>(null);
   const mejoraDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (preguntaMejora !== null && !mejoraDialog.current?.open) mejoraDialog.current?.showModal();
   }, [preguntaMejora]);
-  function preguntarMejora(pregunta: UpgradeQuestion & { readonly mapa?: true }): Promise<boolean> {
+  function preguntarMejora(pregunta: UpgradeQuestion & { readonly mapa?: true; readonly quality?: true }): Promise<boolean> {
     respuestaMejora.current?.(false);
     return new Promise<boolean>((resolve) => { respuestaMejora.current = resolve; setPreguntaMejora(pregunta); });
   }
@@ -362,6 +362,8 @@ export function useOperacionesDeProyecto(de: {
   async function deshacerCambioCatalogo(): Promise<boolean> {
     const entrada = deshacerCatalogo;
     if (entrada === null) return false;
+    const reescritas = qualityEditedSince(documentoDelCatalogo(), entrada);
+    if (reescritas.length > 0) { (catalogoAbierto ? setErrorCatalogo : setIoError)(S.calidad.host.undoEdited(reescritas)); return false; }
     if (entrada.change.processes.length === 0) {
       fijarExtras(extrasDe(undoCatalogChange(documentoDelCatalogo(), entrada)));
       setDeshacerCatalogo(null);

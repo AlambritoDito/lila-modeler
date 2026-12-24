@@ -3,8 +3,9 @@
  * exports and preferences — and draws a shell over it (#1098). Classic, the only one today, is `ShellClasico.tsx`.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { projectStore } from './project';
-import { processSlug, withProcesses, type ProcessDocument } from '@lila-modeler/engine/project';
+import { conservadasDe, conservadasListas, projectStore } from './project';
+import { processSlug, versionFileReader, withProcesses, type ProcessDocument } from '@lila-modeler/engine/project';
+import { useQualityHost } from './calidad/appHost';
 import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
 import type { PestanaDock } from './DockSimular';
 import type { ProjectDocument } from './store/ProjectStore';
@@ -158,6 +159,15 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setDeshacerCatalogo, setRastro, fijarExtras, tomarIoLock, aceptaPerdida, preguntarMejora, alCambiarModelo,
     cargarProceso, volverAlProceso, abrirMapa, sembrar, sinRastro: SIN_RASTRO,
   });
+  /** #1300: what the screens of quality records take from the app (RM-10). A new `revision` when what they show may have changed. */
+  const qualityHost = useQualityHost({
+    revision: useMemo(() => ({}), [extras, procesos, projectName, revision]),
+    snapshot, showIds: avanzado, loose: suelto, document: documentoDeMediciones, ask: preguntarMejora,
+    busy: () => ioLock.current !== null, opening: () => aperturaActual.current, extras: () => extrasDelRepositorio.current,
+    apply: (documento, entrada) => { fijarExtras(extrasDe(documento)); setDeshacerCatalogo(entrada); },
+    // The browser only: the desktop keeps the frozen files in main (#1234).
+    read: async (version, name) => { await adapter?.missingKeptEntries?.(projectId); await conservadasListas(projectId); return versionFileReader(conservadasDe(projectId) ?? { entries: {} })(version, name); },
+  });
   useEnfocarBpmn(navegacion, { ioBusy, modelador });
   const hayMapa = mapaEnLienzo !== undefined;
   const { LienzoMapa, conLienzoMapa } = useMapCanvas({ modelador, hayMapa, bpmnEnLienzo, keeper, mapa: mapaEnLienzo?.id });
@@ -308,7 +318,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken,
+    savedToken, qualityHost,
   };
 }
 
