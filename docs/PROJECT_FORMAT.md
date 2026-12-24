@@ -564,11 +564,17 @@ that says that the file was not changed, that it says it would take that much, a
 unzipped and the folder opened as a project;
 the writer refuses to write one.
 
-A JSON file of a project (manifest, catalog object, scenario, run, measurement file, version card) longer than
-1,000,000 characters is not parsed when it nests arrays and objects more than 100 levels deep, or
-holds both more than 2,000,000 values and more than one per 8 characters (#1080): a small archive can inflate to such a text, which would
-cost gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any
-other file is left out, reported in `problems` and kept byte for byte. A map is bounded by its own
+A catalog object, scenario, run, measurement file or version card that nests arrays and objects more
+than 100 levels deep is not parsed, however short it is (#1414): a save indents it, and a short deep
+file would grow until the next open refused it. A writer likewise refuses a scenario that deep (a
+draft, say) before writing anything. A JSON file of a project longer than 1,000,000 characters, the
+manifest included, is not parsed when it is that deep, or holds both more than 2,000,000 values and
+more than one per 8 characters (#1080): a small archive can inflate to such a text, which would cost
+gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any other
+file is left out, reported in `problems` and kept as every file that could not be read
+([above](#what-is-tolerated-and-what-is-not)). A shorter manifest is read at any depth: where a save
+would indent it past these bounds it is written compact, and where that is not possible either, the
+save is refused before anything is written. A map is bounded by its own
 2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
 
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
