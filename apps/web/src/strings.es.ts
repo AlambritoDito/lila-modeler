@@ -2508,6 +2508,12 @@ export const es: Strings = {
     cancelado: 'Exportación cancelada: no se guardó nada.',
     notas: (n: number): string => `Notas (${n})`,
     error: (detalle: string): string => `No se pudo exportar el manual: ${detalle}`,
+    riesgos: {
+      abrir: 'Informe de riesgos y controles…',
+      titulo: 'Informe de riesgos y controles',
+      guardado: 'El informe se guardó.',
+      error: (detalle: string): string => `No se pudo exportar el informe: ${detalle}`,
+    },
   },
   raci: {
     abrir: 'Matriz RACI…',

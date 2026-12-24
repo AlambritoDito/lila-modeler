@@ -7,13 +7,14 @@
  * native menu, the live canvas, the browser's download) belongs to the app that mounts it.
  */
 import { messages } from '@lila-modeler/engine/messages';
-import { processesOf, withProcesses, type ProjectDocument } from '@lila-modeler/engine/project';
+import { catalogTable, processesOf, riskControlMatrix, withProcesses, type ProjectDocument } from '@lila-modeler/engine/project';
 import { strFromU8, unzipSync } from 'fflate';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as writers from '@lila-modeler/engine/process-document';
-import { BEN_CARTER, DANA_KOWAL } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
+import { BEN_CARTER, DANA_KOWAL, insightsHotelRepository } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
+import { OVERBOOKING } from '../../../packages/engine/test/project/fixtures/risk-hotel.js';
 import { leakyHotelRepository, manualHotelRepository } from '../../../packages/engine/test/project/fixtures/manual-hotel.js';
 import { setLocale } from './i18n';
 import { ReportDialog, type FormatoInforme } from './ReportDialog';
@@ -56,6 +57,7 @@ interface Opciones {
   rasterizar?: Rasterizar;
   guardar?: Guardar;
   escritorio?: boolean;
+  kind?: 'manual' | 'risks';
 }
 
 async function montar(documento: ProjectDocument, opciones: Opciones = {}) {
@@ -72,7 +74,7 @@ async function montar(documento: ProjectDocument, opciones: Opciones = {}) {
     const [abierto, setAbierto] = useState(true);
     abrir = () => setAbierto(true);
     if (!abierto) return null;
-    return <ReportDialog leer={leer} locale={localeDelArnes} rasterizar={rasterizar} guardar={guardar} escritorio={opciones.escritorio ?? false}
+    return <ReportDialog kind={opciones.kind ?? 'manual'} leer={leer} locale={localeDelArnes} rasterizar={rasterizar} guardar={guardar} escritorio={opciones.escritorio ?? false}
       onCerrar={() => { cerrado(); setAbierto(false); }} />;
   }
   abridor.focus();
@@ -90,7 +92,8 @@ async function montar(documento: ProjectDocument, opciones: Opciones = {}) {
     for (let n = 0; n < 500 && !hasta(); n++) await act(async () => { await new Promise((ok) => setTimeout(ok, 10)); });
     expect(hasta()).toBe(true);
   };
-  await esperar(() => casillas().length > 0);
+  // The manual lists its processes; the risk report says why not, or turns Export on.
+  await esperar(() => casillas().length > 0 || (opciones.kind === 'risks' && q('.manual-estado')!.textContent === ''));
   const desmontarYa = () => act(() => { raiz.unmount(); });
   return { desmontarYa, contenedor, abridor, leer, rasterizar, guardar, cerrado, q, boton, casillas, personas, radios, estado, pulsar, esperar, abrir: () => act(async () => { abrir(); }) };
 }
@@ -395,4 +398,115 @@ describe('the export of the repository manual (#990)', () => {
     const m = await montar(doble);
     expect(m.casillas().map((c) => c.parentElement!.textContent)).toEqual(['Check-in (check-in)', 'Check-in (billing)', 'Check-out', 'Archive']);
   });
+});
+
+describe('the export of the risk and control report (#991)', () => {
+  const C = messages('en').cli;
+  const R = T.riesgos;
+
+  /** Presses Export with `formato` and returns what was saved. */
+  async function informe(m: Montado, formato: FormatoInforme): Promise<{ datos: Uint8Array | string; nombre: string }> {
+    const antes = m.guardar.mock.calls.length;
+    await m.pulsar(m.radios()[formato === 'docx' ? 0 : 1]!);
+    await m.pulsar(m.boton(T.exportar));
+    await m.esperar(() => m.estado() === R.guardado);
+    const [tipo, datos, nombre] = m.guardar.mock.calls[antes]!;
+    expect(tipo).toBe(formato);
+    return { datos, nombre };
+  }
+
+  /** The cells, per row, of the first table under the heading `titulo` of the HTML. */
+  function filas(datos: Uint8Array | string, titulo: string): string[][] {
+    let en = [...pagina(datos).querySelectorAll('h2, h3')].find((h) => h.textContent === titulo)!.nextElementSibling!;
+    while (en.querySelector('td') === null) en = en.nextElementSibling!;
+    return [...en.querySelectorAll('tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent!)).filter((r) => r.length > 0);
+  }
+
+  it('offers the format, the persons box and Export, and saves both files with the figures of the register', async () => {
+    const hotel = await insightsHotelRepository();
+    const m = await montar(hotel, { kind: 'risks' });
+    expect(m.q('h2')!.textContent).toBe(R.titulo);
+    expect(m.casillas()).toEqual([]);
+    expect(m.contenedor.textContent).not.toContain(T.procesos);
+    expect(m.contenedor.textContent).toContain(T.textoLibre);
+    expect(m.personas().checked).toBe(false);
+    expect(document.activeElement).toBe(m.radios()[0]);
+
+    // What the Risk register view lists, and the columns of the matrix view.
+    const riesgos = catalogTable(hotel, 'risk').rows.length;
+    const controles = riskControlMatrix(hotel.catalog!).controls.length;
+    expect([riesgos, controles]).toEqual([6, 4]);
+    const html = await informe(m, 'html');
+    expect(html.nombre).toBe(`${hotel.name} risks and controls`);
+    expect(filas(html.datos, C.riskReportSection('summary')).slice(0, 2).map((f) => f[1])).toEqual([String(riesgos), String(controles)]);
+    const docx = await informe(m, 'docx');
+    const { xml, media } = word(docx.datos);
+    expect(media).toEqual([]);
+    expect(xml).toContain(C.riskReportSection('register'));
+    expect(xml).toContain('Overbooking');
+    expect(m.rasterizar).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('is of the repository as read at Export, an unsaved assessment included', async () => {
+    const hotel = await insightsHotelRepository();
+    let actual = hotel;
+    const m = await montar(hotel, { kind: 'risks', leer: async () => ({ documento: actual }) });
+    const residual = (datos: Uint8Array | string): string => filas(datos, C.riskReportSection('register')).find((f) => f[0] === 'Overbooking')!.join(' | ');
+    expect(residual((await informe(m, 'html')).datos)).not.toContain('5 × 3 = 15');
+    actual = { ...hotel, catalog: hotel.catalog!.map((o) => (o.id === OVERBOOKING ? { ...o, residualLikelihood: 5 } : o)) };
+    expect(residual((await informe(m, 'html')).datos)).toContain('5 × 3 = 15');
+  }, 30_000);
+
+  it('leaves persons out unless the box is ticked', async () => {
+    const m = await montar(await leakyHotelRepository(), { kind: 'risks' });
+    const prohibido = ['Ben Carter', 'Dana Kowal', BEN_CARTER, DANA_KOWAL];
+    const sinWord = word((await informe(m, 'docx')).datos).xml;
+    const sinHtml = (await informe(m, 'html')).datos as string;
+    for (const palabra of prohibido) {
+      expect(sinWord).not.toContain(palabra);
+      expect(sinHtml).not.toContain(palabra);
+    }
+    expect(sinHtml).not.toContain(C.riskReportSection('holders'));
+    await m.pulsar(m.personas());
+    const con = (await informe(m, 'html')).datos as string;
+    expect(con).toContain(C.riskReportSection('holders'));
+    expect(con).toContain('Ben Carter');
+  }, 30_000);
+
+  it.each(['en', 'es'] as const)('says on a version 1 project what the engine says, and exports nothing (%s)', async (locale) => {
+    localeDelArnes = locale;
+    setLocale(locale);
+    const textos = locale === 'en' ? en.informe : es.informe;
+    const hotel = await insightsHotelRepository();
+    const { formatVersion: _version, catalog: _catalog, ...uno } = hotel;
+    const m = await montar(uno as ProjectDocument, { kind: 'risks' });
+    const dicho = messages(locale).cli.riskReportNeedsCatalog();
+    await m.esperar(() => m.contenedor.textContent!.includes(dicho));
+    const boton = m.boton(textos.exportar);
+    expect(apagado(boton)).toBe(true);
+    expect(document.getElementById(boton.getAttribute('aria-describedby')!)!.textContent).toBe(dicho);
+    await m.pulsar(boton);
+    expect(m.guardar).not.toHaveBeenCalled();
+    expect(m.leer).toHaveBeenCalledOnce();
+  }, 30_000);
+
+  it('Cancel stops it without saving, and a failure names the report', async () => {
+    const hotel = await insightsHotelRepository();
+    let soltar!: () => void;
+    let veces = 0;
+    const m = await montar(hotel, {
+      kind: 'risks',
+      // The read at open and the last one answer at once; the one of the first Export waits.
+      leer: () => (veces++ === 1 ? new Promise((ok) => { soltar = () => ok({ documento: hotel }); }) : Promise.resolve({ documento: hotel })),
+      guardar: () => { throw new Error('disk full'); },
+    });
+    await m.pulsar(m.boton(T.exportar));
+    await m.pulsar(m.boton(T.cancelar));
+    expect(m.estado()).toBe(T.cancelado);
+    await act(async () => { soltar(); await new Promise((ok) => setTimeout(ok, 200)); });
+    expect(m.guardar).not.toHaveBeenCalled();
+    await m.pulsar(m.boton(T.exportar));
+    await m.esperar(() => m.q('[role="alert"]') !== null);
+    expect(m.q('[role="alert"]')!.textContent).toBe(R.error('disk full'));
+  }, 30_000);
 });

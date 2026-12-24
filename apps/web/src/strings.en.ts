@@ -2602,6 +2602,13 @@ export const en = {
     cancelado: 'Export cancelled: nothing was saved.',
     notas: (n: number): string => `Notes (${n})`,
     error: (detalle: string): string => `The manual could not be exported: ${detalle}`,
+    /** #991: the risk and control report, the same dialog. */
+    riesgos: {
+      abrir: 'Risk and control report…',
+      titulo: 'Risk and control report',
+      guardado: 'The report was saved.',
+      error: (detalle: string): string => `The report could not be exported: ${detalle}`,
+    },
   },
   /** The RACI view (#94): a dialog from the File menu and ⌘K, tasks × roles per process and across processes. */
   raci: {
