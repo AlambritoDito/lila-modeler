@@ -3235,11 +3235,17 @@ async function rollbackCommit(
 async function writeRecoveryFile(dir: string, pending: readonly string[]): Promise<string | undefined> {
   const payload = `${JSON.stringify({ version: 1, createdAt: new Date().toISOString(), pending }, null, 2)}\n`;
   for (const name of [RECOVERY_FILE, `lila-recovery-${randomSuffix()}.json`]) {
+    let file: FileHandle;
     try {
-      await writeFile(join(dir, name), payload, { encoding: 'utf8', flag: 'wx' });
-      return name;
+      file = await open(join(dir, name), 'wx');
     } catch (error) {
       if (errorCode(error) === 'EEXIST') continue;
+      return undefined; // no file of ours to remove: the name may be another's (`EMFILE` comes before `EEXIST`)
+    }
+    try {
+      await file.writeFile(payload, 'utf8').finally(() => file.close());
+      return name;
+    } catch {
       await unlink(join(dir, name)).catch(() => {}); // cut short by a full disk: half a list misleads
       return undefined;
     }

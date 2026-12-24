@@ -721,7 +721,8 @@ decisiones del dueño de § 10 se mantienen.
 - **Carpeta.** `commitWithRollback` (`projectIO.ts`) ya escribe archivos temporales, conserva cada
   destino a su lado como `.prev-*`, renombra los nuevos encima, deshace en orden inverso si algo falla, y deja
   `lila-recovery.json` con `E-RECUPERACION-PENDIENTE` cuando falla hasta el deshacer (un archivo nuevo:
-  si ese nombre está ocupado, `lila-recovery-<sufijo>.json`, que el mensaje nombra). Un commit de la
+  si ese nombre está ocupado, `lila-recovery-<sufijo>.json`, que el mensaje nombra; si no se puede
+  escribir ninguno, solo el mensaje lista las copias). Un commit de la
   versión 3 lo usa sin cambios, en este orden: primero los adjuntos nuevos (nombres nuevos, nunca
   pisan nada, así que un cierre inesperado deja como mucho un adjunto sin referencias), después los
   archivos de procesos y los objetos, luego el manifiesto, y las retiradas al final: el orden que ya

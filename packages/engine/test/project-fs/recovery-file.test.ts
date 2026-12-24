@@ -8,16 +8,23 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ProjectDocument } from '../../src/project/index.js';
 import { readProjectFolder, writeProjectFolder } from '../../src/project-fs/index.js';
 
-/** Set by the test of a full disk: what the list's own write leaves behind before it fails. */
-const disk = vi.hoisted(() => ({ full: false }));
+/** How the list's own file fails: when it is opened, or once half of it is written. */
+const disk = vi.hoisted(() => ({ fails: undefined as 'EMFILE' | 'ENOSPC' | undefined }));
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
   return {
     ...fs,
-    writeFile: async (path: string, data: string, options: object) => {
-      if (!disk.full || !path.includes('lila-recovery')) return fs.writeFile(path, data, options);
-      await fs.writeFile(path, data.slice(0, 5), options);
-      throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+    open: async (path: string, flags: string) => {
+      if (disk.fails === undefined || !path.includes('lila-recovery')) return fs.open(path, flags);
+      const failure = Object.assign(new Error('refused'), { code: disk.fails });
+      if (disk.fails === 'EMFILE') throw failure;
+      const file = await fs.open(path, flags);
+      const write = file.writeFile.bind(file);
+      file.writeFile = async (data) => {
+        await write(String(data).slice(0, 5));
+        throw failure;
+      };
+      return file;
     },
   };
 });
@@ -34,7 +41,7 @@ beforeEach(async () => {
   await writeProjectFolder(dir, project('<before/>'));
 });
 afterEach(async () => {
-  disk.full = false;
+  disk.fails = undefined;
   await rm(root, { recursive: true, force: true });
 });
 
@@ -92,10 +99,17 @@ describe('the list of a rollback that failed (#1404)', () => {
   });
 
   test('is not left half written nor named when the disk is full; the message still says what is pending', async () => {
-    disk.full = true;
+    disk.fails = 'ENOSPC';
     const message = await failedSave();
     expect(message).toContain('.prev-');
-    expect(message).not.toContain('lila-recovery');
+    expect(message).not.toMatch(/lila-recovery|Revisa/);
     expect((await readdir(dir)).filter((name) => name.startsWith('lila-recovery'))).toEqual([]);
+  });
+
+  test('leaves the list of an earlier save alone when no file can be opened', async () => {
+    await writeFile(join(dir, NAME), 'earlier');
+    disk.fails = 'EMFILE';
+    expect(await failedSave()).not.toContain('Revisa');
+    expect(await readFile(join(dir, NAME), 'utf8')).toBe('earlier');
   });
 });
