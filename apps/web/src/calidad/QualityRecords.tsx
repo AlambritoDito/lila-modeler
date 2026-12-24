@@ -47,6 +47,7 @@ const NEW: readonly FormTarget['type'][] = ['quality-finding', 'quality-audit', 
 export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVersion, onGoTo, handle, guard, ...list }: QualityRecordsProps): React.JSX.Element {
   const V = useStrings().calidad.vista;
   const F = useStrings().calidad.formulario;
+  const C = useStrings().calidad.cambios;
   const locale = useLocale();
   const texts = qualityTexts(locale);
   const id = useId();
@@ -91,11 +92,11 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
       setForms((all) => [...all, { target, n: ++opened.current, name }]);
     }
   }
-  function closeForm(written?: { readonly key: RecordKey; readonly name: string }): void {
+  function closeForm(written?: { readonly key: RecordKey; readonly name: string; readonly deleted?: boolean }): void {
     // The row of the record the person opened from the list, or of the one just written.
     const [first] = forms;
     if (forms.length === 1) back.current = written?.key ?? ('id' in first!.target ? first!.target : 'new');
-    if (written !== undefined) setSaved(F.guardado(written.name));
+    if (written !== undefined) setSaved(written.deleted === true ? C.eliminado(written.name) : F.guardado(written.name));
     // A form under this one is read again: what was just written is in it.
     setForms((all) => all.slice(0, -1));
   }

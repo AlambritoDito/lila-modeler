@@ -19,6 +19,8 @@ import { FILAS_POR_TANDA } from '../RiskRegister';
 import { Buscador, type Choice } from './Buscador';
 import { qualityTexts, reason } from './comun';
 import type { QualityHost } from './host';
+import { Borrar, Estado } from './QualityState';
+import { FIELDS, KINDS, REQUIRED, STATE_FIELDS, STATES, type Values } from './registro';
 import { proposedVersion, Sobre } from './Sobre';
 import './calidad.css';
 
@@ -40,8 +42,8 @@ export interface QualityFormHandle {
 export interface QualityFormProps {
   readonly host: QualityHost;
   readonly target: FormTarget;
-  /** The form is done with: saved (with the record it wrote), or left. */
-  readonly onClose: (saved?: { readonly key: RecordKey; readonly name: string }) => void;
+  /** The form is done with: saved or deleted (with the record it wrote), or left. */
+  readonly onClose: (written?: { readonly key: RecordKey; readonly name: string; readonly deleted?: boolean }) => void;
   /** Another record, or a new one linked to this one; the form has already asked about what was typed. */
   readonly onOpen: (target: FormTarget) => void;
   /** Goes to what an entry of `about` names; a target with a `version` is that version, read-only. */
@@ -52,28 +54,6 @@ export interface QualityFormProps {
   readonly backLabel?: string | undefined;
   readonly handle?: Ref<QualityFormHandle> | undefined;
 }
-
-type Values = Readonly<Record<string, unknown>>;
-
-/** The fields of § 2.2 that each type has, `formatVersion`, `type` and `id` aside. */
-const FIELDS: Readonly<Record<RecordType, readonly string[]>> = {
-  'quality-audit': ['name', 'state', 'description', 'about', 'ownerRef', 'evidenceRefs', 'dueOn', 'doneOn'],
-  'quality-finding': ['name', 'state', 'kind', 'description', 'cause', 'about', 'auditRef', 'ownerRef', 'evidenceRefs', 'foundOn', 'dueOn', 'closedOn'],
-  'quality-action': ['name', 'state', 'kind', 'description', 'about', 'findingRefs', 'ownerRef', 'evidenceRefs', 'dueOn', 'doneOn', 'verifiedOn', 'effective'],
-};
-/** The fields a state requires (§ 4.2). */
-const REQUIRED: Readonly<Record<RecordType, Readonly<Record<string, readonly string[]>>>> = {
-  'quality-audit': { done: ['doneOn'] },
-  'quality-finding': { closed: ['closedOn'], dismissed: ['closedOn'] },
-  'quality-action': { done: ['doneOn'], verified: ['doneOn', 'verifiedOn', 'effective'] },
-};
-const STATE_FIELDS = ['doneOn', 'closedOn', 'verifiedOn', 'effective'];
-const KINDS = { 'quality-finding': ['nonconformity', 'observation'], 'quality-action': ['corrective', 'preventive'] } as const;
-const STATES: Readonly<Record<RecordType, readonly string[]>> = {
-  'quality-audit': ['planned', 'done', 'cancelled'],
-  'quality-finding': ['open', 'closed', 'dismissed'],
-  'quality-action': ['open', 'done', 'verified', 'cancelled'],
-};
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** `undefined`, an empty text and an empty list are one: the field is not there (§ 2.2). */
@@ -142,12 +122,17 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [gone, setGone] = useState(false);
   const [elsewhere, setElsewhere] = useState(false);
-  const [refused, setRefused] = useState<{ readonly field?: string | undefined; readonly text: string; readonly hint?: string | undefined } | null>(null);
+  /** `finding`: the one an `open-actions` names, for the way to it. */
+  const [refused, setRefused] = useState<{ readonly field?: string | undefined; readonly text: string; readonly hint?: string | undefined; readonly finding?: string | undefined } | null>(null);
+  /** The refusal of a change of state or of a delete, shown by the panel that asked for it. */
+  const [changeRefused, setChangeRefused] = useState<{ readonly field?: string | undefined; readonly text: string; readonly hint?: string | undefined } | null>(null);
   const [asking, setAsking] = useState<(() => void) | null>(null);
   const [unsaved, setUnsaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(key !== null);
   const [rows, setRows] = useState(FILAS_POR_TANDA);
+  /** Bumped after a write that did not happen: the project may have changed while it ran. */
+  const [missed, setMissed] = useState(0);
   const running = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -182,7 +167,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       });
     }, (e: unknown) => { if (live) setRefused({ text: reason(e, locale) }); });
     return () => { live = false; };
-  }, [host.revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [host.revision, missed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const values = loaded?.values ?? {};
   const dirty = loaded !== null && Object.keys(changes(loaded.base, values, type)).length > 0;
@@ -282,14 +267,20 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     return typeof values[field] === 'string' && (values[field] as string) > today ? F.pistaFecha(today) : F.pistaOrden(label(pair[0]!), label(pair[1]!));
   }
 
-  function refuse(error: unknown): void {
+  /** A refusal as it is shown: the engine's text, its field and what that field needs. */
+  function said(error: unknown): { readonly field: string | undefined; readonly text: string; readonly hint: string | undefined; readonly finding: string | undefined } {
     const problem = error instanceof RecordError ? error.problem : undefined;
     const field = problem?.reason === 'invalid' || problem?.reason === 'no-reference' ? problem.field : undefined;
-    setRefused({ field, text: reason(error, locale), hint: field === undefined || problem?.reason !== 'invalid' ? undefined : hint(field) });
-    if (field !== undefined) {
+    const finding = problem?.reason === 'open-actions' && type === 'quality-action' ? problem.id : undefined;
+    return { field, finding, text: reason(error, locale), hint: field === undefined || problem?.reason !== 'invalid' ? undefined : hint(field) };
+  }
+  function refuse(error: unknown): void {
+    const shown = said(error);
+    setRefused(shown);
+    if (shown.field !== undefined) {
       setMore(true);
       // Once the field is drawn.
-      setTimeout(() => form.current?.querySelector<HTMLElement>(`[data-field="${field}"] :is(input, select, textarea)`)?.focus());
+      setTimeout(() => form.current?.querySelector<HTMLElement>(`[data-field="${shown.field}"] :is(input, select, textarea)`)?.focus());
     }
   }
 
@@ -320,12 +311,51 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       if (!alive.current) return;
       setBusy(false);
       // `null`: the person did not accept the change; the form stays as it is.
-      if (result !== null) onClose({ key: { type, id: result.id }, name: String(values['name'] ?? '').trim() });
+      if (result === null) setMissed((n) => n + 1);
+      else onClose({ key: { type, id: result.id }, name: String(values['name'] ?? '').trim() });
     } catch (e) {
       running.current = false;
       if (!alive.current) return;
       setBusy(false);
+      setMissed((n) => n + 1);
       refuse(e);
+    }
+  }
+
+  /** A change of the state, or of a record linked to this one: the form stays, read from what was written. */
+  async function write(operation: (now: ProjectDocument) => ProjectDocument): Promise<boolean> {
+    if (running.current || gone) return false;
+    setRefused(null);
+    setChangeRefused(null);
+    running.current = true;
+    setBusy(true);
+    try {
+      const result = await host.change((now) => {
+        if (now.id !== project.current) throw new RecordError({ reason: 'no-record', id: key!.id });
+        return { document: operation(now) };
+      });
+      running.current = false;
+      if (!alive.current) return false;
+      setBusy(false);
+      if (result === null) { setMissed((n) => n + 1); return false; }
+      const record = recordOf(result.document, type, key!.id);
+      setLoaded((now) => {
+        if (record === undefined) return { ...now!, document: result.document };
+        const stored = valuesOf(record);
+        // Another record was written: what is typed here stays.
+        if (same(stored, now!.base)) return { ...now!, document: result.document };
+        return { document: result.document, base: stored, values: stored };
+      });
+      setElsewhere(false);
+      setUnsaved(false);
+      return true;
+    } catch (e) {
+      running.current = false;
+      if (!alive.current) return false;
+      setBusy(false);
+      setMissed((n) => n + 1);
+      setChangeRefused(said(e));
+      return false;
     }
   }
 
@@ -465,7 +495,8 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     : type === 'quality-action' ? <>{area('description')}{aboutField}{evidence}</>
       : <>{area('description')}{evidence}</>;
 
-  const name = key === null ? F.nuevos[type] : recordOf(loaded.document, type, key.id)?.name ?? text('name');
+  const stored = key === null ? undefined : recordOf(loaded.document, type, key.id);
+  const name = key === null ? F.nuevos[type] : stored?.name ?? text('name');
   const linkedType: RecordType = type === 'quality-audit' ? 'quality-finding' : 'quality-action';
 
   return (
@@ -485,12 +516,19 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         <span aria-hidden="true">← </span>{backLabel ?? F.volverLista}
       </button>
       <header className="calidad-titulo">
-        <span className="calidad-tipo">{key === null ? '' : `${L.tipos[type]} · ${states[type][recordOf(loaded.document, type, key.id)?.state ?? state] ?? state}`}</span>
+        <span className="calidad-tipo">{key === null ? '' : L.tipos[type]}</span>
         <h3 ref={heading} tabIndex={-1} id={`${id}-titulo`}>{name}</h3>
         {key !== null && host.showIds && <span className="registro-id">{key.id}</span>}
       </header>
       {gone && <p className="calidad-atencion" role="alert">{F.borrado}</p>}
       {elsewhere && !gone && <p className="calidad-atencion" role="status">{F.cambiado}</p>}
+      {stored !== undefined && !gone && (
+        <Estado
+          type={type} id={stored.id} document={loaded.document} record={stored} values={values} changed={changes(loaded.base, values, type)}
+          today={host.today} busy={busy} refused={changeRefused} write={write} onReset={() => setChangeRefused(null)}
+          onOpen={(t) => leave(() => onOpen(t))}
+        />
+      )}
       {stateFields !== false && key !== null && stateFields}
       {nameField}
       {first}
@@ -521,6 +559,13 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
           <BotonMas vistos={rows} total={linked.total} paso={FILAS_POR_TANDA} texto={F.mostrarMas} onMas={setRows} />
         </section>
       )}
+      {stored !== undefined && !gone && (
+        <Borrar
+          type={type} id={stored.id} document={loaded.document} record={stored} dirty={dirty} busy={busy}
+          refused={changeRefused?.text ?? null} write={write} onReset={() => setChangeRefused(null)}
+          onDeleted={() => { setLoaded((now) => ({ ...now!, values: now!.base })); onClose({ key: { type, id: stored.id }, name: stored.name, deleted: true }); }}
+        />
+      )}
       <div className="calidad-acciones">
         {asking !== null ? (
           <div className="calidad-confirmar" role="group" aria-labelledby={`${id}-pregunta`}>
@@ -530,6 +575,11 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
           </div>
         ) : <>
           {refused !== null && refused.field === undefined && <p className="catalogo-error" role="alert">{refused.text}</p>}
+          {refused?.finding !== undefined && recordOf(loaded.document, 'quality-finding', refused.finding) !== undefined && (
+            <button type="button" className="boton" onClick={() => leave(() => onOpen({ type: 'quality-finding', id: refused.finding! }))}>
+              {S.calidad.cambios.abrirHallazgo(recordOf(loaded.document, 'quality-finding', refused.finding)!.name)}
+            </button>
+          )}
           {unsaved && dirty && <p className="calidad-atencion" role="status">{F.sinGuardar}</p>}
           <button type="submit" className="boton primario" aria-disabled={busy || gone}>{busy ? F.guardando : key === null ? F.crear : F.guardar}</button>
           <button type="button" className="boton" aria-disabled={busy} onClick={() => leave(() => onClose())}>{F.cancelar}</button>
