@@ -1826,6 +1826,8 @@ export const en = {
   },
 
   almacen: {
+    /** #939, RM-04 § 16: an exported attachment the system's downloaded-file mark could not be put on. */
+    adjuntoSinMarca: 'The copy was saved, but it is not marked as downloaded: the system will not warn you when you open it.',
     /** #573: the file type in Chrome and Edge's Open and Save dialogs. */
     tipoLila: 'Lila Modeler project',
     /** #573: earlier saves of the web app, `.lila.json`, in the Open dialog. */
@@ -2891,6 +2893,35 @@ export const en = {
     sinDibujo: (elemento: string): string => `${elemento} is not drawn in this diagram, so it cannot be selected.`,
     exportarCsv: 'Export CSV',
     exportarXlsx: 'Export XLSX',
+  },
+  /** #1015: the SIPOC view of a process. */
+  sipoc: {
+    abrir: 'SIPOC…',
+    titulo: 'SIPOC',
+    pendiente: 'Reading the process…',
+    columnas: { suppliers: 'Suppliers', inputs: 'Inputs', tasks: 'Process', outputs: 'Outputs', customers: 'Customers' },
+    vacias: { suppliers: 'No suppliers', inputs: 'No inputs', tasks: 'No tasks', outputs: 'No outputs', customers: 'No customers' },
+    sinRelacion: 'Each column is its own list: entries of different columns are not matched to each other.',
+    sinCatalogo: 'This project has no catalog, so ids were not looked up.',
+    sinProcesos: 'This file holds no process.',
+    tipoAjeno: (tipo: string): string => (tipo === '' ? 'no type: neither a role nor a unit' : `type ${tipo}: neither a role nor a unit`),
+    tipoDesconocido: (tipo: string): string => (tipo === '' ? 'no type' : `unknown type ${tipo}`),
+    dentroDe: (subproceso: string): string => `Inside ${subproceso}`,
+    nombradoPor: (nombre: string): string => `Where ${nombre} is named`,
+    irA: (elemento: string, proceso: string): string => `Go to ${elemento} in ${proceso}`,
+    abrirSipoc: (proceso: string): string => `Open the SIPOC of ${proceso}`,
+    alPanel: 'Open the process panel',
+    alPanelDe: (proceso: string): string => `Open the process panel of ${proceso}`,
+    objetosDeDatos: (n: number): string => `Data objects and data stores drawn and not listed: ${n}.`,
+    fuera: (n: number): string => `References outside any process, not listed: ${n}.`,
+    exportarCsv: 'Export CSV',
+    csvOmite: (omitido: string): string => `Exported. The CSV leaves out: ${omitido}.`,
+    csvFuera: (n: number): string => `references outside any process: ${n}`,
+    csvDatos: (datos: string): string => `data objects and data stores not listed: ${datos}`,
+    ilegible: (motivo: string): string => `This process could not be read, so there is no table: ${motivo}`,
+    error: (detalle: string): string => `The SIPOC could not be built: ${detalle}`,
+    errorExportar: (detalle: string): string => `The SIPOC could not be exported: ${detalle}`,
+    incompleto: (celdas: number): string => `Exported, but ${celdas} cell(s) could not be written whole.`,
   },
   /** The process card (#928): a read view of one process, from the File menu and ⌘K. */
   fichaProceso: {

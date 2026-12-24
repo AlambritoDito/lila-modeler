@@ -143,8 +143,8 @@ export interface ProjectSessionStore extends ProjectStore {
   recoveryNotice?(id: string): Promise<string | null>;
 
   // Attachments (RM-04 § 5, § 14; #938). All optional: a store has only what it can really do.
-  // `DesktopStore` has `stage` and `presentEntries`; `open`, `export` and `read` arrive with #939.
-  // `BrowserStore` has all but `open`: there, opening a file is downloading it, `export` (§ 16).
+  // `DesktopStore` has them all (#939). `BrowserStore` has all but `open` (#940): there, opening a file
+  // is downloading it, `export` (§ 16), always `marked`: the browser marks what it downloads.
   /**
    * Asks for a file, with the system's dialog or the page's file input (call it from the user's
    * click), and stages it for the document `id` of the repository `project`. Resolves to the
