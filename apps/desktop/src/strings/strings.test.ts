@@ -58,8 +58,8 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
     // The desktop catalog is small enough that no entry happens to be the same word in both
     // languages, so a text that is identical in the two is a copy-paste and this catches it.
     const iguales = [
-      // «KPIs» is the same word in Spanish (#968).
-      ...Object.entries(en.menu).filter(([k, v]) => k !== 'kpis' && es.menu[k as keyof typeof en.menu] === v),
+      // «KPIs» (#968) and «SIPOC» (#1015) are the same words in Spanish.
+      ...Object.entries(en.menu).filter(([k, v]) => k !== 'kpis' && k !== 'sipoc' && es.menu[k as keyof typeof en.menu] === v),
       ...Object.entries(en.cierre).filter(([k, v]) => es.cierre[k as keyof typeof en.cierre] === v),
       ...Object.entries(en.dialogos).filter(([k, v]) => es.dialogos[k as keyof typeof en.dialogos] === v),
     ];
@@ -105,6 +105,7 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       // #994: the views the native menu lacked.
       organigrama: 'Organigrama…',
       fichaProceso: 'Ficha del proceso…',
+      sipoc: 'SIPOC…',
       resumenRepositorio: 'Resumen del repositorio',
       mapas: 'Abrir mapa…',
       // #782: the risk register is new.

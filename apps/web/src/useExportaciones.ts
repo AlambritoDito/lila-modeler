@@ -82,13 +82,18 @@ export function accionesDeExportacion(de: {
     ioLock, procesos, activo, procesoEnLienzo, S, tomarIoLock, corridaActual, documentoDelCatalogo, escenarios,
     escenarioId, modelosDeEscenarios, locale, logs, aceptaPerdida, store, procesoId,
   } = de;
-  /** #94: an export of the RACI view (#824: or of a table, `tabla` its name): a download on the web, the save dialog on the desktop. */
-  async function exportarRaci(tipo: 'csv' | 'xlsx', datos: string | Uint8Array, tabla = 'RACI'): Promise<string | null> {
+  /**
+   * #94: an export of the RACI view (#824: or of a table, `tabla` its name): a download on the web, the
+   * save dialog on the desktop. #1015: `alCancelar` is called when that dialog is cancelled; the result
+   * is `null` then, as after a save.
+   */
+  async function exportarRaci(tipo: 'csv' | 'xlsx', datos: string | Uint8Array, tabla = 'RACI', alCancelar?: () => void): Promise<string | null> {
     const nombre = nombreArchivo(`${projectName} ${tabla}`);
     const lila = DESKTOP ? window.lila : undefined;
     try {
-      if (lila !== undefined) await lila.exportar(typeof datos === 'string' ? { nombre, tipo: 'csv', datos } : { nombre, tipo: 'xlsx', datos });
-      else descargar(new Blob([typeof datos === 'string' ? datos : datos.slice()], { type: tipo === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${nombre}.${tipo}`);
+      if (lila !== undefined) {
+        if (await lila.exportar(typeof datos === 'string' ? { nombre, tipo: 'csv', datos } : { nombre, tipo: 'xlsx', datos }) === null) alCancelar?.();
+      } else descargar(new Blob([typeof datos === 'string' ? datos : datos.slice()], { type: tipo === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${nombre}.${tipo}`);
       return null;
     } catch (e) {
       const motivo = e instanceof Error ? e.message : String(e);
