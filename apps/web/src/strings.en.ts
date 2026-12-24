@@ -2589,6 +2589,7 @@ export const en = {
     textoLibre: 'Text written by users is exported as written.',
     htmlGrande: 'These diagrams are large: the HTML file may pass the 64 MB the app can save. Choose fewer processes, or Word.',
     sinProcesos: 'Choose at least one process to export.',
+    procesoAusente: (proceso: string): string => `${proceso}: this process is no longer in the project and was left out.`,
     exportar: 'Export',
     cancelar: 'Cancel',
     cerrar: 'Close',

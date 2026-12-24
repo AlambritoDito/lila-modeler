@@ -2495,6 +2495,7 @@ export const es: Strings = {
     textoLibre: 'El texto escrito por los usuarios se exporta tal como está.',
     htmlGrande: 'Estos diagramas son grandes: el archivo HTML puede pasar de los 64 MB que la aplicación puede guardar. Elige menos procesos, o Word.',
     sinProcesos: 'Elige al menos un proceso para exportar.',
+    procesoAusente: (proceso: string): string => `${proceso}: este proceso ya no está en el proyecto y se omitió.`,
     exportar: 'Exportar',
     cancelar: 'Cancelar',
     cerrar: 'Cerrar',

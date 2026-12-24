@@ -12,6 +12,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as writers from '@lila-modeler/engine/process-document';
 import { BEN_CARTER, DANA_KOWAL } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
 import { leakyHotelRepository, manualHotelRepository } from '../../../packages/engine/test/project/fixtures/manual-hotel.js';
 import { setLocale } from './i18n';
@@ -21,7 +22,14 @@ import { es } from './strings.es';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// The real writers; `toDocx` is watched so that a test can press Cancel while the file is written.
+vi.mock('@lila-modeler/engine/process-document', async (original) => {
+  const real = await original<typeof import('@lila-modeler/engine/process-document')>();
+  return { ...real, toDocx: vi.fn(real.toDocx) };
+});
+
 const T = en.informe;
+const apagado = (boton: HTMLButtonElement): boolean => boton.getAttribute('aria-disabled') === 'true';
 const desmontar: Array<() => void> = [];
 beforeEach(() => {
   setLocale('en');
@@ -83,7 +91,8 @@ async function montar(documento: ProjectDocument, opciones: Opciones = {}) {
     expect(hasta()).toBe(true);
   };
   await esperar(() => casillas().length > 0);
-  return { contenedor, abridor, leer, rasterizar, guardar, cerrado, q, boton, casillas, personas, radios, estado, pulsar, esperar, abrir: () => act(async () => { abrir(); }) };
+  const desmontarYa = () => act(() => { raiz.unmount(); });
+  return { desmontarYa, contenedor, abridor, leer, rasterizar, guardar, cerrado, q, boton, casillas, personas, radios, estado, pulsar, esperar, abrir: () => act(async () => { abrir(); }) };
 }
 
 let localeDelArnes: 'en' | 'es' = 'en';
@@ -160,10 +169,10 @@ describe('the export of the repository manual (#990)', () => {
     await m.pulsar(m.boton(T.ninguno));
     expect(m.casillas().some((c) => c.checked)).toBe(false);
     const boton = m.boton(T.exportar);
-    expect(boton.disabled).toBe(true);
+    expect(apagado(boton)).toBe(true);
     expect(document.getElementById(boton.getAttribute('aria-describedby')!)!.textContent).toBe(T.sinProcesos);
     await m.pulsar(m.boton(T.todos));
-    expect(boton.disabled).toBe(false);
+    expect(apagado(boton)).toBe(false);
     await m.pulsar(m.casillas()[1]!);
     const { datos } = await exportar(m, 'html');
     const capitulos = [...pagina(datos).querySelectorAll('h2')].map((h) => h.textContent);
@@ -204,12 +213,13 @@ describe('the export of the repository manual (#990)', () => {
     await m.pulsar(m.boton(T.exportar));
     await m.esperar(() => soltar !== undefined);
     expect(m.estado()).toBe(T.progreso(1, 4));
-    expect(m.boton(T.exportar).disabled).toBe(true);
-    // The disabled button had the focus to lose.
-    expect(document.activeElement).toBe(m.boton(T.cancelar));
+    expect(apagado(m.boton(T.exportar))).toBe(true);
+    // Never to the button that cancels: a second Enter must not.
+    expect(document.activeElement).not.toBe(m.boton(T.cancelar));
+    expect(m.q('dialog')!.contains(document.activeElement)).toBe(true);
     await m.pulsar(m.boton(T.cancelar));
     expect(m.estado()).toBe(T.cancelado);
-    expect(m.boton(T.exportar).disabled).toBe(false);
+    expect(apagado(m.boton(T.exportar))).toBe(false);
     await act(async () => { soltar!(); await new Promise((ok) => setTimeout(ok, 200)); });
     expect(m.rasterizar).toHaveBeenCalledTimes(2);
     expect(m.guardar).not.toHaveBeenCalled();
@@ -267,19 +277,122 @@ describe('the export of the repository manual (#990)', () => {
     expect(m.q('[role="alert"]')).toBeNull();
   }, 30_000);
 
-  it('warns before a very large HTML manual on the desktop only', async () => {
-    const hotel = conModelo(await manualHotelRepository(), 'billing', (xml) => `${xml}<!--${'x'.repeat(21 * 1024 * 1024)}-->`);
-    const escritorio = await montar(hotel, { escritorio: true });
+  it('warns before a very large HTML manual on the desktop only, past 20 MiB of XML and not at it', async () => {
+    const limite = 20 * 1024 * 1024;
+    const hotel = await manualHotelRepository();
+    const xml = processesOf(hotel).find((p) => p.slug === 'billing')!.model.xml;
+    const resto = limite - new TextEncoder().encode(xml).length - '<!---->'.length;
+    const de = (extra: number) => conModelo(hotel, 'billing', (x) => `${x}<!--${'x'.repeat(resto + extra)}-->`);
     const aviso = (m: Montado): boolean => m.contenedor.textContent!.includes(T.htmlGrande);
-    expect(aviso(escritorio)).toBe(false);
-    await escritorio.pulsar(escritorio.radios()[1]!);
-    expect(aviso(escritorio)).toBe(true);
-    expect(escritorio.boton(T.exportar).disabled).toBe(false);
-    // Without the large process there is nothing to warn about.
-    await escritorio.pulsar(escritorio.casillas()[1]!);
-    expect(aviso(escritorio)).toBe(false);
-    const web = await montar(hotel);
-    await web.pulsar(web.radios()[1]!);
-    expect(aviso(web)).toBe(false);
+    /** Billing alone, as HTML. */
+    const elegir = async (documento: ProjectDocument, escritorio: boolean): Promise<Montado> => {
+      const m = await montar(documento, { escritorio });
+      await m.pulsar(m.boton(T.ninguno));
+      await m.pulsar(m.casillas()[1]!);
+      expect(aviso(m)).toBe(false);
+      await m.pulsar(m.radios()[1]!);
+      return m;
+    };
+    expect(aviso(await elegir(de(0), true))).toBe(false);
+    const grande = await elegir(de(1), true);
+    expect(aviso(grande)).toBe(true);
+    expect(apagado(grande.boton(T.exportar))).toBe(false);
+    await grande.pulsar(grande.radios()[0]!);
+    expect(aviso(grande)).toBe(false);
+    expect(aviso(await elegir(de(1), false))).toBe(false);
   }, 30_000);
+
+  it('cannot be left while the file is being saved, and keeps the focus so that the failure is seen', async () => {
+    let fallar!: (e: Error) => void;
+    const m = await montar(await manualHotelRepository(), { guardar: () => new Promise((_ok, falla) => { fallar = falla; }) });
+    m.boton(T.exportar).focus();
+    await m.pulsar(m.boton(T.exportar));
+    await m.esperar(() => m.estado() === T.guardando);
+    // Chromium honours one `preventDefault` of Esc: with the focus on the page, the second closes.
+    expect(m.q('dialog')!.contains(document.activeElement)).toBe(true);
+    expect(apagado(m.boton(T.cancelar))).toBe(true);
+    for (let vez = 0; vez < 2; vez++) {
+      const tecla = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      await act(async () => { document.activeElement!.dispatchEvent(tecla); });
+      expect(tecla.defaultPrevented).toBe(true);
+    }
+    await m.pulsar(m.boton(T.cancelar));
+    expect(m.cerrado).not.toHaveBeenCalled();
+    await act(async () => { fallar(new Error('disk full')); });
+    expect(m.q('[role="alert"]')!.textContent).toBe(T.error('disk full'));
+  }, 30_000);
+
+  it('a dialog the browser closes on its own is closed for the app too, once', async () => {
+    const m = await montar(await manualHotelRepository());
+    await act(async () => { m.q('dialog')!.dispatchEvent(new Event('close')); });
+    expect(m.cerrado).toHaveBeenCalledOnce();
+    expect(m.q('dialog')).toBeNull();
+    await m.abrir();
+    await m.esperar(() => m.casillas().length > 0);
+    await m.pulsar(m.boton(T.cancelar));
+    // The `close` event that follows `close()`.
+    expect(m.cerrado).toHaveBeenCalledTimes(2);
+  });
+
+  it('unmounting it, as when the app closes it, saves nothing', async () => {
+    let soltar: (() => void) | undefined;
+    const m = await montar(await manualHotelRepository(), { rasterizar: (_svg, w, h) => new Promise((ok) => { soltar = () => ok(png(w, h)); }) });
+    await m.pulsar(m.boton(T.exportar));
+    await m.esperar(() => soltar !== undefined);
+    await m.desmontarYa();
+    await act(async () => { soltar!(); await new Promise((ok) => setTimeout(ok, 200)); });
+    expect(m.rasterizar).toHaveBeenCalledOnce();
+    expect(m.guardar).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('a Cancel pressed while the file is written saves nothing', async () => {
+    const m = await montar(await manualHotelRepository());
+    const { toDocx } = await vi.importActual<typeof writers>('@lila-modeler/engine/process-document');
+    vi.mocked(writers.toDocx).mockImplementationOnce((doc) => {
+      m.boton(T.cancelar).click();
+      return toDocx(doc);
+    });
+    await m.pulsar(m.boton(T.exportar));
+    await m.esperar(() => vi.mocked(writers.toDocx).mock.calls.length > 0 && m.estado() === T.cancelado);
+    await act(async () => { await new Promise((ok) => setTimeout(ok, 200)); });
+    expect(m.guardar).not.toHaveBeenCalled();
+    expect(m.estado()).toBe(T.cancelado);
+  }, 30_000);
+
+  it('two clicks, or a held Enter, are one export and cancel nothing', async () => {
+    const m = await montar(await manualHotelRepository());
+    const boton = m.boton(T.exportar);
+    boton.focus();
+    await act(async () => { boton.click(); });
+    await m.pulsar(boton);
+    expect(document.activeElement).toBe(boton);
+    const repetida = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+    await act(async () => { boton.dispatchEvent(repetida); });
+    expect(repetida.defaultPrevented).toBe(true);
+    await m.esperar(() => m.estado() === T.guardado);
+    expect(m.guardar).toHaveBeenCalledOnce();
+    expect(m.leer).toHaveBeenCalledTimes(2);
+  }, 30_000);
+
+  it('names in the notes a chosen process that is gone when Export is pressed, and fails when all are', async () => {
+    const hotel = await manualHotelRepository();
+    let actual = hotel;
+    const m = await montar(hotel, { leer: async () => ({ documento: actual }) });
+    actual = withProcesses(hotel, processesOf(hotel).filter((p) => p.slug !== 'billing'), { repository: true });
+    await exportar(m, 'html');
+    expect(m.contenedor.querySelector('.manual-notas li')!.textContent).toBe(T.procesoAusente('Billing'));
+    await m.pulsar(m.boton(T.ninguno));
+    await m.pulsar(m.casillas()[1]!);
+    await m.pulsar(m.boton(T.exportar));
+    await m.esperar(() => m.q('[role="alert"]') !== null);
+    expect(m.q('[role="alert"]')!.textContent).toBe(T.error(T.procesoAusente('Billing')));
+    expect(m.guardar).toHaveBeenCalledOnce();
+  }, 30_000);
+
+  it('tells two processes of one name apart by their files', async () => {
+    const hotel = await manualHotelRepository();
+    const doble = withProcesses(hotel, processesOf(hotel).map((p) => (p.slug === 'billing' ? { ...p, name: 'Check-in' } : p)), { repository: true });
+    const m = await montar(doble);
+    expect(m.casillas().map((c) => c.parentElement!.textContent)).toEqual(['Check-in (check-in)', 'Check-in (billing)', 'Check-out', 'Archive']);
+  });
 });

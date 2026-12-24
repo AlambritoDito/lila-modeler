@@ -5857,10 +5857,14 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 /* ---------- repository manual (#990) ---------- */
 
 .catalogo.manual { height: fit-content; min-width: 0; width: min(34rem, 94vw); }
-.manual-cuerpo { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; overflow-wrap: anywhere; padding: calc(12px * var(--espacio, 1)) 16px; }
-.manual-cuerpo > * { flex: none; }
-.manual-cuerpo p, .manual-cuerpo h3 { margin: 0; }
-.manual-cuerpo h3 { font-size: 1em; }
+.manual-cuerpo, .manual-resultado { display: flex; flex-direction: column; gap: 10px; overflow: auto; overflow-wrap: anywhere; padding: calc(12px * var(--espacio, 1)) 16px; }
+.manual-cuerpo { flex: 1 1 auto; min-height: 0; }
+.manual-resultado { border-top: 1px solid var(--border); flex: none; gap: 6px; max-height: 35vh; padding: calc(6px * var(--espacio, 1)) 16px; }
+.manual-cuerpo > *, .manual-resultado > * { flex: none; }
+.manual-cuerpo p, .manual-resultado p, .manual-resultado h3 { margin: 0; }
+.manual-resultado h3 { font-size: 1em; }
+/* Its line is there before there is anything to say, so the buttons do not move under a click. */
+.manual-estado { min-height: 1.5em; }
 .manual fieldset { border: 1px solid var(--border); margin: 0; min-width: 0; padding: 8px 10px; }
 .manual label { align-items: baseline; display: flex; gap: 8px; padding: 2px 0; }
 .catalogo.manual input { flex: none; padding: 0; width: 14px; }

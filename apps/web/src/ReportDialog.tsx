@@ -41,7 +41,7 @@ interface Props {
   onCerrar: () => void;
 }
 
-interface Proceso { readonly slug: string; readonly nombre: string; readonly bytes: number }
+interface Proceso { readonly slug: string; readonly etiqueta: string; readonly bytes: number }
 
 type Fase =
   | { readonly tipo: 'quieto' | 'leyendo' | 'escribiendo' | 'guardando' | 'cancelado' }
@@ -72,7 +72,7 @@ export function ReportDialog({ leer, locale, rasterizar, guardar, escritorio = f
   const T = S.informe;
   const dialogo = useRef<HTMLDialogElement>(null);
   const primero = useRef<HTMLButtonElement>(null);
-  const salir = useRef<HTMLButtonElement>(null);
+  const principal = useRef<HTMLButtonElement>(null);
   // Captured on the first render, before `showModal` moves the focus into the dialog.
   const previo = useRef(document.activeElement as HTMLElement | null);
   /** The export under way; a new object each time, so a cancelled one cannot come back. */
@@ -97,7 +97,15 @@ export function ReportDialog({ leer, locale, rasterizar, guardar, escritorio = f
     leer().then(({ documento }) => {
       if (!vigente) return;
       const utf8 = new TextEncoder();
-      setProcesos(processesOf(documento).map((p) => ({ slug: p.slug, nombre: p.name, bytes: utf8.encode(p.model.xml).length })));
+      const lista = processesOf(documento);
+      const veces = new Map<string, number>();
+      for (const p of lista) veces.set(p.name, (veces.get(p.name) ?? 0) + 1);
+      setProcesos(lista.map((p) => ({
+        slug: p.slug,
+        // Two processes of one name are told apart by their files.
+        etiqueta: p.name.trim() === '' ? p.slug : veces.get(p.name)! > 1 ? `${p.name} (${p.slug})` : p.name,
+        bytes: utf8.encode(p.model.xml).length,
+      })));
     }, (e: unknown) => { if (vigente) setError(T.error(mensaje(e))); });
     return () => {
       vigente = false;
@@ -105,25 +113,32 @@ export function ReportDialog({ leer, locale, rasterizar, guardar, escritorio = f
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Export is disabled while it runs: the focus it had goes to Cancel.
-  useFocoDentro(dialogo, salir, [fase.tipo]);
+  // A click that does not focus its button (Safari) leaves the focus on a control now disabled.
+  useFocoDentro(dialogo, principal, [fase.tipo]);
 
-  function cerrar(): void {
-    // The file is being saved: the dialog stays to say how it went.
-    if (fase.tipo === 'guardando') return;
+  /** However the dialog closed: Cancel, Esc, or the browser closing it on its own. */
+  function terminar(): void {
     if (corrida.current !== null) corrida.current.cancelada = true;
-    dialogo.current?.close();
     devolverFoco(previo.current);
     onCerrar();
   }
 
+  function cerrar(): void {
+    // The file is being saved: the dialog stays to say how it went.
+    if (fase.tipo === 'guardando') return;
+    dialogo.current?.close();
+    terminar();
+  }
+
   function cancelar(): void {
-    if (!ocupado) { cerrar(); return; }
+    if (!ocupado || fase.tipo === 'guardando') { cerrar(); return; }
     if (corrida.current !== null) corrida.current.cancelada = true;
     setFase({ tipo: 'cancelado' });
   }
 
   async function exportar(): Promise<void> {
+    // The buttons stay focusable when off (`aria-disabled`), so this is what keeps them off.
+    if (ocupado || procesos === null || sinElegir) return;
     const mia = { cancelada: false };
     corrida.current = mia;
     const seguir = (): void => { if (mia.cancelada) throw new Error('cancelled'); };
@@ -133,8 +148,11 @@ export function ReportDialog({ leer, locale, rasterizar, guardar, escritorio = f
       const [{ documento }, { buildRepositoryManual }] = await Promise.all([leer(), import('@lila-modeler/engine/repository-manual')]);
       seguir();
       const hay = new Set(processesOf(documento).map((p) => p.slug));
+      const quedan = elegidos.filter((p) => hay.has(p.slug)).map((p) => p.slug);
+      const faltan = elegidos.filter((p) => !hay.has(p.slug)).map((p) => T.procesoAusente(p.etiqueta));
+      if (quedan.length === 0) throw new Error(faltan.join(' '));
       const { doc, notes } = await buildRepositoryManual(documento, {
-        processes: elegidos.flatMap((p) => (hay.has(p.slug) ? [p.slug] : [])),
+        processes: quedan,
         date: hoy(),
         locale,
         persons: personas,
@@ -154,7 +172,7 @@ export function ReportDialog({ leer, locale, rasterizar, guardar, escritorio = f
       seguir();
       setFase({ tipo: 'guardando' });
       const guardado = await guardar(formato, datos, nombreArchivo(`${documento.name} manual`));
-      if (!mia.cancelada) setFase({ tipo: 'hecho', guardado: guardado !== null, notas: notes });
+      if (!mia.cancelada) setFase({ tipo: 'hecho', guardado: guardado !== null, notas: [...faltan, ...notes] });
     } catch (e) {
       if (mia.cancelada) return;
       setFase({ tipo: 'quieto' });
@@ -175,8 +193,15 @@ export function ReportDialog({ leer, locale, rasterizar, guardar, escritorio = f
       ref={dialogo}
       className="catalogo manual"
       aria-labelledby={`${base}-titulo`}
+      // A click on its text focuses the dialog itself, not the page behind.
+      tabIndex={-1}
       onCancel={(e) => { e.preventDefault(); cerrar(); }}
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); cerrar(); } }}
+      onClose={terminar}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') { e.preventDefault(); cerrar(); }
+        // A held Enter is one press: it must not export again, nor close what it just cancelled.
+        else if (e.key === 'Enter' && e.repeat) e.preventDefault();
+      }}
     >
       <header className="catalogo-encabezado">
         <h2 id={`${base}-titulo`}>{T.titulo}</h2>
@@ -196,8 +221,7 @@ export function ReportDialog({ leer, locale, rasterizar, guardar, escritorio = f
                   if (e.target.checked) otros.delete(p.slug); else otros.add(p.slug);
                   setFuera(otros);
                 }} />
-                {/* Two processes of one name are told apart by their files. */}
-                {p.nombre.trim() === '' ? p.slug : procesos.some((o) => o !== p && o.nombre === p.nombre) ? `${p.nombre} (${p.slug})` : p.nombre}
+                {p.etiqueta}
               </label>
             </li>)}
           </ul>
@@ -210,6 +234,9 @@ export function ReportDialog({ leer, locale, rasterizar, guardar, escritorio = f
         </fieldset>
         <label><input type="checkbox" disabled={ocupado} checked={personas} onChange={(e) => setPersonas(e.target.checked)} />{T.personas}</label>
         <p className="catalogo-nota">{T.textoLibre}</p>
+      </div>
+      {/* Outside the scrolling body: what is going on stays in view however long the list is. */}
+      <div className="manual-resultado">
         {grande && <p className="manual-aviso" role="status">{T.htmlGrande}</p>}
         {sinElegir && <p id={`${base}-motivo`} className="manual-aviso" role="status">{T.sinProcesos}</p>}
         {error !== null && <p className="manual-aviso" role="alert">{error}</p>}
@@ -220,9 +247,9 @@ export function ReportDialog({ leer, locale, rasterizar, guardar, escritorio = f
         </section>}
       </div>
       <footer className="manual-botones manual-pie">
-        <button type="button" className="boton primario" disabled={ocupado || procesos === null || sinElegir}
+        <button ref={principal} type="button" className="boton primario" aria-disabled={ocupado || procesos === null || sinElegir}
           aria-describedby={sinElegir ? `${base}-motivo` : undefined} onClick={() => void exportar()}>{T.exportar}</button>
-        <button ref={salir} type="button" className="boton" disabled={fase.tipo === 'guardando'} onClick={cancelar}>
+        <button type="button" className="boton" aria-disabled={fase.tipo === 'guardando'} onClick={cancelar}>
           {fase.tipo === 'hecho' || fase.tipo === 'cancelado' ? T.cerrar : T.cancelar}
         </button>
       </footer>
