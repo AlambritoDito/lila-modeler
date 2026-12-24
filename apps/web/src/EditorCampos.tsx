@@ -22,6 +22,7 @@ export function EditorCampos(props: PropsEditor): React.JSX.Element {
       cabeza={{ nombre: E.campoNombre, pista: P.nombre, problema: (t) => (t === '' ? P.nombreVacio : vale({ name: t }) ? null : t.length > 80 ? E.nombreLargo : E.unaLinea) }}
       resto={{ nombre: E.campoDescripcion, pista: P.descripcion, problema: (t) => (t === '' || vale({ name: 'x', description: t }) ? null : t.length > 240 ? E.descripcionLarga : E.unaLinea) }}
       problemaLista={(lista) => (lista.length > 100 ? E.demasiadosCampos : null)}
+      descartada={E.descartada}
       textos={{ anadir: P.listaAnadir, anadirA: P.listaAnadirA(P.campos.dataFields), quitar: E.campoQuitar, subir: E.campoSubir, bajar: E.campoBajar }}
     />
   );

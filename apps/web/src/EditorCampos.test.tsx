@@ -151,6 +151,41 @@ describe('EditorCampos (#1254)', () => {
     expect(borradores[0]!.current!()).toBe(E.campoNombre(null));
   });
 
+  it('a change from outside to the entry being typed in keeps the text, its mark and the focus', async () => {
+    const [a] = await montar(DOS);
+    const caja = control(a, E.campoNombre(2));
+    await teclear(caja, 'Guests');
+    await act(async () => { fijar([DOS[0]!, { name: 'Nights', description: 'How many' }]); });
+    expect(caja.value).toBe('Guests');
+    expect(borradores[0]!.current!()).toBe(E.campoNombre(2));
+    expect(hayBorradorPendiente()).toBe(true);
+    // One inserted above: the box, its text and the focus stay with their entry.
+    await act(async () => { fijar([{ name: 'Room' }, DOS[0]!, { name: 'Nights', description: 'How many' }]); });
+    expect(control(a, E.campoNombre(3))).toBe(caja);
+    expect(document.activeElement).toBe(caja);
+    expect(caja.value).toBe('Guests');
+    expect(cambios).toEqual([]);
+    await salir(caja);
+    expect(cambios.at(-1)![2]).toEqual({ name: 'Guests', description: 'How many' });
+  });
+
+  it('says that a text was not saved when its entry is removed from outside', async () => {
+    const [a] = await montar(DOS);
+    await teclear(control(a, E.campoNombre(2)), 'Guests');
+    await act(async () => { fijar([DOS[0]!]); });
+    expect(a.querySelector('[role="alert"]')!.textContent).toBe(E.descartada(E.campoNombre(null)));
+    expect(borradores[0]!.current!()).toBeNull();
+  });
+
+  it('text in the row to add makes the project unsaved', async () => {
+    const [a] = await montar(DOS);
+    const nueva = control(a, E.campoDescripcion(null));
+    await teclear(nueva, 'd');
+    expect(hayBorradorPendiente()).toBe(true);
+    await teclear(nueva, '');
+    expect(hayBorradorPendiente()).toBe(false);
+  });
+
   it('keeps members called constructor and __proto__', async () => {
     const [a] = await montar(JSON.parse('[{"name":"__proto__","__proto__":{"a":1},"constructor":"c"},{"name":"constructor"}]') as Entrada[]);
     await pulsar(control(a, E.campoBajar(1)));
