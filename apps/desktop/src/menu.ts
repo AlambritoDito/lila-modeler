@@ -36,7 +36,8 @@ export function menuTemplate(
     dev = false,
     abrirDocs = () => {},
     estado = { catalog: false, loose: false, undoCatalog: false, map: false, maps: false },
-  }: { dev?: boolean; abrirDocs?: () => void; estado?: MenuState } = {},
+    abrirClasica,
+  }: { dev?: boolean; abrirDocs?: () => void; estado?: MenuState; abrirClasica?: () => void } = {},
 ): MenuItemConstructorOptions[] {
   const mac = platform === 'darwin';
   const S = strings.menu;
@@ -195,7 +196,13 @@ export function menuTemplate(
     {
       label: S.ayuda,
       role: 'help',
-      submenu: [{ label: S.documentacion, click: abrirDocs }, { label: S.reportarProblema, click: () => send('reportarProblema') }],
+      submenu: [
+        { label: S.documentacion, click: abrirDocs },
+        { label: S.reportarProblema, click: () => send('reportarProblema') },
+        // #1099: the way out of Studio that does not need the window to work. Only while `estudio` is
+        // stored, so that Classic's menu is the one it was. Handled here, not sent to the renderer.
+        ...(abrirClasica === undefined ? [] : [{ label: strings.estudio.abrirClasica, click: abrirClasica }]),
+      ],
     },
   ];
 }

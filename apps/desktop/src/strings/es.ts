@@ -97,6 +97,9 @@ export const es: Strings = {
     ilegible: 'No se pudo leer el archivo.',
     noPreparado: 'No se pudo copiar el archivo; no se adjuntó nada.',
   },
+  estudio: {
+    abrirClasica: 'Abrir en la interfaz clásica',
+  },
   cierre: {
     guardar: 'Guardar',
     descartar: 'Descartar',
