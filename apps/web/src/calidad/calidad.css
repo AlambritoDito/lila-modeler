@@ -119,5 +119,10 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-vinculados > ul > li > button { flex: 1 1 14rem; min-width: 0; }
 /* The window scrolls; its padding is 14px. */
 .calidad-acciones { align-items: center; background: var(--bg-elevated); border-top: 1px solid var(--border-strong); bottom: -14px; display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: -14px; padding: 10px 0 14px; position: sticky; z-index: 2; }
-.calidad-acciones > p { flex: 1 1 100%; }
+.calidad-acciones p { flex: 1 1 100%; }
 .calidad-acciones .calidad-confirmar { border: 0; margin: 0; padding: 0; width: 100%; }
+
+.calidad-botones { display: contents; }
+.calidad-botones[hidden] { display: none; }
+/* A placeholder says something here ("No owner", "The whole process"): it is read like any note. */
+.calidad-formulario input::placeholder { color: var(--fg-muted); opacity: 1; }

@@ -15,6 +15,12 @@ import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityF
 import { QualityList, type QualityListHandle, type QualityListProps, type RecordKey } from './QualityList';
 import './calidad.css';
 
+export interface QualityRecordsGuard {
+  readonly mayLeave: QualityFormHandle['mayLeave'];
+  /** `true` when a form took the Escape: the window stays. */
+  readonly escape: () => boolean;
+}
+
 export interface QualityRecordsProps extends Pick<QualityListProps, 'onGoTo' | 'onOpenVersion' | 'initialFilter' | 'handle'> {
   readonly host: QualityHost;
   /**
@@ -22,8 +28,8 @@ export interface QualityRecordsProps extends Pick<QualityListProps, 'onGoTo' | '
    * form over the list.
    */
   readonly onOpenRecord?: ((target: FormTarget) => void) | undefined;
-  /** For a window around the view: whether it may close, asking about a form with typed text. */
-  readonly guard?: Ref<QualityFormHandle> | undefined;
+  /** For a window around the view: whether it may close, asking about a form with typed text, and its Escape. */
+  readonly guard?: Ref<QualityRecordsGuard> | undefined;
   /** A loose `.bpmn`: it has no switch (§ 3.2). The app does not offer the view then either. */
   readonly loose?: boolean | undefined;
   /** Told what the switch says each time it is read, for a window that has another size then. */
@@ -69,7 +75,14 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
   const back = useRef<RecordKey | 'new' | null>(null);
 
   useImperativeHandle(handle, () => ({ focusRecord: (key) => rows.current?.focusRecord(key) }));
-  useImperativeHandle(guard, () => ({ mayLeave: (then) => form.current?.mayLeave(then) ?? true }));
+  useImperativeHandle(guard, () => ({
+    mayLeave: (then) => form.current?.mayLeave(then) ?? true,
+    escape: () => {
+      if (form.current === null) return false;
+      form.current.escape();
+      return true;
+    },
+  }));
   useLayoutEffect(() => {
     if (forms.length > 0 || back.current === null) return;
     const to = back.current;
@@ -167,6 +180,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
           key={shown.n} handle={form} host={host} target={shown.target} onClose={closeForm} onOpen={open} onGoTo={goTo}
           opensVersions={onOpenVersion !== undefined}
           backLabel={forms.length > 1 ? F.volver(forms.at(-2)!.name) : undefined}
+          notice={saved}
         />
       )}
       {/* Hidden under a form, not gone: the filters and the rows drawn are kept. */}
@@ -218,7 +232,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
 export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & { readonly onClose: () => void }): React.JSX.Element {
   const S = useStrings();
   const [enabled, setEnabled] = useState(false);
-  const view = useRef<QualityFormHandle>(null);
+  const view = useRef<QualityRecordsGuard>(null);
   const body = useRef<HTMLDivElement>(null);
   /** The person has just discarded what was typed: the close goes on. */
   const leaving = useRef(false);
@@ -232,6 +246,7 @@ export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props 
     <Ventana
       title={S.calidad.ventana.titulo} size={enabled ? 'ancha' : 'estrecha'} onClose={onClose}
       canClose={() => leaving.current || view.current === null || view.current.mayLeave(closeAgain)}
+      onEscape={() => view.current?.escape() ?? false}
     >
       <div ref={body}>
         <QualityRecords {...props} guard={view} onGoTo={gone(onGoTo)} onOpenVersion={onOpenVersion && gone(onOpenVersion)} onEnabled={setEnabled} />

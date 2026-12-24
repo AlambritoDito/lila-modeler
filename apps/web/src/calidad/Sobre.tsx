@@ -5,7 +5,7 @@
  */
 import { annotatableElements } from '@lila-modeler/engine/bpmn';
 import {
-  processesOf, versionModelReader, versionsOf,
+  isExpired, processesOf, versionModelReader, versionsOf,
   type ProjectDocument, type QualityRecord, type QualityTarget, type RecordTarget, type RecordType,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -25,7 +25,7 @@ interface Entry {
 }
 
 /** Equal for two entries that name the same target (§ 5.1). */
-function targetKey(target: RecordTarget): string {
+export function targetKey(target: RecordTarget): string {
   const { process, version, element, object } = target as Entry;
   return JSON.stringify(object === undefined ? [process, version ?? null, element ?? null] : [object.type, object.id]);
 }
@@ -182,7 +182,7 @@ export function Sobre({ host, document: project, type, value, audit, described, 
               }}
             >
               <option value="">{F.borradorActual}</option>
-              {versions.map((v) => <option key={v.id} value={v.id}>{`${L.numeroDeVersion(v.name)} (${F.estadosDeVersion[v.state]})`}</option>)}
+              {versions.map((v) => <option key={v.id} value={v.id}>{`${L.numeroDeVersion(v.name)} (${isExpired(v, host.today()) ? F.caducada : F.estadosDeVersion[v.state]})`}</option>)}
               {entry.version !== undefined && !versions.some((v) => v.id === entry.version) && <option value={entry.version}>{`${entry.version} — ${L.versionNoEsta}`}</option>}
             </select>
           )}
