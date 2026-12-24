@@ -129,7 +129,7 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
       if (fila < 0) idos.push(descartada((b.miembro === uno ? cabeza : resto).nombre(antes.indexOf(b.clave) + 1), b.texto));
       return fila >= 0 && b.texto !== de(entradas[fila]!, b.miembro);
     });
-    if (idos.length > 0) setPerdido(idos.join(' '));
+    if (idos.length > 0) setPerdido((ya) => [...(ya === null ? [] : [ya]), ...idos].join(' '));
   }
 
   const casilla = (miembro: string): Casilla => (miembro === uno ? cabeza : resto);
