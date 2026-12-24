@@ -141,7 +141,8 @@ export function MapNodePanel({ documento, mapa, seleccion, onNodo, onSeleccionar
   const nodos = useMemo(() => [...geometria.nodes.values()], [geometria]);
   const [aviso, setAviso] = useState<string | null>(null);
   // A notice is about the item it was given for: another selection drops it.
-  const clave = `${mapa.id}\n${seleccion.join('\n')}`;
+  // A node added or taken away (an undo that made room) makes a refusal stale too.
+  const clave = `${mapa.id}\n${nodos.length}\n${seleccion.join('\n')}`;
   const [claveAviso, setClaveAviso] = useState(clave);
   if (claveAviso !== clave) { setClaveAviso(clave); setAviso(null); }
   const [unico, ...otros] = seleccion;

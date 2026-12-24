@@ -7,9 +7,10 @@
  */
 import {
   catalogKey, isEditableCatalogObject, MAP_KINDS, MAP_RELATIONS, processesOf,
-  type CatalogFields, type CatalogObject, type MapDocument, type MapNode, type MapTarget, type ProjectDocument, type ResolvedMapTarget,
+  referencesOf, type CatalogFields, type CatalogObject, type MapDocument, type MapNode, type MapTarget, type ProjectDocument, type ResolvedMapTarget,
 } from '@lila-modeler/engine/project';
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { isNamed } from '../catalogPicker';
 import { useLocale, useStrings } from '../i18n';
 import type { CatalogoPanel } from '../SelectorCatalogo';
 import { SystemDependencies } from '../SystemDependencies';
@@ -27,8 +28,11 @@ export interface AccionesDeCaja {
   onPonerEnMapa?: ((destino: MapTarget) => string | null) | undefined;
   /** Opens a listed process or object. Without it and `onPonerEnMapa` there are no lists. */
   onAbrir?: ((destino: MapTarget) => void) | undefined;
-  /** Text typed in the field `campos` of the object `nombre`, neither chosen nor written, is gone. */
-  onDescartado?: ((campos: string, nombre: string) => void) | undefined;
+  /**
+   * Text typed in the field `campos` of the object `nombre`, neither chosen nor written, is gone.
+   * `seAnadio` tells whether the object lists, among the given catalog, one of that name after all.
+   */
+  onDescartado?: ((campos: string, nombre: string, seAnadio: (objetos: readonly CatalogObject[]) => boolean) => void) | undefined;
 }
 
 interface PropsDeEditor {
@@ -105,7 +109,7 @@ function DelObjeto({ objeto, documento, mapa, nodos, relaciones, catalogo, actua
   return (
     <>
       {conEditor && (editable ? (
-        <SinPerderLoEscrito nombre={objeto.name} onDescartado={onDescartado}>
+        <SinPerderLoEscrito objeto={objeto} onDescartado={onDescartado}>
           <p className="panel-mapa-nota">{P.cambiaCatalogo}</p>
           <Editor objeto={objeto} catalogo={catalogo} onCambiar={(campos) => { avisar(null); void actualizar(objeto, campos); }} />
         </SinPerderLoEscrito>
@@ -116,36 +120,49 @@ function DelObjeto({ objeto, documento, mapa, nodos, relaciones, catalogo, actua
   );
 }
 
+/** Whether the object `clave` refers to one named `texto`. */
+const loLista = (clave: string, texto: string) => (objetos: readonly CatalogObject[]): boolean => {
+  const suyo = objetos.find((o) => catalogKey(o) === clave);
+  return suyo !== undefined && referencesOf(suyo).some(({ type, id }) => objetos.some((o) => o.type === type && o.id === id && isNamed(o.name, texto)));
+};
+
 /**
- * A catalog picker writes only what is chosen: other text typed in one goes when it is left, which
- * can also be the panel going (another selection, another map). Either way it is said.
+ * A catalog picker writes only what is chosen: other text typed in one goes when it is left, when its
+ * row goes, or with the panel (another selection, another map). Either way it is said, once.
  */
-function SinPerderLoEscrito({ nombre, onDescartado, children }: {
-  nombre: string;
-  onDescartado?: ((campos: string, nombre: string) => void) | undefined;
+function SinPerderLoEscrito({ objeto, onDescartado, children }: {
+  objeto: CatalogObject;
+  onDescartado?: AccionesDeCaja['onDescartado'];
   children: React.ReactNode;
 }): React.JSX.Element {
+  const raiz = useRef<HTMLDivElement>(null);
   const escrito = useRef<{ campo: HTMLInputElement; antes: string; texto: string } | null>(null);
   const alEntrar = useRef('');
-  const actual = useRef({ nombre, onDescartado });
-  actual.current = { nombre, onDescartado };
+  const actual = useRef({ objeto, onDescartado });
+  actual.current = { objeto, onDescartado };
   const soltar = (campo?: EventTarget): void => {
     const e = escrito.current;
     if (e === null || (campo !== undefined && campo !== e.campo)) return;
     escrito.current = null;
-    // Still what was typed: nothing was chosen, which would have put a name there.
+    // Still what was typed: nothing was chosen or taken back, which would have changed it.
     if (e.campo.value === e.texto && e.texto.trim() !== '' && e.texto !== e.antes) {
-      actual.current.onDescartado?.(e.campo.getAttribute('aria-label') ?? '', actual.current.nombre);
+      const { objeto: suyo, onDescartado: decir } = actual.current;
+      decir?.(e.campo.getAttribute('aria-label') ?? '', suyo.name, loLista(catalogKey(suyo), e.texto));
     }
   };
-  // A layout cleanup: the field is still there to be asked.
-  useLayoutEffect(() => () => soltar(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    // A row can go while this stays (an undo, a reload, another list stored, a «×»): no blur says so.
+    const filas = new MutationObserver(() => { if (escrito.current?.campo.isConnected === false) soltar(); });
+    filas.observe(raiz.current!, { childList: true, subtree: true });
+    // A layout cleanup: the field is still there to be asked.
+    return () => { filas.disconnect(); soltar(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="campos panel-mapa-editor"
+    <div ref={raiz} className="campos panel-mapa-editor"
       onFocus={(e) => { if (e.target instanceof HTMLInputElement) alEntrar.current = e.target.value; }}
       onInput={(e) => { const campo = e.target as HTMLInputElement; escrito.current = { campo, antes: alEntrar.current, texto: campo.value }; }}
-      // Enter chooses, Esc takes back.
-      onKeyDownCapture={(e) => { if (e.key === 'Enter' || e.key === 'Escape') escrito.current = null; }}
+      // Enter and a click choose: the name the field then shows may be the very text typed.
+      onKeyDownCapture={(e) => { if (e.key === 'Enter') escrito.current = null; }}
       onBlurCapture={(e) => soltar(e.target)}
       onClickCapture={(e) => { if ((e.target as Element).closest('[role="option"]') !== null) escrito.current = null; }}>
       {children}

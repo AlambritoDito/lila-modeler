@@ -6,7 +6,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mapRelations, usageIndex, withMaps, type MapDocument, type MapNode, type ProjectDocument } from '@lila-modeler/engine/project';
+import { mapRelations, processesOf, usageIndex, withMaps, type MapDocument, type MapNode, type ProjectDocument } from '@lila-modeler/engine/project';
 import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { en } from '../strings.en';
 import { MapNodePanel, type MapNodePanelProps } from './MapNodePanel';
@@ -55,6 +55,28 @@ const lista = (titulo: string): string[] | undefined => {
 const boton = (nombre: string): HTMLButtonElement | null => container.querySelector(`button[aria-label="${nombre}"]`);
 const pulsar = (nombre: string): Promise<void> => act(async () => boton(nombre)!.click());
 const sinNodo = (id: string): MapDocument => ({ ...aplicaciones, nodes: aplicaciones.nodes.filter((n) => (n as MapNode).id !== id) });
+/** The hotel with another system, so that there is one left to choose. */
+const RESERVAS = { ...doc.catalog!.find((o) => o.id === PAYMENT_GATEWAY)!, id: 'booking-engine', name: 'Booking engine' };
+const conReservas: ProjectDocument = { ...doc, catalog: [...doc.catalog!, RESERVAS] };
+/** `conReservas` with the property system depending on `ids`. */
+const depende = (...ids: string[]): ProjectDocument => ({
+  ...conReservas, catalog: conReservas.catalog!.map((o) => (o.id === PROPERTY_SYSTEM ? { ...o, dependsOnRefs: ids } : o)),
+});
+/** `acciones()` with the pickers reading `conReservas`. */
+const conPicker = () => { const a = acciones(); return { ...a, catalogo: { ...a.catalogo, objetos: conReservas.catalog! } }; };
+const campo = (n: number): HTMLInputElement | null => container.querySelector(`[aria-label="${DEPENDE} ${n}"]`);
+async function teclear(texto: string, n = 1): Promise<HTMLInputElement> {
+  const entrada = campo(n)!;
+  await act(async () => {
+    entrada.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(entrada, texto);
+    entrada.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  return entrada;
+}
+const anadirFila = (): Promise<void> => pulsar(en.catalogo.panel.listaAnadirA(DEPENDE));
+const tecla = (entrada: HTMLInputElement, key: string): Promise<void> =>
+  act(async () => { entrada.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
 
 describe('what relates to an object box (#1168)', () => {
   it('lists the processes with their relations and the objects of both sides, those on the map marked', async () => {
@@ -80,6 +102,31 @@ describe('what relates to an object box (#1168)', () => {
     await pulsar(P.ponerEnMapaDe('Payment gateway'));
     expect(a.onPonerEnMapa).toHaveBeenLastCalledWith({ type: 'system', object: PAYMENT_GATEWAY });
     expect(container.querySelector('.panel-mapa-aviso')!.textContent).toBe('No room.');
+    // The button keeps the focus, though the canvas took the command.
+    expect(document.activeElement).toBe(boton(P.ponerEnMapaDe('Payment gateway')));
+    // An undo that takes a node away makes room: the refusal is stale.
+    const menos = sinNodo('node-pay000000001');
+    await pintar(PMS, a, doc, { ...menos, nodes: menos.nodes.filter((n) => (n as MapNode).id !== 'node-ch3ck1n00001') });
+    expect(container.querySelector('.panel-mapa-aviso')).toBeNull();
+  });
+
+  it('puts nothing that is on the map already, and counts only a box of the same kind as its target', async () => {
+    const a = acciones();
+    await pintar(PMS, a);
+    await pulsar(P.estaEnElMapa('Check-in'));
+    expect(a.onPonerEnMapa).not.toHaveBeenCalled();
+    // A process box that names the gateway does not stand for it.
+    const raro = { ...aplicaciones, nodes: aplicaciones.nodes.map((n) => ((n as MapNode).id === 'node-pay000000001' ? { ...(n as MapNode), kind: 'process' as const } : n)) };
+    await pintar(PMS, a, doc, raro);
+    expect(boton(P.ponerEnMapaDe('Payment gateway'))).not.toBeNull();
+  });
+
+  it('says a relation once when two tokens have the same word', async () => {
+    const r = await listas(doc, aplicaciones);
+    if (r.estado !== 'listas') return;
+    const slug = processesOf(doc).find((p) => p.name === 'Check-in')!.slug;
+    await pintar(PMS, { ...acciones(), relaciones: { ...r, relaciones: { ...r.relaciones, processes: new Map([[`system/${PROPERTY_SYSTEM}`, [{ slug, relations: ['uses:product', 'uses:data-entity'] }]]]) } } });
+    expect(lista(P.procesos)).toEqual([`Check-inUses${P.enElMapa}`]);
   });
 
   it('offers no object the kind of the map does not hold', async () => {
@@ -128,19 +175,10 @@ describe('what relates to an object box (#1168)', () => {
 
   it('says what was typed in the editor and neither chosen nor written, however it is left', async () => {
     const a = acciones();
-    const teclear = async (texto: string): Promise<HTMLInputElement> => {
-      const campo = container.querySelector<HTMLInputElement>(`[aria-label="${DEPENDE} 1"]`)!;
-      await act(async () => {
-        campo.focus();
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(campo, texto);
-        campo.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-      return campo;
-    };
     await pintar(PMS, a);
     let campo = await teclear('Book');
     await act(async () => campo.blur());
-    expect(a.onDescartado.mock.calls).toEqual([[`${DEPENDE} 1`, 'Property system']]);
+    expect(a.onDescartado.mock.calls).toEqual([[`${DEPENDE} 1`, 'Property system', expect.any(Function)]]);
     // Another selection takes the field away with the focus in it.
     await teclear('Booki');
     await pintar('node-l0yalty00001', a);
@@ -148,9 +186,81 @@ describe('what relates to an object box (#1168)', () => {
     // Esc takes it back: nothing is lost.
     await pintar(PMS, a);
     campo = await teclear('Bo');
-    await act(async () => { campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await tecla(campo, 'Escape');
     await act(async () => campo.blur());
     expect(a.onDescartado).toHaveBeenCalledTimes(2);
+    // Typed back to what it showed: nothing is lost either.
+    await teclear('Pay');
+    await teclear('Payment gateway');
+    await act(async () => campo.blur());
+    expect(a.onDescartado).toHaveBeenCalledTimes(2);
+  });
+
+  it('says it when the row goes with the panel still there (an undo, another list stored), then and once', async () => {
+    const a = conPicker();
+    const conUno = depende(PAYMENT_GATEWAY);
+    await pintar(PMS, a, conUno);
+    await anadirFila();
+    await teclear('Zzz', 2);
+    // The undo stores another list: the new row goes, and no blur says so.
+    await pintar(PMS, a, depende());
+    expect(campo(2)).toBeNull();
+    expect(a.onDescartado.mock.calls).toEqual([[`${DEPENDE} 2`, 'Property system', expect.any(Function)]]);
+    // Another one typed and chosen afterwards says nothing more.
+    await anadirFila();
+    await tecla(await teclear('Booking engine'), 'Enter');
+    await pintar(PMS, a, depende('booking-engine'));
+    await act(async () => campo(1)!.blur());
+    expect(a.onDescartado).toHaveBeenCalledTimes(1);
+    // Typed over a row that goes.
+    await pintar(PMS, a, depende(PAYMENT_GATEWAY, 'booking-engine'));
+    await teclear('Zz', 2);
+    await pintar(PMS, a, conUno);
+    expect(a.onDescartado.mock.calls[1]).toEqual([`${DEPENDE} 2`, 'Property system', expect.any(Function)]);
+    // The «×» of the empty row rewrites nothing and starts the rows afresh.
+    await anadirFila();
+    await teclear('Zzz', 1);
+    await pulsar(en.catalogo.panel.listaQuitar(DEPENDE, 2));
+    expect(a.onDescartado).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not count as lost a text that was chosen with Enter or a click', async () => {
+    for (const elegir of [
+      (entrada: HTMLInputElement) => tecla(entrada, 'Enter'),
+      () => act(async () => container.querySelector<HTMLElement>('[role="option"]')!.click()),
+    ]) {
+      const a = conPicker();
+      await pintar(PMS, a, depende(PAYMENT_GATEWAY));
+      await anadirFila();
+      const entrada = await teclear('Booking engine', 2);
+      await elegir(entrada);
+      expect(a.actualizar).toHaveBeenCalledWith(expect.anything(), { dependsOnRefs: [PAYMENT_GATEWAY, 'booking-engine'] });
+      await pintar(PMS, a, depende(PAYMENT_GATEWAY, 'booking-engine'));
+      await act(async () => entrada.blur());
+      expect(a.onDescartado).not.toHaveBeenCalled();
+      await pintar('node-l0yalty00001', a);
+    }
+  });
+
+  it('tells whether what was lost is listed after all', async () => {
+    const a = conPicker();
+    await pintar(PMS, a, depende());
+    await anadirFila();
+    await act(async () => (await teclear('booking engine')).blur());
+    const [, , seAnadio] = a.onDescartado.mock.calls[0]!;
+    expect(seAnadio(depende(PAYMENT_GATEWAY).catalog)).toBe(false);
+    expect(seAnadio(depende('booking-engine').catalog)).toBe(true);
+  });
+
+  it('keeps typed text to its object', async () => {
+    const a = acciones();
+    await pintar(PMS, a, depende(PAYMENT_GATEWAY));
+    await teclear('Zzz');
+    // The same box, now standing for another system.
+    const otro = { ...aplicaciones, nodes: aplicaciones.nodes.map((n) => ((n as MapNode).id === PMS ? { ...(n as MapNode), target: { type: 'system', object: RESERVAS.id } } : n)) };
+    await pintar(PMS, a, depende(PAYMENT_GATEWAY), otro);
+    expect(a.onDescartado.mock.calls).toEqual([[`${DEPENDE} 1`, 'Property system', expect.any(Function)]]);
+    expect(container.querySelector<HTMLInputElement>('[role="combobox"]')?.value).not.toBe('Zzz');
   });
 
   it('shows 100 processes, then the next 100, with the total', async () => {
@@ -164,5 +274,8 @@ describe('what relates to an object box (#1168)', () => {
     expect(container.textContent).toContain(P.mostradas(100, filas.length));
     await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === P.mas(100))!.click());
     expect(lista(P.procesos)).toHaveLength(200);
+    await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === P.mas(filas.length - 200))!.click());
+    // The button went: the focus is on the first of the rows it added.
+    expect(document.activeElement!.closest('li')).toBe(container.querySelectorAll('.panel-mapa-lista li')[200 + 1]);
   });
 });
