@@ -41,11 +41,14 @@ interface PropsDeEditor {
   onCambiar(campos: CatalogFields): void;
 }
 
-/** The fields of an object that its panel edits, with the editor of the type's catalog form. */
-const EDITORES: Readonly<Record<string, (props: PropsDeEditor) => React.JSX.Element>> = {
-  system: ({ objeto, catalogo, onCambiar }) => (
-    <SystemDependencies sistema={objeto} catalogo={catalogo} onCambiar={(ids) => onCambiar({ dependsOnRefs: ids })} />
-  ),
+/** The reference fields of an object that its panel edits, with the editor of the type's catalog form. */
+const EDITORES: Readonly<Record<string, { campos: readonly string[]; Editor(props: PropsDeEditor): React.JSX.Element }>> = {
+  system: {
+    campos: ['dependsOnRefs'],
+    Editor: ({ objeto, catalogo, onCambiar }) => (
+      <SystemDependencies sistema={objeto} catalogo={catalogo} onCambiar={(ids) => onCambiar({ dependsOnRefs: ids })} />
+    ),
+  },
 };
 
 interface Props extends AccionesDeCaja {
@@ -75,7 +78,7 @@ function DelObjeto({ objeto, documento, mapa, nodos, relaciones, catalogo, actua
   const enMapa = useMemo(() => estaEnElMapa(nodos), [nodos]);
   const relacionados = useMemo(() => objetosRelacionados(documento.catalog ?? [], objeto), [documento.catalog, objeto]);
   const procesos = useMemo(() => new Map(processesOf(documento).map((p) => [p.slug, p])), [documento]);
-  const Editor = Object.hasOwn(EDITORES, objeto.type) ? EDITORES[objeto.type] : undefined;
+  const { campos, Editor } = (Object.hasOwn(EDITORES, objeto.type) ? EDITORES[objeto.type] : undefined) ?? {};
   const editable = isEditableCatalogObject(objeto);
 
   // A map only offers the object types of its kind (§ 2); a process box goes on any.
@@ -104,12 +107,12 @@ function DelObjeto({ objeto, documento, mapa, nodos, relaciones, catalogo, actua
   });
   const poner = (target: MapTarget): void => avisar(onPonerEnMapa!(target));
   const conListas = onPonerEnMapa !== undefined && onAbrir !== undefined;
-  const conEditor = Editor !== undefined && catalogo !== undefined && actualizar !== undefined;
+  const conEditor = campos !== undefined && Editor !== undefined && catalogo !== undefined && actualizar !== undefined;
 
   return (
     <>
       {conEditor && (editable ? (
-        <SinPerderLoEscrito objeto={objeto} objetos={catalogo.objetos} onDescartado={onDescartado}>
+        <SinPerderLoEscrito campos={campos} objeto={objeto} objetos={catalogo.objetos} onDescartado={onDescartado}>
           <p className="panel-mapa-nota">{P.cambiaCatalogo}</p>
           <Editor objeto={objeto} catalogo={catalogo} onCambiar={(campos) => { avisar(null); void actualizar(objeto, campos); }} />
         </SinPerderLoEscrito>
@@ -120,17 +123,18 @@ function DelObjeto({ objeto, documento, mapa, nodos, relaciones, catalogo, actua
   );
 }
 
-/** Whether the object `clave` refers to one named `texto`. */
-const loLista = (clave: string, texto: string) => (objetos: readonly CatalogObject[]): boolean => {
+/** Whether the object `clave` refers in one of `campos` to one named `texto`. */
+const loLista = (clave: string, campos: readonly string[], texto: string) => (objetos: readonly CatalogObject[]): boolean => {
   const suyo = objetos.find((o) => catalogKey(o) === clave);
-  return suyo !== undefined && referencesOf(suyo).some(({ type, id }) => objetos.some((o) => o.type === type && o.id === id && isNamed(o.name, texto)));
+  return suyo !== undefined && referencesOf(suyo).some(({ field, type, id }) => campos.includes(field) && objetos.some((o) => o.type === type && o.id === id && isNamed(o.name, texto)));
 };
 
 /**
  * A catalog picker writes only what is chosen: other text typed in one goes when it is left, when its
  * row goes, or with the panel (another selection, another map). Either way it is said, once.
  */
-function SinPerderLoEscrito({ objeto, objetos, onDescartado, children }: {
+function SinPerderLoEscrito({ campos, objeto, objetos, onDescartado, children }: {
+  campos: readonly string[];
   objeto: CatalogObject;
   objetos: readonly CatalogObject[];
   onDescartado?: AccionesDeCaja['onDescartado'];
@@ -139,16 +143,16 @@ function SinPerderLoEscrito({ objeto, objetos, onDescartado, children }: {
   const raiz = useRef<HTMLDivElement>(null);
   const escrito = useRef<{ campo: HTMLInputElement; antes: string; texto: string } | null>(null);
   const alEntrar = useRef('');
-  const actual = useRef({ objeto, objetos, onDescartado });
-  actual.current = { objeto, objetos, onDescartado };
+  const actual = useRef({ campos, objeto, objetos, onDescartado });
+  actual.current = { campos, objeto, objetos, onDescartado };
   const soltar = (campo?: EventTarget): void => {
     const e = escrito.current;
     if (e === null || (campo !== undefined && campo !== e.campo)) return;
     escrito.current = null;
     // Still what was typed: nothing was chosen or taken back, which would have changed it.
     if (e.campo.value === e.texto && e.texto.trim() !== '' && e.texto !== e.antes) {
-      const { objeto: suyo, objetos: todos, onDescartado: decir } = actual.current;
-      const seAnadio = loLista(catalogKey(suyo), e.texto);
+      const { campos: editados, objeto: suyo, objetos: todos, onDescartado: decir } = actual.current;
+      const seAnadio = loLista(catalogKey(suyo), editados, e.texto);
       // The name of one it lists: nothing is missing, as when the name just chosen is typed again.
       if (!seAnadio(todos)) decir?.(e.campo.getAttribute('aria-label') ?? '', suyo.name, seAnadio);
     }

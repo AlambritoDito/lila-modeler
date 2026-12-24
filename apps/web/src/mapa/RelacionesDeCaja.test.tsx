@@ -268,6 +268,16 @@ describe('what relates to an object box (#1168)', () => {
     expect(a.onDescartado).not.toHaveBeenCalled();
   });
 
+  it('counts as lost the name of something the object refers to in another field', async () => {
+    const a = acciones();
+    const cajera = { type: 'role', id: 'role-cashier', name: 'Cashier', revision: 1 };
+    const conDuena: ProjectDocument = { ...doc, catalog: [...doc.catalog!.map((o) => (o.id === PROPERTY_SYSTEM ? { ...o, ownerRef: cajera.id } : o)), cajera] };
+    await pintar(PMS, { ...a, catalogo: { ...a.catalogo, objetos: conDuena.catalog! } }, conDuena);
+    await act(async () => (await teclear('Cashier')).blur());
+    expect(a.onDescartado).toHaveBeenCalledTimes(1);
+    expect(a.onDescartado.mock.calls[0]![2](conDuena.catalog)).toBe(false);
+  });
+
   it('tells whether what was lost is listed after all', async () => {
     const a = conPicker();
     await pintar(PMS, a, depende());

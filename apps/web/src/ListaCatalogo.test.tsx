@@ -15,7 +15,7 @@ const P = T.catalogo.panel;
 const OBJETOS: readonly CatalogObject[] = ['Auditor', 'Cashier', 'Receptionist'].map((name) => ({ type: 'role', id: name.toLowerCase(), name, revision: 1 }));
 const desmontar: Array<() => void> = [];
 
-function montar(inicial: readonly string[]): { raiz: HTMLElement; escrito: ReturnType<typeof vi.fn> } {
+function montar(inicial: readonly string[], conGuardar?: (guardar: (ids: readonly string[]) => void) => void): { raiz: HTMLElement; escrito: ReturnType<typeof vi.fn> } {
   const raiz = document.createElement('div');
   document.body.append(raiz);
   const react = createRoot(raiz);
@@ -23,6 +23,7 @@ function montar(inicial: readonly string[]): { raiz: HTMLElement; escrito: Retur
   const catalogo: CatalogoPanel = { objetos: OBJETOS, conCatalogo: true, crear: vi.fn(async () => null), adoptar: vi.fn(async () => null) };
   function Arnes(): React.JSX.Element {
     const [ids, setIds] = useState(inicial);
+    conGuardar?.(setIds);
     return <ListaCatalogo campo="Roles" tipo="role" ids={ids} catalogo={catalogo} onCambiar={(v) => { escrito(v); setIds(v ?? []); }} />;
   }
   act(() => { react.render(<Arnes />); });
@@ -158,6 +159,21 @@ describe('ListaCatalogo (#789)', () => {
     tecla(nueva, 'Enter');
     expect(campos(raiz)[1]).toBe(nueva);
     expect(document.activeElement).toBe(nueva);
+  });
+
+  it('does not take for its own a list it wrote before and that an undo stores again', () => {
+    let guardar!: (ids: readonly string[]) => void;
+    const { raiz, escrito } = montar(['receptionist'], (g) => { guardar = g; });
+    pulsar(boton(raiz, P.listaAnadirA('Roles')));
+    teclear(campos(raiz)[1]!, 'cash');
+    tecla(campos(raiz)[1]!, 'Enter');
+    act(() => guardar(['receptionist']));
+    pulsar(boton(raiz, P.listaAnadirA('Roles')));
+    teclear(campos(raiz)[1]!, 'audi');
+    act(() => guardar(['receptionist', 'cashier']));
+    expect(valores(raiz)).toEqual(['Receptionist', 'Cashier']);
+    tecla(campos(raiz)[1]!, 'Enter');
+    expect(escrito).toHaveBeenCalledTimes(1);
   });
 
   it('describes the field of a repeated entry with its note', () => {
