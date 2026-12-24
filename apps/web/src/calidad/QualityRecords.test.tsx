@@ -37,7 +37,7 @@ afterEach(() => { act(() => root.unmount()); document.body.replaceChildren(); se
 const render = async (node: React.ReactNode): Promise<void> => { await act(async () => { root.render(node); }); };
 /** The view over a host that draws it again after each change, as the app does. */
 async function mount(document_: ProjectDocument = qualityHotel(), change?: QualityHost['change']): Promise<MemoryQualityHost> {
-  const view = (): React.JSX.Element => <QualityRecords host={change === undefined ? Object.assign(Object.create(host) as QualityHost, {}) : Object.assign(Object.create(host) as QualityHost, { change })}><p>the list</p></QualityRecords>;
+  const view = (): React.JSX.Element => <QualityRecords onGoTo={() => {}} host={change === undefined ? Object.assign(Object.create(host) as QualityHost, {}) : Object.assign(Object.create(host) as QualityHost, { change })} />;
   const host: MemoryQualityHost = memoryQualityHost(document_, async () => null, { onChange: () => { root.render(view()); } });
   await render(view());
   return host;
@@ -58,7 +58,7 @@ describe('off', () => {
     expect(described).toEqual([texts.qualityNotRecommended(), texts.qualityOwnNotes()]);
     expect(control()!.checked).toBe(false);
     expect(control()!.parentElement!.textContent).toBe((locale === 'en' ? en : es).calidad.vista.interruptor);
-    expect(box.textContent).not.toContain('the list');
+    expect(box.querySelector('.calidad-lista, table')).toBeNull();
     expect(box.textContent).not.toContain(texts.qualityHidden(0).slice(0, 15));
   });
 
@@ -69,10 +69,10 @@ describe('off', () => {
     expect(new TextEncoder().encode(file)).toHaveLength(44);
     expect(JSON.parse(file)).toEqual({ formatVersion: 1, enabled: true });
     expect(control()!.checked).toBe(true);
-    expect(box.textContent).toContain('the list');
+    await vi.waitFor(() => { expect(box.querySelector('.calidad-lista')).not.toBeNull(); });
     await click(control()!);
     expect(host.document.quality!.enabled).toBe(false);
-    expect(box.querySelector('[role="group"]')).toBeNull();
+    expect(box.querySelector('.calidad-confirmar')).toBeNull();
   });
 
   it('the question of version 3 not accepted changes nothing', async () => {
@@ -93,7 +93,7 @@ describe('turning off', () => {
     const host = await mount();
     const records = host.document.qualityRecords;
     await click(control()!);
-    expect(box.querySelector('[role="group"]')!.textContent).toContain(T.qualityTurningOff(7));
+    expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(T.qualityTurningOff(7));
     expect(document.activeElement).toBe(button(V.cancelar));
     expect(host.before).toHaveLength(0);
 
@@ -110,7 +110,7 @@ describe('turning off', () => {
     expect(control()!.checked).toBe(false);
     expect(document.activeElement).toBe(control());
     expect(box.textContent).toContain(T.qualityHidden(7));
-    expect(box.textContent).not.toContain('the list');
+    expect(box.querySelector('.calidad-lista, table')).toBeNull();
   });
 
   it('<n> counts an excluded record file too, and the notice "hidden" is for a project that is off and has records', () => {
@@ -135,7 +135,7 @@ describe('what cannot be changed', () => {
   });
 
   it('a loose diagram has no switch', async () => {
-    await render(<QualityRecords loose host={memoryQualityHost(hotelRepository(), async () => null)} />);
+    await render(<QualityRecords onGoTo={() => {}} loose host={memoryQualityHost(hotelRepository(), async () => null)} />);
     expect(control()).toBeNull();
     expect(box.textContent).toBe(V.suelto);
   });
@@ -157,16 +157,16 @@ describe('what cannot be changed', () => {
     let refuse!: (error: unknown) => void;
     const change = (): Promise<never> => new Promise((_ok, no) => { refuse = no; });
     const first = memoryQualityHost(hotelRepository(), async () => null);
-    await render(<QualityRecords host={{ ...first, revision: 1, change }} />);
+    await render(<QualityRecords onGoTo={() => {}} host={{ ...first, revision: 1, change }} />);
     await click(control()!);
     const other = memoryQualityHost(qualityHotel(), async () => null);
-    await render(<QualityRecords host={{ ...other, revision: 2, change }} />);
-    await act(async () => { refuse(new Error('late')); });
-    expect(box.textContent).not.toContain('late');
+    await render(<QualityRecords onGoTo={() => {}} host={{ ...other, revision: 2, change }} />);
+    await act(async () => { refuse(new Error('a late refusal')); });
+    expect(box.textContent).not.toContain('a late refusal');
     await click(control()!);
-    expect(box.querySelector('[role="group"]')).not.toBeNull();
-    await render(<QualityRecords host={{ ...other, revision: 3, change }} />);
-    expect(box.querySelector('[role="group"]')).toBeNull();
+    expect(box.querySelector('.calidad-confirmar')).not.toBeNull();
+    await render(<QualityRecords onGoTo={() => {}} host={{ ...other, revision: 3, change }} />);
+    expect(box.querySelector('.calidad-confirmar')).toBeNull();
   });
 });
 
@@ -176,7 +176,7 @@ describe('in the window of Classic', () => {
     document.body.prepend(opener);
     opener.focus();
     const close = vi.fn();
-    await render(<QualityRecordsWindow host={memoryQualityHost(qualityHotel(), async () => null)} onClose={close} />);
+    await render(<QualityRecordsWindow onGoTo={() => {}} host={memoryQualityHost(qualityHotel(), async () => null)} onClose={close} />);
     const dialog = document.querySelector('dialog')!;
     expect(dialog.querySelector('h2')!.textContent).toBe(en.calidad.ventana.titulo);
     expect(dialog.className).toContain('ancha');
