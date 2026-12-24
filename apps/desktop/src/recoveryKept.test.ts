@@ -100,13 +100,14 @@ async function launch(): Promise<void> {
 }
 
 const hotel = attachmentsHotel();
-const manifest4 = (): Uint8Array => {
+/** Made once: a ZIP holds the time it was written. */
+const newer = ((): Uint8Array => {
   const entries = unzipSync(hotel);
   const manifest = JSON.parse(strFromU8(entries['lila-project.json']!)) as object;
   return zipSync({ ...entries, 'lila-project.json': strToU8(JSON.stringify({ ...manifest, version: 4 })) });
-};
+})();
 const unreadable: [string, Uint8Array][] = [
-  ['of a newer version', manifest4()],
+  ['of a newer version', newer],
   ['truncated', hotel.slice(0, hotel.length >> 1)],
   ['empty', new Uint8Array()],
 ];
@@ -192,7 +193,7 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
 
   it('a copy with no record is kept too, and says it in Spanish', async () => {
     state.locale = 'es';
-    await writeFile(file, manifest4());
+    await writeFile(file, newer);
     await launch();
     await restoreAndFail();
     const [one] = await kept();
@@ -204,7 +205,7 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
   it('the staged attachments of a kept copy are not swept', async () => {
     const staged = join(state.userData, 'attachments', record.project);
     await mkdir(staged, { recursive: true });
-    await leave(manifest4());
+    await leave(newer);
     await launch();
     await restoreAndFail();
     await rm(file); // The autosave of `settled`: only the kept copy names the project now.
@@ -214,7 +215,7 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
   });
 
   it('Discard still deletes it', async () => {
-    await leave(manifest4());
+    await leave(newer);
     await launch();
     state.answers = [1];
     expect(await invoke('lila:takeRecovery')).toBeNull();
@@ -256,7 +257,7 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
     await invoke('lila:writeRecovery', next);
     expect(await readFile(file)).toEqual(Buffer.from(next));
     // Decided once: a later copy of yet another project is written as usual.
-    if (id === null) await invoke('lila:writeRecovery', manifest4());
+    if (id === null) await invoke('lila:writeRecovery', newer);
     expect((await kept()).map((c) => c.bytes)).toEqual(Array(copies).fill([...hotel]));
     expect(state.boxes).toHaveLength(1 + copies);
     await invoke('lila:setDirty', false); // Saved: nothing more is kept.
@@ -272,8 +273,8 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
     await invoke('lila:setDirty', true);
     await invoke('lila:setDirty', false);
     await invoke('lila:setDirty', true);
-    await invoke('lila:writeRecovery', manifest4());
-    expect(await readFile(file)).toEqual(Buffer.from(manifest4()));
+    await invoke('lila:writeRecovery', newer);
+    expect(await readFile(file)).toEqual(Buffer.from(newer));
     expect(state.boxes).toHaveLength(1);
   });
 
@@ -290,16 +291,16 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
   });
 
   it('a record that cannot be copied keeps the copy where it is', async () => {
-    await writeFile(file, manifest4());
+    await writeFile(file, newer);
     await symlink('recovery-source.json', join(state.userData, 'recovery-source.json'));
     await launch();
     await restoreAndFail();
-    expect(await readFile(file)).toEqual(Buffer.from(manifest4()));
+    expect(await readFile(file)).toEqual(Buffer.from(newer));
     expect(await kept()).toEqual([]);
   });
 
   it('a record left behind after the move does not make the copy count as unmoved', async () => {
-    await leave(manifest4());
+    await leave(newer);
     await launch();
     fails.record = true;
     await restoreAndFail();
@@ -309,7 +310,7 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
 
   it('a window opened again reads the copy anew: what was held can then be discarded', async () => {
     await writeFile(join(state.userData, 'estado.json'), JSON.stringify({ version: 1, window: null, recents: [], ajustes: { interfaz: 'estudio' } }));
-    await leave(manifest4());
+    await leave(newer);
     await launch();
     fails.keep = true;
     await restoreAndFail();
@@ -328,7 +329,7 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
     await invoke('lila:takeRecovery');
     fails.keep = true;
     await invoke('lila:setDirty', true);
-    await invoke('lila:writeRecovery', manifest4());
+    await invoke('lila:writeRecovery', newer);
     expect(await readFile(file)).toEqual(Buffer.from(hotel));
   });
 
@@ -359,7 +360,7 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
   });
 
   it('when it cannot be moved it stays where it is: nothing writes over it or deletes it', async () => {
-    const bytes = manifest4();
+    const bytes = newer;
     await leave(bytes);
     await launch();
     fails.keep = true;
@@ -380,7 +381,7 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
 
   it('a hung window whose copy stayed in place is asked about its changes: that copy is not them', async () => {
     await writeFile(join(state.userData, 'estado.json'), JSON.stringify({ version: 1, window: null, recents: [], ajustes: { interfaz: 'estudio' } }));
-    await leave(manifest4());
+    await leave(newer);
     await launch();
     fails.keep = true;
     await restoreAndFail();
