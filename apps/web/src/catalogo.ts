@@ -267,32 +267,38 @@ export interface ProcessScan {
   readonly references: readonly (ProcessUse & { readonly type: string; readonly id: string })[];
 }
 
-/** What `scanProcesses` remembers between calls: the BPMN each slug was last read from, and what it held. */
-export type ScanCache = Map<string, { readonly source: ProcessSource; readonly scan: ProcessScan }>;
+/** What `scanProcesses` remembers between calls: the BPMN each slug was last read from, and what it held or why it could not be read. */
+export type ScanCache = Map<string, { readonly source: ProcessSource; readonly scan?: ProcessScan; readonly error?: unknown }>;
 
 /**
  * The references of each of `processes`, in their order. A process whose BPMN (and ids) are the
  * ones `cache` last saw is not read again; the others are, through the engine's `usageIndex` with
  * an empty catalog, which lists every reference as it is written. Slugs no longer listed are
- * forgotten. Throws what `usageIndex` throws when a model cannot be read without losing content.
+ * forgotten. Throws what `usageIndex` throws when a model cannot be read without losing content;
+ * with `unreadable` (#1167, RM-07 § 4.4: maps), such a process is listed there and the rest are read.
  */
-export async function scanProcesses(processes: readonly ProcessSource[], cache: ScanCache): Promise<ProcessScan[]> {
+export async function scanProcesses(processes: readonly ProcessSource[], cache: ScanCache, unreadable?: ProcessSource[]): Promise<ProcessScan[]> {
   const scans: ProcessScan[] = [];
   for (const source of processes) {
     const known = cache.get(source.slug);
-    if (known !== undefined && known.source.xml === source.xml && known.source.id === source.id) {
-      scans.push(known.scan);
-      continue;
+    let read = known !== undefined && known.source.xml === source.xml && known.source.id === source.id ? known : undefined;
+    if (read === undefined) {
+      try {
+        const index = await usageIndex({
+          version: 1, id: 'scan', name: source.slug,
+          model: { id: source.slug, name: 'model.bpmn', xml: source.xml, revision: 0 },
+          scenarios: {}, scenarioRevisions: {}, runs: [],
+          process: { slug: source.slug, name: source.slug, ...(source.id !== undefined ? { id: source.id } : {}) },
+        });
+        read = { source, scan: { slug: source.slug, processes: processIds(source.xml), references: index.unresolved.filter((r): r is ProcessUse & { type: string; id: string } => 'element' in r) } };
+      } catch (error) {
+        read = { source, error };
+      }
+      cache.set(source.slug, read);
     }
-    const index = await usageIndex({
-      version: 1, id: 'scan', name: source.slug,
-      model: { id: source.slug, name: 'model.bpmn', xml: source.xml, revision: 0 },
-      scenarios: {}, scenarioRevisions: {}, runs: [],
-      process: { slug: source.slug, name: source.slug, ...(source.id !== undefined ? { id: source.id } : {}) },
-    });
-    const scan: ProcessScan = { slug: source.slug, processes: processIds(source.xml), references: index.unresolved.filter((r): r is ProcessUse & { type: string; id: string } => 'element' in r) };
-    cache.set(source.slug, { source, scan });
-    scans.push(scan);
+    if (read.scan !== undefined) scans.push(read.scan);
+    else if (unreadable === undefined) throw read.error;
+    else unreadable.push(source);
   }
   const listed = new Set(processes.map((p) => p.slug));
   for (const slug of [...cache.keys()]) if (!listed.has(slug)) cache.delete(slug);

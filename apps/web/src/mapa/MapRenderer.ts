@@ -18,7 +18,7 @@
 import BaseRenderer from 'diagram-js/lib/draw/BaseRenderer';
 import type EventBus from 'diagram-js/lib/core/EventBus';
 import Text from 'diagram-js/lib/util/Text';
-import { MAP_PALETTE, mapNodeSvg, printedName, shownName, type MapColorToken, type MapLink, type MapNode, type MapPaletteEntry, type MapPoint, type ProjectDocument } from '@lila-modeler/engine/project';
+import { MAP_PALETTE, mapNodeSvg, printedName, shownName, type MapColorToken, type MapLink, type MapNode, type MapPaletteEntry, type MapPoint, type MapRelations, type ProjectDocument } from '@lila-modeler/engine/project';
 import { trazado, type Rectangulo } from './importMap';
 
 /** What the renderer reads at draw time; `MapCanvas` keeps it current. */
@@ -31,6 +31,8 @@ export interface ContextoDelMapa {
   colores: { fill: string; stroke: string; label: string };
   /** The language of the words the engine writes on an object box. */
   locale: 'en' | 'es';
+  /** #1167: once the processes are read, what gives an object box its numbers. */
+  relaciones?: MapRelations | undefined;
 }
 
 /** A shape of the map canvas (`importMap.ts`). */
@@ -127,12 +129,12 @@ export class MapRenderer extends BaseRenderer {
   }
 
   private objeto(visual: SVGElement, figura: FiguraMapa): SVGElement {
-    const { documento, canvas, colores, locale } = this.config.contexto;
+    const { documento, canvas, colores, locale, relaciones } = this.config.contexto;
     if (this.impreso?.documento !== documento || this.impreso.locale !== locale) this.impreso = { documento, locale, nombre: printedName(documento, locale) };
     // At the shape's own origin, with its size on the canvas.
     const nodo: MapNode = { ...figura.nodo, x: 0, y: 0, width: figura.width, height: figura.height };
     // Engine output whose text is escaped, as `MapView` inserts it.
-    visual.innerHTML = mapNodeSvg(nodo, this.impreso.nombre(nodo), { look: 'theme', canvas, colors: colores, locale });
+    visual.innerHTML = mapNodeSvg(nodo, this.impreso.nombre(nodo), { look: 'theme', canvas, colors: colores, locale, ...(relaciones === undefined ? {} : { relations: relaciones }) });
     return visual.querySelector('rect')!;
   }
 

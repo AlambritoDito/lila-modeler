@@ -8,6 +8,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { renderMapSvg, type MapDocument, type ProjectDocument } from '@lila-modeler/engine/project';
 import { useLocale, useStrings } from './i18n';
+import { AvisosRelaciones } from './mapa/AvisosRelaciones';
+import type { RelacionesDelMapa } from './mapa/useIndiceDeUsos';
 
 /** `a` against `b` by Unicode code point (RM-02 § 1.1), not by UTF-16 unit as `<` compares. */
 function porPuntoDeCodigo(a: string, b: string): number {
@@ -30,7 +32,7 @@ function token(nombre: string): string {
 const ZOOM_MIN = 0.2;
 const ZOOM_MAX = 4;
 
-export function MapView({ documento, mapa, canvas, tema }: {
+export function MapView({ documento, mapa, canvas, tema, relaciones }: {
   /** The repository as the canvas shows it: its maps, and its processes with their current names. */
   documento: ProjectDocument;
   mapa: MapDocument;
@@ -38,18 +40,21 @@ export function MapView({ documento, mapa, canvas, tema }: {
   canvas: 'light' | 'dark';
   /** Changes with the theme (the token values included): the map is drawn again. */
   tema: unknown;
+  /** #1167: the relations and numbers of this map; without them none is drawn. */
+  relaciones?: RelacionesDelMapa | undefined;
 }): React.JSX.Element {
   const S = useStrings();
   const locale = useLocale();
   const [zoom, setZoom] = useState(1);
   const vista = useRef<HTMLDivElement>(null);
+  const listas = relaciones?.estado === 'listas' ? relaciones.relaciones : undefined;
   const dibujo = useMemo(() => {
     const fill = token('--diagram-fill');
     const stroke = token('--diagram-stroke');
     const label = token('--diagram-label');
     try {
       // Without the three tokens (no theme applied yet) the theme look falls back to paper colours.
-      const svg = renderMapSvg(documento, mapa.id, { look: 'theme', canvas, locale, ...(fill && stroke && label ? { colors: { fill, stroke, label } } : {}) });
+      const svg = renderMapSvg(documento, mapa.id, { look: 'theme', canvas, locale, ...(listas ? { relations: listas } : {}), ...(fill && stroke && label ? { colors: { fill, stroke, label } } : {}) });
       const ancho = Number(/^<svg[^>]* width="([^"]+)"/.exec(svg)?.[1] ?? 0);
       const alto = Number(/^<svg[^>]* height="([^"]+)"/.exec(svg)?.[1] ?? 0);
       return { svg, ancho, alto, error: null };
@@ -58,7 +63,7 @@ export function MapView({ documento, mapa, canvas, tema }: {
     }
     // `tema` is only the repaint trigger: the tokens are read from the document.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documento, mapa, canvas, tema, locale]);
+  }, [documento, mapa, canvas, tema, locale, listas]);
   const acotar = (z: number): number => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
   function ajustar(): void {
     const caja = vista.current;
@@ -69,6 +74,7 @@ export function MapView({ documento, mapa, canvas, tema }: {
   return (
     <section className="mapa" aria-labelledby="mapa-titulo">
       <h2 id="mapa-titulo" className="mapa-titulo">{mapa.name}</h2>
+      {relaciones !== undefined && <div className="mapa-relaciones"><AvisosRelaciones de={relaciones} /></div>}
       {dibujo.error !== null ? <p role="alert" className="error mapa-error">{S.mapas.error(dibujo.error)}</p> : (
         <div ref={vista} className="mapa-vista">
           {/* The scroll area has the zoomed size; the drawing inside is scaled from its corner. */}
