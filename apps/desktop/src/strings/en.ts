@@ -124,6 +124,16 @@ export const en = {
     nombre: 'The file name is too long or holds characters it cannot have.',
     ilegible: 'The file could not be read.',
     noPreparado: 'The file could not be copied; nothing was attached.',
+    /** `lila:writeProject` (#948): a staged file that is gone. Both arguments come quoted. */
+    perdido: (nombre: string, documentos: string) =>
+      `The attached file ${nombre} can no longer be read (used by: ${documentos}). Nothing was saved. Attach the file again, or remove the attachment, and then save.`,
+    noConservado:
+      'The attached files this save removes could not be copied first, and without that copy the removal could not be undone. Nothing was saved. Check that the disk is not full and that Lila Modeler may write to its own data folder, then save again.',
+    yMas: (n: number) => `and ${n} more`,
+  },
+  /** #1099: the Help entry there while Studio is the stored interface. Its own group: `menu` is pinned to the letter. */
+  estudio: {
+    abrirClasica: 'Open in the classic interface',
   },
   /** Close-with-unsaved-changes dialogs (`closeGuard.ts`, shown by `main.ts`). */
   cierre: {
@@ -157,6 +167,9 @@ export const en = {
   recuperacionOrigen: {
     perdido: (ruta: string) =>
       `The restored work came from ${ruta}, which is no longer there or is now another project. The restored copy holds the document only: files the original kept beside it (attachments, maps, entries this version does not read) are not included.`,
+    /** #948: attached files that neither the source nor the staging folder has. */
+    sinAdjuntos: (nombres: string) =>
+      `These attached files are not included: ${nombres}. The documents still name them: attach the files again, or remove the attachments.`,
   },
   /** #951: an archive entry that does not match its CRC-32 (`E-ARCHIVO-DANADO`). */
   archivoDanado: (entrada: string) =>
@@ -164,6 +177,7 @@ export const en = {
   /** #977: a write to a folder on Windows refused for its names; `list` is quoted names. */
   nombresWindows: (list: string, more: number) =>
     `Nothing was written. Windows cannot use these names in a folder: ${list}${more > 0 ? ` and ${more} more` : ''} (reserved names such as CON or NUL, a final dot or space, or < > : " | ? *). Rename them, or save the project as a .lila file, which keeps them.`,
+  noEsArchivo: (file: string) => `${file} is not a regular file (it is a folder, a device, a pipe or a socket), so it was not opened.`,
   /** #1172: the folder was moved or deleted while it was being saved; `wrote`: files had been replaced. */
   carpetaDesaparecida: (folder: string, wrote: boolean) =>
     `The folder was moved or deleted while it was being saved, so the save did not finish: ${folder}. ${wrote ? 'If it is elsewhere now, it may hold both new and old files.' : 'Nothing was saved.'} Use Save as to keep your work.`,

@@ -46,6 +46,7 @@ import { marcarBorrador } from './edicionEnCurso';
 import { setLocale } from './i18n';
 import { menuTemplate } from '../../desktop/src/menu';
 import { desktopStrings } from '../../desktop/src/strings';
+import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID, hotelWithMaps, hotelWithMapsDocument } from './maps.fixture';
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
@@ -1686,7 +1687,7 @@ it('un diagrama suelto lo advierte en el pie, y «Guardar como» deja de adverti
   expect(T.app.diagramaSuelto).toContain(T.app.guardarComo);
 
   await act(async () => { puente.menu('guardarComo'); });
-  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: true });
+  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: true, onReport: expect.any(Function) });
   expect(pie.textContent).not.toContain(T.app.diagramaSuelto);
 });
 
@@ -1774,7 +1775,7 @@ it.each([
   else await act(async () => { if (que === 'modelo') mocks.changed(); else mocks.scenarioChange(); });
   expect(container.textContent).toContain(T.app.sinGuardar);
   await act(async () => { puente.menu('guardar'); });
-  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: false });
+  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: false, onReport: expect.any(Function) });
   expect(container.textContent).toContain(esperado);
   expect(session.setDirty).toHaveBeenLastCalledWith(esperado === T.app.sinGuardar);
 
@@ -3610,6 +3611,19 @@ it('takeRecovery opens the copy dirty, without the welcome screen (#459)', async
   expect(container.textContent).toContain('Recuperado');
   expect(container.textContent).toContain(T.app.sinGuardar);
   expect(container.querySelector('.bienvenida')).toBeNull();
+});
+
+it('#948: a restored copy tells the store which attached files its source holds; one that does not open says nothing', async () => {
+  const attachments = [{ file: `attachments/${'a'.repeat(64)}.pdf`, size: 3 }];
+  const copia = encodeLila(proyecto('p9', 'Recuperado') as ProjectDocument);
+  for (const [bytes, veces] of [[copia, 1], [new Uint8Array([1, 2, 3]), 0]] as const) {
+    const restored = vi.fn();
+    Object.assign(session, { restored });
+    puenteRecuperacion(bytes, { takeRecovery: vi.fn().mockResolvedValue({ bytes, attachments }) });
+    await montar();
+    expect(restored).toHaveBeenCalledTimes(veces);
+    if (veces === 1) expect(restored).toHaveBeenCalledWith(attachments);
+  }
 });
 
 it('saving a restored copy goes through «Save as», never back to a file (#459)', async () => {
@@ -6385,6 +6399,41 @@ it('a change on disk with nothing unsaved reloads, keeping the mode, the process
   expect(modoActivo()).toBe(T.app.modos.simular); // Still in Simulate.
   // Reloaded is saved: nothing asks before closing.
   expect(vi.mocked(session.setDirty!).mock.calls.at(-1)).toEqual([false]);
+});
+
+it('#948: a reload that does not draw is taken back, and one that does is not', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  const undoOpen = vi.fn();
+  Object.assign(session, { undoOpen });
+  const doc = proyecto('p2', 'Outside') as ProjectDocument;
+  const [setDirty, dibujado] = [vi.mocked(session.setDirty!), mocks.abrir.mock.calls.length];
+  reload.mockResolvedValueOnce({ ...doc, model: { ...doc.model, xml: '<broken' } });
+  await avisar();
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(undoOpen).toHaveBeenCalledOnce(); });
+  expect(container.querySelector('[role="alert"].error')).not.toBeNull();
+  expect(container.textContent).not.toContain('Outside');
+  expect(setDirty.mock.calls.at(-1)).toEqual([false]);
+  reload.mockResolvedValueOnce(doc);
+  await avisar();
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(container.textContent).toContain('Outside'); });
+  expect(mocks.abrir.mock.calls.length).toBeGreaterThan(dibujado);
+  expect(undoOpen).toHaveBeenCalledOnce();
+});
+
+it('#948: a save says once which attached file it could not write, by its name and its document', async () => {
+  const [bytes, entry] = ['a'.repeat(64), `attachments/${'a'.repeat(64)}.pdf`];
+  const doc = { ...hotelTables(), catalog: [{ type: 'document', id: 'constructor', name: 'Check-in form', revision: 1,
+    attachment: { file: entry, name: 'form.pdf', mediaType: 'application/pdf', size: 1, sha256: bytes } }] } as ProjectDocument;
+  const report = { attachmentsWritten: [], attachmentsRemoved: [], attachmentsNotIncluded: [entry], attachmentsDamaged: [] };
+  await abrirRepositorio(doc);
+  await esperarReparse();
+  vi.mocked(session.saveProject).mockImplementation(async (saved, options) => { options?.onReport?.(report); return saved; });
+  const alerta = () => container.querySelector('[role="alert"].error')?.textContent ?? '';
+  await click(T.app.guardar);
+  expect(alerta()).toContain(T.app.adjuntosNoIncluidos('"form.pdf" ("Check-in form")'));
+  expect(container.textContent).toContain(T.app.guardado);
+  await click(T.app.guardar);
+  expect(alerta()).toBe('');
 });
 
 it('#1043: a reload with the tables open reads their rows again', async () => {
@@ -10205,3 +10254,203 @@ it('the panel reads the canvas process live, the detail opens over it and over t
   await esperarTexto('3.1 min');
   expect(document.activeElement).toBe(nombre);
 }, 30000);
+
+describe('a catalog delete and its undo keep the maps consistent (#1164)', () => {
+  const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const caja = () => guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.nodes.find((n) => !('faulty' in n) && n.id === 'node-pay000000001');
+  const fila = () => [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-uso')].find((b) => b.textContent === 'Applications › Payment gateway')!;
+  async function abrirYBorrar(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    await abrirCatalogo();
+    await borrarEnCatalogo('Payment gateway');
+    await pulsarEnCatalogo(botonEnCatalogo(T.catalogo.panel.quitarYBorrar));
+    await escapeEnCatalogo();
+  }
+  const abrirMapaDesdeElPanel = async (): Promise<void> => {
+    await abrirCatalogo();
+    await elegirEnCatalogo('Property system');
+    await act(async () => { [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-uso')].find((b) => b.textContent === 'Applications › Property system')!.click(); });
+    expect(panelCatalogo()).toBeNull();
+  };
+
+  it('undo restores the node; «On maps» of the panel opens the map', async () => {
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => botonDeshacerCatalogo().click());
+    await click(T.app.guardar);
+    expect(caja()).toMatchObject({ target: { object: 'system-h0pay00000b2' } });
+    expect(caja()).not.toHaveProperty('name');
+    await abrirCatalogo();
+    await elegirEnCatalogo('Payment gateway');
+    expect(fila()).toBeDefined();
+  });
+
+  it('a map edited since refuses the undo, named, and nothing changes', async () => {
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => porEtiqueta(T.mapas.renombrarMapa('Applications')).click());
+    const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+    teclear(dialogo.querySelector('input')!, 'Apps');
+    await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(container.textContent).toContain(T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps'])));
+    await click(T.app.guardar);
+    expect(caja()).not.toHaveProperty('target');
+    expect(guardado().catalog!.map((o) => o.name)).not.toContain('Payment gateway');
+  });
+
+  it('the native menu undo writes the name being typed first, and is refused', async () => {
+    const menu = await remontarConMenu();
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => mocks.mapaCanvas!.onSeleccion!([]));
+    const nombre = () => [...container.querySelectorAll<HTMLLabelElement>('.panel-mapa label.campo')]
+      .find((l) => l.querySelector('span')?.textContent === T.mapas.panel.nombreMapa)!.querySelector('input')!;
+    await act(async () => nombre().focus());
+    teclear(nombre(), 'Apps typed');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).toContain(T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps typed'])));
+    await click(T.app.guardar);
+    expect(guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.name).toBe('Apps typed');
+    expect(caja()).not.toHaveProperty('target');
+  });
+
+  it('the undo that works takes the refusal back', async () => {
+    const menu = await remontarConMenu();
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    const renombrar = async (de: string, a: string): Promise<void> => {
+      await act(async () => porEtiqueta(T.mapas.renombrarMapa(de)).click());
+      const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+      teclear(dialogo.querySelector('input')!, a);
+      await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    };
+    const rechazo = T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps']));
+    await renombrar('Applications', 'Apps');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).toContain(rechazo);
+    await renombrar('Apps', 'Applications');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).not.toContain(rechazo);
+    await click(T.app.guardar);
+    expect(caja()).toHaveProperty('target');
+  });
+});
+
+describe('kinds of map and object boxes (#1165)', () => {
+  const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const mapa = () => guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  const campo = () => [...container.querySelectorAll<HTMLLabelElement>('.panel-mapa label.campo')].find((l) => l.querySelector('span')?.textContent === T.mapas.tipo)!.querySelector('select')!;
+  const elegir = async (select: HTMLSelectElement, valor: string): Promise<void> => {
+    await act(async () => { select.value = valor; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  };
+  async function abrirEl(nombre: string): Promise<void> {
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith(nombre))!.click());
+    await asentarReparse();
+  }
+  async function abrir(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+  }
+
+  it('a new map takes the kind picked; a process map has no field', async () => {
+    await abrir();
+    for (const [nombre, clase] of [['Docs', 'documents'], ['Plain', '']] as const) {
+      await click(T.mapas.boton);
+      await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === T.mapas.nuevo)!.click());
+      const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+      teclear(dialogo.querySelector('input')!, nombre);
+      await elegir(dialogo.querySelector('select')!, clase);
+      await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+      await asentarReparse();
+    }
+    await click(T.app.guardar);
+    const nuevos = guardado().maps!.filter((m) => m.name === 'Docs' || m.name === 'Plain');
+    expect(nuevos.map((m) => [m.name, m.kind, Object.hasOwn(m, 'kind')]).sort()).toEqual([['Docs', 'documents', true], ['Plain', undefined, false]]);
+  });
+
+  it('the kind changes from the panel: one revision, the nodes unchanged', async () => {
+    await abrir();
+    await abrirEl('Applications');
+    const antes = mapKindsHotel().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+    await elegir(campo(), '');
+    await elegir(campo(), 'data');
+    await click(T.app.guardar);
+    expect(mapa().kind).toBe('data');
+    expect(mapa().revision).toBe(antes.revision + 1);
+    expect(mapa().nodes).toEqual(antes.nodes);
+  });
+
+  it('an object box of the outline opens the card of its object', async () => {
+    await abrir();
+    await abrirEl('Applications');
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.mapa-indice-item')].find((b) => b.textContent!.startsWith('Payment gateway'))!.click());
+    await asentarReparse();
+    expect([...container.querySelectorAll('dialog')].some((d) => d.textContent!.includes('Payment gateway'))).toBe(true);
+  });
+});
+
+describe('the object tools of a map (#1166)', () => {
+  it('the canvas is given the catalog, and what it creates is a catalog change with its undo', async () => {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith('Applications'))!.click());
+    await asentarReparse();
+    const catalogo = () => (mocks.mapaCanvas as unknown as { catalogo: import('./SelectorCatalogo').CatalogoPanel }).catalogo;
+    expect(catalogo().objetos.map((o) => o.name)).toContain('Payment gateway');
+    await act(async () => { await catalogo().crear('system', 'Booking portal'); });
+    expect(catalogo().objetos.map((o) => o.name)).toContain('Booking portal');
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(catalogo().objetos.map((o) => o.name)).not.toContain('Booking portal');
+  });
+});
+
+describe('the relations of a map (#1167)', () => {
+  const lienzoDeMapa = () => mocks.mapaCanvas as unknown as { mapa: { revision: number }; relaciones?: import('./mapa/useIndiceDeUsos').RelacionesDelMapa; catalogo: import('./SelectorCatalogo').CatalogoPanel };
+  async function abrirAplicaciones(lectura?: Promise<string>): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    if (lectura !== undefined) mocks.exportXml.mockImplementation(() => lectura);
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith('Applications'))!.click());
+    await asentarReparse();
+  }
+  const frases = (): string[] => [...container.querySelectorAll('.mapa-indice-relacion')].map((li) => li.textContent!);
+
+  it('canvas and text list get them without the catalog panel, and a catalog edit updates them without touching the map', async () => {
+    await abrirAplicaciones();
+    await vi.waitFor(() => expect(lienzoDeMapa().relaciones?.estado).toBe('listas'));
+    await vi.waitFor(() => expect(frases()).toHaveLength(2));
+    const revision = lienzoDeMapa().mapa.revision;
+    await act(async () => { await lienzoDeMapa().catalogo.crear('system', 'Booking portal'); });
+    expect(frases()).toHaveLength(2);
+    expect(lienzoDeMapa().mapa.revision).toBe(revision);
+  });
+
+  it('an export started while the processes are read waits, and has the lines', async () => {
+    const lectura = deferred<string>();
+    const xml = mapKindsHotel().model.xml;
+    await abrirAplicaciones(lectura.promise);
+    expect(lienzoDeMapa().relaciones).toEqual({ estado: 'leyendo' });
+    await act(async () => ejecutarArchivo(T.app.exportarSvg));
+    expect(mocks.descargar).not.toHaveBeenCalled();
+    await act(async () => { lectura.resolve(xml); });
+    await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+    expect(await (mocks.descargar.mock.calls[0]![0] as Blob).text()).toContain('data-map-relation="depends-on"');
+  });
+});

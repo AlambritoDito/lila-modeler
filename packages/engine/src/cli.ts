@@ -53,7 +53,7 @@ import { compareWorkbook, resourceName, resourceNamesOf, scenarioWorkbook } from
 import { DIAGRAM_OVERLAYS, exportDiagram, exportDocument, exportResults, writeExportDirectory, writeExportFile, type DiagramOverlay } from './project-fs/exports.js';
 import { collectDamagedCarried, damagedCarried } from './project-fs/damaged-carried.js';
 import { saveSimulationRun } from './project-fs/save-run.js';
-import { readFileSync } from './project-fs/read-file.js';
+import { allowPipes, readFileSync, saidIn } from './project-fs/read-file.js';
 import { simulate } from './core/run.js';
 import type { EventLogRow, RunResult } from './core/result.js';
 import {
@@ -1156,6 +1156,7 @@ async function dispatchProcess(argv: readonly string[], locale: Locale): Promise
     // every issue with its path. The text still goes to stderr through `main`.
     if (argv.includes('--json')) {
       const issues = (error as { issues?: unknown }).issues;
+      saidIn(error, locale);
       printJson({ error: error instanceof Error ? error.message : String(error), ...(Array.isArray(issues) ? { issues } : {}) });
     }
     throw error;
@@ -1289,17 +1290,22 @@ export async function main(argv: readonly string[]): Promise<number> {
   // #1147: every command that opens a `.lila` says so when a model in it is not UTF-8.
   const stop = command === 'mcp' ? undefined : warnOnUnreadableModels(locale);
 
+  // #1504: `lila run <(…)` and `--ops /dev/stdin` read a pipe on purpose; a server has no such input.
+  const forget = command === 'mcp' ? undefined : allowPipes(args);
+
   // #1367: what the writes of this command carried is said once, after what the command prints.
   return await collectDamagedCarried(locale, async () => {
     try {
       return await dispatchCommand(command, args, locale);
     } catch (error) {
+      saidIn(error, locale);
       console.error(C.commandError(command, error instanceof Error ? error.message : String(error)));
       return 1;
     } finally {
       const carried = damagedCarried();
       if (carried !== undefined) console.error(`${C.warningLabel()} ${carried.warning}`);
       stop?.();
+      forget?.();
     }
   });
 }

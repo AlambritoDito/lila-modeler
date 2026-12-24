@@ -13,6 +13,7 @@ import { mapRelations, renderMapSvg, usageIndex, withMaps, type MapDocument, typ
 import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { setLocale } from '../i18n';
 import { en as T } from '../strings.en';
+import { createCanvasKeeper } from '../useLienzos';
 import { MapCanvas, type MapCanvasHandle } from './MapCanvas';
 import type { RelacionesDelMapa } from './useIndiceDeUsos';
 
@@ -189,6 +190,30 @@ describe('the relations on the canvas', () => {
     await act(async () => casilla.click());
     expect(lineas()).toHaveLength(2);
     expect(m.cambios).toEqual([]);
+  });
+
+  it('a canvas set aside comes back with its lines, which follow the boxes, and its switch (#1098)', async () => {
+    const doc = hotel();
+    const r = listas(await relaciones(doc));
+    const keeper = createCanvasKeeper();
+    const ref = createRef<MapCanvasHandle>();
+    const lienzo = <MapCanvas ref={ref} keeper={keeper} documento={doc} mapa={doc.maps![0]!} canvas="light" tema={1} relaciones={r} onCambio={() => {}} />;
+    const volver = async (): Promise<void> => { await act(async () => root.render(null)); await act(async () => root.render(lienzo)); };
+    keeper.showing(APPLICATIONS_MAP_ID);
+    await act(async () => root.render(lienzo));
+    const antes = lineas();
+    await volver();
+    expect(lineas()).toEqual(antes);
+    const d = ref.current!.diagrama()!;
+    const caja = d.get<ElementRegistry>('elementRegistry').get('n:node-pay000000001')!;
+    await act(async () => d.get<{ moveElements(s: unknown[], delta: object, t?: unknown, h?: unknown): void }>('modeling')
+      .moveElements([caja], { x: 0, y: 300 }, caja.parent ?? undefined, { primaryShape: caja }));
+    expect(lineas()[0]).not.toBe(antes[0]);
+    const interruptor = (): HTMLInputElement => [...container.querySelectorAll('label')].find((l) => l.textContent!.includes(T.mapas.relaciones.mostrar))!.querySelector('input')!;
+    await act(async () => interruptor().click());
+    await volver();
+    expect([interruptor().checked, lineas().length]).toEqual([false, 0]);
+    keeper.close();
   });
 
   it('a minimum says at least, and changed relations redraw the numbers without marking the map', async () => {

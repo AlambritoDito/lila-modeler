@@ -1000,6 +1000,9 @@ describe('writeProjectFolder — a copy carries the kept entries (#815, RM-04 §
     await writeFile(join(to, 'maps/old.json'), '{}');
     await writeFile(join(to, 'catalog/role/role-0ld0000000x1.json'), '{"type":"role","id":"role-0ld0000000x1","name":"Old","revision":1}\n');
 
+    // Added since this process wrote the folder: not removed without having been read (#1401).
+    await expect(copy(to, read)).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    await readProjectFolder(to);
     await copy(to, read);
     expect(await tree(to)).toEqual([...Object.keys(entries), ...Object.keys(foreign)].sort());
     for (const [name, text] of Object.entries(foreign)) expect(await readFile(join(to, name), 'utf8')).toBe(text);
@@ -1015,6 +1018,7 @@ describe('writeProjectFolder — a copy carries the kept entries (#815, RM-04 §
     await mkdir(join(to, 'catalog/role'), { recursive: true });
     await writeFile(join(to, 'maps/old.json'), 'old map');
     await writeFile(join(to, 'catalog/role/role-0ld0000000x1.json'), 'old role');
+    await readProjectFolder(to); // seen, so that the copy may remove them (#1401)
     const manifest = join(to, 'lila-project.json');
     const fsImpl: WriteProjectFsImpl = {
       rename: async (from, target) => {
@@ -1125,6 +1129,7 @@ describe('writeProjectFolder — a copy carries the kept entries (#815, RM-04 §
       await copy(to, read);
       await rm(join(to, written));
       await writeFile(join(to, stale), '{"stale":true}');
+      await readProjectFolder(to); // seen, so that the copy may remove it (#1401)
       await copy(to, read);
       expect(await readFile(join(to, written), 'utf8')).toBe('{"new":true}');
       expect((await readdir(join(to, 'maps'))).map((n) => n.normalize('NFC')).sort()).toEqual([written.slice(5).normalize('NFC'), 'm.json'].filter((n, i, all) => all.indexOf(n) === i).sort());
@@ -1179,6 +1184,7 @@ describe('writeProjectFolder — a copy carries the kept entries (#815, RM-04 §
     await mkdir(join(to, 'processes/billing'), { recursive: true });
     await writeFile(join(to, 'processes/billing/model.bpmn'), '<old/>');
     await writeFile(join(to, 'maps/old.json'), '{}');
+    await readProjectFolder(to); // seen, so that the copy may remove them (#1401)
     const order: string[] = [];
     const fsImpl: WriteProjectFsImpl = {
       rename: async (from, target) => {

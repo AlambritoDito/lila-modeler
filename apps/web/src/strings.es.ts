@@ -283,6 +283,10 @@ export const es: Strings = {
       : `${archivo} tiene bytes que no son ${leido} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     avisoEntradasSinRecuperacion: (archivos: string): string =>
       `Este archivo tiene entradas que Lila no interpreta (${archivos}). Se conservan al guardar en un archivo, pero la recuperación automática de este navegador no las incluirá.`,
+    adjuntosNoIncluidos: (archivos: string): string =>
+      `Se guardó sin estos archivos adjuntos, que no se encontraron: ${archivos}. Vuelve a adjuntarlos, o quita los adjuntos.`,
+    adjuntosDanados: (archivos: string): string =>
+      `Estos archivos adjuntos están dañados en el proyecto guardado: ${archivos}. Vuelve a adjuntar los archivos correctos.`,
     faltantesTitulo: 'A esta copia le faltarán archivos',
     faltantesTexto: (lista: string): string =>
       `El proyecto se recargó y no se pudieron recuperar los archivos que guardaba junto al documento: ${lista}. El archivo que guardes ahora no los incluirá. Para conservarlos, cancela y vuelve a abrir el .lila original.`,
@@ -1804,7 +1808,7 @@ export const es: Strings = {
       'Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*). Vuelve a abrirlo y revisa, o usa «Guardar como» para escribir la tuya entera en otro sitio.',
     /** `E-CAMBIO-EXTERNO` del disco (#539): `nombre` cambió fuera de Lila desde la última lectura. */
     errorCambioExterno: (nombre: string): string =>
-      `E-CAMBIO-EXTERNO: ${nombre} cambió o se quitó fuera de Lila desde que Lila lo leyó o guardó por última vez, así que no se guardó nada. ` +
+      `E-CAMBIO-EXTERNO: ${nombre} se añadió, cambió o quitó fuera de Lila desde que Lila leyó o guardó el proyecto por última vez, así que no se guardó nada. ` +
       'Usa «Guardar como» para conservar la tuya en otro archivo. Si la otra versión sigue ahí, vuelve a abrirlo para traerla.',
     /** `E-CARPETA-OCUPADA` del disco (#517): `ruta` tiene archivos de otro proyecto. */
     errorCarpetaOcupada: (ruta: string): string =>
@@ -2250,6 +2254,14 @@ export const es: Strings = {
     pistaRecursosCarril: 'Elige una tarea o el nombre de un carril',
     sinNombre: { 'bpmn:Participant': 'Pool sin nombre', 'bpmn:Lane': 'Carril sin nombre' },
     finCorto: 'Fin',
+  },
+  estudio: {
+    titulo: 'Studio (vista previa)',
+    volver: 'Ir a la interfaz clásica',
+    fallo: 'Studio no pudo continuar. Tu trabajo sigue aquí',
+    noArranco: 'Studio no terminó de abrirse la última vez, así que esta es la interfaz clásica.',
+    noCargo: 'No se pudo cargar Studio, así que esta es la interfaz clásica.',
+    cerrar: 'Cerrar',
   },
   canal: {
     betaTexto: 'Beta: lo que viene después de la versión 1.0, empezando por el repositorio de la organización, construido con lo último de main. Los proyectos de aquí se guardan aparte de la app estable.',

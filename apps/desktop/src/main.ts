@@ -20,8 +20,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, scree
 import type { IpcMainEvent, IpcMainInvokeEvent, WebFrameMain } from 'electron';
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { SaveOutcome, Ajustes, ImportedBpmn, MenuState, OpenPathRequest, Recent } from './bridge.js';
-import { createStaging, handleStage } from './attachments.js';
+import type { SaveOutcome, Ajustes, ImportedBpmn, LilaBridge, MenuState, OpenPathRequest, Recent } from './bridge.js';
+import { createStaging, handleStage, listNames, saveRefusal } from './attachments.js';
 import { closeDialogOptions, decideClose, readSaveOutcome, saveOutcomeDialogOptions, type CloseChoice } from './closeGuard.js';
 import { requireAuthorizedPath } from './authorizedPaths.js';
 import { e2eOverrides, type E2EOverrides } from './e2e.js';
@@ -36,6 +36,7 @@ import {
   undoLastRead,
   restoreSource,
   writeProjectKeeping,
+  type SaveReply,
   type SourceRegistry,
 } from './keptEntries.js';
 import { resolveDesktopLocale, type DesktopLocale } from './locale.js';
@@ -49,6 +50,7 @@ import {
   isOwnSnapshot,
   isRecordableProject,
   occupiedSlugs,
+  NotRegularFileError,
   ProjectIOError,
   type WriteProjectOptions,
 } from '@lila-modeler/engine/project-fs';
@@ -61,6 +63,7 @@ import { desktopStrings, type Strings } from './strings/index.js';
 import { pickUpdate, RELEASES_URL, updateDialogOptions } from './updateCheck.js';
 import {
   clearRecoveryFile,
+  missingAttachments,
   readRecoveryFile,
   readRecoverySource,
   recoveryChoice,
@@ -308,6 +311,9 @@ function requireWriteOptions(dir: string, value: unknown): WriteProjectOptions {
   if (opts.diagramOnly !== undefined && typeof opts.diagramOnly !== 'boolean') {
     throw new Error('E-ARGUMENTO: "options.diagramOnly" debe ser booleano.');
   }
+  if (opts.prune !== undefined && typeof opts.prune !== 'boolean') {
+    throw new Error('E-ARGUMENTO: "options.prune" debe ser booleano.');
+  }
   // Mismo filtro que el `file` de `openRecent`: nombre plano `.bpmn` dentro de la carpeta
   // autorizada (LILA-072). El renderer manda aquí el archivo con el que se abrió el proyecto.
   const modelFile = requireBpmnName(dir, opts.modelFile);
@@ -317,6 +323,7 @@ function requireWriteOptions(dir: string, value: unknown): WriteProjectOptions {
   if (typeof opts.saveAs === 'boolean') (result as { saveAs?: boolean }).saveAs = opts.saveAs;
   if (typeof opts.overwrite === 'boolean') (result as { overwrite?: boolean }).overwrite = opts.overwrite;
   if (typeof opts.diagramOnly === 'boolean') (result as { diagramOnly?: boolean }).diagramOnly = opts.diagramOnly;
+  if (typeof opts.prune === 'boolean') (result as { prune?: boolean }).prune = opts.prune;
   if (modelFile !== undefined) (result as { modelFile?: string }).modelFile = modelFile;
   return result;
 }
@@ -509,9 +516,80 @@ function refreshMenu(): void {
       win.webContents.send('lila:menu', action);
     },
     strings(),
-    { dev: !app.isPackaged, abrirDocs: () => void shell.openExternal(DOCS_URL), estado: menuState },
+    {
+      dev: !app.isPackaged,
+      abrirDocs: () => void shell.openExternal(DOCS_URL),
+      estado: menuState,
+      ...(sessionState.ajustes.interfaz === 'estudio' && win !== null ? { abrirClasica: () => void openInClassic(win) } : {}),
+    },
   );
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+// -- Back to the classic interface without Studio's help (#1099) ---------------------------------
+/** The launch argument, and what a second launch with it does to a window that hangs. */
+const CLASSIC_ARG = '--interfaz=clasica';
+/** How long the window has to answer before it counts as hung. */
+const ANSWER_TIMEOUT_MS = 5_000;
+let goingClassic = false;
+
+/** Stores Classic as the interface and drops the start mark. */
+async function storeClassic(): Promise<void> {
+  sessionState = withAjustes(sessionState, { interfaz: 'clasica', estudioArrancando: false });
+  await persistSessionState().catch(() => {});
+}
+
+/** `false` if the page does not run one trivial line in time: a loop, or a dead renderer. */
+function windowAnswers(win: BrowserWindow): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ANSWER_TIMEOUT_MS);
+    void win.webContents.executeJavaScript('0').then(() => true, () => false).then((answered) => {
+      clearTimeout(timer);
+      resolve(answered);
+    });
+  });
+}
+
+/**
+ * Opens the window again with `clasica` stored: through the question of closing when it answers, and
+ * with the recovery copy offered when it does not. Nothing unsaved goes without being asked: a hung
+ * window with no copy to offer gets the close question too, where «Save» cannot succeed. «Cancel»
+ * stores nothing.
+ */
+async function openInClassic(win: BrowserWindow): Promise<void> {
+  if (goingClassic || win.isDestroyed()) return;
+  goingClassic = true;
+  try {
+    const answers = await windowAnswers(win);
+    if (!answers) await recoveryQueue; // A copy still being written.
+    const hasCopy = !answers && (await readRecoveryFile(recoveryPath).catch(() => null)) !== null;
+    if (dirty && !hasCopy && !(await confirmClose(win))) return;
+    // Only now: after «Cancel» Studio is still the stored interface, with the Help entry and the
+    // argument still there should it hang later.
+    await storeClassic();
+    refreshMenu();
+    if (!answers) {
+      // A reload asked before the process is gone is lost. Not forever: one already gone says nothing.
+      const gone = new Promise<void>((resolve) => {
+        win.webContents.once('render-process-gone', () => resolve());
+        setTimeout(resolve, ANSWER_TIMEOUT_MS);
+      });
+      win.webContents.forcefullyCrashRenderer();
+      await gone;
+    }
+    // A copy still on disk has not reached a saved document: the window hung, or it took the copy and
+    // has no canvas to restore it on. The new page is offered it as at a launch; otherwise its first
+    // clean document would delete it. Read after the question, whose «Discard» deletes it.
+    await recoveryQueue;
+    recoveryAtLaunch = await readRecoveryFile(recoveryPath).catch(() => null);
+    recoveryOffered = false;
+    if (win.isDestroyed()) return;
+    dirty = false;
+    unwatchProject(win);
+    win.webContents.reload();
+  } finally {
+    goingClassic = false;
+  }
 }
 
 /** Tamaño usado cuando no hay bounds recordados, o los recordados ya no caben en ninguna pantalla. */
@@ -679,7 +757,9 @@ function registerIpcHandlers(win: BrowserWindow): void {
     await e2eLog('importBpmn', { result: chosen });
     // Same cap as an export (QA of #593): a diagram of any real size is far below it, and the
     // whole `.xml` would otherwise be read and sent over IPC.
-    if ((await stat(chosen)).size > MAX_EXPORTACION) {
+    const info = await stat(chosen);
+    if (!info.isFile()) throw ioError(new NotRegularFileError(chosen));
+    if (info.size > MAX_EXPORTACION) {
       throw new Error(`E-ARGUMENTO: "${path.basename(chosen)}" pasa de ${String(MAX_EXPORTACION / 1024 / 1024)} MB.`);
     }
     if (!isBpmnPath(chosen)) return { ...decodeBpmnBytes(await readFile(chosen)), name: path.basename(chosen) };
@@ -712,7 +792,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
   guardedHandle(
     win,
     'lila:writeProject',
-    async (_event, dirArg: unknown, documentArg: unknown, optionsArg: unknown): Promise<void> => {
+    async (_event, dirArg: unknown, documentArg: unknown, optionsArg: unknown): Promise<SaveReply> => {
       const dir = await requireAuthorizedDir(dirArg);
       const document = requireProjectDocument(documentArg);
       const options = requireWriteOptions(dir, optionsArg);
@@ -722,9 +802,9 @@ function registerIpcHandlers(win: BrowserWindow): void {
         // Mismas `options` que el escritor de carpeta: un `.lila` se guarda con las mismas
         // guardias (`E-CARPETA-OCUPADA`, `E-CAMBIO-EXTERNO`), no con menos (ADR-027). In place or
         // a copy is decided by the project's registered source, not by `saveAs` (#817).
-        const write = writeProjectKeeping(sources, dir, document, options);
+        const write = writeProjectKeeping(sources, dir, document, options, staging);
         projectWrite = write.catch(() => {});
-        await write;
+        const reply = await write;
         // A loose diagram's save writes no manifest: the limits of `dir` stay as they were.
         if (options.diagramOnly !== true) staging.containerRead(dir, document);
         // A normal save is of the repository on screen: the staging folders of the others go (#938).
@@ -738,7 +818,8 @@ function registerIpcHandlers(win: BrowserWindow): void {
         // Solo se anota lo que se puede reabrir desde recientes; guardar un diagrama suelto no
         // convierte `~/Descargas` en un proyecto (ver `recordRecentIfProject`).
         await recordRecentIfProject(dir, document.name);
-        await e2eLog('writeProject', { dir, ok: true });
+        await e2eLog('writeProject', { dir, ok: true, ...reply });
+        return reply;
       } catch (raw) {
         // The folder writer refuses a name clash or a limit with the engine's `ProjectFormatError`:
         // it reaches the renderer with its `E-…` code, like every other refusal (#817).
@@ -752,6 +833,12 @@ function registerIpcHandlers(win: BrowserWindow): void {
           asProjectIOError(raw);
         } catch (mapped) {
           error = mapped;
+        }
+        const refusal = saveRefusal(error, document, strings());
+        if (refusal !== null) {
+          // #948: a staged attachment that is gone, or a removed one that could not be kept.
+          await e2eLog('writeProject', { dir, ok: false, code: 'E-ADJUNTO', message: refusal.message });
+          throw refusal;
         }
         if (error instanceof CopySourceError) {
           // #817: the source folder of a copy refused it; said in the app's language.
@@ -834,12 +921,14 @@ function registerIpcHandlers(win: BrowserWindow): void {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       throw new Error('E-ARGUMENTO: "ajustes" debe ser un objeto.');
     }
+    const interfaz = sessionState.ajustes.interfaz;
     sessionState = withAjustes(sessionState, parseAjustes(value));
     // Language (LILA-213): the native menu is painted by THIS process, so it does not repaint on
     // its own when the renderer changes language. If the preference just saved resolves to a
     // language other than the one on screen, the whole menu is rebuilt with the new catalog.
     const siguiente = resolveLocaleFromSettings();
-    if (siguiente !== desktopLocale) {
+    // #1099: the Help entry comes and goes with the stored interface.
+    if (siguiente !== desktopLocale || sessionState.ajustes.interfaz !== interfaz) {
       desktopLocale = siguiente;
       refreshMenu();
     }
@@ -894,7 +983,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
     await queueRecovery(() => writeRecoveryCopy(recoveryPath, bytes, record));
   });
 
-  guardedHandle(win, 'lila:takeRecovery', async (): Promise<{ bytes: Uint8Array; problems: readonly { file: string; message: string }[] } | null> => {
+  guardedHandle(win, 'lila:takeRecovery', async (): Promise<Awaited<ReturnType<NonNullable<LilaBridge['takeRecovery']>>>> => {
     if (recoveryOffered || recoveryAtLaunch === null) return null;
     recoveryOffered = true;
     const cuando = recoveryAtLaunch.savedAt.toLocaleString(desktopLocale, { dateStyle: 'medium', timeStyle: 'short' });
@@ -907,16 +996,27 @@ function registerIpcHandlers(win: BrowserWindow): void {
     // On «Restore» the copy stays on disk until the restored project is saved or discarded.
     if (choice === 'restore') {
       // #817, RM-04 § 11: the restored project finds its source again, or says it cannot.
-      const found = await restoreSource(sources, bytes, await readRecoverySource(recoveryPath));
+      const record = await readRecoverySource(recoveryPath);
+      const found = await restoreSource(sources, bytes, record);
       if (found.kind === 'registered') {
         authorizedFolders.add(found.path);
         restoredSource = { path: found.path, container: found.container };
       }
-      await e2eLog('recoverySource', found.kind === 'gone' ? { ...found, message: strings().recuperacionOrigen.perdido(found.path) } : found);
-      if (found.kind === 'gone' && e2e.recovery === undefined) {
-        void dialog.showMessageBox(win, { type: 'warning', message: strings().recuperacionOrigen.perdido(found.path) });
+      // #948: the attached files that are neither in the source nor staged are named.
+      const attachments = found.kind === 'registered' ? [...found.attachments] : [];
+      if (record !== null) {
+        const held = new Set(attachments.map(({ file }) => file));
+        for (const entry of await staging.present(record.project)) if (!held.has(entry.file)) attachments.push(entry);
       }
-      return { bytes, problems: found.kind === 'registered' ? found.problems : [] };
+      const missing = missingAttachments(bytes, attachments);
+      const S = strings().recuperacionOrigen;
+      const message = [
+        ...(found.kind === 'gone' ? [S.perdido(found.path)] : []),
+        ...(missing.length > 0 ? [S.sinAdjuntos(listNames(missing, strings()))] : []),
+      ].join('\n\n');
+      await e2eLog('recoverySource', { ...found, ...(message === '' ? {} : { message }) });
+      if (message !== '' && e2e.recovery === undefined) void dialog.showMessageBox(win, { type: 'warning', message });
+      return { bytes, problems: found.kind === 'registered' ? found.problems : [], attachments };
     }
     await clearRecovery();
     return null;
@@ -1085,6 +1185,8 @@ if (!gotSingleInstanceLock) {
   app.on('second-instance', (_event, argv) => {
     const bpmnArg = findBpmnArg(argv, 1); // `argv` de `second-instance` no incluye el propio ejecutable... salvo que sí (varía por SO); 1 cubre el caso común sin falsos negativos graves si no hay match.
     if (bpmnArg !== null) void acceptOpenPath(bpmnArg);
+    // #1099: the way out of a window that hangs, without its menu.
+    if (argv.includes(CLASSIC_ARG) && sessionState.ajustes.interfaz === 'estudio' && mainWindow !== null) void openInClassic(mainWindow);
     if (mainWindow !== null) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
@@ -1411,6 +1513,8 @@ app.whenReady().then(async () => {
   // when it says `auto` (or there is none), the system language decides. `app.getLocale()` can
   // only be read with the app ready, which is exactly where we are.
   desktopLocale = resolveLocaleFromSettings();
+  // #1099: stored before the window exists, so the renderer only ever reads `clasica`.
+  if (gotSingleInstanceLock && process.argv.includes(CLASSIC_ARG) && sessionState.ajustes.interfaz === 'estudio') await storeClassic();
   // Restaurar bounds guardados solo si caben en alguna pantalla conectada ahora mismo — un
   // portátil que se desconectó de un monitor externo, por ejemplo, no debe abrir la ventana fuera
   // de la pantalla visible.
