@@ -125,6 +125,9 @@ export const versionesEn = {
     recovered: (version: string, process: string) => `Version "${version}" recovered as the working draft of ${process}.`,
     recoveredNew: (version: string, process: string) => `Version "${version}" recovered as the new process "${process}".`,
     draftSaved: (name: string) => `The draft it replaced is in the version "${name}".`,
+    heldBy: (name: string) => `The working draft is already in the version "${name}": no other version is made of it.`,
+    replaced: 'The model of the working draft has characters that could not be read as text. A version keeps the replacement characters, not the original ones.',
+    keepDraft: 'Nothing was recovered. To leave the draft as it is, recover this version as a new process.',
     close: 'Close',
   },
 } as const;

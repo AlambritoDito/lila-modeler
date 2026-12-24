@@ -1,7 +1,7 @@
 /** Recovering a version without losing the working draft (#1237, VERSIONS § 5). */
 import {
   createVersion, notUtf8Scenarios, processesOf, processIds, readVersion, recoverVersion, versionSize, VersionError,
-  type ProjectDocument, type ReadVersionFile, type RecoverOptions, type VersionCard, type VersionIntegrity,
+  type ProjectDocument, type ReadVersionFile, type RecoverOptions, type VersionCard, type VersionIntegrity, type VersionRead,
 } from '@lila-modeler/engine/project';
 import type { Locale } from '@lila-modeler/engine/messages';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -26,10 +26,11 @@ export interface RecoverVersionProps {
 }
 
 /** What the person was asked about: the version, and the draft it would replace. */
-function marks(document: ProjectDocument, card: VersionCard): { readonly version: string; readonly draft: string } {
+function marks(document: ProjectDocument, card: VersionCard, found: VersionRead): { readonly version: string; readonly draft: string } {
   const target = processesOf(document).find((p) => p.id === card.process);
   return {
-    version: JSON.stringify([card.name, card.processName, card.files]),
+    // The frozen files as read, not only the card: they can be altered while it asks.
+    version: JSON.stringify([card.name, card.processName, card.files, found.integrity, found.content]),
     draft: target === undefined ? '' : JSON.stringify([target.model.xml, target.scenarios, (document.problems ?? []).map((p) => p.file)]),
   };
 }
@@ -51,6 +52,10 @@ interface Question {
   readonly size: { readonly bytes: number; readonly packed: number } | null;
   readonly leftOut: readonly string[];
   readonly notUtf8: readonly string[];
+  /** The model holds U+FFFD where the file was not text (#726). */
+  readonly replaced: boolean;
+  /** The version the draft turned out to be in after it was asked about as unsaved. */
+  readonly heldBy: string | null;
   /** As a new process: its name, and the processes that declare a BPMN process id it declares. */
   readonly newName: string;
   readonly twins: readonly { readonly name: string; readonly id: string }[];
@@ -59,13 +64,14 @@ interface Question {
 /** Every answer comes from the engine, run and not kept. */
 async function ask(document: ProjectDocument, read: ReadVersionFile, id: string, locale: Locale): Promise<Question> {
   const createdAt = new Date().toISOString();
-  const { integrity, content } = await readVersion(document, read, id);
+  const found = await readVersion(document, read, id);
+  const { integrity, content } = found;
   const card = document.versions!.find((held) => held.id === id)!;
   const processes = processesOf(document);
   const target = processes.find((p) => p.id === card.process);
   const base = {
-    card, mark: marks(document, card), integrity, deleted: target === undefined, process: target?.name || card.processName || card.name,
-    saved: false, blocked: null, proposed: '', taken: [], size: null, leftOut: [], notUtf8: [], newName: '', twins: [],
+    card, mark: marks(document, card, found), integrity, deleted: target === undefined, process: target?.name || card.processName || card.name,
+    saved: false, blocked: null, proposed: '', taken: [], size: null, leftOut: [], notUtf8: [], replaced: false, heldBy: null, newName: '', twins: [],
   };
   if (content === undefined) return base;
   const made = await recoverVersion(document, read, id, { as: 'process', createdAt });
@@ -97,7 +103,34 @@ async function ask(document: ProjectDocument, read: ReadVersionFile, id: string,
     if (!(e instanceof VersionError)) throw e;
   }
   const taken = versionsOfProcess(document, card.process).map((held) => held.name);
-  return { ...base, newName, twins, proposed, taken, size, leftOut, notUtf8: notUtf8Scenarios(document, target) };
+  return { ...base, newName, twins, proposed, taken, size, leftOut, notUtf8: notUtf8Scenarios(document, target), replaced: target.model.xml.includes('\uFFFD') };
+}
+
+/** The name of a version that holds the draft, newest first: the engine's answer with that one beside the recovered one. */
+async function holder(document: ProjectDocument, read: ReadVersionFile, card: VersionCard): Promise<string | null> {
+  for (const held of versionsOfProcess(document, card.process)) {
+    const versions = held.id === card.id ? [card] : [card, held];
+    try {
+      await recoverVersion({ ...document, versions }, read, card.id, { as: 'draft', createdAt: new Date().toISOString() });
+    } catch (e) {
+      if (e instanceof VersionError && e.reason === 'draft-not-saved') continue;
+      // Any other refusal comes after the draft was found.
+      if (!(e instanceof VersionError)) throw e;
+    }
+    return held.name;
+  }
+  return null;
+}
+
+/** Reads each frozen file once: what was compared is what is recovered. */
+function once(read: ReadVersionFile): ReadVersionFile {
+  const seen = new Map<string, ReturnType<ReadVersionFile>>();
+  return (version, name) => {
+    const key = `${version}/${name}`;
+    const found = seen.get(key) ?? read(version, name);
+    seen.set(key, found);
+    return found;
+  };
 }
 
 type Choice = 'save' | 'discard' | 'plain' | 'process';
@@ -143,7 +176,12 @@ function Recover({ host, version, onBusy, onClose }: RecoverVersionProps): React
     // Its own write changes the project too.
     if (writing.current || finished.current) return undefined;
     let current = true;
-    host.current().then(({ document }) => ask(document, host.read, version, locale)).then(
+    host.current().then(async ({ document }) => {
+      const next = await ask(document, host.read, version, locale);
+      const before = shown.current;
+      const turnedSaved = before !== null && next.saved && (!before.saved || before.heldBy !== null);
+      return turnedSaved ? { ...next, heldBy: await holder(document, host.read, next.card) } : next;
+    }).then(
       (next) => {
         if (!current) return;
         const before = shown.current;
@@ -185,14 +223,19 @@ function Recover({ host, version, onBusy, onClose }: RecoverVersionProps): React
       ...(choice === 'save' ? { saveDraftAs: name } : {}),
       ...(choice === 'discard' ? { discardDraft: true } : {}),
     };
+    let heldBy: string | null = null;
     try {
-      const result = await host.change((latest, read) => {
+      const result = await host.change(async (latest, read) => {
+        const frozen = once(read);
         const card = latest.versions?.find((held) => held.id === version);
         if (card !== undefined) {
-          const now = marks(latest, card);
+          const now = marks(latest, card, await readVersion(latest, frozen, version));
           if (now.version !== mark.version || (choice !== 'process' && now.draft !== mark.draft)) throw new Stale();
         }
-        return recoverVersion(latest, read, version, options);
+        const made = await recoverVersion(latest, frozen, version, options);
+        // Another version took the draft meanwhile: none was made under the name typed.
+        if (choice === 'save' && made.savedAs === undefined) heldBy = await holder(latest, frozen, card!);
+        return made;
       });
       if (!alive.current) return;
       if (result === null) { primary.current?.focus(); return; }
@@ -202,6 +245,7 @@ function Recover({ host, version, onBusy, onClose }: RecoverVersionProps): React
       setDone([
         choice === 'process' ? R.recoveredNew(question.card.name, recovered) : R.recovered(question.card.name, recovered),
         ...(savedAs === undefined ? [] : [R.draftSaved(savedAs)]),
+        ...(heldBy === null ? [] : [R.heldBy(heldBy)]),
         ...(result.leftOut.length === 0 ? [] : [C.wasLeftOut(scenarioNames(result.leftOut))]),
         texts.createdSave(),
       ]);
@@ -216,7 +260,9 @@ function Recover({ host, version, onBusy, onClose }: RecoverVersionProps): React
         return;
       }
       const field = fieldOf(e);
-      flushSync(() => setError({ field, text: reason(e, locale) }));
+      // A draft that no version counts as holding (U+FFFD) can still be equal to the newest one (§ 3.1).
+      const text = e instanceof VersionError && e.reason === 'no-changes' ? `${reason(e, locale)} ${R.keepDraft}` : reason(e, locale);
+      flushSync(() => setError({ field, text }));
       window.document.getElementById(`${base}-${field === 'name' ? 'name' : 'error'}`)?.focus();
     } finally {
       writing.current = false;
@@ -253,6 +299,7 @@ function Recover({ host, version, onBusy, onClose }: RecoverVersionProps): React
     >
       <h3 id={`${base}-title`}>{texto(R.heading(card.name, question.process))}</h3>
       {changed && <p ref={changedNotice} className="versiones-aviso" role="alert" tabIndex={-1}>{R.changed}</p>}
+      {question.heldBy !== null && !toProcess && <p className="versiones-aviso" role="status">{texto(R.heldBy(question.heldBy))}</p>}
       {!offered ? <>
         <p className="versiones-fallo" role="alert">{reason(new VersionError('content-missing'), locale)}</p>
         <div className="versiones-acciones">{cancelButton}</div>
@@ -290,6 +337,7 @@ function Recover({ host, version, onBusy, onClose }: RecoverVersionProps): React
           <small className="versiones-nota" id={`${base}-name-hint`}>{texts.textNote()}</small>
           {question.leftOut.length > 0 && <p className="versiones-aviso">{C.leftOut(scenarioNames(question.leftOut))}</p>}
           {question.notUtf8.length > 0 && <p className="versiones-aviso">{C.notUtf8(scenarioNames(question.notUtf8))}</p>}
+          {question.replaced && <p className="versiones-aviso">{R.replaced}</p>}
           {question.size !== null && <p className="versiones-nota">{texts.beforeCreate(bytes(question.size.bytes, locale), bytes(question.size.packed, locale))}</p>}
         </>}
         {error !== null && error.field !== 'name' && <p className="versiones-fallo" role="alert" id={`${base}-error`} tabIndex={-1}>{error.text}</p>}
