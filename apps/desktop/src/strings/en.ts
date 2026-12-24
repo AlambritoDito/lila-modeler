@@ -125,6 +125,10 @@ export const en = {
     ilegible: 'The file could not be read.',
     noPreparado: 'The file could not be copied; nothing was attached.',
   },
+  /** #1099: the Help entry there while Studio is the stored interface. Its own group: `menu` is pinned to the letter. */
+  estudio: {
+    abrirClasica: 'Open in the classic interface',
+  },
   /** Close-with-unsaved-changes dialogs (`closeGuard.ts`, shown by `main.ts`). */
   cierre: {
     /** Buttons, in the order `closeDialogOptions` lays them out: `defaultId` 0, `cancelId` 2. */

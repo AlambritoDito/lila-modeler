@@ -242,6 +242,12 @@ export type Exportacion =
  * quien las lee (`App.tsx`) descarta el valor que ya no exista y sigue con el de fábrica.
  */
 export interface Ajustes {
+  /** #1099: which interface starts. Any other value is Classic. */
+  readonly interfaz?: 'clasica' | 'estudio';
+  /** #1099: set while Studio is being drawn at a start; still set at the next one means it did not finish. */
+  readonly estudioArrancando?: boolean;
+  /** #1099: Studio's layouts (design 4.2): a plain object of at most 64 KB of JSON, sanitised by its reader. */
+  readonly espacio?: { readonly [clave: string]: unknown };
   readonly tema?: string;
   readonly densidad?: string;
   /**
