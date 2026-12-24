@@ -36,10 +36,8 @@ export function objectPlace(others: readonly { $type: string }[], list: ObjectLi
 interface Props {
   /** Each entry once, in the order the file has them. */
   entries: Readonly<Record<ObjectList, readonly PartyEntry[]>>;
-  /** The lists with entries on a pool of the process: the next change of one writes them all on the process. */
-  onPool?: readonly ObjectList[];
   catalog?: CatalogoPanel | undefined;
-  /** The whole `list` as it must be from now on. */
+  /** The whole `list` as shown, with a row added or taken away. */
   onChange: (list: ObjectList, next: readonly PartyEntry[]) => void;
 }
 

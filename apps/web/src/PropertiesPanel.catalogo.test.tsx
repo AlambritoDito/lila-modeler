@@ -17,11 +17,13 @@ import {
   adoptReference,
   createCatalogObject,
   decodeLila,
+  encodeLila,
   deleteCatalogObject,
   processesOf,
   relationOf,
   formatVersionOf,
   updateCatalogObject,
+  withProcesses,
   type CatalogObject,
   type CatalogOperationResult,
   type ProjectDocument,
@@ -35,7 +37,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { annotateLilaElement } from '@lila-modeler/engine/project-fs';
-import { BOOKING, BREAKFAST, productsHotel, productsHotelLila, ROOM_NIGHT, HOTEL_STAY, withMakesAndUses } from '../../../packages/engine/test/project/fixtures/products-hotel.js';
+import { BOOKING, BREAKFAST, OBJECTS_NS, productsHotel, productsHotelLila, ROOM_NIGHT, HOTEL_STAY, withMakesAndUses } from '../../../packages/engine/test/project/fixtures/products-hotel.js';
 import { applyReferenceChanges, type ModdleNode } from './catalogLive';
 import { LilaLote } from './lote';
 import { confirmUpgrade } from './catalogUpgrade';
@@ -1000,18 +1002,110 @@ describe('makes and uses in the properties panel (#1255)', () => {
     expect(filas(contenedor)[0]).toBe('Breakfast · Producto');
   });
 
-  it('a pool shows the lists of its process, and Advanced changes nothing', async () => {
-    const doc = hotel();
-    const xml = xmlOf(doc).replace('<bpmn:process ', '<bpmn:collaboration id="C"><bpmn:participant id="Pool_Desk" processRef="Process_CheckIn" /></bpmn:collaboration><bpmn:process ');
-    const b = await banco(xml);
+  /** Check-in inside one or more pools; `onPool` and `onProcess` are what each holds, as XML. */
+  const pooled = (onProcess = '', onPool = '', pools: readonly string[] = ['Pool_Desk']): string => {
+    const holds = (xml: string): string => (xml === '' ? '' : `<bpmn:extensionElements>${xml}</bpmn:extensionElements>`);
+    const participants = pools.map((id, i) => `<bpmn:participant id="${id}" processRef="Process_CheckIn">${holds(i === 0 ? onPool : '')}</bpmn:participant>`).join('');
+    return xmlOf(productsHotel())
+      .replace(' xmlns:lila=', ` xmlns:lilaobjects="${OBJECTS_NS}" xmlns:lila=`)
+      .replace(/<bpmn:process [^>]*>/, `<bpmn:collaboration id="C">${participants}</bpmn:collaboration>$&${holds(onProcess)}`);
+  };
+  const object = (list: 'uses' | 'makes', ref: string): string => `<lilaobjects:${list} type="product" ref="${ref}" />`;
+  const refs = async (b: Banco, id: string, list: 'uses' | 'makes' = 'uses'): Promise<string[] | undefined> =>
+    ((await read(b, id))[list] as { ref: string }[] | undefined)?.map((entry) => entry.ref);
+  /** `annotate_element` on the saved diagram: the XML it leaves. */
+  const byAgent = async (xml: string, elementId: string, uses: { type: string; ref: string }[]): Promise<string> => {
+    const dir = mkdtempSync(join(tmpdir(), 'lila-1255-'));
+    try {
+      const file = join(dir, 'hotel.lila');
+      const doc = productsHotel();
+      writeFileSync(file, encodeLila(withProcesses(doc, processesOf(doc).map((p) => (p.slug === 'check-in' ? { ...p, model: { ...p.model, xml } } : p)), { repository: true })));
+      await annotateLilaElement({ file, process: 'check-in', elementId, uses });
+      return xmlOf(decodeLila(new Uint8Array(readFileSync(file))));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('on a pool it writes on the pool, and `annotate_element` reads and changes it; and back', async () => {
+    const doc = productsHotel();
+    const b = await banco(pooled());
     const { contenedor } = montar(b.modelador, doc, nunca);
     b.clic('Pool_Desk');
-    expect(names(contenedor, 'Makes')).toEqual(['Hotel stay']);
     await openAdd(contenedor, 'uses');
     await elegirFila(contenedor, 'Breakfast · Product');
-    expect((await read(b, 'Process_CheckIn')).uses).toEqual([{ type: 'product', ref: BREAKFAST }]);
-    expect((await read(b, 'Pool_Desk')).uses).toBeUndefined();
+    expect(await refs(b, 'Pool_Desk')).toEqual([BREAKFAST]);
+    expect((await read(b, 'Process_CheckIn')).uses).toBeUndefined();
 
+    const changed = await byAgent(await b.exportar(), 'Pool_Desk', [{ type: 'product', ref: ROOM_NIGHT }]);
+    const again = await banco(changed);
+    const panel = montar(again.modelador, doc, nunca).contenedor;
+    again.clic('Pool_Desk');
+    expect(names(panel, 'Uses')).toEqual(['Room night']);
+    await press(panel, O.quitar.uses('Room night', 'Product'));
+    expect((await read(again, 'Pool_Desk')).uses).toBeUndefined();
+    // And what the panel then leaves, the agent writes over.
+    const last = await byAgent(await again.exportar(), 'Pool_Desk', [{ type: 'product', ref: HOTEL_STAY }]);
+    expect((await readAnnotations(last))['Pool_Desk']!.uses).toEqual([{ type: 'product', ref: HOTEL_STAY }]);
+    expect((await readAnnotations(last))['Process_CheckIn']).toBeUndefined();
+  });
+
+  it('an entry on the process of a pool is shown, never moved, and removed from the process in one step', async () => {
+    const doc = productsHotel();
+    const b = await banco(pooled(object('uses', HOTEL_STAY) + object('uses', ROOM_NIGHT), object('uses', ROOM_NIGHT)));
+    const { contenedor } = montar(b.modelador, doc, nunca);
+    b.clic('Pool_Desk');
+    // The same `type` and `ref` on both: one row.
+    expect(names(contenedor, 'Uses')).toEqual(['Hotel stay', 'Room night']);
+    expect(section(contenedor, 'Uses')!.querySelector('.nota-pool')).toBeNull();
+    const before = await b.exportar();
+
+    await openAdd(contenedor, 'uses');
+    await elegirFila(contenedor, 'Breakfast · Product');
+    expect(await refs(b, 'Process_CheckIn')).toEqual([HOTEL_STAY, ROOM_NIGHT]);
+    expect(await refs(b, 'Pool_Desk')).toEqual([ROOM_NIGHT, BREAKFAST]);
+    act(() => { b.commandStack.undo(); });
+    expect(await b.exportar()).toBe(before);
+
+    await press(contenedor, O.quitar.uses('Hotel stay', 'Product'));
+    expect(await refs(b, 'Process_CheckIn')).toEqual([ROOM_NIGHT]);
+    expect(await refs(b, 'Pool_Desk')).toEqual([ROOM_NIGHT]);
+    act(() => { b.commandStack.undo(); });
+    expect(await b.exportar()).toBe(before);
+
+    await press(contenedor, O.quitar.uses('Room night', 'Product'));
+    expect(await refs(b, 'Process_CheckIn')).toEqual([HOTEL_STAY]);
+    expect(await refs(b, 'Pool_Desk')).toBeUndefined();
+    act(() => { b.commandStack.undo(); });
+    expect(await b.exportar()).toBe(before);
+    expect(b.commandStack.canUndo()).toBe(false);
+  });
+
+  it('several pools of one process: each writes on itself; the process stands on the first', async () => {
+    const doc = productsHotel();
+    const b = await banco(pooled(object('makes', HOTEL_STAY), object('uses', ROOM_NIGHT), ['Pool_Desk', 'Pool_Back']));
+    const { contenedor } = montar(b.modelador, doc, nunca);
+    b.clic('Pool_Back');
+    expect(names(contenedor, 'Makes')).toEqual(['Hotel stay']);
+    expect(section(contenedor, 'Uses')!.querySelector('li')).toBeNull();
+    await openAdd(contenedor, 'uses');
+    await elegirFila(contenedor, 'Breakfast · Product');
+    expect(await refs(b, 'Pool_Back')).toEqual([BREAKFAST]);
+    expect(await refs(b, 'Pool_Desk')).toEqual([ROOM_NIGHT]);
+
+    // The engine refuses these lists on a process that has a pool: the panel does not write them there.
+    b.clicVarios([]);
+    expect(names(contenedor, 'Uses')).toEqual(['Room night']);
+    await openAdd(contenedor, 'uses');
+    await elegirFila(contenedor, 'Hotel stay · Product');
+    expect(await refs(b, 'Pool_Desk')).toEqual([ROOM_NIGHT, HOTEL_STAY]);
+    expect((await read(b, 'Process_CheckIn')).uses).toBeUndefined();
+  });
+
+  it('Advanced changes nothing', async () => {
+    const doc = hotel();
+    const b = await banco(xmlOf(doc));
+    const { contenedor } = montar(b.modelador, doc, nunca);
     const advanced = document.createElement('div');
     document.body.append(advanced);
     const root = createRoot(advanced);

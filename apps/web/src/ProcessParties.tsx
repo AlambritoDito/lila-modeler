@@ -51,7 +51,8 @@ export interface ListTexts<L extends string> {
   quitar: Readonly<Record<L, (name: string, type: string) => string>>;
   noEnCatalogo: string;
   tipoDesconocido: (type: string) => string;
-  enElPool: string;
+  /** Said under a list named in `onPool`. */
+  enElPool?: string;
 }
 
 /** Lists of entries with a `type` and a `ref`, each picked among the objects of `types`. */

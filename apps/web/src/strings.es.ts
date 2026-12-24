@@ -2280,7 +2280,6 @@ export const es: Strings = {
     quitar: { uses: (nombre: string, tipo: string): string => `Quitar ${nombre}${tipo === '' ? '' : ` (${tipo})`} de Usa`, makes: (nombre: string, tipo: string): string => `Quitar ${nombre}${tipo === '' ? '' : ` (${tipo})`} de Produce` },
     pista: 'Añade un producto o entidad de datos',
     tipoDesconocido: (tipo: string): string => `Su tipo${tipo === '' ? '' : ` «${tipo}»`} no es ni un producto ni una entidad de datos`,
-    enElPool: 'Algunos están en el pool. El siguiente cambio de esta lista los mueve a su proceso.',
   },
 
   catalogo: {
