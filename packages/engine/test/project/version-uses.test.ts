@@ -55,11 +55,11 @@ describe('versionUses', () => {
     const models = withModels([
       written('system-h0pms0000&#48;a1'),
       written('system-h0pms0000&#x0030;a1'),
-      // As the reader decodes it: 65,584 is 48 in 16 bits.
+      // As the reader decodes it: 65,584 is U+10030, not the 48 it is in 16 bits (#1444).
       written('system-h0pms0000&#65584;a1'),
       written('system-h0pms0000&#49;a1'),
     ]);
-    expect((await versionUses(models, none, SYSTEM)).uses.map((u) => u.version)).toEqual([0, 1, 2].map((i) => `version-x0000000000${i}`));
+    expect((await versionUses(models, none, SYSTEM)).uses.map((u) => u.version)).toEqual([0, 1].map((i) => `version-x0000000000${i}`));
     expect((await versionUses(withModels([supplier]), none, { type: 'role', id: 'role-1' })).uses.map((u) => u.relation)).toEqual(['supplier:role']);
   });
 
