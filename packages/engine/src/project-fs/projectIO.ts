@@ -2990,21 +2990,24 @@ async function copyRemovals(
  * since as something else, that the folder still lists as a regular file under that exact name, and
  * that is not the same file on disk as one of `scenarios` (a name that differs in letter case only,
  * where the disk takes both for one). Without any owned, the disk is not looked at.
+ * `from` is where the files were owned, when another program has moved them to `folder` since (#1506).
  */
 async function scenarioRemovals(
   folder: string,
   scenarios: Readonly<Record<string, unknown>>,
   inPlaceOfTheSame: () => Promise<boolean> | boolean,
+  from = folder,
 ): Promise<{ readonly gone: readonly string[]; readonly removals: PendingWrite[] }> {
-  const gone = ownedIn(folder).filter((path) => !Object.hasOwn(scenarios, basename(path)));
+  const gone = ownedIn(from).filter((path) => !Object.hasOwn(scenarios, basename(path)));
   if (gone.length === 0 || !(await inPlaceOfTheSame())) return { gone, removals: [] };
   const listed = new Set((await listDir(folder)).filter((entry) => entry.isFile()).map((entry) => join(folder, entry.name)));
   const identity = (path: string): Promise<string | null> =>
     lstat(path, { bigint: true }).then((info) => `${info.dev}:${info.ino}`, () => null);
   const written = new Set(await Promise.all(Object.keys(scenarios).map((name) => identity(join(folder, name)))));
   const removals: PendingWrite[] = [];
-  for (const dest of gone) {
-    if (ownsScenario(dest) && listed.has(dest) && !written.has(await identity(dest))) removals.push({ dest, content: null });
+  for (const path of gone) {
+    const dest = join(folder, basename(path));
+    if (ownsScenario(path) && listed.has(dest) && !written.has(await identity(dest))) removals.push({ dest, content: null });
   }
   return { gone, removals };
 }
@@ -3253,17 +3256,21 @@ async function assertValidDestination(dest: string, runsDir: string | ReadonlySe
  * de una carpeta ya leída lo rechaza `assertNothingAppeared` (#1028).
  * `options.overwrite === true` salta la comprobación entera (el llamador ya decidió sobrescribir).
  */
-async function assertNoExternalChanges(trackedWrites: readonly PendingWrite[], overwrite: boolean): Promise<void> {
-  await assertPathsUnchanged(trackedWrites.map(({ dest }) => dest), overwrite);
+async function assertNoExternalChanges(
+  trackedWrites: readonly PendingWrite[],
+  overwrite: boolean,
+  unread: readonly PendingWrite[] = [],
+): Promise<void> {
+  await assertPathsUnchanged(trackedWrites.map(({ dest }) => dest), overwrite, unread.map(({ dest }) => dest));
 }
 
 /**
  * El mismo criterio sobre una lista de rutas sueltas, para que `lilaFile.ts` lo aplique a su único
  * archivo (ADR-027) sin duplicar ni el mapa de snapshots ni el mensaje.
  */
-export async function assertPathsUnchanged(paths: readonly string[], overwrite: boolean): Promise<void> {
+export async function assertPathsUnchanged(paths: readonly string[], overwrite: boolean, unread: readonly string[] = []): Promise<void> {
   if (overwrite) return;
-  const changed: string[] = [];
+  const changed = unread.map((path) => basename(path));
   for (const dest of paths) {
     const known = lastSeen.get(dest) ?? null;
     if (known === null) continue;
@@ -4256,6 +4263,19 @@ async function writeRepositoryFolder(
     dropped.push(...found.gone);
     for (const removal of found.removals) removals.push(removal);
   }
+  // #1506: another program made the repository since this session knew the folder as version 1 (`r:`,
+  // which a later read or write replaces). What was read at the root and deleted here is now in the
+  // folder of that model's process.
+  const rootHeld = enDisco === null || copy !== null || options.saveAs === true ? undefined : knownAt([dir])?.held;
+  const wasRoot = processes.find((p) => rootHeld?.has(`r:${p.model.id}`));
+  const relocated: PendingWrite[] = [];
+  if (wasRoot !== undefined) {
+    const found = await scenarioRemovals(join(processesDir, wasRoot.slug), wasRoot.scenarios, () => modelos.get(wasRoot.slug) === wasRoot.model.id, dir);
+    dropped.push(...found.gone);
+    const already = new Set(removals.map(({ dest }) => dest));
+    for (const removal of found.removals) if (!already.has(removal.dest)) relocated.push(removal);
+    for (const removal of relocated) removals.push(removal);
+  }
 
   // #1399: what the root holds of a process that is none of these goes to a folder of its own.
   const left = copy !== null || options.saveAs === true ? NOTHING_RETIRED : await replacedRoot(dir, document.id, processes, processes.map((p) => p.slug));
@@ -4317,6 +4337,8 @@ async function writeRepositoryFolder(
   await assertNoExternalChanges(
     [...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced],
     options.overwrite === true,
+    // #1506: this session never read them where they are now: the refusal names them.
+    relocated,
   );
   if (copy !== null) await assertCopyKnows(dir, [...copy.writes, ...replaced], options.overwrite === true);
   // A new process that landed on the folder of a process deleted earlier (the writer never deletes
