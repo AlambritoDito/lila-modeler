@@ -516,6 +516,13 @@ it('shows only what can work on a side that cannot be drawn, and why', async () 
   expect(shown.querySelector('.versiones-diagrama-leyenda')).toBeNull();
   expect(visual()).toBeNull();
   expect(shown.querySelector('.versiones-diagrama')!.classList).toContain('sin-dibujo');
+  // Nor after a change of the project that leaves the diagram as it was.
+  const renamed = { ...from, document: { ...from.document } };
+  await act(async () => root.render(element({ host: host(renamed), before: version })));
+  await until(() => shown.querySelector('.versiones-diagrama.sin-dibujo') !== null && shown.querySelector('[aria-busy="true"]') === null);
+  await act(() => new Promise<void>((done) => { setTimeout(done, 200); }));
+  expect(shown.querySelector('.versiones-diagrama')!.classList).toContain('sin-dibujo');
+  expect(shown.querySelector('.versiones-diagrama-leyenda')).toBeNull();
   // Only *after* has it: nothing to go to.
   await press(row('A new message'));
   await press(row('Late x'));
