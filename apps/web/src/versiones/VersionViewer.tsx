@@ -1,6 +1,7 @@
 /**
  * A saved version, opened read-only (RM-09 § 3.2, #1236): its frozen diagram, the properties of the
- * selected element as text, its scenarios, and the exports. Nothing here calls `host.change`.
+ * selected element as text, its scenarios, and the exports. Nothing here calls `host.change`: recovering is
+ * `RecoverVersion`, which the mounter opens.
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import type Canvas from 'diagram-js/lib/core/Canvas';
@@ -43,6 +44,8 @@ export interface VersionViewerProps {
   readonly version: string;
   /** Rejects when the file could not be saved: the view says why. */
   readonly onExport: (file: VersionExport) => Promise<void> | void;
+  /** Without it the button is not drawn. */
+  readonly onRecover?: ((id: string) => void) | undefined;
   /** Back to the list. Left out where the window or tab around the view already closes it. */
   readonly onClose?: (() => void) | undefined;
 }
@@ -63,7 +66,7 @@ export function VersionViewer(props: VersionViewerProps): React.JSX.Element {
   return <Version key={props.version} {...props} />;
 }
 
-function Version({ host, version, onExport, onClose }: VersionViewerProps): React.JSX.Element {
+function Version({ host, version, onExport, onRecover, onClose }: VersionViewerProps): React.JSX.Element {
   const S = useStrings();
   const T = S.versiones.visor;
   const locale = useLocale();
@@ -236,6 +239,7 @@ function Version({ host, version, onExport, onClose }: VersionViewerProps): Reac
             {versionOriginLines(here.saved.card, here.saved.integrity, host.today(), locale).map((line) => <li key={line}>{texto(line)}</li>)}
           </ul>
           <div className="versiones-visor-acciones">
+            {onRecover !== undefined && <button type="button" className="boton primario" onClick={() => onRecover(version)}>{S.versiones.versionsView.recover}</button>}
             {button('docx', T.documentWord, false)}
             {button('html', T.documentHtml, false)}
             {button('svg', T.diagramSvg, true)}
