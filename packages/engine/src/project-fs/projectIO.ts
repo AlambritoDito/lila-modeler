@@ -39,7 +39,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
 import type { FileHandle } from 'node:fs/promises';
-import { LOCK_STALE_MS, withLilaLock, type LockHeld } from './lock.js';
+import { errorCode, LOCK_STALE_MS, withLilaLock, type LockHeld } from './lock.js';
 import {
   ARCHIVE_BYTES,
   ARCHIVE_ENTRIES,
@@ -3227,10 +3227,24 @@ async function rollbackCommit(
   return pending;
 }
 
-/** Escribe `lila-recovery.json` con los `.prev-*` que un rollback fallido dejó pendientes de restaurar a mano. */
-async function writeRecoveryFile(dir: string, pending: readonly string[]): Promise<void> {
-  const payload = { version: 1, createdAt: new Date().toISOString(), pending };
-  await writeFile(join(dir, RECOVERY_FILE), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+/**
+ * Escribe `lila-recovery.json` con los `.prev-*` que un rollback fallido dejó pendientes de restaurar a mano.
+ * Returns the name written, or `undefined` if none could be. `wx` creates a new file or fails, so nothing
+ * already there is replaced and no symlink is followed (#1404): the list goes under another name instead.
+ */
+async function writeRecoveryFile(dir: string, pending: readonly string[]): Promise<string | undefined> {
+  const payload = `${JSON.stringify({ version: 1, createdAt: new Date().toISOString(), pending }, null, 2)}\n`;
+  for (const name of [RECOVERY_FILE, `lila-recovery-${randomSuffix()}.json`]) {
+    try {
+      await writeFile(join(dir, name), payload, { encoding: 'utf8', flag: 'wx' });
+      return name;
+    } catch (error) {
+      if (errorCode(error) === 'EEXIST') continue;
+      await unlink(join(dir, name)).catch(() => {}); // cut short by a full disk: half a list misleads
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -3331,11 +3345,11 @@ async function commitWithRollback(
     // temporal: `unlink` sobre ellos es un ENOENT silencioso).
     await dropFiles(dir, tmpPaths);
     if (pending.length > 0) {
-      await writeRecoveryFile(dir, pending).catch(() => {});
+      const listFile = await writeRecoveryFile(dir, pending);
       throw new ProjectIOError(
         'E-RECUPERACION-PENDIENTE',
-        `El guardado falló y el deshacer no pudo restaurar por completo: ${pending.join(', ')}. Revisa ` +
-          `"${RECOVERY_FILE}" en la carpeta del proyecto. Causa original: ${
+        `El guardado falló y el deshacer no pudo restaurar por completo: ${pending.join(', ')}. ` +
+          `${listFile === undefined ? '' : `Revisa "${listFile}" en la carpeta del proyecto. `}Causa original: ${
             error instanceof Error ? error.message : String(error)
           }`,
       );

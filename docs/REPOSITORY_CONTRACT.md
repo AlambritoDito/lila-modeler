@@ -691,7 +691,8 @@ decisions of § 10 stand.
 
 - **Folder.** `commitWithRollback` (`projectIO.ts`) already writes temporary files, keeps each
   destination beside it as `.prev-*`, renames the new ones over, rolls back in reverse order on failure,
-  and leaves `lila-recovery.json` with `E-RECUPERACION-PENDIENTE` when even the rollback fails. A
+  and leaves `lila-recovery.json` with `E-RECUPERACION-PENDIENTE` when even the rollback fails (a new
+  file: if that name is taken, `lila-recovery-<suffix>.json`, which the message names). A
   version 3 commit uses it unchanged, in this order: new attachments first (new names, never
   overwrite anything, so a crash leaves at most an unreferenced attachment), then process files and
   objects, then the manifest, and the removals last — the order the version 2 save already uses (QA
