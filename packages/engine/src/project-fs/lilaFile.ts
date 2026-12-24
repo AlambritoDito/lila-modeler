@@ -8,9 +8,10 @@
  * checked that `file` is an authorized path before getting here. Nothing in this module decides
  * whether a path may be touched. Moved from `apps/desktop/src/` with `projectIO.ts` (#466).
  */
-import { lstat, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, open, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
+import { readFile } from './read-file.js';
 import {
   ARCHIVE_BYTES,
   attachmentIndex,
@@ -34,6 +35,7 @@ import {
   withProcesses,
   withAttachments,
 } from '../project/index.js';
+import { agentToolMessages } from '../messages/agent-tools.js';
 import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
@@ -171,6 +173,7 @@ export function asProjectIOError(error: unknown): never {
         error.damagedEntry,
       );
     }
+    if (error.code === 'LILA-MANIFEST' && error.reason === 'too-large') throw new ProjectIOError('E-MANIFEST-LIMITE', agentToolMessages('es').manifestNotWritable());
     if (error.reason === 'inflated') {
       // On read: nothing was going to be written, so not the text of a save (RM-04 § 10.1).
       throw new ProjectIOError(

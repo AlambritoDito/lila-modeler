@@ -14,6 +14,8 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { INSIGHTS_CATALOG, insightsHotelRepository } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
+import { BOOKING, entity, GUEST, HOTEL_STAY, productsHotel, RELATED_BOOKING, withMakesAndUses } from '../../../packages/engine/test/project/fixtures/products-hotel.js';
+import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { setLocale } from './i18n';
 import { ObjectCard, type ObjetoFicha } from './ObjectCard';
 import type { DestinoFicha } from './ProcessCard';
@@ -55,6 +57,7 @@ async function montar(documento: ProjectDocument, nombre: string, catalogo: 'esp
   const exportar = vi.fn<(datos: Uint8Array, nombre: string) => Promise<string | null>>(async () => null);
   const ir = vi.fn<(destino: DestinoFicha) => void>();
   const alCatalogo = vi.fn<(objeto: ObjetoFicha) => 'esperar' | 'cerrar' | 'no'>(() => catalogo);
+  const mapa = vi.fn<(mapa: string, nodo: string) => void>();
   const objeto = documento.catalog!.find((o) => o.name === nombre)!;
   const pedido = { type: objeto.type, id: objeto.id };
   let reabrir!: () => void;
@@ -63,12 +66,12 @@ async function montar(documento: ProjectDocument, nombre: string, catalogo: 'esp
     reabrir = () => setAbierto(true);
     if (!abierto) return null;
     return <ObjectCard leer={async () => ({ documento })} pedido={pedido} mostrarIds={false} tapada={false}
-      onExportar={exportar} onIr={ir} onCatalogo={alCatalogo} onCerrar={() => setAbierto(false)} />;
+      onExportar={exportar} onIr={ir} onMapa={mapa} onCatalogo={alCatalogo} onCerrar={() => setAbierto(false)} />;
   }
   await act(async () => { raiz.render(<Arnes />); });
   desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
   await leido(nombre);
-  return { antes, exportar, ir, alCatalogo, reabrir: async () => { await act(async () => reabrir()); await leido(nombre); } };
+  return { antes, exportar, ir, mapa, alCatalogo, reabrir: async () => { await act(async () => reabrir()); await leido(nombre); } };
 }
 
 function comparar(card: Ficha): void {
@@ -251,5 +254,98 @@ describe('rows, export and keyboard', () => {
     await act(async () => { dialogo().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
     expect(dialogo()).toBeNull();
     expect(document.activeElement).toBe(antes);
+  });
+});
+
+describe('products and data (#1256)', () => {
+  const conProductos = (...mas: CatalogObject[]): ProjectDocument => withMakesAndUses(productsHotel(RELATED_BOOKING, ...mas));
+  const lineas = (): string[] => [...(seccion('dataFields')?.querySelectorAll('.ficha-dato') ?? [])].map(texto);
+  const exportado = async (documento: ProjectDocument, type: string, id: string): Promise<Uint8Array> =>
+    objectCardWorkbook(await objectCard(documento, type, id, { locale: 'en' }), { locale: 'en', includePersons: false }).bytes;
+
+  it('Booking: its data fields in order, the relation to Guest with its words, who makes and uses it', async () => {
+    const documento = conProductos();
+    const { exportar, alCatalogo } = await montar(documento, 'Booking');
+    expect(texto(seccion('dataFields').querySelector('h3'))).toBe('Data fields2');
+    expect(lineas()).toEqual(['Arrival: The first night', 'Nights']);
+    expect(pares('references')).toEqual([['Relations', 'Guestmade by']]);
+    expect(pares('processUses')).toEqual([['Verify booking', 'Uses'], ['Verify booking', 'Makes']]);
+    await act(async () => boton(T.fichaProceso.exportarXlsx).click());
+    expect(exportar.mock.calls[0]![0]).toEqual(await exportado(documento, 'data-entity', BOOKING));
+    await act(async () => boton('Guest', seccion('references')).click());
+    await leido('Guest');
+    expect(pares('objectUses')).toEqual([['Booking', 'Data entity · Relations · made by']]);
+    expect(lineas()).toEqual(['Full name', 'E-mail: Where the invoice goes']);
+    expect(alCatalogo).not.toHaveBeenCalled();
+  });
+
+  it('a product: its components and what contains it, no data fields', async () => {
+    const documento = conProductos();
+    const { exportar } = await montar(documento, 'Hotel stay');
+    expect(seccion('dataFields')).toBeNull();
+    expect(pares('references')).toEqual([['Owner (role)', 'Product manager'], ['Components', 'Room night'], ['Components', 'Breakfast']]);
+    await act(async () => boton(T.fichaProceso.exportarXlsx).click());
+    expect(exportar.mock.calls[0]![0]).toEqual(await exportado(documento, 'product', HOTEL_STAY));
+    await act(async () => boton('Room night', seccion('references')).click());
+    await leido('Room night');
+    expect(pares('objectUses')).toEqual([['Hotel stay', 'Product · Components']]);
+  });
+
+  it('several words to one entity, and ids like constructor', async () => {
+    const raro = entity('constructor', 'Odd', [{ name: '__proto__', description: 'constructor' }],
+      { relatesTo: [{ ref: GUEST, label: 'billed to' }, { ref: GUEST, label: 'sent to' }, { ref: '__proto__' }] });
+    await montar(productsHotel(raro), 'Odd');
+    expect(lineas()).toEqual(['__proto__: constructor']);
+    expect(pares('references')).toEqual([['Relations', 'Guestbilled to; sent to'], ['Relations', `__proto__${T.fichaProceso.noEnCatalogo}`]]);
+  });
+
+  it.each<[string, unknown]>([
+    ['not a list', 'Arrival'],
+    ['over 100 entries', Array.from({ length: 101 }, (_, i) => ({ name: `Field ${i}` }))],
+    ['an entry without a name', [{ name: 'Arrival' }, { description: 'no name' }]],
+    ['a blank name', [{ name: 'Arrival' }, { name: ' ' }]],
+    ['a name that is not text', [{ name: 'Arrival' }, { name: 7 }]],
+    ['a description that is not text', [{ name: 'Arrival', description: 7 }]],
+  ])('data fields the engine cannot read (%s): the card says it is read-only, and shows no line', async (_caso, dataFields) => {
+    const odd = entity('data-entity-h0odd00000e5', 'Odd', dataFields);
+    for (const [idioma, textos, titulo] of [['en', T, 'Data fields'], ['es', ES, 'Campos de datos']] as const) {
+      setLocale(idioma);
+      await montar(productsHotel(odd), 'Odd');
+      expect(texto(seccion('dataFields').querySelector('h3'))).toBe(titulo);
+      expect(texto(seccion('dataFields').querySelector('.ficha-aviso'))).toBe(textos.catalogo.panel.soloLecturaCampo('data-entity', odd.id));
+      expect(lineas()).toEqual([]);
+      for (const d of desmontar.splice(0)) d();
+      document.body.replaceChildren();
+    }
+  });
+
+  it('reads in Spanish', async () => {
+    setLocale('es');
+    await montar(conProductos(), 'Booking');
+    expect(texto(seccion('dataFields').querySelector('h3'))).toBe('Campos de datos2');
+    expect(pares('references')).toEqual([['Relaciones', 'Guestmade by']]);
+  });
+});
+
+describe('#1164: «On maps»', () => {
+  it('the card of a document lists its node; the row closes the card and opens the map there', async () => {
+    const m = await montar(mapKindsHotel(), 'Registration card');
+    expect(pares('mapUses')).toEqual([['Documents › Registration card', '']]);
+    await act(async () => { boton('Documents › Registration card', seccion('mapUses')).click(); });
+    expect(m.mapa).toHaveBeenCalledWith(DOCUMENTS_MAP_ID, 'node-r3g000000001');
+    expect(dialogo().open).toBe(false);
+  });
+
+  it('the card of the Property system says the group of its node', async () => {
+    const m = await montar(mapKindsHotel(), 'Property system');
+    expect(pares('mapUses')).toEqual([['Applications › Property system', 'Group: Front office']]);
+    await act(async () => { boton('Applications › Property system', seccion('mapUses')).click(); });
+    expect(m.mapa).toHaveBeenCalledWith(APPLICATIONS_MAP_ID, 'node-pms000000001');
+  });
+
+  it('an object on no map has no section', async () => {
+    await montar(mapKindsHotel(), 'Receptionist');
+    expect(seccion('mapUses')).toBeNull();
+    expect(dialogo().textContent).not.toContain(F.secciones.mapUses);
   });
 });
