@@ -126,7 +126,7 @@ import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
 import { JsonBoundsError, localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 import { readFile, textOf } from './read-file.js';
-import { adoptProcessRows, knownAt, matchProcesses, noteProcessesRead, noteProcessesWritten, processRows, type Matched } from './unseen.js';
+import { adoptProcessRows, knownAt, matchProcesses, noteProcesses, processRows, type Matched } from './unseen.js';
 
 const MODEL_FILE = 'model.bpmn';
 const MANIFEST_FILE = 'lila-project.json';
@@ -699,7 +699,7 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
   /** The scenarios of the reading that is returned; a rejected one owns nothing (#1359). */
   let loaded = new Map<string, readonly string[]>();
   const done = (value: ProjectFolderRead): ProjectFolderRead => {
-    if (!isQuiet() && !value.loose) noteProcessesRead(dir, value.document, false);
+    if (!isQuiet() && !value.loose) noteProcesses(dir, value.document, false);
     noteScenarioRead(dir, loaded);
     return value;
   };
@@ -3515,6 +3515,10 @@ async function writeFolder(
   const dropped = diagramOnly
     ? { gone: [], removals: [] }
     : await scenarioRemovals(dir, document.scenarios, async () => options.saveAs !== true && (await isRootProcess(dir, document.model.id)));
+  if (copy === null && !diagramOnly) {
+    const revisions = await withKeptRevisions(dir, await rootRevisionsOf(dir, document.id), document, dropped.removals);
+    manifestWrite.content = `${JSON.stringify({ ...manifest, scenarioRevisions: revisions }, null, 2)}\n`;
+  }
   await assertNoExternalChanges([...trackedWrites, ...removals, ...dropped.removals], options.overwrite === true);
   await keepReadBytes(dir, [...trackedWrites, ...runWrites], document, options.kept, diagramOnly ? modelFile : undefined);
   await keepMarked(trackedWrites);
@@ -3565,7 +3569,7 @@ async function writeFolder(
   await rememberWritten([...(copy?.writes ?? []), ...aside, ...trackedWrites, ...removals, ...dropped.removals].map(({ dest }) => dest), held);
   if (!diagramOnly) {
     noteScenarioFiles(dir, document.scenarios, dropped.gone);
-    noteProcessesWritten(dir, document, false);
+    noteProcesses(dir, document, false);
   }
   return copy?.report() ?? attachments?.report() ?? NO_REPORT;
 }
@@ -3712,6 +3716,40 @@ async function keepReadBytes(dir: string, writes: readonly PendingWrite[], docum
   }
 }
 
+/** The revisions of the version 1 manifest of `dir`, when it is that of the project `id`. */
+async function rootRevisionsOf(dir: string, id: string): Promise<Readonly<Record<string, number>>> {
+  try {
+    const target = join(dir, MANIFEST_FILE);
+    if (await isSymlink(target)) return {};
+    const parsed = parseProjectJson(await readFile(target, 'utf8'));
+    if (!isPlainObject(parsed) || parsed.id !== id || !isPlainObject(parsed.scenarioRevisions)) return {};
+    return parsed.scenarioRevisions as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * #1392: the revisions of `mine`, plus the one `disk` gives each scenario that stays in `folder`
+ * although `mine` does not have it. Without it, its runs change state.
+ */
+async function withKeptRevisions(
+  folder: string,
+  disk: Readonly<Record<string, number>>,
+  mine: Pick<ProjectDocument, 'scenarios' | 'scenarioRevisions'>,
+  removals: readonly PendingWrite[],
+): Promise<Readonly<Record<string, number>>> {
+  const names = Object.keys(disk).filter((name) => name.endsWith(SCENARIO_SUFFIX) && !Object.hasOwn(mine.scenarios, name));
+  if (names.length === 0) return mine.scenarioRevisions;
+  const revisions = { ...mine.scenarioRevisions };
+  const removed = new Set(removals.map(({ dest }) => dest));
+  for (const name of names) {
+    const path = join(folder, name);
+    if (!removed.has(path) && (await isRegularFile(path))) revisions[name] = disk[name]!;
+  }
+  return revisions;
+}
+
 /** After a commit and its snapshots: this process owns `scenarios` in `folder`, and no longer `gone`. */
 function noteScenarioFiles(folder: string, scenarios: Readonly<Record<string, unknown>>, gone: readonly string[]): void {
   for (const path of gone) ownedScenarios.delete(path);
@@ -3825,19 +3863,17 @@ async function writeRepositoryFolder(
   let listados = new Set<string>();
   /** The model id of each listed process. */
   let modelos = new Map<string, string>();
+  let revisiones = new Map<string, Readonly<Record<string, number>>>();
   try {
     if (enDisco !== null) {
       const manifests = readRepositoryManifest(enDisco);
       listados = new Set(manifests.map((m) => m.slug));
       modelos = new Map(manifests.map((m) => [m.slug, m.model.id]));
+      revisiones = new Map(manifests.map((m) => [m.slug, m.scenarioRevisions]));
     }
   } catch {
     // A manifest that does not read: no slug on disk counts as listed.
   }
-  const manifestWrite: PendingWrite = {
-    dest: join(dir, MANIFEST_FILE),
-    content: `${JSON.stringify(manifest3 ? version3ManifestOf(written3 as ProjectDocument, listed) : repositoryManifestOf(withProcesses(document, listed, { repository: true })), null, 2)}\n`,
-  };
   const trackedWrites: PendingWrite[] = [];
   const runWrites: PendingWrite[] = [];
   const removals: PendingWrite[] = [];
@@ -3909,6 +3945,18 @@ async function writeRepositoryFolder(
     dropped.push(...found.gone);
     for (const removal of found.removals) removals.push(removal);
   }
+
+  // #1392: the scenarios a folder keeps keep their revision.
+  const revised: ProcessDocument[] = [];
+  for (const p of listed) {
+    const disk = copy === null ? revisiones.get(p.slug) : undefined;
+    const scenarioRevisions = disk === undefined ? p.scenarioRevisions : await withKeptRevisions(join(processesDir, p.slug), disk, p, removals);
+    revised.push({ ...p, scenarioRevisions });
+  }
+  const manifestWrite: PendingWrite = {
+    dest: join(dir, MANIFEST_FILE),
+    content: `${JSON.stringify(manifest3 ? version3ManifestOf(written3 as ProjectDocument, revised) : repositoryManifestOf(withProcesses(document, revised, { repository: true })), null, 2)}\n`,
+  };
 
   // Only a folder that holds a version 1 project: «Save as» also takes one with files of another program.
   if (copy === null && enDisco === null && (await isRegularFile(join(dir, MODEL_FILE)))) {
@@ -4031,7 +4079,7 @@ async function writeRepositoryFolder(
   for (const p of processes) noteScenarioFiles(join(processesDir, p.slug), p.scenarios, []);
   noteScenarioFiles(dir, {}, dropped);
   // What was written, without another program's: those stay unseen (#1392).
-  noteProcessesWritten(dir, document, false);
+  noteProcesses(dir, document, false);
   return copy?.report() ?? attachments?.report() ?? NO_REPORT;
 }
 

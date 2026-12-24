@@ -38,19 +38,22 @@ roadmap](ROADMAP.md) says in what order it is planned.
 Entries are written in a canonical order — manifest, model, scenarios sorted by name, runs sorted
 by id — with a fixed timestamp, so saving the same project twice produces identical bytes.
 
-**A removed scenario.** A save in place deletes a scenario that the project no longer has from a
-`.lila` or a folder (in a folder, its `*.scenario.json`, #1359) when it is certain that the project
-held it: the session wrote it, or found it there the first time it read the project. A later read does not tell that the project on screen holds what it saw, so
-a scenario that another program adds stays until a save writes it, even if it was loaded by opening
-the project again; removed before that save, it stays. A doubt keeps it: one that could not be read,
-and every scenario of a session that never read it. In a folder also a symbolic link, one whose name
-is now spelled otherwise (letter case, Unicode
-form). One that a later read found changed or missing stays too. One changed on disk since the last
-read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save overwrites. In a folder, «Save
-as», a new project, a save of a single `.bpmn` and deleting a process delete none (a deleted
-process's folder stays, [below](#version-2-the-repository)), and the stored runs of a removed
-scenario stay in `runs/`. In a `.lila`, a stored run leaves by the same rule as a scenario, and a
-deleted process leaves with its scenarios and runs.
+**A removed scenario.** A save in place deletes a scenario that the project no longer has, from a
+`.lila` or from a folder, only when the session held it; a doubt keeps it. One changed on disk since
+the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save overwrites.
+
+- **In a `.lila`**, what the last successful read or write of the file found is what may be deleted:
+  a scenario, a stored run or a whole process (which leaves with its scenarios and runs). A read that
+  is refused changes nothing. A read that never becomes the open project still counts: a save that
+  follows it deletes what it found and the project does not have
+  ([#1398](https://github.com/AlambritoDito/lila-modeler/issues/1398)).
+- **In a folder**, its `*.scenario.json` (#1359) is deleted when the session wrote it, or found it the
+  first time it read the folder. A later read does not add to that, so a scenario another program adds
+  stays until a save writes it. A symbolic link, a file that could not be read, one whose name is now
+  spelled otherwise (letter case, Unicode form) and one that a later read found changed or missing
+  stay too. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete none (a
+  deleted process's folder stays, [below](#version-2-the-repository)), and the stored runs of a
+  removed scenario stay in `runs/`.
 
 A `model.bpmn` is UTF-8. One that is not (an archive made by hand or by another tool) opens with
 U+FFFD in place of what cannot be read, and every `lila` command that opens its process says so on
@@ -457,8 +460,9 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   keeps a scenario or a run added to a process the project still has, and a whole process, with its
   files and its entry in the manifest (listed after the project's own), byte for byte in a `.lila`
   and untouched in a folder. A project with one process becomes a repository on disk. What may be
-  deleted follows the rule of [a removed scenario](#layout): a process added by another program and
-  then loaded by opening the project again can be deleted once a save has written it. A scenario or
+  deleted is what the last read or write found, as in [a removed scenario](#layout) for a `.lila`: a
+  process another program added can be deleted as soon as the project has been read again. A kept
+  scenario keeps its revision in the manifest, so its stored runs stay as current as they were. A scenario or
   run of a name that the project also writes is the same one: the project's is written. A process is
   its id (version 3) or its slug. When another program's process has the slug of one the project
   adds, or of one the session never read that differs from the project's, both cannot be written:

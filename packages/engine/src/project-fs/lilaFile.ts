@@ -57,7 +57,7 @@ import {
   type WriteReport,
 } from './projectIO.js';
 import type { Locale } from '../messages/index.js';
-import { fileKeys, knownAt, matchProcesses, noteProcessesRead, noteProcessesWritten } from './unseen.js';
+import { fileKeys, knownAt, matchProcesses, noteProcesses } from './unseen.js';
 import { noteDamagedCarried } from './damaged-carried.js';
 
 /**
@@ -224,7 +224,7 @@ export async function readLilaFile(
   if (target !== file) await rememberSnapshot(target);
   for (const name of [file, target]) {
     rememberLilaCards(name, lilaRecordPaths(document));
-    if (!isQuiet()) noteProcessesRead(name, document, true);
+    if (!isQuiet()) noteProcesses(name, document, true);
   }
   return { document, problems: document.problems ?? [], loose: false, preserved };
 }
@@ -411,25 +411,42 @@ function keepUnseen(
     if (list.length === 0) layout.set(prefix, list);
     list.push({ name, rest, run });
   }
-  const keepFiles = (prefix: string, slug: string | undefined, mine: Pick<ProcessDocument, 'slug' | 'scenarios' | 'runs'>): void => {
+  /** Returns the revision the disk manifest gives each scenario it keeps: without it, their runs change state. */
+  const keepFiles = (
+    prefix: string,
+    slug: string | undefined,
+    mine: Pick<ProcessDocument, 'slug' | 'scenarios' | 'runs'>,
+    revisions: Readonly<Record<string, number>> = {},
+  ): Record<string, number> => {
+    const carried: Record<string, number> = {};
     const runs = new Set(mine.runs.map((r) => r.id));
     for (const { name, rest, run } of layout.get(prefix) ?? []) {
       // A scenario or run of a name the document writes is the same one: the document wins, as for a record (#1391).
       if (run === undefined ? Object.hasOwn(mine.scenarios, rest) : runs.has(run)) continue;
-      const keys = fileKeys(run === undefined ? rest : `runs/${run}`, slug, mine.slug);
-      if (!keys.some((key) => known?.held.has(key) === true)) entries[name] = files[name]!;
+      // Also under the slug on disk: the document may spell it otherwise.
+      const keys = fileKeys(run === undefined ? rest : `runs/${run}`, slug, mine.slug, prefix.split('/')[1]);
+      if (keys.some((key) => known?.held.has(key) === true)) continue;
+      entries[name] = files[name]!;
+      if (Object.hasOwn(revisions, rest)) carried[rest] = revisions[rest]!;
     }
+    return carried;
+  };
+  const list = [...own];
+  const revise = (mine: ProcessDocument, carried: Record<string, number>): void => {
+    if (Object.keys(carried).length === 0) return;
+    list[own.indexOf(mine)] = { ...mine, scenarioRevisions: { ...mine.scenarioRevisions, ...carried } };
   };
   if (disk.length === 0) {
     // One process on disk: the document's one, or the first of them when the models agree.
     const root = manifest['model'] as { id?: unknown } | undefined;
-    if (own.length === 1 || own[0]!.model.id === root?.id) keepFiles('', '', own[0]!);
+    const revisions = manifest['scenarioRevisions'] as Record<string, number> | undefined;
+    if (own.length === 1 || own[0]!.model.id === root?.id) revise(own[0]!, keepFiles('', '', own[0]!, revisions));
   }
   for (const { disk: m, mine, unseen } of pairs) {
     const prefix = `processes/${m.slug}/`;
     const model = files[`${prefix}model.bpmn`];
     if (informed && unseen && model !== undefined && (m.name !== mine.name || textOf(model) !== mine.model.xml)) clash(`processes/${m.slug}`);
-    keepFiles(prefix, m === disk[0] ? '' : undefined, mine);
+    revise(mine, keepFiles(prefix, m === disk[0] ? '' : undefined, mine, m.scenarioRevisions));
   }
   const added: ProcessDocument[] = [];
   for (const m of foreign) {
@@ -444,7 +461,7 @@ function keepUnseen(
     added.push({ ...m, model: { ...m.model, xml: textOf(model) }, scenarios: {}, runs: [] });
     keepFiles(prefix, undefined, { slug: m.slug, scenarios: {}, runs: [] });
   }
-  const withOwn = withProcesses(document, own, { repository: true });
+  const withOwn = withProcesses(document, list, { repository: true });
   const next = {
     ...preserved,
     entries: Object.assign(Object.create(null), preserved.entries, entries) as Record<string, Uint8Array>,
@@ -452,13 +469,14 @@ function keepUnseen(
   };
   if (added.length === 0) {
     // A version 1 document keeps its shape; only its slug says where unseen files of a repository go.
-    const survivor = document.process === undefined && document.processes === undefined && pairs.length > 0 ? withOwn : document;
-    return { document: Object.keys(entries).length > 0 ? survivor : document, written: document, preserved: next };
+    const flat = document.process === undefined && document.processes === undefined;
+    const kept = !flat || pairs.length > 0 ? withOwn : { ...document, scenarioRevisions: list[0]!.scenarioRevisions };
+    return { document: Object.keys(entries).length > 0 ? kept : document, written: document, preserved: next };
   }
-  let merged = withProcesses(document, [...own, ...added], { repository: true });
-  if (manifest['version'] === 3 && merged.formatVersion !== 3) {
-    const limits = manifest['limits'] as ProjectDocument['limits'];
-    merged = { ...merged, formatVersion: 3, catalog: merged.catalog ?? [], ...(limits === undefined || merged.limits !== undefined ? {} : { limits }) };
+  let merged = withProcesses(document, [...list, ...added], { repository: true });
+  if (manifest['version'] === 3) {
+    const limits = merged.limits ?? (manifest['limits'] as ProjectDocument['limits']);
+    merged = { ...merged, formatVersion: 3, catalog: merged.catalog ?? [], ...(limits === undefined ? {} : { limits }) };
   }
   return { document: merged, written: withOwn, preserved: next };
 }
@@ -618,7 +636,7 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   for (const name of names) {
     await rememberSnapshot(name);
     rememberLilaCards(name, lilaRecordPaths(document));
-    noteProcessesWritten(name, written, true);
+    noteProcesses(name, written, true);
   }
   if (!(await held())) forgetSnapshots(names);
   noteDamagedCarried(report.damagedCarried ?? [], options.locale);

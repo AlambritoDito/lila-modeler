@@ -40,20 +40,24 @@ organizacional](ROADMAP.md) dice en qué orden está planeado.
 Las entradas se escriben en un orden canónico —manifiesto, modelo, escenarios por nombre, corridas
 por id— y con una fecha fija, así que guardar dos veces el mismo proyecto produce los mismos bytes.
 
-**Un escenario quitado.** Un guardado en el mismo sitio borra de un `.lila` o de una carpeta (en una
-carpeta, su `*.scenario.json`, #1359) un escenario que el proyecto ya no tiene cuando es seguro que
-el proyecto lo tuvo: la sesión lo escribió, o lo encontró ahí la primera vez que leyó el proyecto.
-Una lectura posterior no dice que el proyecto en pantalla tenga lo que ella vio, así que un escenario
-que añade otro programa se queda hasta que un guardado lo escriba, aunque se haya cargado al abrir el
-proyecto otra vez; si se quita antes de ese guardado, se queda. Ante la duda, se queda: uno que no se
-pudo leer y todos los de una sesión que nunca lo leyó. En una carpeta, también un enlace simbólico y
-uno cuyo nombre ahora se escribe de otra forma (mayúsculas, forma Unicode). Uno que una lectura
-posterior encontró cambiado o ausente también se queda. Uno que cambió en disco desde la última
-lectura da `E-CAMBIO-EXTERNO` y no se escribe nada, salvo que el guardado sobrescriba. En una
-carpeta, «Guardar como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran
-ninguno (la carpeta de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)), y las
-corridas guardadas de un escenario quitado se quedan en `runs/`. En un `.lila`, una corrida guardada
-se va con la misma regla que un escenario, y un proceso borrado se va con sus escenarios y corridas.
+**Un escenario quitado.** Un guardado en el mismo sitio borra de un `.lila` o de una carpeta un
+escenario que el proyecto ya no tiene solo cuando la sesión lo tenía; ante la duda, se queda. Uno que
+cambió en disco desde la última lectura da `E-CAMBIO-EXTERNO` y no se escribe nada, salvo que el
+guardado sobrescriba.
+
+- **En un `.lila`**, se puede borrar lo que encontró la última lectura o escritura correcta del
+  archivo: un escenario, una corrida guardada o un proceso entero (que se va con sus escenarios y
+  corridas). Una lectura rechazada no cambia nada. Una lectura que no llega a ser el proyecto abierto
+  cuenta igual: el guardado que la sigue borra lo que ella encontró y el proyecto no tiene
+  ([#1398](https://github.com/AlambritoDito/lila-modeler/issues/1398)).
+- **En una carpeta**, su `*.scenario.json` (#1359) se borra cuando la sesión lo escribió o lo encontró
+  la primera vez que leyó la carpeta. Una lectura posterior no añade nada a eso, así que un escenario
+  que añade otro programa se queda hasta que un guardado lo escriba. También se quedan un enlace
+  simbólico, un archivo que no se pudo leer, uno cuyo nombre ahora se escribe de otra forma
+  (mayúsculas, forma Unicode) y uno que una lectura posterior encontró cambiado o ausente. «Guardar
+  como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran ninguno (la carpeta
+  de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)), y las corridas guardadas de un
+  escenario quitado se quedan en `runs/`.
 
 Un `model.bpmn` es UTF-8. Uno que no lo es (un archivo hecho a mano o por otra herramienta) se abre
 con U+FFFD en lugar de lo que no se puede leer, y cada comando de `lila` que abre su proceso lo dice
@@ -485,9 +489,11 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   sobrescribe conserva un escenario o una corrida añadidos a un proceso que el proyecto sigue
   teniendo, y un proceso entero, con sus archivos y su entrada en el manifiesto (listado después de
   los propios del proyecto), byte a byte en un `.lila` y sin tocarlos en una carpeta. Un proyecto de
-  un solo proceso pasa a ser un repositorio en el disco. Lo que se puede borrar sigue la regla de
-  [un escenario quitado](#disposición): un proceso que añadió otro programa y que luego se cargó al abrir
-  el proyecto otra vez se puede borrar cuando un guardado ya lo ha escrito. Un escenario o una corrida
+  un solo proceso pasa a ser un repositorio en el disco. Se puede borrar lo que encontró la última
+  lectura o escritura, como en [un escenario quitado](#disposición) para un `.lila`: un proceso que
+  añadió otro programa se puede borrar en cuanto el proyecto se ha vuelto a leer. Un escenario
+  conservado mantiene su revisión en el manifiesto, así que sus corridas guardadas siguen igual de
+  vigentes. Un escenario o una corrida
   con un nombre que el proyecto también escribe es el mismo: se escribe el del proyecto. Un proceso es
   su id (versión 3) o su slug. Cuando el proceso de otro programa tiene el slug de uno que el proyecto
   añade, o el de uno que la sesión nunca leyó y que difiere del que tiene el proyecto, no se pueden

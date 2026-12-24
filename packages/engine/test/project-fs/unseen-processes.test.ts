@@ -1,6 +1,6 @@
 /**
  * #1392: a save that overwrites keeps what another program added — scenarios, runs and whole
- * processes — in a `.lila` as in a folder, and deletes only what this session held.
+ * processes — in a `.lila` as in a folder. What the last read or write held may be deleted.
  */
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -11,7 +11,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parseBpmn } from '../../src/bpmn/index.js';
 import { simulate } from '../../src/index.js';
 import { ScenarioSchema } from '../../src/scenario.js';
-import { processesOf, withProcesses, type ProcessDocument, type ProjectDocument } from '../../src/project/index.js';
+import { isCurrentRun, processesOf, withProcesses, type ProcessDocument, type ProjectDocument } from '../../src/project/index.js';
 import {
   adoptDiskState,
   diskState,
@@ -155,6 +155,14 @@ async function addProcess(project: Container, slug: string, name = slug): Promis
   return files;
 }
 
+/** What another program does when it adds the first catalog object: version 3, with process ids. */
+async function toVersion3(project: Container, limits?: object): Promise<void> {
+  const manifest = JSON.parse((await project.files())['lila-project.json']!);
+  manifest.version = 3;
+  manifest.processes = manifest.processes.map((p: object, i: number) => ({ id: `process-theirs00000${i}`, ...p }));
+  await project.put({ 'lila-project.json': JSON.stringify({ ...manifest, ...(limits === undefined ? {} : { limits }) }) });
+}
+
 const slugsOf = (d: ProjectDocument): string[] => processesOf(d).map((p) => p.slug);
 const manifestSlugs = async (project: Container): Promise<string[]> =>
   ((JSON.parse((await project.files())['lila-project.json']!).processes ?? []) as { slug: string }[]).map((p) => p.slug);
@@ -166,6 +174,8 @@ const edit = (d: ProjectDocument, scenarios: ProjectDocument['scenarios']): Proj
 
 describe.each([['.lila', lila], ['folder', folder]] as const)('%s', (kind, make) => {
   describe.each(LAYOUTS)('%s', (_layout, start) => {
+    // A version 1 folder reports, as before, the root files the other program moved: it overwrites.
+    const movedAway = (first: ProjectDocument): boolean => kind === 'folder' && first.processes === undefined;
     it('a process another program added stays, byte for byte, through three saves and a reopening', async () => {
       const project = await make(start());
       const document = await project.read();
@@ -190,11 +200,6 @@ describe.each([['.lila', lila], ['folder', folder]] as const)('%s', (kind, make)
       expect(processesOf(again).at(-1)!.scenarios['to-be.scenario.json']).toEqual({ name: 'THEIRS' });
       expect(processesOf(again).at(-1)!.runs.map((r) => r.id)).toEqual(['run-theirs']);
       if (document.processes === undefined) expect(again.scenarios).toEqual({});
-      // Reopened and renamed here, one save makes it this session's: then it can be deleted.
-      await project.save(withProcesses(again, processesOf(again).map((p) => (p.slug === 'theirs' ? { ...p, name: 'Mine now' } : p)), { repository: true }));
-      // A folder that was version 1 reports the root files the other program moved, once.
-      await project.save(withProcesses(again, [processesOf(again)[0]!], { repository: true }), true);
-      expect((await project.read()).processes ?? []).toEqual([]);
     });
 
     it('a scenario and a run another program added to a process stay, and go once this session holds them', async () => {
@@ -205,10 +210,10 @@ describe.each([['.lila', lila], ['folder', folder]] as const)('%s', (kind, make)
       for (const name of ['Mine', 'Mine 2', 'Mine 3']) await project.save(rename1(document, name), name === 'Mine');
       expect((await project.files())[`${at}theirs.scenario.json`]).toBe(SCENARIO);
       expect((await project.files())[`${at}runs/run-theirs.result.json`]).toBe(RUN);
-      // Read again, saved (so held) and then removed: gone.
+      // Read again and then removed: gone. A folder keeps the rule of #1359: a write has to hold it first.
       const again = await project.read();
-      await project.save(again);
-      await project.save(edit(again, document.scenarios));
+      if (kind === 'folder') await project.save(again);
+      await project.save(edit(again, document.scenarios), true);
       expect(Object.keys((await project.read()).scenarios)).toEqual([A]);
     });
 
@@ -257,13 +262,62 @@ describe.each([['.lila', lila], ['folder', folder]] as const)('%s', (kind, make)
       });
     }
 
-    it('a later read adds nothing to what may be deleted', async () => {
+    it('a process another program added, read again and then deleted here, goes', async () => {
+      const project = await make(start());
+      const first = await project.read();
+      await addProcess(project, 'theirs');
+      const again = await project.read(); // the app reloads by itself
+      await project.save(withProcesses(again, processesOf(again).filter((p) => p.slug !== 'theirs'), { repository: true }), movedAway(first));
+      expect(await manifestSlugs(project)).not.toContain('theirs');
+      expect(slugsOf(await project.read())).not.toContain('theirs');
+    });
+
+    it('a process of its own, deleted after a read of what another program added, goes', async () => {
+      const project = await make(start());
+      const first = await project.read();
+      await addProcess(project, 'theirs');
+      const again = await project.read();
+      const gone = first.processes === undefined ? 'one' : 'two';
+      await project.save(withProcesses(again, processesOf(again).filter((p) => p.slug !== gone), { repository: true }), movedAway(first));
+      const after = slugsOf(await project.read());
+      // One process left is a version 1 `.lila` again, with no slug of its own.
+      expect(processesOf(await project.read()).map((p) => p.model.id)).toContain('P_theirs');
+      expect(after).toHaveLength(first.processes === undefined ? 1 : 2);
+      expect(processesOf(await project.read()).map((p) => p.model.id)).not.toContain(`P_${gone}`);
+    });
+
+    it('a scenario another program added or changed, read again and then removed here, goes from a `.lila`', async () => {
+      if (kind !== '.lila') return; // a folder keeps the rule of #1359 for scenario files
       const project = await make(start());
       const document = await project.read();
-      await addProcess(project, 'theirs');
-      await project.read(); // a reload that never became the open project
-      await project.save(rename1(document, 'Mine'), true);
-      expect(await manifestSlugs(project)).toContain('theirs');
+      const at = document.processes === undefined ? '' : 'processes/one/';
+      await project.put({ [`${at}theirs.scenario.json`]: SCENARIO, [`${at}${A}`]: SCENARIO });
+      await project.save(edit(await project.read(), {}), true);
+      expect((await project.read()).scenarios).toEqual({});
+    });
+
+    it('a kept scenario keeps its revision, so its run is as current as before', async () => {
+      const project = await make(start());
+      const document = await project.read();
+      const at = document.processes === undefined ? '' : 'processes/one/';
+      const run = { ...JSON.parse(RUN), scenarioName: 'theirs.scenario.json', inputs: { ...JSON.parse(RUN).inputs, scenarioRevision: 1 } };
+      const patch = async (revision: number): Promise<void> => {
+        const manifest = JSON.parse((await project.files())['lila-project.json']!);
+        (manifest.processes?.[0] ?? manifest).scenarioRevisions = { 'theirs.scenario.json': revision };
+        await project.put({
+          'lila-project.json': JSON.stringify(manifest),
+          [`${at}theirs.scenario.json`]: JSON.stringify({ name: `THEIRS ${revision}` }),
+          ...(revision === 1 ? { [`${at}runs/run-theirs.result.json`]: `${JSON.stringify(run, null, 2)}\n` } : {}),
+        });
+      };
+      for (const revision of [1, 2]) {
+        await patch(revision);
+        await project.save(rename1(document, 'Mine'), true);
+        await project.save(rename1(document, 'Mine 2'));
+        const read = processesOf(await readQuietly(() => project.read()))[0]!;
+        expect(read.scenarioRevisions['theirs.scenario.json']).toBe(revision);
+        expect(isCurrentRun(read.runs[0]!, read.model.revision, read.scenarioRevisions)).toBe(revision === 1);
+      }
     });
 
     it.each([['with', true], ['without', false]] as const)('after a restore %s the new rows', async (_what, rows) => {
@@ -293,6 +347,70 @@ it.each([['.lila', lila], ['folder', folder]] as const)('%s: a process with the 
   await project.save(rename1(document, 'Mine'), true);
   await project.save(rename1(document, 'Mine 2'));
   expect(await manifestSlugs(project)).toEqual(['one', 'theirs']);
+});
+
+it.each([['.lila', lila], ['folder', folder]] as const)('%s: a process deleted after another program turned version 2 into 3 goes', async (_kind, make) => {
+  const project = await make(repository(false));
+  await project.read();
+  await toVersion3(project);
+  await project.save(withoutTwo(await project.read()));
+  expect(await manifestSlugs(project)).toEqual(['one']);
+});
+
+it.each([['.lila', lila], ['folder', folder]] as const)('%s: a version 2 document over a version 3 disk leaves it in version 3, with its ids and limits', async (_kind, make) => {
+  const project = await make(repository(false));
+  const document = await project.read();
+  await addProcess(project, 'theirs');
+  await toVersion3(project, { attachmentBytes: 1000 });
+  await project.save(document, true);
+  const manifest = JSON.parse((await project.files())['lila-project.json']!);
+  expect(manifest).toMatchObject({ version: 3, limits: { attachmentBytes: 1000 } });
+  expect(manifest.processes.map((p: { slug: string; id: string }) => [p.slug, typeof p.id])).toEqual([['one', 'string'], ['two', 'string'], ['theirs', 'string']]);
+  expect(manifest.processes[2].id).toBe('process-theirs000002');
+});
+
+it.each([['.lila', lila], ['folder', folder]] as const)('%s: a version 1 document over a version 3 disk leaves it in version 3', async (_kind, make) => {
+  const project = await make(single());
+  const document = await project.read();
+  await addProcess(project, 'theirs');
+  await toVersion3(project);
+  await project.save(document, true);
+  const manifest = JSON.parse((await project.files())['lila-project.json']!);
+  expect(manifest.version).toBe(3);
+  expect(manifest.processes.map((p: { id: string }) => p.id)).toEqual(['process-theirs000000', 'process-theirs000001']);
+});
+
+it.each([['.lila', lila], ['folder', folder]] as const)('%s: a version 3 document keeps the limits another program set, with the process it added', async (_kind, make) => {
+  const project = await make(repository(true));
+  const document = await project.read();
+  await addProcess(project, 'theirs');
+  const manifest = JSON.parse((await project.files())['lila-project.json']!);
+  await project.put({ 'lila-project.json': JSON.stringify({ ...manifest, limits: { attachmentBytes: 1000 } }) });
+  await project.save(document, true);
+  expect(JSON.parse((await project.files())['lila-project.json']!).limits).toEqual({ attachmentBytes: 1000 });
+});
+
+it('.lila: a slug changed here, with a scenario removed, is saved', async () => {
+  const project = await lila(repository(true));
+  const document = await project.read();
+  const [one, two] = processesOf(document) as [ProcessDocument, ProcessDocument];
+  await project.save(withProcesses(document, [one, { ...two, slug: 'renamed', scenarios: {} }], { repository: true }));
+  expect(Object.keys(await project.files()).filter((f) => f.startsWith('processes/two/'))).toEqual([]);
+});
+
+it.each([['.lila', lila], ['folder', folder]] as const)('%s: a version 1 project whose process another program replaced by another in the same folder refuses', async (_kind, make) => {
+  const project = await make(single());
+  const document = await project.read();
+  const manifest = JSON.parse((await project.files())['lila-project.json']!);
+  const { model, scenarioRevisions, engine: _engine, ...rest } = manifest;
+  const theirs = { slug: 'one', name: 'One', model: { ...model, id: 'P_other' }, scenarioRevisions };
+  await project.put(
+    { 'lila-project.json': JSON.stringify({ ...rest, version: 2, processes: [theirs] }), 'processes/one/model.bpmn': xml('P_other') },
+    ['model.bpmn', A],
+  );
+  const before = await project.files();
+  await expect(project.save(document, true)).rejects.toMatchObject({ code: 'E-CARPETA-OCUPADA' });
+  expect(await project.files()).toEqual(before);
 });
 
 it('what another program added before a command read the file is deleted by it (the CLI and the MCP server)', async () => {
