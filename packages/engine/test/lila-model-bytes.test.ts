@@ -144,6 +144,23 @@ describe('lila commands', () => {
     expect(err.filter((line) => line.includes('UTF-8')), err.join('\n')).toHaveLength(1);
   });
 
+  // #1443: with one of these a version 1 project is read as version 3, and its files stay at the root.
+  it.each(['maps/notes.txt', `attachments/${'a'.repeat(64)}.txt`, 'records/other.json'])('a version 1 project that holds %s warns about its model and scenario', async (extra) => {
+    const scenario = Uint8Array.from(Buffer.from(new TextDecoder().decode(entries['as-is.scenario.json']).replace('"name": "', '"name": "Café '), 'latin1'));
+    const files = { ...entries, 'model.bpmn': cp1252, 'as-is.scenario.json': scenario, [extra]: new TextEncoder().encode('{}') };
+    writeFileSync(file, zipSync(files));
+    expect(await main(['validate', file]), err.join('\n')).toBe(0);
+    expect(err.filter((line) => line.includes('not valid UTF-8'))).toEqual([expect.stringContaining(`"${file}"`), expect.stringContaining(`${file}/as-is.scenario.json"`)]);
+    const folder = at(`folder-${extra.split('/')[0]}`);
+    for (const [name, bytes] of Object.entries(files)) {
+      mkdirSync(dirname(join(folder, name)), { recursive: true });
+      writeFileSync(join(folder, name), bytes);
+    }
+    err = [];
+    expect(await main(['export', 'diagram', folder]), err.join('\n')).toBe(0);
+    expect(warnings()).toBe(2);
+  });
+
   it('export results and an overlay of a stored run warn too', async () => {
     expect(await main(['run', file, 'as-is', '--replications', '1', '--save'])).toBe(0);
     for (const argv of [['results', file, '--out', at('r.xlsx')], ['diagram', file, '--overlay', 'heatmap']]) {
