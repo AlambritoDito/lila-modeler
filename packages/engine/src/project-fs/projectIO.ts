@@ -119,7 +119,7 @@ import {
 } from '../project/index.js';
 import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest, VersionCard } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
-import { assertNotSkipped, assertReadBack, assertSafeEntryName, composeEntry, excludedMeasurementEntry, excludedVersionEntry, manifestText, MAX_SEGMENT_BYTES, SEGMENT_BYTES, TEMP_SUFFIX_BYTES } from '../project/lila.js';
+import { assertNotSkipped, assertSafeEntryName, composeEntry, excludedMeasurementEntry, excludedVersionEntry, manifestText, MAX_SEGMENT_BYTES, readableEntry, SEGMENT_BYTES, TEMP_SUFFIX_BYTES } from '../project/lila.js';
 import type { QualityRecord, QualitySettings, QualityWriteRefusal } from '../project/index.js';
 import { orphanVersionFolders, VersionError, type ReadVersionFile } from '../project/versions.js';
 import type { Locale } from '../messages/types.js';
@@ -3652,28 +3652,30 @@ function entryJson(dir: string, dest: string, value: unknown): string {
 }
 
 /**
- * The content of the file `dest` of a catalog object, measurement file or version card, refused when
- * the next open would leave it out; `original`, the bytes it was read from, needs no look.
+ * The content of the file `dest` of a catalog object, measurement file or version card as the next
+ * open reads it (`readableEntry`); `original`, the bytes it was read from, needs no look.
  */
 function composed<T extends string | Uint8Array | null>(dir: string, dest: string, value: unknown, make: () => T, original?: Uint8Array): T {
   const name = entryName(dir, dest);
   try {
     const made = composeEntry(name, value, make);
-    return made === null || made === original ? made : assertReadBack(name, made);
+    return made === null || made === original ? made : (readableEntry(name, made) as T);
   } catch (error) {
     throw inFolderWords(error);
   }
 }
 
 /**
- * Refuses, before anything is written, a scenario or run of `writes` that the next open would leave
- * out. After `keepReadBytes` and `keepMarked`: one that keeps the bytes it was read from is not composed.
+ * Gives each composed scenario and run of `writes` the text the next open reads (`readableEntry`),
+ * refusing before anything is written one that none would do for. After `keepReadBytes` and
+ * `keepMarked`: one that keeps the bytes it was read from is not composed.
  */
-function assertWritesReadBack(dir: string, writes: readonly PendingWrite[]): void {
-  for (const { dest, content } of writes) {
+function makeReadable(dir: string, writes: readonly PendingWrite[]): void {
+  for (const write of writes) {
+    const { dest, content } = write;
     if (typeof content !== 'string' || !(dest.endsWith(SCENARIO_SUFFIX) || dest.endsWith(RUN_SUFFIX))) continue;
     try {
-      assertReadBack(entryName(dir, dest), content);
+      write.content = readableEntry(entryName(dir, dest), content);
     } catch (error) {
       throw inFolderWords(error);
     }
@@ -3814,7 +3816,7 @@ async function writeFolder(
   if (copy !== null) await assertCopyKnows(dir, [...copy.writes, ...removals], options.overwrite === true);
   await keepReadBytes(dir, [...trackedWrites, ...runWrites], document, options.kept, diagramOnly ? modelFile : undefined);
   await keepMarked(trackedWrites);
-  assertWritesReadBack(dir, [...trackedWrites, ...runWrites]);
+  makeReadable(dir, [...trackedWrites, ...runWrites]);
   // #1441. A copy places what the source could not read itself (`placeKeptEntries`).
   const aside = copy === null && !diagramOnly ? (await keptAside(dir, dir, trackedWrites, false)).writes : [];
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
@@ -4367,7 +4369,7 @@ async function writeRepositoryFolder(
   );
   await keepReadBytes(dir, [manifestWrite, ...trackedWrites, ...moved, ...runWrites], document, options.kept);
   await keepMarked([manifestWrite, ...trackedWrites, ...moved]);
-  assertWritesReadBack(dir, [...trackedWrites, ...runWrites]);
+  makeReadable(dir, [...trackedWrites, ...moved, ...runWrites]);
   await assertNothingAppeared(dir, [...trackedWrites, ...catalog.writes, ...moved], options.overwrite === true);
   unseen?.refuse();
   // #1441, after those two: a file that appeared or changed is said to have changed.

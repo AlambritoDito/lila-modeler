@@ -4,7 +4,7 @@
  * the day; nothing is written until the next save. Refusals are those of § 9, the first that applies.
  */
 import { processesOf, processIds, processSlug, withProcesses } from './repository.js';
-import { JSON_DEPTH, JSON_SMALL, parseProjectEntry } from './json-bounds.js';
+import { JSON_DEPTH, JSON_SMALL, parseProjectEntry, roomToRead } from './json-bounds.js';
 import { newProcessId } from './catalog.js';
 import { isRevision } from './document.js';
 import { archiveSize, folderNameKey, MAX_SEGMENT_BYTES, packedEntry } from './lila.js';
@@ -143,6 +143,12 @@ function writtenCard(card: VersionCard, field: string): Uint8Array {
   return bytes;
 }
 
+/** A scenario's text with the space a writer gives it (#1440). One that no space would do for stays as it is. */
+function frozenText(text: string): string {
+  const room = roomToRead(text);
+  return typeof room === 'number' && room > 0 ? text + ' '.repeat(room) : text;
+}
+
 /** The frozen files of the working draft of `process`, by name: what a version of it would hold. */
 function draftTexts(process: ProcessDocument): [string, string][] {
   return [
@@ -150,7 +156,7 @@ function draftTexts(process: ProcessDocument): [string, string][] {
     // As every writer of a project writes a scenario.
     ...Object.keys(process.scenarios)
       .sort()
-      .map((name): [string, string] => [name, `${JSON.stringify(process.scenarios[name], null, 2)}\n`]),
+      .map((name): [string, string] => [name, frozenText(`${JSON.stringify(process.scenarios[name], null, 2)}\n`)]),
   ];
 }
 

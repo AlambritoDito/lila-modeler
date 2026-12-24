@@ -621,15 +621,15 @@ eso tampoco es posible, el guardado se rechaza antes de escribir nada. Un mapa e
 2 MiB ([mapas](MAPS_FORMAT.md) § 8.1). Las cotas son por archivo, no sobre el proyecto entero.
 
 Un escritor exige lo mismo de cada objeto del catálogo, escenario, corrida, archivo de mediciones o
-ficha de versión que compone, antes de escribir nada (#1414, #1440): uno que quedaría demasiado
-anidado (un escenario en borrador, o una corrida llegada en un `.lila.json` o en el almacenamiento
-del navegador), o escrito con demasiados valores para su longitud (un archivo largo que solo se leyó
-gracias a su relleno, ya que un guardado lo vuelve a componer), hace rechazar el guardado entero,
-nombrando ese archivo. No se escribe nada ni se descarta nada: quita ese contenido del archivo, o
-elimina el archivo, y guarda de nuevo. Un archivo que un guardado no vuelve a componer conserva sus
-bytes y no lo detiene: un objeto del catálogo, archivo de mediciones o ficha de versión sin cambios;
-en un `.lila`, un escenario o corrida que no está en UTF-8 y no cambió; en una carpeta, una corrida
-sin cambios, y un escenario que no está en UTF-8 o empieza con marca de orden de bytes y no cambió.
+ficha de versión que compone, antes de escribir nada (#1414, #1440). El que tiene demasiados valores
+para la longitud de su texto (un guardado vuelve a componer el archivo, así que uno largo que se
+leyó gracias a su relleno sale más corto, y un documento de un `.lila.json` no tiene texto alguno)
+se escribe con espacios al final hasta tener 8 caracteres por valor: la siguiente apertura lo lee, y
+nada más cambia en él. Un escenario congelado en una versión guardada lleva los mismos espacios. Se
+rechazan dos casos, nombrando el archivo, sin escribir ni descartar nada: una entrada demasiado
+anidada (un escenario en borrador, o una corrida llegada en un `.lila.json` o en el almacenamiento
+del navegador) y una con más de unos 67 millones de valores, que ningún texto que un lector admita
+puede contener. Quita ese contenido, o elimina el archivo, y guarda de nuevo.
 
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla

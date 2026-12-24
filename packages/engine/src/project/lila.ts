@@ -68,7 +68,7 @@ import {
 import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, runProblem } from './document.js';
 import { agentToolMessages } from '../messages/agent-tools.js';
 import type { Locale } from '../messages/types.js';
-import { isDeeper, JSON_DEPTH, JsonBoundsError, overBounds, parseProjectEntry, parseProjectJson, tooDeepScenario, writtenExcess } from './json-bounds.js';
+import { isDeeper, JSON_DEPTH, JsonBoundsError, overBounds, parseProjectEntry, parseProjectJson, roomToRead, tooDeepScenario } from './json-bounds.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
 import {
@@ -704,18 +704,23 @@ export function composeEntry<T>(name: string, value: unknown, make: () => T): T 
 
 /**
  * `made`, what a writer composed for the scenario, run, catalog object, measurement file or version
- * card `name`, refused when the next open would leave it out (#1440). Not for bytes read from a file:
- * those were read. Both writers ask before anything is written.
+ * card `name`, as the next open reads it (#1440): with spaces at its end where its values need a
+ * longer text, and refused where no space would do. Not for bytes read from a file: those were read.
+ * Both writers ask before anything is written.
  */
-export function assertReadBack<T extends string | Uint8Array>(name: string, made: T): T {
-  const over = writtenExcess(made);
-  if (over !== null) throw unreadableOnceWritten(name, over);
-  return made;
+export function readableEntry<T extends string | Uint8Array>(name: string, made: T): T {
+  const room = roomToRead(made);
+  if (typeof room !== 'number') throw unreadableOnceWritten(name, room);
+  if (room === 0) return made;
+  if (typeof made === 'string') return (made + ' '.repeat(room)) as T;
+  const padded = new Uint8Array(made.length + room).fill(32);
+  padded.set(made);
+  return padded as T;
 }
 
 /** The bytes of a scenario or run that is composed anew. */
 function newEntry(name: string, value: unknown): Uint8Array {
-  return strToU8(assertReadBack(name, composeEntry(name, value, () => `${JSON.stringify(value, null, 2)}\n`)));
+  return strToU8(readableEntry(name, composeEntry(name, value, () => `${JSON.stringify(value, null, 2)}\n`)));
 }
 
 /**
@@ -891,7 +896,7 @@ export function encodeLila(
     for (const object of [...(valid.catalog ?? [])].sort(compareCatalogObjects)) {
       const path = catalogObjectPath(object);
       const bytes = composeEntry(path, object, () => json(canonicalCatalogObject(object)));
-      put(path, sameObject(preserved?.objects[path], bytes) ?? assertReadBack(path, bytes));
+      put(path, sameObject(preserved?.objects[path], bytes) ?? readableEntry(path, bytes));
     }
   }
 
@@ -907,7 +912,7 @@ export function encodeLila(
     const path = measurementPath(file.id);
     const original = preserved?.objects[path];
     const bytes = composeEntry(path, file, () => measurementFileBytes(file, original));
-    if (bytes !== null) own.set(path, bytes === original ? bytes : assertReadBack(path, bytes));
+    if (bytes !== null) own.set(path, bytes === original ? bytes : readableEntry(path, bytes));
   }
   // And the quality records with their switch (RM-10 § 2.2).
   const refused = refusedQualityFile(valid, (entry) => preserved !== null && Object.hasOwn(preserved.entries, entry), (entry) => preserved?.objects[entry]);
@@ -921,7 +926,7 @@ export function encodeLila(
     const path = versionPath(card.id);
     const original = preserved?.objects[path];
     const bytes = composeEntry(path, card, () => versionCardBytes(card, original));
-    own.set(path, bytes === original ? bytes : assertReadBack(path, bytes));
+    own.set(path, bytes === original ? bytes : readableEntry(path, bytes));
   }
   // And the frozen files not saved yet (§ 2.5), which `readProjectDocument` checked.
   const contents = versionContentFiles(valid)!;

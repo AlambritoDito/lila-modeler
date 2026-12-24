@@ -582,14 +582,14 @@ either, the save is refused before anything is written. A map is bounded by its 
 ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
 
 A writer asks the same of each catalog object, scenario, run, measurement file or version card it
-composes, before writing anything (#1414, #1440): one that would be nested too deeply (a draft
-scenario, or a run that came in a `.lila.json` or in browser storage), or written with too many
-values for its length (a long file that was read only because of its padding, since a save lays it
-out again), refuses the whole save, naming that file. Nothing is written and nothing is dropped:
-take the content out of that file, or remove it, and save again. A file that a save does not compose
-again keeps its bytes and does not stop it: an unchanged catalog object, measurement file or version
-card; in a `.lila`, a scenario or run that is not UTF-8 and unchanged; in a folder, an unchanged
-run, and a scenario that is not UTF-8 or starts with a byte order mark and is unchanged.
+composes, before writing anything (#1414, #1440). One that has too many values for the length of its
+text (a save lays a file out again, so a long file that was read thanks to its padding comes out
+shorter, and a document from a `.lila.json` has no text at all) is written with spaces at its end
+until it has 8 characters per value: the next open reads it, and nothing else in it changes. A
+scenario frozen in a saved version gets the same spaces. Two cases are refused, naming the file,
+with nothing written and nothing dropped: an entry nested too deeply (a draft scenario, or a run
+that came in a `.lila.json` or in browser storage), and one with more than about 67 million values,
+which no text a reader takes can hold. Take that content out, or remove the file, and save again.
 
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision

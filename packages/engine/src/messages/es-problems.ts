@@ -79,7 +79,7 @@ const RULES: readonly Rule[] = [
   // A write refused for what the next open would not read (#1414, #1440).
   [/^"([\s\S]*)" is nested more than (\d+) levels deep, so the next open would leave it out\. Nothing was written\.$/, (file, levels) =>
     agentToolMessages('es').jsonTooDeepToWrite(file!, Number(levels))],
-  [/^"([\s\S]*)" would be written with too many values for its length, so the next open would leave it out\. Nothing was written\.$/, (file) =>
+  [/^"([\s\S]*)" holds too many values for the next open to read it\. Nothing was written\.$/, (file) =>
     agentToolMessages('es').jsonTooManyValuesToWrite(file!)],
   [/^"formatVersion" ([\s\S]*) is not understood by this version\.$/, (value) => `esta versión no entiende "formatVersion" ${value}.`],
   [/^a stored run has an invalid shape \(id\/scenarioName\/inputs\/result\)\.$/, () => 'una corrida guardada no tiene la forma esperada (id/scenarioName/inputs/result).'],

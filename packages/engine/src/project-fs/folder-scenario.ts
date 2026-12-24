@@ -13,7 +13,7 @@ import type { Locale } from '../messages/types.js';
 import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { ProjectFormatError } from '../project/document.js';
 import { isUtf8, nextScenarioRevisions, readRepositoryManifest, type ScenarioDocument } from '../project/index.js';
-import { assertReadBack, composeEntry, manifestText } from '../project/lila.js';
+import { composeEntry, manifestText, readableEntry } from '../project/lila.js';
 import { sameValue } from '../project/versions.js';
 import { withLilaLock } from './lock.js';
 import { assertNotFrozen, commitProjectFiles, isGone, ProjectIOError, rememberSnapshot, type WriteProjectFsImpl } from './projectIO.js';
@@ -228,10 +228,10 @@ export interface FolderScenarioWrite {
   readonly note?: string | undefined;
 }
 
-/** The text of the scenario file `name`, refused when the next open would leave it out (#1440). */
+/** The text of the scenario file `name` as the next open reads it (`readableEntry`). */
 function scenarioText(name: string, scenario: unknown, locale: Locale): string {
   try {
-    return assertReadBack(name, composeEntry(name, scenario, () => `${JSON.stringify(scenario, null, 2)}\n`));
+    return readableEntry(name, composeEntry(name, scenario, () => `${JSON.stringify(scenario, null, 2)}\n`));
   } catch (error) {
     throw error instanceof ProjectFormatError ? new Error(localizedReason(error.message, locale)) : error;
   }

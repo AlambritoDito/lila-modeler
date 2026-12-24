@@ -24,12 +24,10 @@ export const JSON_VALUES = 2_000_000;
 export const JSON_CHARS_PER_VALUE = 8;
 
 /**
- * Which bound a `text` longer than `unchecked` is over, or `null`. One pass that skips strings,
- * stopping at the bound. A text of up to `JSON_SMALL` characters is never over that of the values.
+ * The values of `text`, or the bound it is over: that of the depth, or `most` values. One pass that
+ * skips strings, stopping at the bound.
  */
-function excess(text: string, unchecked: number): 'depth' | 'values' | null {
-  if (text.length <= unchecked) return null;
-  const most = Math.max(JSON_VALUES, text.length / JSON_CHARS_PER_VALUE);
+function count(text: string, most: number): number | 'depth' | 'values' {
   let depth = 0;
   let values = 0;
   for (let at = 0; at < text.length; at++) {
@@ -39,7 +37,7 @@ function excess(text: string, unchecked: number): 'depth' | 'values' | null {
       // To the closing quote: the first one after an even number of backslashes.
       for (let escapes = 1; escapes % 2 === 1; ) {
         at = text.indexOf('"', at + 1);
-        if (at < 0) return null; // unterminated: `JSON.parse` stops here too
+        if (at < 0) return values; // unterminated: `JSON.parse` stops here too
         escapes = 0;
         while (text.charCodeAt(at - 1 - escapes) === 92) escapes++;
       }
@@ -49,7 +47,17 @@ function excess(text: string, unchecked: number): 'depth' | 'values' | null {
     } else if (code === 93 || code === 125) depth--;
     else if (code === 44 && ++values > most) return 'values';
   }
-  return null;
+  return values;
+}
+
+/**
+ * Which bound a `text` longer than `unchecked` is over, or `null`. A text of up to `JSON_SMALL`
+ * characters is never over that of the values.
+ */
+function excess(text: string, unchecked: number): 'depth' | 'values' | null {
+  if (text.length <= unchecked) return null;
+  const found = count(text, Math.max(JSON_VALUES, text.length / JSON_CHARS_PER_VALUE));
+  return typeof found === 'number' ? null : found;
 }
 
 /** The reason of each bound, as `problems` holds it: in English, naming no content of the file. */
@@ -133,14 +141,21 @@ function mayHoldTooMany(text: string): boolean {
   return false;
 }
 
+/** The longest text a reader takes: the longest string of Node. */
+const MOST_CHARS = 2 ** 29 - 24;
+
 /**
- * Which bound `parseProjectEntry` would refuse `made`, the entry a writer composed, for, or `null`
- * (#1440). A string is `JSON.stringify(…, null, 2)` output, scanned only when a line of it is that
- * deep or it may hold too many values; bytes may be laid out any way, and are always scanned.
+ * The spaces `made`, the entry a writer composed, needs at its end for `parseProjectEntry` to take its
+ * values (#1440), or the bound that no space gets it past. A string is `JSON.stringify(…, null, 2)`
+ * output, scanned only when a line of it is that deep or it may hold too many values; bytes may be
+ * laid out any way, and are always scanned.
  */
-export function writtenExcess(made: string | Uint8Array): 'depth' | 'values' | null {
-  if (typeof made !== 'string') return excess(new TextDecoder().decode(made), JSON_DEPTH);
-  return made.includes(DEEP_INDENT) || mayHoldTooMany(made) ? excess(made, JSON_DEPTH) : null;
+export function roomToRead(made: string | Uint8Array): number | 'depth' | 'values' {
+  if (typeof made === 'string' && !made.includes(DEEP_INDENT) && !mayHoldTooMany(made)) return 0;
+  const text = typeof made === 'string' ? made : new TextDecoder().decode(made);
+  const values = count(text, MOST_CHARS / JSON_CHARS_PER_VALUE);
+  if (typeof values !== 'number') return values;
+  return values <= JSON_VALUES ? 0 : Math.max(0, values * JSON_CHARS_PER_VALUE - text.length);
 }
 
 export class JsonBoundsError extends Error {}
