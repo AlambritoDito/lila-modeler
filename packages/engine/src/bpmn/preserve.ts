@@ -26,7 +26,7 @@
  * A file without warnings takes none of these paths: its output is what bpmn-moddle writes.
  */
 import type { Moddle, ModdleElement, ModdleWarning } from './moddle.js';
-import { BpmnModdle } from './moddle.js';
+import { BpmnModdle, paddedReferences } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { messages, type CliMessages, type Locale } from '../messages/index.js';
 import { collapseSpace, unescapeXml } from './ids.js';
@@ -850,6 +850,14 @@ function hideReturns(root: ModdleElement, standIn: string): () => void {
         undo.push(() => (values[key] = value));
       }
     }
+  }
+  // The white space around a Lila reference is not in the tree: the writer takes it from here (#1426).
+  for (const reference of paddedReferences(root)) {
+    const { written, read } = reference;
+    if (!written.includes('\n\r')) continue;
+    const hidden = (text: string): string => text.replaceAll('\n\r', `\n${standIn}`);
+    Object.assign(reference, { written: hidden(written), read: hidden(read) });
+    undo.push(() => Object.assign(reference, { written, read }));
   }
   return () => undo.forEach((step) => step());
 }

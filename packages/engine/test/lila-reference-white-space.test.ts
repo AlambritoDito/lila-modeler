@@ -95,6 +95,13 @@ describe('white space around a Lila reference (#1426)', () => {
     expect(written(await annotateElement(model((id) => ` ${id} `), 'T', { documentation: 'new' }))).toEqual(written(model((id) => ` ${id} `)));
   });
 
+  test('keeps the tabs and returns the file writes as references (#1417)', async () => {
+    const xml = model((id) => `&#10;&#13;${id}&#9;`);
+    for (const out of [await roundTripXml(xml), await annotateElement(xml, 'T', { documentation: 'new' })]) {
+      expect(written(out)).toEqual(written(xml));
+    }
+  });
+
   test('a moddle of its own, as the canvas has, reads it trimmed and saves it as it was', async () => {
     const moddle = idSafe(createModdle(LILA_MODDLE));
     const xml = model((id) => ` ${id} `);

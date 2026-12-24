@@ -223,6 +223,9 @@ function trimReferences(root: object | undefined, elements: readonly Record<stri
   if (root !== undefined && found.length > 0) padded.set(root, found);
 }
 
+/** The padded Lila references of the tree read as `root`, for what rewrites values before a write (#1417). */
+export const paddedReferences = (root: object): readonly { written: string; read: string }[] => padded.get(root) ?? [];
+
 /** `moddle.toXML` with the references of `trimReferences` as the file has them, but for those changed since. */
 function writeAsRead(moddle: Moddle): void {
   const write = moddle.toXML;
