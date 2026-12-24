@@ -4,12 +4,13 @@
  * (#690, #817). Calling the engine writers directly would not show what the desktop passes them.
  */
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { encodeLila, readLilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
+import { encodeLila, processesOf, readLilaPreserved, withProcesses, type ProjectDocument } from '@lila-modeler/engine/project';
 import { adoptDiskState, diskState, FolderGoneError, readLilaFile, writeProjectFolder, type NewerLilaError } from '@lila-modeler/engine/project-fs';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { ARCHIVED, cardEntry, contentOf, filesWithout, frozenEntry, RELEASED, versionsHotel, versionsHotelLila } from '../../../packages/engine/test/project/fixtures/versions-hotel.js';
@@ -958,5 +959,81 @@ describe('the frozen files of saved versions (#1223, RM-09 §§ 2.5, 3.3)', () =
     expect(await records(src, kind)).toEqual(hotel.files);
     await writeProjectKeeping(sources, src, without(document, RELEASED), {});
     expect(await records(src, kind)).toEqual(filesWithout(hotel, RELEASED));
+  });
+});
+
+// #1421: a stored run that already says what a save would write is left as it is, so no save is refused.
+describe('a stored run formatted by another tool', () => {
+  const TIMES = { min: 0, max: 0, mean: 0, sd: 0, p50: 0, p90: 0, p95: 0 };
+  const PROCESS = { started: 1, completed: 1, inFlight: 0, cycleTime: TIMES, waitTime: TIMES, throughputPerHour: 1, costPerCase: 0, totalCost: 0 };
+  const RUN = {
+    id: 'r1',
+    scenarioName: 'as-is',
+    inputs: { modelRevision: 0, scenarioRevision: 0, xml: '', scenario: JSON.parse(readFileSync(new URL('../../../examples/pedido/as-is.scenario.json', import.meta.url), 'utf8')) as object },
+    result: { elements: {}, flows: {}, resources: {}, process: PROCESS, bottlenecks: [], warnings: [] },
+    note: 'Café',
+  };
+  const entry = 'runs/r1.result.json';
+  const layouts: Record<string, (text: string) => string> = {
+    CRLF: (text) => text.replace(/\n/g, '\r\n'),
+    compact: (text) => JSON.stringify(JSON.parse(text)),
+    'no final newline': (text) => text.trimEnd(),
+  };
+  const CASES = Object.keys(layouts).flatMap((layout) => (['latin1', 'utf8'] as const).flatMap((encoding) => ['.lila', 'folder'].map((from) => ({ layout, encoding, from }))));
+
+  /** A project of one process with that run, at `dir/source` as a `.lila` or a folder. */
+  async function source(layout: string, encoding: 'latin1' | 'utf8', from: string): Promise<{ path: string; bytes: Buffer }> {
+    const entries = unzipSync(encodeLila({ ...documento(), scenarios: {}, runs: [RUN] as never }));
+    const bytes = Buffer.from(layouts[layout]!(Buffer.from(entries[entry]!).toString('utf8')), encoding);
+    entries[entry] = bytes;
+    const path = join(dir, from === '.lila' ? 'source.lila' : 'source');
+    if (from === '.lila') await writeFile(path, zipSync(entries));
+    else {
+      for (const [name, data] of Object.entries(entries)) {
+        await mkdir(dirname(join(path, name)), { recursive: true });
+        await writeFile(join(path, name), data);
+      }
+    }
+    return { path, bytes };
+  }
+
+  it.each(CASES)('$layout, $encoding, from a $from: «Save as» to a folder, two saves, reopened, a second process', async ({ layout, encoding, from }) => {
+    const { path, bytes } = await source(layout, encoding, from);
+    const copy = join(dir, 'copy');
+    await mkdir(copy);
+    let { document } = await readProjectKeeping(sources, path);
+    await writeProjectKeeping(sources, copy, document, { saveAs: true });
+    const left = await readFile(join(copy, entry));
+    // A copy writes a UTF-8 run as Lila does; one that is not UTF-8 takes its bytes with it.
+    if (encoding === 'latin1') expect(left.equals(bytes)).toBe(true);
+    for (const name of ['one', 'two']) await writeProjectKeeping(sources, copy, { ...document, name }, {});
+    ({ document } = await readProjectKeeping(sources, copy));
+    for (const name of ['three', 'four']) await writeProjectKeeping(sources, copy, { ...document, name }, {});
+    expect(await readFile(join(copy, entry))).toEqual(left);
+    const first = processesOf(document)[0]!;
+    const two = withProcesses(document, ['a', 'b'].map((slug) => ({ ...first, slug, name: slug, model: { ...first.model, id: `m_${slug}` }, runs: slug === 'a' ? first.runs : [] })));
+    for (let i = 0; i < 2; i++) await writeProjectKeeping(sources, copy, two, {});
+    ({ document } = await readProjectKeeping(sources, copy));
+    await writeProjectKeeping(sources, copy, document, {});
+    expect(processesOf((await readProjectKeeping(sources, copy)).document)[0]!.runs).toEqual(first.runs);
+  });
+
+  it('a file with other bytes that reads the same is left as it is', async () => {
+    const { path } = await source('compact', 'latin1', 'folder');
+    const { document } = await readProjectKeeping(sources, path);
+    const twin = Buffer.from((await readFile(join(path, entry))).map((byte) => (byte === 0xe9 ? 0xe8 : byte)));
+    await writeFile(join(path, entry), twin);
+    for (let i = 0; i < 2; i++) await writeProjectKeeping(sources, path, document, {});
+    expect((await readFile(join(path, entry))).equals(twin)).toBe(true);
+  });
+
+  it.each(['latin1', 'utf8'] as const)('%s: saved in place twice; a run that says something else is still refused', async (encoding) => {
+    const { path, bytes } = await source('CRLF', encoding, 'folder');
+    const { document } = await readProjectKeeping(sources, path);
+    for (let i = 0; i < 2; i++) await writeProjectKeeping(sources, path, document, {});
+    expect((await readFile(join(path, entry))).equals(bytes)).toBe(true);
+    const other = { ...document, runs: [{ ...document.runs[0]!, note: 'Other' }] };
+    await expect(writeProjectKeeping(sources, path, other, {})).rejects.toMatchObject({ code: 'E-RUN-DUPLICADO' });
+    expect((await readFile(join(path, entry))).equals(bytes)).toBe(true);
   });
 });

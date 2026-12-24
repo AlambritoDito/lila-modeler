@@ -204,7 +204,7 @@ export async function lilaKpiStatus(
   }
   const { index, unreadable } = await usageOfReadable(document, { locale });
   const kpis = new Map((document.catalog ?? []).filter((o) => o.type === 'kpi').map((o) => [o.id, o]));
-  const problems = (document.problems ?? []).filter((p) => p.file.startsWith('records/kpi-observation/') || /(^|\/)runs\//.test(p.file));
+  const problems = (document.problems ?? []).filter((p) => p.encoding === undefined && (p.file.startsWith('records/kpi-observation/') || /(^|\/)runs\//.test(p.file)));
   const slugs = new Map(processes.flatMap((p) => (p.id === undefined ? [] : [[p.id, p.slug] as const])));
   const brokenRuns = (process: string): boolean => {
     const slug = slugs.get(process);
