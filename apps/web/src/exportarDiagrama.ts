@@ -140,6 +140,17 @@ export async function aPng(svg: string, escala = 2): Promise<Blob> {
   }
 }
 
+/**
+ * The PNG of `svg` at no more than `width` × `height` pixels, for the manual's builder (#990), which
+ * asks for what a canvas can hold.
+ */
+export async function rasterizarConAPng(svg: string, width: number, height: number): Promise<Uint8Array> {
+  const medida = (lado: string): number => Number(new RegExp(`\\s${lado}="([\\d.]+)"`).exec(svg)?.[1]);
+  // A hair under: `aPng` rounds up, and a float a hair over would add a pixel.
+  const escala = Math.min(width / medida('width'), height / medida('height')) * (1 - 1e-9);
+  return new Uint8Array(await (await aPng(svg, escala)).arrayBuffer());
+}
+
 /** Saves `blob` through the browser's download (web only; the desktop app has a save dialog). */
 export function descargar(blob: Blob, nombre: string): void {
   const url = URL.createObjectURL(blob);

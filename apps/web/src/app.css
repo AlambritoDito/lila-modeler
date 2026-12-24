@@ -5853,3 +5853,20 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .importar-kpi-futuro { color: var(--status-warning); }
 .importar-kpi-pie { align-items: center; border-top: 1px solid var(--border); display: flex; flex: none; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding: calc(8px * var(--espacio, 1)) 16px; }
 .importar-kpi-pie p { flex: 1 1 12rem; }
+
+/* ---------- repository manual (#990) ---------- */
+
+.catalogo.manual { height: fit-content; min-width: 0; width: min(34rem, 94vw); }
+.manual-cuerpo { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; overflow-wrap: anywhere; padding: calc(12px * var(--espacio, 1)) 16px; }
+.manual-cuerpo > * { flex: none; }
+.manual-cuerpo p, .manual-cuerpo h3 { margin: 0; }
+.manual-cuerpo h3 { font-size: 1em; }
+.manual fieldset { border: 1px solid var(--border); margin: 0; min-width: 0; padding: 8px 10px; }
+.manual label { align-items: baseline; display: flex; gap: 8px; padding: 2px 0; }
+.catalogo.manual input { flex: none; padding: 0; width: 14px; }
+.manual-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.manual-lista { list-style: none; margin: 6px 0 0; max-height: 30vh; overflow: auto; padding: 0; }
+.manual-formato label { display: inline-flex; margin-right: 16px; }
+.manual-aviso { color: var(--status-warning); }
+.manual-notas { margin: 4px 0 0; padding-left: 18px; }
+.manual-pie { border-top: 1px solid var(--border); flex: none; justify-content: flex-end; padding: calc(8px * var(--espacio, 1)) 16px; }

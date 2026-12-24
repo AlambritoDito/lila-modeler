@@ -6,7 +6,7 @@
  * diagram colours plus one colour of the element's own (#452) that must survive.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { hojaImpresion, imprimirSvg, limpiarSvg, nombreArchivo, svgDelLienzo } from './exportarDiagrama';
+import { hojaImpresion, imprimirSvg, limpiarSvg, nombreArchivo, rasterizarConAPng, svgDelLienzo } from './exportarDiagrama';
 
 const DARK = { fill: '#1F1A36', stroke: '#D9D2F0', label: '#ECE9F5', fondo: '#17132A' };
 const PROPIO = 'rgb(255, 0, 128)';
@@ -117,5 +117,41 @@ describe('print sheet and file name (#451)', () => {
     expect(document.activeElement).toBe(svg);
     vi.restoreAllMocks();
     svg.remove();
+  });
+});
+
+describe('rasterizarConAPng (#990)', () => {
+  it('asks `aPng` for the scale that fits the pixels the builder asked for, never one more', async () => {
+    const lienzos: { width: number; height: number }[] = [];
+    vi.stubGlobal('Image', class {
+      naturalWidth = 1002;
+      naturalHeight = 301;
+      src = '';
+      decode = async (): Promise<void> => {};
+    });
+    const url = URL.createObjectURL;
+    const revocar = URL.revokeObjectURL;
+    URL.createObjectURL = () => 'blob:x';
+    URL.revokeObjectURL = () => {};
+    const contexto = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: () => {} } as never);
+    const aBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, hecho) {
+      lienzos.push({ width: this.width, height: this.height });
+      hecho({ arrayBuffer: async () => new Uint8Array([1, 2]).buffer } as Blob);
+    });
+    try {
+      // The builder's 2×, and a diagram it has to shrink.
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1002" height="301" viewBox="0 0 1002 301"></svg>';
+      await expect(rasterizarConAPng(svg, 2004, 602)).resolves.toEqual(new Uint8Array([1, 2]));
+      await rasterizarConAPng(svg, 700, 210);
+      expect(lienzos[0]).toEqual({ width: 2004, height: 602 });
+      expect(lienzos[1]!.width).toBeLessThanOrEqual(700);
+      expect(lienzos[1]!.height).toBe(210);
+    } finally {
+      contexto.mockRestore();
+      aBlob.mockRestore();
+      URL.createObjectURL = url;
+      URL.revokeObjectURL = revocar;
+      vi.unstubAllGlobals();
+    }
   });
 });
