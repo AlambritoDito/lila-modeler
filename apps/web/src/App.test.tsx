@@ -115,6 +115,8 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   // #791: the canvas's undo and its size reread, when it comes back from behind a map.
   deshacer: vi.fn(), redimensionar: vi.fn(),
   // #794: the map canvas stand-in (`./mapa/MapCanvas` below): its props and its undo/redo; the BPMN keyboard switch.
+  enfocarMapa: vi.fn(),
+  ponerEnMapa: vi.fn((): string | null => null),
   mapaCanvas: null as null | { mapa: { id: string; revision: number }; onCambio: (mapa: never) => void; onSeleccion?: (ids: readonly string[]) => void; onActivar?: (nodo: never) => void },
   /** #1046: the name editor of the stand-in's canvas. */
   edicionMapa: { isActive: (): boolean => false, complete: (): void => {} },
@@ -206,7 +208,7 @@ vi.mock('./mapa/MapCanvas', async () => {
   return { MapCanvas: (props: Parameters<typeof MapView>[0] & { onCambio: (mapa: never) => void; pedido?: { nodo?: string; enfocar?: boolean }; ref?: React.Ref<unknown> }) => {
     mocks.mapaCanvas = props as never;
     const lienzo = referencia<HTMLDivElement>(null);
-    useImperativeHandle(props.ref, () => ({ deshacer: mocks.deshacerMapa, rehacer: mocks.rehacerMapa, enfocar: () => {}, diagrama: () => ({ get: () => mocks.edicionMapa }), cambiarNodo: () => false, seleccionar: mocks.seleccionarMapa }), []);
+    useImperativeHandle(props.ref, () => ({ deshacer: mocks.deshacerMapa, rehacer: mocks.rehacerMapa, enfocar: mocks.enfocarMapa, ponerEnMapa: mocks.ponerEnMapa, diagrama: () => ({ get: () => mocks.edicionMapa }), cambiarNodo: () => false, seleccionar: mocks.seleccionarMapa }), []);
     // #796: the request applied after the load, as the real canvas does.
     alMontar(() => {
       if (props.pedido?.nodo !== undefined) mocks.seleccionarMapa(props.pedido.nodo);
@@ -10858,5 +10860,75 @@ describe('the relations of a map (#1167)', () => {
     await act(async () => { lectura.resolve(xml); });
     await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
     expect(await (mocks.descargar.mock.calls[0]![0] as Blob).text()).toContain('data-map-relation="depends-on"');
+  });
+});
+
+describe('the panel of an object box (#1168)', () => {
+  async function abrirPanel(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith('Applications'))!.click());
+    await asentarReparse();
+    const seleccionar = (mocks.mapaCanvas as unknown as { onSeleccion(ids: string[]): void }).onSeleccion;
+    await act(async () => seleccionar(['node-pms000000001']));
+  }
+  const panel = (): HTMLElement => container.querySelector<HTMLElement>('.panel-mapa')!;
+  const catalogo = () => (mocks.mapaCanvas as unknown as { catalogo: import('./SelectorCatalogo').CatalogoPanel }).catalogo;
+  const dependencias = () => catalogo().objetos.find((o) => o.name === 'Property system')!;
+
+  it('lists the processes and edits what the system depends on as a catalog change with its undo', async () => {
+    await abrirPanel();
+    await vi.waitFor(() => expect(panel().textContent).toContain('Check-in'));
+    expect(panel().textContent).toContain('Payment gateway');
+    const revision = dependencias().revision;
+    await act(async () => panel().querySelector<HTMLButtonElement>(`button[aria-label="${T.catalogo.panel.listaQuitar(T.catalogo.panel.campos.dependsOnRefs, 1)}"]`)!.click());
+    expect(dependencias().revision).toBe(revision + 1);
+    expect(dependencias()['dependsOnRefs']).toBeUndefined();
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(dependencias()['dependsOnRefs']).toHaveLength(1);
+  });
+
+  it('asks the canvas for a box, and says in the status bar what was typed and lost until it is listed or closed', async () => {
+    await abrirPanel();
+    const lienzo = mocks.mapaCanvas!;
+    const mapa = lienzo.mapa as unknown as { nodes: { id?: string }[] };
+    await act(async () => lienzo.onCambio({ ...mapa, nodes: mapa.nodes.filter((n) => n.id !== 'node-ch3ck1n00001') } as never));
+    const ponerEnMapa = (): HTMLButtonElement | null => panel().querySelector(`button[aria-label="${T.panelObjeto.ponerEnMapaDe('Check-in')}"]`);
+    await vi.waitFor(() => expect(ponerEnMapa()).not.toBeNull());
+    await act(async () => ponerEnMapa()!.click());
+    expect(mocks.ponerEnMapa).toHaveBeenCalledWith({ process: 'process-h1chk1n0a2b3' });
+
+    const DEPENDE = T.catalogo.panel.campos.dependsOnRefs;
+    const boton = (nombre: string): Promise<void> => act(async () => panel().querySelector<HTMLButtonElement>(`button[aria-label="${nombre}"]`)!.click());
+    const anadirYTeclear = async (texto: string, fila = 1): Promise<HTMLInputElement> => {
+      await boton(T.catalogo.panel.listaAnadirA(DEPENDE));
+      const campo = panel().querySelector<HTMLInputElement>(`[aria-label="${DEPENDE} ${fila}"]`)!;
+      await act(async () => { campo.focus(); teclear(campo, texto); });
+      return campo;
+    };
+    const perdido = (fila = 1): HTMLElement | undefined => [...container.querySelectorAll<HTMLElement>('.aviso')]
+      .find((a) => a.textContent!.includes(T.tabla.descartada(`${DEPENDE} ${fila}`, 'Property system')));
+    const intro = (campo: HTMLInputElement): Promise<void> => act(async () => { campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await boton(T.catalogo.panel.listaQuitar(DEPENDE, 1));
+    await intro(await anadirYTeclear('Payment gateway'));
+
+    // «Undo» from the native menu moves no focus: the row goes under the typed text.
+    await anadirYTeclear('Zzz', 2);
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(perdido(2)).toBeDefined();
+    await act(async () => perdido(2)!.querySelector('button')!.click());
+    expect(perdido(2)).toBeUndefined();
+    expect(mocks.enfocarMapa).toHaveBeenCalled();
+
+    const campo = await anadirYTeclear('payment gateway');
+    await act(async () => campo.blur());
+    expect(perdido()).toBeDefined();
+    await intro(await anadirYTeclear('Payment gateway'));
+    expect(dependencias()['dependsOnRefs']).toHaveLength(1);
+    expect(perdido()).toBeUndefined();
   });
 });
