@@ -144,7 +144,7 @@ export interface ProjectSessionStore extends ProjectStore {
   /**
    * #1233 (RM-09 § 2.5): the bytes of the frozen file `name` of the saved version `version` of
    * project `id`, or `null` when this store does not have it. A version not saved yet has its
-   * texts in the document (`versionContents`), not here. `DesktopStore` reads them with #1234.
+   * texts in the document (`versionContents`), not here. `DesktopStore` asks the main process.
    */
   readVersionFile?(id: string, version: string, name: string): Promise<Uint8Array | null>;
 
