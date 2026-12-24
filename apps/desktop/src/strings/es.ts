@@ -57,7 +57,6 @@ export const es: Strings = {
     ayuda: 'Ayuda',
     documentacion: 'Documentación',
     reportarProblema: 'Informar de un problema…',
-    abrirClasica: 'Abrir en la interfaz clásica',
     editar: 'Edición',
     deshacer: 'Deshacer',
     rehacer: 'Rehacer',
@@ -96,6 +95,9 @@ export const es: Strings = {
     nombre: 'El nombre del archivo es demasiado largo o tiene caracteres que no puede llevar.',
     ilegible: 'No se pudo leer el archivo.',
     noPreparado: 'No se pudo copiar el archivo; no se adjuntó nada.',
+  },
+  estudio: {
+    abrirClasica: 'Abrir en la interfaz clásica',
   },
   cierre: {
     guardar: 'Guardar',

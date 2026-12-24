@@ -79,8 +79,6 @@ export const en = {
     ayuda: 'Help',
     documentacion: 'Documentation',
     reportarProblema: 'Report a problem…',
-    /** #1099: in Help only while Studio is the stored interface. */
-    abrirClasica: 'Open in the classic interface',
     /**
      * Windows and Linux only (#566): the items macOS builds from a role and localises itself, and
      * that Electron would otherwise label in English there. Same words as Electron's, sentence case.
@@ -126,6 +124,10 @@ export const en = {
     nombre: 'The file name is too long or holds characters it cannot have.',
     ilegible: 'The file could not be read.',
     noPreparado: 'The file could not be copied; nothing was attached.',
+  },
+  /** #1099: the Help entry there while Studio is the stored interface. Its own group: `menu` is pinned to the letter. */
+  estudio: {
+    abrirClasica: 'Open in the classic interface',
   },
   /** Close-with-unsaved-changes dialogs (`closeGuard.ts`, shown by `main.ts`). */
   cierre: {

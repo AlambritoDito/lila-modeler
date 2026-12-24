@@ -200,7 +200,7 @@ export function menuTemplate(
         { label: S.reportarProblema, click: () => send('reportarProblema') },
         // #1099: the way out of Studio that does not need the window to work. Only while `estudio` is
         // stored, so that Classic's menu is the one it was. Handled here, not sent to the renderer.
-        ...(abrirClasica === undefined ? [] : [{ label: S.abrirClasica, click: abrirClasica }]),
+        ...(abrirClasica === undefined ? [] : [{ label: strings.estudio.abrirClasica, click: abrirClasica }]),
       ],
     },
   ];
