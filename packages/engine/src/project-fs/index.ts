@@ -27,6 +27,7 @@ export {
   readProjectFolder,
   readQuietly,
   rememberSnapshot,
+  isUnreadableScenario,
   writeProjectFolder,
   FolderGoneError,
   LeftoverError,
