@@ -390,3 +390,29 @@ it('a cancelled save dialog says no SIPOC was exported, and drops the notice of 
   await exportarCsv(3);
   expect(aviso()).toBe('');
 });
+
+it('the impact report saves through the native dialog, and a cancelled one says nothing (#1016)', async () => {
+  puenteEscritorio();
+  const exportar = vi.fn<(que: unknown) => Promise<string | null>>().mockResolvedValue(null);
+  Object.assign((window as unknown as { lila: object }).lila, { exportar });
+  vi.resetModules();
+  const hotel = await sipocHotelRepository();
+  const { contenedor } = await montarApp({ openProject: vi.fn().mockResolvedValue(hotel) });
+  const boton = (texto: string): HTMLButtonElement => [...contenedor.querySelectorAll('button')].find((b) => b.textContent === texto)!;
+  await act(async () => { boton(T.app.menuEscritorio.abrirProyecto).click(); });
+  await act(async () => { boton(T.fichaProceso.abrir).click(); });
+  await vi.waitFor(() => { expect(boton(T.impacto.abrir).disabled).toBe(false); });
+  await act(async () => { boton(T.impacto.abrir).click(); });
+  const vista = (): HTMLDialogElement => contenedor.querySelector<HTMLDialogElement>('dialog.impacto')!;
+  await vi.waitFor(() => { expect(vista().querySelector('[data-seccion="maps"]')).not.toBeNull(); });
+  const exportarCsv = async (veces: number): Promise<void> => {
+    await act(async () => { [...vista().querySelectorAll('button')].find((b) => b.textContent === T.sipoc.exportarCsv)!.click(); });
+    await vi.waitFor(() => { expect(exportar).toHaveBeenCalledTimes(veces); });
+    await tick();
+  };
+  const aviso = (): string => vista().querySelector('.impacto-aviso')!.textContent!;
+
+  await exportarCsv(1);
+  expect(aviso()).toBe('');
+  expect(exportar.mock.calls[0]![0]).toMatchObject({ tipo: 'csv' });
+});

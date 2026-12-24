@@ -140,6 +140,26 @@ describe('the usage index', () => {
     expect(usesOf(index, RECEPTIONIST)).toEqual([{ slug: 'front-office', element: 'Task_Welcome', relation: 'responsibility:R' }]);
   });
 
+  it('with `unreadable`, keeps the readable processes and lists the others; without it, throws, also from the cache (#1167)', async () => {
+    const rotos = sources().map((p) => (p.slug === 'billing' ? { ...p, xml: `${p.xml}\0` } : p));
+    const cache: ScanCache = new Map();
+    const sinLeer: typeof rotos = [];
+    const scans = await scanProcesses(rotos, cache, sinLeer);
+    expect(scans.map((s) => s.slug)).toEqual(sources().map((p) => p.slug).filter((s) => s !== 'billing'));
+    expect(sinLeer.map((p) => p.slug)).toEqual(['billing']);
+    await expect(scanProcesses(rotos, cache)).rejects.toThrow();
+    await expect(scanProcesses(rotos, new Map())).rejects.toThrow();
+  });
+
+  it('pauses after each process it reads, and not for one already read (#1167)', async () => {
+    const cache: ScanCache = new Map();
+    let pausas = 0;
+    const pausa = (): void => { pausas += 1; };
+    await scanProcesses(sources(), cache, undefined, pausa);
+    await scanProcesses(sources(), cache, undefined, pausa);
+    expect(pausas).toBe(sources().length);
+  });
+
   it('editing a process re-scans that process only; a process no longer listed is forgotten', async () => {
     const cache: ScanCache = new Map();
     const first = await scanProcesses(sources(), cache);
