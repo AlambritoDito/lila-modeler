@@ -37,6 +37,7 @@ import {
   preservedFromFolder,
   FolderGoneError,
   NewerLilaError,
+  NotRegularFileError,
   ProjectIOError,
   readLilaFile,
   adoptDiskState,
@@ -297,6 +298,7 @@ export function copySourceMessage(strings: Strings, error: CopySourceError): str
  * the engine says it.
  */
 export function diskErrorMessage(strings: Strings, error: ProjectIOError): string {
+  if (error instanceof NotRegularFileError) return strings.noEsArchivo(error.path);
   if (error instanceof FolderGoneError) return strings.carpetaDesaparecida(error.folder, error.wrote);
   if (error instanceof NewerLilaError) return strings.archivoMasNuevo(error.file, error.version);
   return error.damagedEntry === undefined ? error.message : strings.archivoDanado(JSON.stringify(error.damagedEntry));
