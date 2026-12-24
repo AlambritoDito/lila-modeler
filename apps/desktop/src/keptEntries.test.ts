@@ -1639,6 +1639,111 @@ describe('«Save as» after another program added to the source (#1393)', () => 
     expect(names).toContain(NIGHT_MODEL);
   });
 
+  // -- The damaged files of a process the session read, and another program's save -----------------
+
+  const DAMAGED = { 'peak.scenario.json': strToU8('{"a":1,}'), 'runs/r9.result.json': strToU8('{"id"') };
+  const ONE: ProjectDocument = {
+    version: 1, id: 'p4', name: 'One', model: { id: 'Process_1', name: 'model.bpmn', revision: 1, xml: XML },
+    scenarios: {}, scenarioRevisions: {}, runs: [],
+  };
+  const under = (slug: string, files: Record<string, Uint8Array>): Record<string, Uint8Array> =>
+    Object.fromEntries(Object.entries(files).map(([name, bytes]) => [`processes/${slug}/${name}`, bytes]));
+  /** `ONE` as a repository of a single process: an older manifest may list just one, no writer makes it now. */
+  function repositoryOfOne(): Record<string, Uint8Array> {
+    const one = { ...processesOf(ONE)[0]!, slug: 'one' };
+    const spare = { ...one, slug: 'spare', model: { ...one.model, id: 'Process_Spare' } };
+    const { 'processes/spare/model.bpmn': _spare, ...files } = unzipSync(encodeLila(withProcesses(ONE, [one, spare])));
+    const manifest = JSON.parse(read(files, 'lila-project.json')) as { processes: { slug: string }[] };
+    return { ...files, 'lila-project.json': strToU8(text({ ...manifest, processes: manifest.processes.filter((p) => p.slug === 'one') })) };
+  }
+  const roleOf = (id: string): NonNullable<ProjectDocument['catalog']>[number] => ({ type: 'role', id, name: id, revision: 1 }) as never;
+  const damagedIn = (names: Record<string, string>): string[] => Object.keys(names).filter((name) => /peak|r9/.test(name)).sort();
+
+  it.each(
+    DIRECTIONS.flatMap(([from, to]) =>
+      ['nothing', 'a role', 'a process'].flatMap((mine) => ['one process', 'a repository', 'another slug'].map((how) => ({ from, to, mine, how }))),
+    ),
+  )('$from → $to, this session added $mine, the source as $how: its damaged files go with their process, once', async ({ from, to, mine, how }) => {
+    // A model that is not UTF-8 in a .lila keeps its bytes (#1147); the other program writes it as UTF-8.
+    const model = isLila(from) ? new Uint8Array(Buffer.from(`${XML}<!-- caf\u00e9 -->`, 'latin1')) : strToU8(XML);
+    const reencoded = strToU8(new TextDecoder().decode(model));
+    // Neither has an id for the process: each program that reads it gives it its own.
+    const before = {
+      ...(how === 'a repository' ? repositoryOfOne() : unzipSync(encodeLila(ONE))),
+      ...(how === 'a repository' ? under('one', { ...DAMAGED, 'model.bpmn': model }) : { ...DAMAGED, 'model.bpmn': model }),
+      'attachments/contract.pdf': PDF,
+    };
+    const src = sources_(from);
+    await put(src, before);
+    const { document } = await readProjectKeeping(sources, src);
+    const own = processesOf(document)[0]!;
+    const slug = own.slug || 'one';
+    const night = { ...own, id: 'process-n1ght0000001', slug: 'night', name: 'Night', model: { ...own.model, id: 'Process_Night' } };
+    const edited =
+      mine === 'nothing'
+        ? document
+        : mine === 'a role'
+          ? { ...withProcesses(document, [{ ...own, slug, id: own.id ?? 'process-m1ne00000001' }], { repository: true }), formatVersion: 3 as const, catalog: [roleOf('role-m1ne00000001')] }
+          : withProcesses(document, [{ ...own, slug }, night], { repository: true });
+    const their = how === 'another slug' ? 'theirs' : slug;
+    const theirs = {
+      ...withProcesses(ONE, [{ ...processesOf(ONE)[0]!, slug: their, id: 'process-0ther0000001' }], { repository: true }),
+      formatVersion: 3 as const,
+      catalog: [roleOf('role-0ther0000001')],
+    };
+    if (!isLila(src)) await rm(src, { recursive: true });
+    await put(src, { ...unzipSync(encodeLila(theirs)), ...under(their, { ...DAMAGED, 'model.bpmn': reencoded }), 'attachments/contract.pdf': PDF });
+    const copy = copies(to);
+    await saveAs(copy, edited);
+    const got = await hashes(copy);
+    expect(got).toHaveProperty(['catalog/role/role-0ther0000001.json']);
+    // A folder is copied as it is now: what moved to a process of another slug is that one's.
+    const home = how === 'another slug' && !isLila(from) ? their : slug;
+    for (const [name, bytes] of Object.entries(DAMAGED)) expect(got[`processes/${home}/${name}`]).toBe(sha256(bytes));
+    expect(damagedIn(got)).toHaveLength(2);
+    expect(got[`processes/${home}/model.bpmn`]).toBe(sha256(model));
+  });
+
+  it.each(['.lila', 'folder'])('.lila → %s: a document still of one process keeps its damaged files at the root', async (to) => {
+    const src = sources_('.lila');
+    await put(src, { ...unzipSync(encodeLila(ONE)), ...DAMAGED });
+    const { document } = await readProjectKeeping(sources, src);
+    await put(src, { ...repositoryOfOne(), ...under('one', DAMAGED), 'analysis/added.md': strToU8('a') });
+    const copy = copies(to);
+    await saveAs(copy, document);
+    const got = await hashes(copy);
+    expect(damagedIn(got)).toEqual(Object.keys(DAMAGED));
+    expect(got).toHaveProperty(['analysis/added.md']);
+  });
+
+  it.each(['.lila', 'folder'])('.lila → %s: a file at the root of a repository stays there, and one of the same name elsewhere is carried', async (to) => {
+    const { before, after } = await fixture();
+    const src = sources_('.lila');
+    await put(src, { ...before, ...DAMAGED });
+    const { document } = await readProjectKeeping(sources, src);
+    const { [ROLE_ADDED]: role } = after;
+    await put(src, { ...after, ...under('night', { 'peak.scenario.json': strToU8('{"b":2,}') }) });
+    const copy = copies(to);
+    await saveAs(copy, document);
+    const got = await hashes(copy);
+    expect(damagedIn(got)).toEqual(expect.arrayContaining([...Object.keys(DAMAGED), 'processes/night/peak.scenario.json']));
+    expect(got[ROLE_ADDED]).toBe(sha256(role!));
+  });
+
+  it.each(['.lila', 'folder'])('folder → %s: a folder that cannot be listed any more, now a repository: what was read goes with its process', async (to) => {
+    const src = sources_('folder');
+    await put(src, { ...unzipSync(encodeLila(ONE)), ...DAMAGED });
+    const { document } = await readProjectKeeping(sources, src);
+    const own = { ...processesOf(document)[0]!, slug: 'one' };
+    const other = { ...own, slug: 'other', model: { ...own.model, id: 'Process_Other' } };
+    await put(src, unzipSync(encodeLila(withProcesses(ONE, [own, other], { repository: true }))));
+    await rename(join(src, 'processes/other'), join(dir, 'away'));
+    await symlink(join(dir, 'away'), join(src, 'processes/other'));
+    const copy = copies(to);
+    await saveAs(copy, withProcesses(document, [own, { ...other, slug: 'mine' }]));
+    expect(damagedIn(await hashes(copy))).toEqual(Object.keys(under('one', DAMAGED)));
+  });
+
   // -- Any one file of the source damaged ----------------------------------------------------------
 
   const DAMAGE = ['truncated', 'empty', 'null', 'unreadable', 'renamed', 'deleted', 'another kind'] as const;

@@ -155,13 +155,14 @@ async function freshKept(source: Extract<Source, { kind: 'folder' }>): Promise<F
 /**
  * #1393: what a copy of `document` takes from its source as it is now: the document with another
  * program's processes, what of it this session holds, and the source with what another program added.
+ * `was`: the source as registered, before a folder was listed again.
  */
-async function carry(source: Source, document: ProjectDocument): Promise<{ document: ProjectDocument; held: ProjectDocument; from: Source }> {
+async function carry(source: Source, document: ProjectDocument, was: Source): Promise<{ document: ProjectDocument; held: ProjectDocument; from: Source }> {
   if (source.kind === 'lila') {
     const { preserved, ...found } = await carryFromLila(source.path, document, source.preserved);
     return { ...found, from: { ...source, preserved } };
   }
-  const { kept, ...found } = await carryFromFolder(source.path, document, source.kept);
+  const { kept, ...found } = await carryFromFolder(source.path, document, source.kept, was.kind === 'folder' ? was.kept : undefined);
   return { ...found, from: { ...source, kept } };
 }
 
@@ -202,7 +203,7 @@ export async function writeProjectKeeping(
   if (read === undefined) await write(document, undefined, options);
   else {
     try {
-      const carried = await carry(read, document);
+      const carried = await carry(read, document, copy!);
       await write(carried.document, carried.from, { ...options, held: carried.held });
     } catch {
       // Whatever stands in the way of carrying, the copy of what was read is written, or refused
