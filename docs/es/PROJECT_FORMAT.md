@@ -539,9 +539,11 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   él: los registros, escenarios, corridas y procesos enteros de arriba, y los archivos añadidos a
   una carpeta, lo hayas sobrescrito antes o no. Lo que borraste en la sesión sigue borrado, lo que
   cambiaste se escribe como está en el documento, y el origen no se toca. **Una copia nunca se
-  rechaza por lo que añadiría.** Lo que no puede ir en ella se queda fuera, solo en el origen: el
-  proceso de otro programa que tiene el slug de uno de los del proyecto (entero, salvo los escenarios
-  y corridas dañados que la sesión ya había leído, que van con el proceso del proyecto como antes),
+  rechaza por lo que añadiría.** Un proceso que la sesión leyó sigue siendo el del proyecto cuando el
+  guardado de otro programa le dio un id nuevo (a uno sin id se lo da cada lectura): con el mismo slug
+  y el mismo id de modelo, se lleva lo que se le añadió, y sus escenarios y corridas dañados van con
+  él. Lo que no puede ir en la copia se queda fuera, solo en el origen: el
+  proceso de otro programa que tiene el slug de uno de los del proyecto (entero, con sus archivos),
   un proceso cuyo modelo no se puede leer, un archivo o carpeta que no se puede leer o que no es un
   archivo normal, un segundo archivo de un nombre que la copia ya escribe, y las carpetas de procesos
   que el manifiesto ya no lista. Los archivos dañados no se reparan: donde una copia los lleva, lleva

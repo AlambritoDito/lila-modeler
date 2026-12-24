@@ -32,6 +32,7 @@ import {
   readLilaPreserved,
   referredEntries,
   settleAttachments,
+  survivorOf,
   sha256Hex,
   unsupportedLilaVersion,
   processesOf,
@@ -537,6 +538,27 @@ function addable(document: ProjectDocument, taken: readonly string[], leftOut: R
 }
 
 /**
+ * #1393: whether the source held a process under `slug` when this session read it: one it listed
+ * (`listed`), or the only one of a project of one process, which is the document's first.
+ */
+function wasRead(slug: string, document: ProjectDocument, listed: readonly string[]): boolean {
+  return listed.length === 0 ? processesOf(document)[0]!.slug === slug : listed.includes(slug);
+}
+
+/**
+ * #1393: `disk` with the document's ids. A project without process ids gets new ones from each program
+ * that reads it, so another program's save gives a process this session read an id of its own.
+ */
+function withOwnIds(disk: readonly ProcessManifest[], document: ProjectDocument, known: Known | null): readonly ProcessManifest[] {
+  const ids = new Set(disk.map((m) => m.id));
+  return disk.map((m) => {
+    const mine = processesOf(document).find((p) => p.slug === m.slug && p.model.id === m.model.id);
+    if (mine?.id === undefined || ids.has(mine.id) || known?.held.has(`p:${mine.id}`) !== true) return m;
+    return { ...m, id: mine.id };
+  });
+}
+
+/**
  * #1393: what a copy of `document` takes from the `.lila` `file` it was read from: `preserved`, what was
  * last read there, as it is, and beside it what a save in place over the file as it is now would keep, so
  * that another program's records, processes, scenarios and runs go along. `held`: the part of `document`
@@ -551,28 +573,42 @@ export async function carryFromLila(
   const there = readLilaPreserved(await readLilaBytes(target));
   if (there.id !== document.id) return { document, held: document, preserved };
   const leftOut = new Set<string>();
-  const kept = keepUnseen(target === file ? [file] : [file, target], document, {}, there, undefined, leftOut);
+  const names = target === file ? [file] : [file, target];
+  const source = { ...there, processes: withOwnIds(there.processes, document, knownAt(names)) };
+  const kept = keepUnseen(names, document, {}, source, undefined, leftOut);
+  // What was read and what the file holds now may be laid out differently, one process against a
+  // repository: both are brought to the layout of the copy, as the writer does with one of them (#725).
+  const repository = formatVersionOf(kept.document) !== 1;
+  const wasOne = preserved.slugs.length === 0;
   const first = processesOf(kept.document)[0]!.slug;
-  // Read as one process and written as a repository, by this session or by what is added: its files go
-  // with it (#725). The writer does that for a source that lists no process, and this one now may.
-  const moves = preserved.slugs.length === 0 && formatVersionOf(kept.document) !== 1;
-  const placed = (from: Readonly<Record<string, Uint8Array>>): (readonly [string, Uint8Array])[] =>
-    Object.entries(from).map(([name, bytes]) => [moves && (name === MODEL_FILE || LAYOUT.test(name)) ? `${PROCESSES_DIR}/${first}/${name}` : name, bytes]);
-  const read = placed(preserved.entries);
+  const survivor = repository || !wasOne ? undefined : survivorOf(kept.document, kept.preserved);
+  const place = (from: Readonly<Record<string, Uint8Array>>, listed: readonly string[]): (readonly [string, Uint8Array])[] =>
+    Object.entries(from).map(([name, bytes]) => {
+      const own = (rest: string): boolean => rest === MODEL_FILE || LAYOUT.test(rest);
+      if (repository && listed.length === 0 && own(name)) return [`${PROCESSES_DIR}/${first}/${name}`, bytes];
+      const folder = `${PROCESSES_DIR}/${survivor}/`;
+      if (survivor !== undefined && name.startsWith(folder) && own(name.slice(folder.length))) return [name.slice(folder.length), bytes];
+      return [name, bytes];
+    });
+  const read = place(preserved.entries, preserved.slugs);
   // A file the other program moved or renamed is carried once, where it was read.
   const lost = Object.entries(preserved.entries).filter(([name]) => !Object.hasOwn(there.files, name));
   const moved = (name: string, bytes: Uint8Array): boolean =>
     lost.some(([old, was]) => folderNameKey(basename(old)) === folderNameKey(basename(name)) && Buffer.compare(was, bytes) === 0);
   const can = addable(kept.document, read.map(([name]) => name), leftOut);
-  const added = Object.entries(kept.preserved.entries).filter(([name, bytes]) => can(name) && !moved(name, bytes));
+  const added = place(kept.preserved.entries, there.preserved.slugs).filter(([name, bytes]) => can(name) && !moved(name, bytes));
   return {
     document: kept.document,
     held: kept.written,
     preserved: {
       entries: Object.assign(Object.create(null), Object.fromEntries([...added, ...read])) as Record<string, Uint8Array>,
       // The bytes this session read stay the original ones of what the document still says (RM-04 § 9.1).
-      objects: Object.assign(Object.create(null), kept.preserved.objects, Object.fromEntries(placed(preserved.objects))) as Record<string, Uint8Array>,
-      slugs: [...new Set([...preserved.slugs, ...(moves ? [first] : []), ...kept.preserved.slugs])],
+      objects: Object.assign(
+        Object.create(null),
+        kept.preserved.objects,
+        Object.fromEntries(place(preserved.objects, preserved.slugs)),
+      ) as Record<string, Uint8Array>,
+      slugs: wasOne && !repository ? [] : [...new Set([...preserved.slugs, ...(wasOne ? [first] : []), ...kept.preserved.slugs])],
       models: { ...kept.preserved.models, ...preserved.models },
     },
   };
@@ -582,13 +618,13 @@ export async function carryFromLila(
  * `carryFromLila` for the folder `dir` read as `kept` (`readProjectFolder`, now): what a save in place
  * would leave on disk that `document` does not hold becomes a kept entry of the copy. The folders of
  * processes the manifest no longer lists (`<slug>-old`, a deleted process) are not looked into.
- * `was`: the listing of when this session read or wrote the folder; what it has always goes along.
+ * `listed`: the processes it listed when this session read or wrote it (none for a project of one).
  */
 export async function carryFromFolder(
   dir: string,
   document: ProjectDocument,
   kept: FolderKept,
-  was: FolderKept = kept,
+  listed: readonly string[] = kept.slugs,
 ): Promise<{ document: ProjectDocument; held: ProjectDocument; kept: FolderKept }> {
   // Only a regular file is ever opened: a FIFO would wait for a writer.
   const regular = (path: string): Promise<boolean> => lstat(path).then((info) => info.isFile(), () => false);
@@ -629,7 +665,7 @@ export async function carryFromFolder(
     const prefix = folder.map((segment) => `${segment}/`).join('');
     if (await linked(folder)) continue;
     // Another program may have moved what the session knew at the root to the process of the same model.
-    const root = m !== undefined && known?.held.has(`r:${m.model.id}`) === true;
+    const root = m !== undefined && (known?.held.has(`r:${m.model.id}`) === true || wasRead(m.slug, document, listed));
     for (const name of await list(...folder)) {
       // One whose model cannot be read is left out, with its files.
       const model = name === MODEL_FILE && m !== undefined ? await bytesOf(join(dir, prefix, name)) : undefined;
@@ -658,7 +694,7 @@ export async function carryFromFolder(
       id: document.id,
       files,
       manifest,
-      processes: disk,
+      processes: withOwnIds(disk, document, known),
       damaged: [],
       preserved: { entries: placeholders, objects: Object.fromEntries(kept.objects), slugs: kept.slugs, models: kept.models },
     },
@@ -668,16 +704,13 @@ export async function carryFromFolder(
     },
     leftOut,
   );
-  // Nothing of a process that is left out goes along, but what this session read: a folder of one
-  // process may be read with new ids, and the process it became elsewhere is then taken for another.
-  const mine = new Set(was.entries.map((entry) => entry.file));
-  const listed = kept.entries.filter(({ file }) => {
+  // Nothing of a process that is left out goes along, unless the session read one there: what of it
+  // this build cannot read goes with the document's, as in any copy.
+  const entries = kept.entries.filter(({ file }) => {
     const slug = [...leftOut].find((one) => file.startsWith(`${PROCESSES_DIR}/${one}/`));
-    if (slug === undefined || mine.has(file)) return true;
-    const rest = file.slice(`${PROCESSES_DIR}/${slug}/`.length);
-    return was.slugs.length === 0 && LAYOUT.test(rest) && mine.has(rest);
+    return slug === undefined || wasRead(slug, document, listed);
   });
-  const can = addable(out.document, listed.map((entry) => entry.file), leftOut);
+  const can = addable(out.document, entries.map((entry) => entry.file), leftOut);
   const added = await Promise.all(
     Object.keys(out.preserved.entries)
       .filter((name) => !Object.hasOwn(placeholders, name) && can(name))
@@ -688,7 +721,7 @@ export async function carryFromFolder(
     held: out.written,
     kept: {
       ...kept,
-      entries: [...listed, ...added],
+      entries: [...entries, ...added],
       objects: new Map(Object.entries(out.preserved.objects)),
       // `kept` may be an older listing, when the folder could not be read just now.
       slugs: [...new Set([...kept.slugs, ...disk.map((m) => m.slug)])],

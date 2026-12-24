@@ -506,9 +506,10 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   scenarios, runs and whole processes above, and the files added to a folder, whether or not the
   session overwrote it before. What the session deleted stays deleted, what it changed is written as
   the document has it, and the source is not touched. **A copy is never refused over what it would
-  add.** What cannot go in it is left out, and stays only in the source: another program's process
-  whose slug one of the project's has (whole, but for the damaged scenarios and runs the session had
-  read, which go with the project's process as before), a process whose model cannot be read,
+  add.** A process the session read is still the project's when another program's save gave it a new
+  id (one without ids gets them on each reading): with the same slug and model id, what was added to
+  it is carried, and its damaged scenarios and runs go with it. What cannot go in the copy is left out, and stays only in the source: another program's process
+  whose slug one of the project's has (whole, with its files), a process whose model cannot be read,
   a file or folder that cannot be read or is not a regular file, a second file of a name the copy
   already writes, and the folders of processes the manifest no longer lists. Damaged files are not
   repaired: where a copy carries them, it carries their bytes. When the source cannot be sorted out
