@@ -807,6 +807,15 @@ export function TablesView({
   function esRelaciones(tipo: string, campo: string): boolean {
     return Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) && REFERENCE_FIELDS[tipo]![campo]!.many === 'entries';
   }
+  /** The ids a `relatesTo` cell names (RM-08 § 4), for its name cell; none for a text that does not read. */
+  function idsDeRelaciones(texto: string): { ids: string[] } | { ids?: never } {
+    try {
+      const entradas = parseEntryLines(texto, 'ref', 'label');
+      return Array.isArray(entradas) ? { ids: entradas.map((e) => String((e as { ref?: unknown } | null)?.ref)) } : {};
+    } catch {
+      return {};
+    }
+  }
   /** The type a reference field of `tipo` names (RM-01 § 3.1). */
   const destinoDe = (tipo: string, campo: string): string | undefined =>
     (Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) ? REFERENCE_FIELDS[tipo]![campo]!.type : undefined);
@@ -953,7 +962,7 @@ export function TablesView({
     let ignoradas = 0;
     // A paste: the id each reference cell gives its row, for the name cell of the same row.
     const pegados = new Map<string, string>();
-    if (modo === 'paste') for (const c of celdas) if (c.column.kind === 'reference' || c.column.kind === 'idList') pegados.set(`${c.rowKey}\u0000${c.column.key}`, c.text.trim());
+    if (modo === 'paste') for (const c of celdas) if (c.column.kind === 'reference' || c.column.kind === 'idList' || esRelaciones(tipo, c.column.key)) pegados.set(`${c.rowKey}\u0000${c.column.key}`, c.text.trim());
     for (const c of celdas) {
       const id = textoDe(c.row, 'id');
       const base = Number(valorCatalogo(c.row, 'revision'));
@@ -963,7 +972,7 @@ export function TablesView({
       if (companera) {
         if (modo === 'paste') {
           const ref = pegados.get(`${c.rowKey}\u0000${campo}`) ?? textoDe(c.row, campo);
-          const leida = esLista(tipo, campo) ? parseIdListCell(ref) : null;
+          const leida = esLista(tipo, campo) ? parseIdListCell(ref) : esRelaciones(tipo, campo) ? idsDeRelaciones(ref) : null;
           const nombrada = leida === null ? (ref === '' ? '' : nombreDeRef(destinoDe(tipo, campo), ref))
             : 'ids' in leida ? leida.ids.map((x) => nombreDeRef(destinoDe(tipo, campo), x)).join('; ') : '';
           if (c.text !== nombrada) ignoradas += 1;
@@ -1141,6 +1150,8 @@ export function TablesView({
           cellValue={valorCatalogo}
           rowHeader="name"
           readOnlyReason={razonCatalogo}
+          // #1254: the names beside `relatesTo` are left out of a paste, as those beside a list of ids.
+          pegable={(row, column) => editaCatalogo && column.kind === 'companion' && esRelaciones(catalogo.type, column.key.slice(0, -'.name'.length)) && !noEditables.has(`${catalogo.type}/${textoDe(row, 'id')}`)}
           editable={(row, column) => (editaCatalogo ? celdaEditable(row, column) : editable?.(catalogo.type, column.key) === true) && razonCatalogo(row, column) === null}
           filterText={(row, key) => { const c = columnasCatalogo.columnas.find((x) => x.key === key); return c === undefined ? null : enPalabras(row, c); }}
           onCommit={editaCatalogo ? (_rowKey, columnKey, text, row) => confirmarCatalogo(catalogo.type, columnKey, text, row)
