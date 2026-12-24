@@ -179,7 +179,7 @@ export { MapError } from './map-error.js';
 export type { MapErrorCode, MapErrorDetails } from './map-error.js';
 export { linkPath, mapGeometry, mapOf, resolveMapTarget, shownName } from './map-geometry.js';
 export type { MapGeometry, MapLinkPath, MapPoint, ResolvedMapTarget } from './map-geometry.js';
-export { mapNodeSvg, renderMapSvg } from './map-render.js';
+export { mapNodeSvg, mapRelationLines, renderMapSvg } from './map-render.js';
 export { printedName } from './insights-persons.js';
 export type { RenderMapSvgOptions } from './map-render.js';
 export { mapOutline } from './map-outline.js';

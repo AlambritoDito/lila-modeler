@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { parseBpmn, undrawableIds, type EncodingNote } from '@lila-modeler/engine/bpmn';
-import { localizedReason, processesOf, serializeMap, updateMap, withMaps, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
+import { localizedReason, processesOf, serializeMap, updateMap, withMaps, withoutSavedVersionContents, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
 import type { OpenPathRequest, Recent, SaveOutcome } from '../../desktop/src/bridge.js';
 import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { Escenarios, ExtrasRepositorio } from './App';
@@ -238,7 +238,7 @@ export function useGuardarYAbrir(de: {
   readonly partesDelToken: (revisionDelLienzo: number) => ProcessTokenPart[];
   readonly fijarExtras: (siguiente: ExtrasRepositorio) => void;
   readonly extrasDe: (doc: ExtrasRepositorio) => ExtrasRepositorio;
-  readonly marcaDeMapas: (doc: Pick<ProjectDocument, 'maps' | 'measurements'>) => string;
+  readonly marcaDeMapas: (doc: Pick<ProjectDocument, 'maps' | 'measurements' | 'versions' | 'quality' | 'qualityRecords'>) => string;
   readonly sinRastro: () => Rastro;
   readonly cargarProceso: (lista: readonly ProcessDocument[], indice: number) => Promise<boolean>;
   readonly volverAlProceso: () => void;
@@ -366,6 +366,13 @@ export function useGuardarYAbrir(de: {
       }
       mapasLeidos.current = new Map((doc.maps ?? []).map((m) => [m.id, m]));
       setMapasGuardados(marcaDeMapas(doc));
+      // #1233 (RM-09 § 2.5): the texts just written leave the document as it is now, so a version
+      // created during the save keeps its own. A diagram-only save wrote none.
+      if (previo === null && doc.versionContents !== undefined) {
+        const actuales = extrasDelRepositorio.current as ProjectDocument;
+        const sinTextos = withoutSavedVersionContents(actuales, doc);
+        if (sinTextos !== actuales) fijarExtras(extrasDe(sinTextos));
+      }
       // B puede cerrar antes del siguiente efecto de React; publicar el dirty confirmado.
       const unchanged = token === tokenRef.current && revisionGuardada === revisionRef.current
         && catalogToken(doc) === catalogToken(extrasDelRepositorio.current) && marcaDeMapas(doc) === marcaDeMapas(extrasDelRepositorio.current);

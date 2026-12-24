@@ -316,7 +316,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     editarCeldaCatalogo, abrirProcesoDelArbol, bienvenida, recientes, dirty, recientesMenu, conLienzoMapa, idioma,
     cambiarIdioma, setDensidad, cambiarAvanzado, guardarTemas, seleccionarTema, seguir, ranuras, cambiarRanura, setKaraoke,
     arrastreIzquierda, setPaletaAncho, verCuellos, setVerCuellos, setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa,
-    setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada, seleccionMapa, activarDestino, hayCarriles, setModelador,
+    setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada, relacionesDelMapa, seleccionMapa, activarDestino, hayCarriles, setModelador,
     setEstado, rutasActivas, reproduciendo, arrastreDock, setDockAlto, pestanaDock, setPestanaDock, arrastre,
     setPanelAncho, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
@@ -1904,13 +1904,13 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       {/* #791: a map hides everything else here (`app.css`); the BPMN canvas stays mounted behind it. */}
       {mapaEnLienzo !== undefined && documentoDeMapas !== undefined && (LienzoMapa !== null
         ? <LienzoMapa key={mapaEnLienzo.id} keeper={keeper} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa}
-          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)} onObjeto={activarObjeto} catalogo={catalogoPanel}
+          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)} onObjeto={activarObjeto} catalogo={catalogoPanel} relaciones={relacionesDelMapa}
           pedido={pedidoMapa?.mapa === mapaEnLienzo.id ? pedidoMapa : undefined} />
-        : <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} />
+        : <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} relaciones={relacionesDelMapa} />
       )}
       {/* #796: the map as a list (RM-02 § 11), after the canvas in Tab order, also beside the read-only fallback. */}
       {mapaEnLienzo !== undefined && documentoDelPanel !== undefined && (
-        <MapOutline documento={documentoDelPanel} mapa={mapaEnLienzo.id} seleccion={seleccionMapa.mapa === mapaEnLienzo.id ? seleccionMapa.ids : []}
+        <MapOutline documento={documentoDelPanel} mapa={mapaEnLienzo.id} relaciones={relacionesDelMapa} seleccion={seleccionMapa.mapa === mapaEnLienzo.id ? seleccionMapa.ids : []}
           // The read-only fallback has no canvas selection: the list marks the entry itself.
           onSeleccionar={(id) => { if (lienzoMapa.current?.seleccionar(id) !== true) setSeleccionMapa({ mapa: mapaEnLienzo.id, ids: [id] }); }} onActivar={(destino) => activarDestino(mapaEnLienzo.id, destino)} onObjeto={activarObjeto} />
       )}
@@ -2080,6 +2080,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
             onMapa={escribirCamposDelMapa}
             onTipo={escribirCamposDelMapa}
             onObjeto={activarObjeto}
+            relaciones={relacionesDelMapa}
           />
         )}
         {/* In Results the panel is the run's summary (design 05): the six KPIs, the engine's

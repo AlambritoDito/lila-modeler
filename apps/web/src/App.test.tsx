@@ -14,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, createQualityRecord, deleteQualityRecord, setQualityEnabled, updateQualityRecord, processSipoc, type ProcessSipoc } from '@lila-modeler/engine/project';
+import { asVersion3, catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, createQualityRecord, deleteQualityRecord, setQualityEnabled, updateQualityRecord, processSipoc, type ProcessSipoc } from '@lila-modeler/engine/project';
 import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
@@ -3805,6 +3805,18 @@ it('turning quality records on in a version 1 project asks in the words of the r
   await act(async () => { botonDeshacerCatalogo().click(); });
   expect(vi.mocked(useQualityHost).mock.calls.at(-1)![0].document().quality).toBeUndefined();
   expect(container.textContent).toContain(T.app.sinGuardar);
+});
+
+it('turning records on waits for the question a catalog change has up, and does not answer it (#1300)', async () => {
+  await abrirDocumento(proyecto('p27', 'Recepción') as ProjectDocument);
+  const host = vi.mocked(useQualityHost).mock.results.at(-1)!.value as QualityHost;
+  const creado = await enCatalogo((c) => c.crear('role', 'Receptionist'));
+  let interruptor!: Promise<unknown>;
+  await act(async () => { interruptor = host.change((d) => ({ document: setQualityEnabled(d, true) })); });
+  expect(dialogoMejora()!.querySelector('h2')!.textContent).toBe(T.catalogo.mejoraTitulo);
+  await responderMejora(T.catalogo.mejoraConfirmar);
+  await act(async () => { await interruptor; });
+  expect(await creado.resultado).not.toBeNull();
 });
 
 it('the catalog undo of a record that was written again since is refused, says so and keeps the entry (#1300)', async () => {
@@ -10322,6 +10334,21 @@ it('the panel reads the canvas process live, the detail opens over it and over t
   expect(document.activeElement).toBe(nombre);
 }, 30000);
 
+it('#1233: the texts of new versions go to one save and leave the document with it', async () => {
+  const card = { formatVersion: 1, type: 'process-version', id: 'constructor', process: 'process-a1b2c3d4e5f6', processName: 'Cobro', name: '1.0', createdAt: '2026-12-10T10:00:00.000Z', state: 'draft', files: [{ name: 'model.bpmn', size: 1, sha256: '2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881' }] };
+  const doc = { ...asVersion3(repositorio([{ slug: 'cobro', name: 'Cobro' }])), versions: [card], versionContents: { constructor: { model: 'x', scenarios: {} } } } as unknown as ProjectDocument;
+  await abrirRepositorio(doc);
+  await vi.waitFor(() => expect(container.textContent).toContain('Organización'));
+  await click(T.app.guardar);
+  await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledTimes(1));
+  await click(T.app.guardar);
+  await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledTimes(2));
+  const [primero, segundo] = vi.mocked(session.saveProject).mock.calls.map(([d]) => d);
+  expect(primero!.versionContents).toEqual(doc.versionContents);
+  expect(segundo!.versions).toEqual([card]);
+  expect(segundo).not.toHaveProperty('versionContents');
+});
+
 // ---------- SIPOC view: entry points, the live canvas, rows and the way back (#1015) ----------
 
 const sipoc = () => container.querySelector<HTMLDialogElement>('dialog.sipoc');
@@ -10651,5 +10678,43 @@ describe('the object tools of a map (#1166)', () => {
     expect(catalogo().objetos.map((o) => o.name)).toContain('Booking portal');
     await act(async () => botonDeshacerCatalogo().click());
     expect(catalogo().objetos.map((o) => o.name)).not.toContain('Booking portal');
+  });
+});
+
+describe('the relations of a map (#1167)', () => {
+  const lienzoDeMapa = () => mocks.mapaCanvas as unknown as { mapa: { revision: number }; relaciones?: import('./mapa/useIndiceDeUsos').RelacionesDelMapa; catalogo: import('./SelectorCatalogo').CatalogoPanel };
+  async function abrirAplicaciones(lectura?: Promise<string>): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    if (lectura !== undefined) mocks.exportXml.mockImplementation(() => lectura);
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith('Applications'))!.click());
+    await asentarReparse();
+  }
+  const frases = (): string[] => [...container.querySelectorAll('.mapa-indice-relacion')].map((li) => li.textContent!);
+
+  it('canvas and text list get them without the catalog panel, and a catalog edit updates them without touching the map', async () => {
+    await abrirAplicaciones();
+    await vi.waitFor(() => expect(lienzoDeMapa().relaciones?.estado).toBe('listas'));
+    await vi.waitFor(() => expect(frases()).toHaveLength(2));
+    const revision = lienzoDeMapa().mapa.revision;
+    await act(async () => { await lienzoDeMapa().catalogo.crear('system', 'Booking portal'); });
+    expect(frases()).toHaveLength(2);
+    expect(lienzoDeMapa().mapa.revision).toBe(revision);
+  });
+
+  it('an export started while the processes are read waits, and has the lines', async () => {
+    const lectura = deferred<string>();
+    const xml = mapKindsHotel().model.xml;
+    await abrirAplicaciones(lectura.promise);
+    expect(lienzoDeMapa().relaciones).toEqual({ estado: 'leyendo' });
+    await act(async () => ejecutarArchivo(T.app.exportarSvg));
+    expect(mocks.descargar).not.toHaveBeenCalled();
+    await act(async () => { lectura.resolve(xml); });
+    await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+    expect(await (mocks.descargar.mock.calls[0]![0] as Blob).text()).toContain('data-map-relation="depends-on"');
   });
 });

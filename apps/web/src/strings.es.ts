@@ -272,6 +272,8 @@ export const es: Strings = {
     errorProyectoCambio:
       'El proyecto cambió mientras se abría el archivo. Conservamos tus cambios; vuelve a abrirlo.',
     errorRecienteAusente: 'Ese proyecto ya no está en su carpeta; se quitó de recientes.',
+    versionesProyectoCambio: 'El proyecto cambió mientras tanto. No se cambió nada; inténtalo otra vez.',
+    versionesEnSuelto: 'Un diagrama suelto no tiene versiones. Guárdalo primero como proyecto.',
     errorAbrirOcupado: (archivo: string): string =>
       `No se abrió "${archivo}": hay otra operación en curso. Vuelve a abrirlo cuando termine.`,
     errorCopiaRecuperacion: (mensaje: string): string =>
@@ -1778,6 +1780,7 @@ export const es: Strings = {
   },
 
   almacen: {
+    adjuntoSinMarca: 'La copia se guardó, pero no está marcada como descargada: el sistema no te avisará al abrirla.',
     tipoLila: 'Proyecto de Lila Modeler',
     tipoLilaJson: 'Proyecto de Lila Modeler (JSON)',
     errorCambioExternoWeb: (nombre: string): string =>
@@ -3501,6 +3504,14 @@ export const es: Strings = {
       proceso: (id: string): string => `Esta caja abre el proceso ${id}, que no está en este repositorio.`,
       mapa: (id: string): string => `Esta caja abre el mapa ${id}, que no está en este repositorio.`,
       objeto: 'Esta caja muestra un objeto que no está en este repositorio.',
+    },
+    relaciones: {
+      titulo: 'Relaciones',
+      mostrar: 'Mostrar las relaciones',
+      leyendo: 'Leyendo los procesos…',
+      fallo: 'No se pudieron leer los procesos, así que no se muestran relaciones ni números.',
+      noExportado: (motivo: string): string => `No se exportó el mapa: ${motivo}`,
+      proyectoCambiado: 'el proyecto se cerró o se reemplazó mientras se leían los procesos.',
     },
     indice: {
       titulo: 'Esquema',

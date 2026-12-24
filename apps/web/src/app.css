@@ -2673,6 +2673,13 @@ button.gcal-uso-fila:hover {
 .mapa-indice > ul { padding: 0 8px 8px; }
 .mapa-indice-item { background: none; border: none; border-left: 3px solid transparent; border-radius: 0; color: var(--fg-primary); cursor: pointer; display: block; font: inherit; overflow-wrap: anywhere; padding: 3px 6px; text-align: left; width: 100%; }
 .mapa-indice-item:hover { background: var(--bg-elevated); }
+.mapa-indice-relacion { border-left: 3px solid transparent; overflow-wrap: anywhere; padding: 3px 6px; }
+.mapa-relaciones { align-items: center; background: var(--bg-surface); border-bottom: 1px solid var(--border); color: var(--fg-primary); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 16px; padding: calc(4px * var(--espacio, 1)) 14px; }
+.mapa-relaciones label { align-items: center; display: flex; gap: 6px; }
+.mapa-avisos { overflow-wrap: anywhere; }
+.mapa-avisos p { margin: 0; }
+.mapa-indice > .mapa-avisos { color: var(--fg-muted); padding: 4px 12px; }
+.panel-mapa > .mapa-avisos { margin: 0 12px 12px; }
 .mapa-indice-item[aria-current='true'] { border-left-color: var(--fg-primary); font-weight: 600; }
 .mapa-indice :is(summary, .mapa-indice-item):focus-visible { outline: 2px solid var(--fg-primary); outline-offset: -2px; }
 .mapa-titulo { background: var(--bg-surface); border-bottom: 1px solid var(--border); color: var(--fg-primary); font-size: 13px; font-weight: 600; margin: 0; padding: calc(6px * var(--espacio, 1)) 14px; }
