@@ -44,6 +44,8 @@ export function ProductFields({ producto, editable, catalogo, onCambiar }: Props
   const { objetos } = catalogo;
   /** The component last refused, said until the catalog changes. */
   const [rechazo, setRechazo] = useState<{ readonly componente: string; readonly en: readonly CatalogObject[] } | null>(null);
+  // Once the catalog changes the refusal is forgotten, so an undo does not bring it back.
+  if (rechazo !== null && rechazo.en !== objetos) setRechazo(null);
   const dueno = typeof producto['ownerRef'] === 'string' ? producto['ownerRef'] : undefined;
   const aviso = componentCycles(objetos).has(producto.id)
     && <p className="catalogo-aviso" role="status">{messages(getLocale()).codes['W-PRODUCTO-CICLO'](`product/${producto.id}`)}</p>;
@@ -74,7 +76,7 @@ export function ProductFields({ producto, editable, catalogo, onCambiar }: Props
       <SelectorCatalogo campo={P.campos.ownerRef} tipo="role" valor={dueno} catalogo={catalogo} onElegir={(id) => onCambiar({ ownerRef: id === '' ? null : id })} />
     </label>
     <ListaCatalogo campo={P.campos.componentRefs} tipo="product" ids={ids} catalogo={catalogo} onCambiar={cambiarComponentes} />
-    {rechazo?.en === objetos && <p className="catalogo-aviso" role="alert">{P.cicloComponente(`product/${rechazo.componente}`, `product/${producto.id}`)}</p>}
+    {rechazo !== null && <p className="catalogo-aviso" role="alert">{P.cicloComponente(`product/${rechazo.componente}`, `product/${producto.id}`)}</p>}
     {aviso}
   </>;
 }
