@@ -411,7 +411,7 @@ describe('what a record is about', () => {
     await openRecord(FINDING_NAME);
     await until(() => button(F.abrirDe(`Check-in · ${L.numeroDeVersion('1.0')} · Verify booking`)) !== undefined);
     await click(button(F.abrirDe(`Check-in · ${L.numeroDeVersion('1.0')} · Verify booking`)));
-    expect(onOpenVersion).toHaveBeenCalledWith(SAVED_VERSION, 'Task_Verify');
+    expect(onOpenVersion.mock.lastCall![0]).toMatchObject({ version: { id: SAVED_VERSION }, element: { id: 'Task_Verify' } });
     expect(onGoTo).not.toHaveBeenCalled();
     await click(button(F.cancelar));
     await openRecord('Billing, spring round');
