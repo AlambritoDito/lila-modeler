@@ -13,7 +13,10 @@ import './calidad.css';
 
 export interface ExportWorkbookProps {
   readonly host: QualityHost;
-  /** Saves the `.xlsx`: `guardarArchivo(name, { tipo: 'xlsx', datos })` in both shells. */
+  /**
+   * Saves the `.xlsx`, `guardarArchivo(name, { tipo: 'xlsx', datos })` in both shells; `false` when the
+   * person cancelled where to write it (on the desktop, a `null` of `guardarArchivo`).
+   */
   readonly onFile: (data: Uint8Array, name: string) => unknown;
 }
 
@@ -41,13 +44,16 @@ export function ExportWorkbook({ host, onFile }: ExportWorkbookProps): React.JSX
     try {
       const locale = getLocale();
       const document = await host.current();
-      const { data, leftOut, lossy } = await exportWorkbook(document, host.read, host.today(), locale);
-      await onFile(data, M.fileName(nombreArchivo(document.name)));
+      const { data, leftOut, lossy, unreadable } = await exportWorkbook(document, host.read, host.today(), locale);
+      if ((await onFile(data, M.fileName(nombreArchivo(document.name)))) === false) return;
       const T = qualityTexts(locale);
       // The warnings of the command, the first 100 of each (§ 7.5).
+      const first = <E,>(all: readonly E[], line: (entry: E) => string): string[] =>
+        [...all.slice(0, 100).map(line), ...(all.length > 100 ? [`(+${all.length - 100})`] : [])];
       setNotes([
-        ...leftOut.slice(0, 100).map(({ type, id, field }) => T.qualityRowLeftOut(`${type}/${id}`, field)),
-        ...lossy.slice(0, 100).map(({ type, id, column }) => T.tableReportLossy(`${type}/${id}`, column)),
+        ...first(leftOut, ({ type, id, field }) => T.qualityRowLeftOut(`${type}/${id}`, field)),
+        ...first(lossy, ({ type, id, column }) => T.tableReportLossy(`${type}/${id}`, column)),
+        ...(unreadable > 0 ? [T.qualityUnreadableInSheet(unreadable)] : []),
       ]);
     } catch (e) {
       setError(M.failed(reason(e, getLocale())));

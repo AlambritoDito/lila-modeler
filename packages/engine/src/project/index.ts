@@ -16,7 +16,6 @@ export {
   attachmentExtension,
   attachmentIndex,
   attachmentIndexOf,
-  filesOnlyOf,
   attachmentName,
   attachmentOf,
   attachmentPath,
@@ -170,7 +169,7 @@ export { createVersion, deleteProcessVersions, deleteVersion, notUtf8Scenarios, 
 export type { RecoverOptions, VersionChange, VersionFields } from './version-ops.js';
 export { versionUses } from './version-uses.js';
 export type { VersionUse, VersionUses } from './version-uses.js';
-export { evidenceOf } from './quality-evidence.js';
+export { evidenceOf, recordsCopyPlan } from './quality-evidence.js';
 export type { Evidence } from './quality-evidence.js';
 export { compareVersions, versionRuns } from './version-compare.js';
 export type { ComparedSide, ScenarioChange, ScenarioResults, VersionComparison } from './version-compare.js';

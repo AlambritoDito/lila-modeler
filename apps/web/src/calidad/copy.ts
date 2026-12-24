@@ -10,11 +10,10 @@ import {
   copyLilaEntries,
   decodeLilaArchive,
   encodeLila,
-  evidenceOf,
-  filesOnlyOf,
   isUnderQuality,
   qualityWorkbook,
   recordModels,
+  recordsCopyPlan,
   versionFileReader,
   versionModelReader,
   type Evidence,
@@ -55,8 +54,7 @@ export interface CopyWithoutRecordsResult {
 
 /**
  * The copy of § 8.2 of `document` as a save would write it now, unsaved changes included, with what
- * `kept` holds beside it: the steps of `copyLilaProject` of `@lila-modeler/engine/project-fs`, without
- * its disk. `document` and `kept` are only read.
+ * `kept` holds beside it: `copyLilaProject` of `@lila-modeler/engine/project-fs` without its disk. `document` and `kept` are only read.
  */
 export async function copyWithoutRecords(
   document: ProjectDocument,
@@ -65,12 +63,7 @@ export async function copyWithoutRecords(
 ): Promise<CopyWithoutRecordsResult> {
   const saved = encodeLila(document, kept);
   const { document: read, preserved } = decodeLilaArchive(saved);
-  const evidence = await evidenceOf(read, versionFileReader(preserved), preserved.entries);
-  const leftOut = new Set(withoutEvidence ? evidence.only : []);
-  const copied: ProjectDocument =
-    leftOut.size === 0 ? read : { ...read, catalog: read.catalog!.filter((o) => o.type !== 'document' || !leftOut.has(o.id)) };
-  const without =
-    leftOut.size === 0 ? [] : [...Array.from(leftOut, (id) => `catalog/document/${id}.json`), ...filesOnlyOf(read, copied, preserved)];
+  const { evidence, document: copied, without } = await recordsCopyPlan(read, preserved, withoutEvidence);
   const copy = copyLilaEntries(saved, { withoutRecords: true, without });
   return {
     bytes: copy.bytes,
@@ -88,8 +81,9 @@ export async function exportWorkbook(
   read: ReadVersionFile,
   today: string,
   locale: Locale,
-): Promise<Pick<QualityWorkbook, 'leftOut' | 'lossy'> & { readonly data: Uint8Array }> {
+): Promise<Pick<QualityWorkbook, 'leftOut' | 'lossy'> & { readonly data: Uint8Array; readonly unreadable: number }> {
   const models = await recordModels(document, versionModelReader(document, read));
   const { sheets, leftOut, lossy } = qualityWorkbook(document, models, { today, locale });
-  return { data: workbook(sheets), leftOut, lossy };
+  const unreadable = sheets.find((sheet) => sheet.name === 'unreadable')?.rows.length ?? 0;
+  return { data: workbook(sheets), leftOut, lossy, unreadable };
 }

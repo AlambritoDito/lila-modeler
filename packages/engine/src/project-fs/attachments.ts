@@ -19,8 +19,7 @@ import {
   checkNewAttachment,
   copyLilaEntries,
   detachFile,
-  evidenceOf,
-  filesOnlyOf,
+  recordsCopyPlan,
   folderNameKey,
   getCatalogObject,
   isAttachmentEntry,
@@ -252,22 +251,13 @@ export async function copyLilaProject(request: {
   // Before the lock: a destination refused here, the input first of all, is not even locked.
   assertExportTarget(target, options);
 
-  // Any process carries the reader of the whole archive's frozen files.
-  const evidence = withoutRecords === true ? await evidenceOf(project.document, project.processes[0]!.readVersionFile, project.preserved.entries) : undefined;
-  const leftOut = new Set(withoutEvidence === true ? evidence!.only : []);
+  const plan = withoutRecords === true ? await recordsCopyPlan(project.document, project.preserved, withoutEvidence === true) : undefined;
   /** The document of the copy. */
-  const document: ProjectDocument =
-    leftOut.size === 0
-      ? project.document
-      : { ...project.document, catalog: project.document.catalog!.filter((o) => o.type !== 'document' || !leftOut.has(o.id)) };
-  const without =
-    leftOut.size === 0
-      ? []
-      : [...Array.from(leftOut, (id) => `catalog/document/${id}.json`), ...filesOnlyOf(project.document, document, project.preserved)];
+  const document = plan?.document ?? project.document;
 
   let copy: ReturnType<typeof copyLilaEntries>;
   try {
-    copy = copyLilaEntries(project.bytes, { withoutAttachments, withoutRecords, without });
+    copy = copyLilaEntries(project.bytes, { withoutAttachments, withoutRecords, without: plan?.without });
   } catch (error) {
     asProjectIOError(error);
   }
@@ -317,12 +307,13 @@ export async function copyLilaProject(request: {
     attachmentsDamaged: report.attachmentsDamaged,
     ...(copy.damaged.length > 0 ? { damagedCarried: copy.damaged } : {}),
   };
-  if (evidence === undefined) return answer;
+  if (plan === undefined) return answer;
+  const { evidence, leftOut } = plan;
   const unreferenced = attachmentIndexOf(document, { ...project.preserved, entries: copy.entries }).unreferenced.length;
   return {
     ...answer,
     recordsLeftOut: copy.recordsLeftOut,
-    ...(leftOut.size > 0 ? { evidenceLeftOut: leftOut.size } : {}),
+    ...(leftOut > 0 ? { evidenceLeftOut: leftOut } : {}),
     ...(evidence.only.length > 0 ? { evidenceOnly: evidence.only } : {}),
     ...(evidence.kept.length > 0 ? { evidenceKept: evidence.kept } : {}),
     ...(evidence.unreadable.length > 0 ? { recordsUnreadable: evidence.unreadable } : {}),

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { strToU8 } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { decodeLilaArchive, setQualityEnabled, versionFileReader } from '@lila-modeler/engine/project';
+import { decodeLilaArchive, setQualityEnabled, versionFileReader, type ProjectDocument } from '@lila-modeler/engine/project';
 import { PHOTO } from '../../../../packages/engine/test/project/fixtures/quality-hotel';
 import { setLocale } from '../i18n';
 import { CopyWithoutRecords, type CopyWithoutRecordsProps } from './CopyWithoutRecords';
@@ -36,9 +36,10 @@ async function mount(changes: Parameters<typeof copyFixture>[0] = {}, props: Par
   const host = memoryQualityHost(project, versionFileReader(preserved));
   const onSave = vi.fn<CopyWithoutRecordsProps['onSave']>();
   const onClose = vi.fn();
-  await act(async () => root.render(<CopyWithoutRecords host={host} kept={() => preserved} onSave={onSave} onClose={onClose} {...props} />));
+  const render = (host_: typeof host = host) => act(async () => root.render(<CopyWithoutRecords host={host_} kept={() => preserved} onSave={onSave} onClose={onClose} {...props} />));
+  await render();
   await settle(() => !text().includes('Reading the project') && !text().includes('Leyendo el proyecto'));
-  return { host, project, pdfEntry, onSave, onClose };
+  return { host, project, pdfEntry, onSave, onClose, render };
 }
 
 describe('CopyWithoutRecords (#1309)', () => {
@@ -102,16 +103,104 @@ describe('CopyWithoutRecords (#1309)', () => {
 });
 
 const dialog = (): HTMLDialogElement => document.querySelector('dialog')!;
+const box = (): HTMLInputElement | null => document.querySelector('input[type=checkbox]');
+const escape = (): void => { dialog().dispatchEvent(new Event('cancel', { cancelable: true })); };
+const pause = () => act(() => new Promise((resolve) => { setTimeout(resolve, 200); }));
+/** A control that names the photo: it is then evidence that stays. */
+const usingPhoto = (d: ProjectDocument): ProjectDocument =>
+  ({ ...d, catalog: [...d.catalog!, { type: 'control', id: 'control-new', name: 'New', revision: 1, evidenceRefs: [PHOTO] }] });
+
+describe('CopyWithoutRecords: focus and late changes (#1309)', () => {
+  it.each([false, true])('gives the focus back after saving (over another dialog: %s)', async (over) => {
+    document.body.insertAdjacentHTML('afterbegin', over ? '<dialog open><button id="opener">Open</button></dialog>' : '<button id="opener">Open</button>');
+    const opener = document.querySelector<HTMLButtonElement>('#opener')!;
+    opener.focus();
+    const below = opener.closest('dialog');
+    if (below !== null) {
+      below.showModal = () => { below.open = true; };
+      below.close = () => { below.open = false; };
+    }
+    const { onClose } = await mount();
+    if (below !== null) expect(below.open).toBe(false);
+    button('Save the copy').focus();
+    act(() => button('Save the copy').click());
+    await settle(() => onClose.mock.calls.length === 1);
+    expect(document.activeElement).toBe(opener);
+    if (below !== null) expect(below.open).toBe(true);
+    below?.remove();
+    opener.remove();
+  });
+
+  it('saves once for a double click', async () => {
+    const { onSave, onClose } = await mount();
+    act(() => { button('Save the copy').click(); button('Save the copy').click(); });
+    await settle(() => onClose.mock.calls.length > 0);
+    await pause();
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes nothing when Escape comes before the copy is made', async () => {
+    const { onSave, onClose } = await mount();
+    act(() => { button('Save the copy').click(); escape(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => root.render(null));
+    await pause();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('does not save, and unticks, when what the box would leave out is no longer what was shown', async () => {
+    const { host, onSave } = await mount();
+    act(() => box()!.click());
+    host.document = usingPhoto(host.document); // Without the dialog being told.
+    act(() => button('Save the copy').click());
+    await settle(() => text().includes('The evidence changed'));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(box()).toBeNull();
+  });
+
+  it('unticks and says so when a change takes a ticked document off the list, with the focus kept inside', async () => {
+    const { host, render } = await mount();
+    act(() => box()!.click());
+    box()!.focus();
+    await act(async () => { await host.change((d) => ({ document: usingPhoto(d) })); });
+    await render();
+    await settle(() => box() === null);
+    expect(text()).toContain('The evidence changed');
+    expect(document.activeElement).toBe(button('Save the copy'));
+  });
+
+  it('a later change clears the error of a project that could not be read', async () => {
+    const { host, render } = await mount();
+    const broken = { ...host, revision: 1, current: async (): Promise<ProjectDocument> => { throw new Error('busy'); } };
+    await render(broken);
+    await settle(() => text().includes('busy'));
+    await render({ ...host, revision: 2 });
+    await settle(() => !text().includes('busy'));
+  });
+
+  it('keeps the focus on the first new row after «Show more»', async () => {
+    const many = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`records/quality-action/bad-${String(i).padStart(3, '0')}.json`, strToU8('{')]));
+    await mount(many);
+    act(() => button('Show more (200 of 201)').click());
+    expect(document.activeElement?.tagName).toBe('LI');
+    expect(document.activeElement).toBe(document.activeElement!.parentElement!.children[200]);
+  });
+});
 
 describe('ExportWorkbook (#1309)', () => {
   it('gives the workbook and its name while on, and is not there while off', async () => {
     const { bytes } = await copyFixture();
     const { document: project, preserved } = decodeLilaArchive(bytes);
     const host = memoryQualityHost(project, versionFileReader(preserved));
-    const onFile = vi.fn();
+    const onFile = vi.fn().mockReturnValueOnce(false);
     await act(async () => root.render(<ExportWorkbook host={host} onFile={onFile} />));
     act(() => button('Export').click());
     await settle(() => onFile.mock.calls.length === 1);
+    await pause();
+    expect(document.querySelector('[role=status]')).toBeNull(); // Cancelled: no notes.
+    act(() => button('Export').click());
+    await settle(() => document.querySelector('[role=status]') !== null);
+    expect(document.querySelector('[role=status]')!.textContent).toBe('record files that could not be read: 1; see the unreadable sheet.');
     expect(onFile.mock.calls[0]![1]).toBe(`${project.name} quality records.xlsx`);
     expect((onFile.mock.calls[0]![0] as Uint8Array).slice(0, 2)).toEqual(new Uint8Array([0x50, 0x4b]));
 
