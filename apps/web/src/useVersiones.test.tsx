@@ -416,6 +416,20 @@ describe('results with processes (#1233, #1237)', () => {
     expect(processesOf(document).at(-1)!.slug).toBe(onCanvas);
   });
 
+  // § 5: the scenarios are those of the version. On the canvas the app adds its default ones, as when it opens a file.
+  it('a version without scenarios gets the default ones on the canvas, and is then not taken as a copy of the draft (#1237)', async () => {
+    const { id } = (await cambiar(async (document, read) => {
+      const made = await createVersion({ ...document, scenarios: {} }, read, processesOf(document)[0]!.id!, { name: 'bare', createdAt: '2026-12-10T10:00:00.000Z' });
+      return { ...made, document: { ...made.document, scenarios: document.scenarios } };
+    }))!;
+    const borrador = (await host().current()).document.scenarios;
+    await cambiar(recuperar(id, 'draft'));
+    const { document } = await host().current();
+    expect(Object.keys(document.scenarios)).toEqual(['as-is.scenario.json', 'to-be.scenario.json']);
+    expect(document.scenarios).not.toEqual(borrador);
+    await expect(recoverVersion(document, host().read, id, { as: 'draft', createdAt: '2026-12-10T10:00:00.000Z' })).rejects.toMatchObject({ reason: 'draft-not-saved' });
+  });
+
   it('a new process is added and opened', async () => {
     const antes = processesOf((await host().current()).document);
     const hecho = await cambiar(recuperar(BILLING, 'process'));
