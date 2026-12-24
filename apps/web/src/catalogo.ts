@@ -33,7 +33,7 @@ function fold(text: string): string {
 }
 
 /** The types the panel creates and edits, in the order it lists them. */
-export const PANEL_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi'] as const;
+export const PANEL_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi', 'product'] as const;
 export type PanelType = (typeof PANEL_TYPES)[number];
 
 export function isPanelType(type: string): type is PanelType {

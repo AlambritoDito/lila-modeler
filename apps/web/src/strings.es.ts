@@ -2427,6 +2427,7 @@ export const es: Strings = {
       listaAnadirA: (campo: string): string => `Añadir a ${campo}`,
       listaQuitar: (campo: string, n: number): string => `Quitar ${campo} ${n}`,
       listaRepetido: 'aparece dos veces',
+      cicloComponente: (componente: string, producto: string): string => `${componente} es ${producto} o lo contiene: como componente suyo cerraría un ciclo de componentes.`,
       responsables: 'Lo desempeñan',
       sinResponsables: 'Ningún puesto desempeña este rol',
       /** #792: the pool links of a role (RM-03 § 7). */
