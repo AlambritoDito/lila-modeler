@@ -4,11 +4,11 @@
  * operation is refused with `is-evidence` (`evidenceRefusal`), and runs it again with `dropEvidence`
  * only from `onConfirm`.
  */
-import { agentToolMessages } from '@lila-modeler/engine/messages';
-import { CatalogError, evidenceText, type CatalogProblem } from '@lila-modeler/engine/project';
+import { CatalogError, type CatalogProblem } from '@lila-modeler/engine/project';
 import { useEffect, useRef } from 'react';
 import { useLocale, useStrings } from '../i18n';
 import './calidad.css';
+import { evidenceWarning } from './DeleteQuality';
 
 export type EvidenceRefusal = Extract<CatalogProblem, { reason: 'is-evidence' }>;
 
@@ -27,8 +27,8 @@ export function PreguntaEvidencia({ problem, onConfirm, onCancel, busy }: {
   const locale = useLocale();
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => { cancel.current?.focus(); }, []);
-  // The last sentence tells a command line what to pass; here the button below is that.
-  const text = evidenceText(problem, locale).replace(` ${agentToolMessages(locale).evidenceConfirm()}`, '');
+  // The sentences of the refusal, as the delete confirmations say them (#1308).
+  const text = evidenceWarning(problem, locale);
   return (
     <div className="calidad-confirmar calidad-pregunta-evidencia" role="alertdialog" aria-label={E.pregunta} aria-describedby="calidad-pregunta-evidencia"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
