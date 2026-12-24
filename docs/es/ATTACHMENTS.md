@@ -1726,6 +1726,8 @@ Un adjunto, su nombre y el archivo que lo trae pueden venir de cualquiera. En re
   - el archivo se escribe después de verificar su hash, se marca como descargado, y solo entonces
     pasa a solo lectura, sin permiso de ejecución; la carpeta temporal se quita cuando se cierra la
     app;
+  - el cierre no espera a una apertura ni a una exportación en curso: se interrumpe y se quita su
+    copia parcial, y un archivo que ya estuviera en el destino elegido queda como estaba;
   - los formatos de Office con macros o antiguos no están en la lista (RM-01 § 6); un `docx` o un
     `xlsx` puede llevar aun así enlaces externos y un `pdf` puede llevar script, de lo que se
     ocupa el programa que los abre — la app muestra el nombre, el tamaño y el origen (el

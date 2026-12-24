@@ -1623,6 +1623,8 @@ An attachment, its name and the archive that carries it may come from anybody. I
     one with a right-to-left override, cannot change which program opens the file;
   - the file is written after its hash is verified, marked as downloaded, and only then made
     read-only, with no execute permission; the temporary folder is removed when the app quits;
+  - a quit does not wait for an open or an export in progress: it is aborted and its partial copy
+    removed, and a file already at the chosen destination stays as it was;
   - a macro-enabled or legacy Office format is not on the list (RM-01 § 6); a `docx` or `xlsx` can
     still carry external links and a `pdf` can carry script, which the program that opens them
     handles — the app shows the file's name, size and origin (the repository) and no more.

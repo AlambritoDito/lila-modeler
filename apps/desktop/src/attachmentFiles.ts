@@ -43,6 +43,21 @@ class DestinationError extends Error {}
 /** What the operating system answered instead of opening the file. */
 class NotOpenedError extends Error {}
 
+// -- Quitting --------------------------------------------------------------------------------------
+
+/** How long a quit waits for the operations it aborted: a disk that hangs must not keep the app open. */
+export const STOP_MS = 2_000;
+
+/** `task`, or the reason of `signal` as soon as it is aborted, without waiting for `task`. */
+function unlessAborted<T>(signal: AbortSignal, task: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = (): void => reject(signal.reason as Error);
+    if (signal.aborted) stop();
+    signal.addEventListener('abort', stop, { once: true });
+    void task.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
 // -- The downloaded-file mark (§ 16) ---------------------------------------------------------------
 
 /** Marks the file at the absolute path `file` as downloaded; rejects when it could not. */
@@ -73,15 +88,24 @@ const OPENED = /^lila-open-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /**
  * The temporary folders of the copies handed to the operating system: one per session under `temp`,
- * with one inside per copy. `record` holds its path, a line per session, written before the folder is
- * made: a session that crashed is cleaned up by the next one, and nothing that is not in `record` is
- * ever deleted, whatever its name.
+ * with one inside per copy. `record` holds its path, a JSON text per line and session (a path may hold
+ * a line break), written before the folder is made: a session that crashed is cleaned up by the next
+ * one, and nothing that is not in `record` is ever deleted, whatever its name.
  */
 export function createOpenedFolders(record: string, temp: string) {
   let session: string | null = null;
+  let closed = false;
+  // One at a time: a folder made while `record` is being rewritten would be lost from it.
+  let queue: Promise<unknown> = Promise.resolve();
+  const serial = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = queue.then(task);
+    queue = run.catch(() => {});
+    return run;
+  };
   const start = async (): Promise<string> => {
     const dir = path.join(await realpath(temp), `lila-open-${randomUUID()}`);
-    await appendFile(record, `${dir}\n`);
+    // From a line of its own: a crash may have cut the last one.
+    await appendFile(record, `\n${JSON.stringify(dir)}\n`);
     await mkdir(dir, { mode: 0o700 });
     return dir;
   };
@@ -90,33 +114,57 @@ export function createOpenedFolders(record: string, temp: string) {
     try {
       const info = await lstat(dir);
       return info.isDirectory() && (await realpath(dir)) === dir && (process.getuid === undefined || info.uid === process.getuid());
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+      throw error;
+    }
+  };
+  const recorded = (line: string): string | null => {
+    try {
+      const dir: unknown = JSON.parse(line);
+      return typeof dir === 'string' && path.isAbsolute(dir) && OPENED.test(path.basename(dir)) ? dir : null;
     } catch {
-      return false;
+      return null;
+    }
+  };
+  const clean = async (): Promise<void> => {
+    session = null;
+    try {
+      const left: string[] = [];
+      for (const line of new Set((await readFile(record, 'utf8')).split('\n'))) {
+        const dir = recorded(line);
+        if (dir === null) continue;
+        try {
+          // `rm` removes a link inside, and does not follow it.
+          if (await isOwn(dir)) await rm(dir, { recursive: true, force: true });
+        } catch {
+          left.push(line);
+        }
+      }
+      if (left.length === 0) return await rm(record, { force: true });
+      await writeFile(`${record}.tmp`, `${left.join('\n')}\n`);
+      await rename(`${record}.tmp`, record);
+    } catch {
+      // No record: nothing was opened.
     }
   };
   return {
-    /** A new empty folder that only this user can enter. */
-    async fresh(): Promise<string> {
+    /** A new empty folder that only this user can enter; none once closed. */
+    fresh: (): Promise<string> => serial(async () => {
+      if (closed) throw new Error('closed');
       // The system may have cleaned its temporary folder during a long session.
       if (session === null || !(await isOwn(session))) session = await start();
       return mkdtemp(path.join(session, 'file-'));
-    },
+    }),
 
-    /** At launch and at quit: deletes every recorded folder. One still in use stays recorded. Never throws. */
-    async clean(): Promise<void> {
-      session = null;
-      try {
-        const left: string[] = [];
-        for (const dir of new Set((await readFile(record, 'utf8')).split('\n'))) {
-          if (!path.isAbsolute(dir) || !OPENED.test(path.basename(dir)) || !(await isOwn(dir))) continue;
-          // `rm` removes a link inside, and does not follow it.
-          await rm(dir, { recursive: true, force: true }).catch(() => left.push(dir));
-        }
-        if (left.length > 0) await writeFile(record, left.map((dir) => `${dir}\n`).join(''));
-        else await rm(record, { force: true });
-      } catch {
-        // No record: nothing was opened.
-      }
+    /** At launch: deletes every recorded folder. One that could not be deleted stays recorded. Never throws. */
+    clean: (): Promise<void> => serial(clean),
+
+    /** At quit: the same, and no folder is made afterwards. */
+    close(): Promise<void> {
+      closed = true;
+      return serial(clean);
     },
   };
 }
@@ -127,13 +175,14 @@ export function createOpenedFolders(record: string, temp: string) {
 export const OPEN_ANSWER_MS = 5_000;
 
 /** Opens the copy `file`: past the limit it counts as opened, and what comes later goes to `late`. */
-async function handOver({ openPath, late }: Pick<AttachmentFilesDeps, 'openPath' | 'late'>, file: string): Promise<void> {
+async function handOver({ openPath, late }: Pick<AttachmentFilesDeps, 'openPath' | 'late'>, file: string, signal: AbortSignal): Promise<void> {
   const plain = (problem: string): string => problem.replaceAll(file, path.basename(file)).replaceAll(path.dirname(file), '');
+  signal.throwIfAborted();
   const answer = openPath(file);
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), OPEN_ANSWER_MS); });
   try {
-    const problem = await Promise.race([answer, limit]);
+    const problem = await Promise.race([unlessAborted(signal, answer), limit]);
     if (problem === null) {
       void answer.catch((error: unknown) => String(error)).then((said) => { if (said !== '') late(plain(said)); });
     } else if (problem !== '') throw new NotOpenedError(plain(problem));
@@ -149,10 +198,10 @@ type Measured = { readonly sha256: string; readonly size: number };
 
 const CHUNK = 1024 * 1024;
 
-/** Reads `from` whole, a chunk at a time when it is a file, handing each to `sink`. */
+/** Reads `from` whole, handing it to `sink` a chunk at a time. */
 async function pump(from: Bytes, sink?: (chunk: Uint8Array) => Promise<void> | void): Promise<Measured> {
   if (from instanceof Uint8Array) {
-    await sink?.(from);
+    if (sink !== undefined) for (let at = 0; at < from.length; at += CHUNK) await sink(from.subarray(at, at + CHUNK));
     return { sha256: await sha256Hex(from), size: from.length };
   }
   const hash = createHash('sha256');
@@ -169,16 +218,26 @@ async function pump(from: Bytes, sink?: (chunk: Uint8Array) => Promise<void> | v
   }
 }
 
-/** `from` into the new file `file`, which must not exist, checked again as it is written. */
-async function writeNew(file: string, mode: number, from: Bytes, sha256: string): Promise<void> {
+/**
+ * `from` into the new file `file`, which must not exist, checked again as it is written. Aborted, it
+ * rejects at once, not waiting for the disk: `file` is made by then or never, so the caller can remove it.
+ */
+async function writeNew(file: string, mode: number, from: Bytes, sha256: string, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
   const out = await open(file, 'wx', mode);
-  try {
-    const written = await pump(from, (chunk) => out.writeFile(chunk));
-    if (written.sha256 !== sha256) refuse('hash-mismatch');
-    await out.sync();
-  } finally {
-    await out.close();
-  }
+  const copy = async (): Promise<void> => {
+    try {
+      const written = await pump(from, (chunk) => {
+        signal.throwIfAborted();
+        return out.writeFile(chunk);
+      });
+      if (written.sha256 !== sha256) refuse('hash-mismatch');
+      await out.sync();
+    } finally {
+      await out.close();
+    }
+  };
+  await unlessAborted(signal, copy());
 }
 
 // -- The lookup (§ 5.2) ------------------------------------------------------------------------------
@@ -278,6 +337,9 @@ async function destination(chosen: string, repositories: readonly string[]): Pro
 /** `lila:openAttachment`, `lila:exportAttachment` and `lila:readAttachment`, after the sender guard. */
 export function createAttachmentFiles(deps: AttachmentFilesDeps) {
   const { sources, staging, stagingRoot, opened, mark, check = checkKeptEntry } = deps;
+  const quitting = new AbortController();
+  const { signal } = quitting;
+  const running = new Set<Promise<unknown>>();
 
   /**
    * The file `name` of the folder `dir`, opened without following a link at any step, or `null`. It is
@@ -358,17 +420,19 @@ export function createAttachmentFiles(deps: AttachmentFilesDeps) {
         };
       });
 
+      const most = limit(attachmentExtension(ref.file) ?? '');
+      const fits = async (from: Bytes): Promise<boolean> => (from instanceof Uint8Array ? from.length : (await from.stat()).size) <= most;
       let bytes: Bytes | null = staged ?? saved;
       let found: Measured | null = null;
       if (staged !== null && saved !== null) {
         // The staged copy only when its bytes are right; the container's otherwise.
-        found = await pump(staged).catch(() => null);
+        if (await fits(staged)) found = await unlessAborted(signal, pump(staged)).catch(() => null);
+        signal.throwIfAborted();
         if (found?.sha256 !== sha256) [bytes, found] = [saved, null];
       }
       if (bytes === null) return refuse('missing');
-      const most = limit(attachmentExtension(ref.file) ?? '');
-      if ((bytes instanceof Uint8Array ? bytes.length : (await bytes.stat()).size) > most) refuse('too-large', most);
-      found ??= await pump(bytes);
+      if (!(await fits(bytes))) refuse('too-large', most);
+      found ??= await unlessAborted(signal, pump(bytes));
       if (found.sha256 !== sha256 || (ref.size !== undefined && ref.size !== found.size)) refuse('hash-mismatch');
       return await task({ file: ref.file, name: ref.name, bytes, size: found.size });
     } finally {
@@ -376,18 +440,48 @@ export function createAttachmentFiles(deps: AttachmentFilesDeps) {
     }
   }
 
-  /** A channel: the request is checked, `dir` authorized unless `null`, and a refusal worded. */
+  /**
+   * `dir` authorized, or `null`. Also `null` when it is the container of `project` and is no longer
+   * where it was: then only what is staged can be found (§ 5.2).
+   */
+  const authorized = async (project: string, dir: unknown): Promise<string | null> => {
+    if (dir === null) return null;
+    try {
+      return await deps.authorize(dir);
+    } catch (error) {
+      if (sources.get(project)?.path === dir) return null;
+      throw error;
+    }
+  };
+
+  /** A channel: the request is checked, `dir` authorized, and a refusal worded. */
   const channel = <T>(run: (target: Target) => Promise<T>) => async (value: unknown): Promise<T> => {
     const request = requireTarget(value);
-    const target = { ...request, dir: request.dir === null ? null : await deps.authorize(request.dir) };
+    const target = { ...request, dir: await authorized(request.project, request.dir) };
+    const task = run(target);
+    running.add(task);
     try {
-      return await run(target);
+      return await task;
     } catch (error) {
       throw fileError(error, deps.strings());
+    } finally {
+      running.delete(task);
     }
   };
 
   return {
+    /**
+     * At quit: no operation starts any more, and those in progress are aborted and remove what they
+     * wrote. An export whose `rename` was done is complete, and stays.
+     */
+    async stop(): Promise<void> {
+      quitting.abort(Object.assign(new Error('quitting'), { code: 'ABORT_ERR' }));
+      let timer: NodeJS.Timeout | undefined;
+      const limit = new Promise<void>((resolve) => { timer = setTimeout(resolve, STOP_MS); });
+      await Promise.race([Promise.allSettled(running), limit]);
+      clearTimeout(timer);
+    },
+
     open: channel(async (target): Promise<void> => {
       let folder: string | null = null;
       try {
@@ -395,14 +489,14 @@ export function createAttachmentFiles(deps: AttachmentFilesDeps) {
           if (!ATTACHMENT_TYPES.has(attachmentExtension(file) ?? '')) refuse('not-openable');
           folder = await opened.fresh();
           const at = path.join(folder, safeExportName(name, file));
-          await writeNew(at, 0o600, bytes, target.sha256);
+          await writeNew(at, 0o600, bytes, target.sha256, signal);
           await mark(at).catch(() => refuse('not-marked'));
           // After the mark, which a read-only file does not take.
           await chmod(at, 0o400);
           return at;
         });
         // With the project's files closed: the system may take its time to answer.
-        await handOver(deps, copy);
+        await handOver(deps, copy, signal);
       } catch (error) {
         if (folder !== null) await rm(folder, { recursive: true, force: true });
         throw error;
@@ -412,17 +506,18 @@ export function createAttachmentFiles(deps: AttachmentFilesDeps) {
     /** `null` when the dialog was cancelled. */
     export: channel(async (target): Promise<{ readonly path: string; readonly marked: boolean } | null> => {
       // Checked before asking where, and looked up again after: a save may have come between.
-      const chosen = await deps.choose(await using(target, async ({ file, name }) => safeExportName(name, file)));
+      const chosen = await unlessAborted(signal, deps.choose(await using(target, async ({ file, name }) => safeExportName(name, file))));
       if (chosen === null) return null;
       const repositories = [target.dir, sources.get(target.project)?.path].filter((dir) => typeof dir === 'string');
       return using(target, async ({ bytes }) => {
         const to = await destination(chosen, repositories);
         const tmp = path.join(path.dirname(to), `.lila-export-${randomUUID()}.tmp`);
         try {
-          await writeNew(tmp, 0o666, bytes, target.sha256);
+          await writeNew(tmp, 0o666, bytes, target.sha256, signal);
           const marked = await mark(tmp).then(() => true, () => false);
           // Again: what is there may have changed while the copy was written.
           if ((await destination(chosen, repositories)) !== to) throw new DestinationError();
+          signal.throwIfAborted();
           await rename(tmp, to);
           return { path: to, marked };
         } catch (error) {

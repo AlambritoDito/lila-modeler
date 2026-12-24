@@ -5,13 +5,13 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFile, chmod, link, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, link, lstat, mkdir, mkdtemp, open as openFile, readdir, readFile, readlink, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkKeptEntry } from '@lila-modeler/engine/project-fs';
 import { attachmentsHotel, attachmentsHotelEntries, ENTRY, FIELDS } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
-import { createAttachmentFiles, createOpenedFolders, downloadMark, OPEN_ANSWER_MS, type AttachmentFilesDeps, type Mark } from './attachmentFiles.js';
+import { createAttachmentFiles, createOpenedFolders, downloadMark, OPEN_ANSWER_MS, STOP_MS, type AttachmentFilesDeps, type Mark } from './attachmentFiles.js';
 import { createStaging } from './attachments.js';
 import { requireAuthorizedPath } from './authorizedPaths.js';
 import { projectHash, readProjectKeeping, restoreSource, writeProjectKeeping, type SourceRegistry } from './keptEntries.js';
@@ -288,6 +288,20 @@ describe.each<Form>(['.lila', 'folder'])('%s: the states of § 6.3 (#939)', (for
     expect((await h.files.read(h.ask('edge', sha(edge)))).length).toBe(20_971_520);
     await h.files.open(h.ask('big', sha(big)));
     expect(h.handed).toHaveLength(1);
+    // Nor is the staged copy read when the container has the image too.
+    await h.stage('nobody', 'x.txt', 'x');
+    await writeFile(h.stagedAt(image(big, '').file), big);
+    const probe = await openFile(join(tmp, 'probe'), 'w');
+    const read = vi.spyOn(Object.getPrototypeOf(probe) as typeof probe, 'read');
+    await probe.close();
+    try {
+      await expect(h.files.read(h.ask('big', sha(big)))).rejects.toThrow('E-ADJUNTO (too-large 20971520): ');
+      expect(read).not.toHaveBeenCalled();
+      await h.files.open(h.ask('big', sha(big)));
+      expect(read).toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
   });
 });
 
@@ -349,6 +363,17 @@ describe('a folder is read as it is now, never through a link (#939)', () => {
     expect(path.basename(h.handed[0]!)).toBe('Now.pdf');
     await writeFile(join(h.dir, 'catalog/document/constructor.json'), '{');
     await expect(h.files.open(h.ask('constructor', hashOf(ENTRY.pdf)))).rejects.toThrow(refusal('missing'));
+  });
+
+  it('answers `missing` when the project folder is gone, and still finds what is staged', async () => {
+    const h = await open('folder');
+    const ref = await h.stage('document-new', 'New.txt', 'new');
+    await rename(h.dir, `${h.dir}-away`);
+    for (const channel of ['open', 'export', 'read'] as const) {
+      await expect(h.files[channel](h.ask(FORM, hashOf(ENTRY.pdf))), channel).rejects.toThrow(refusal('missing'));
+    }
+    await h.files.open(h.ask('document-new', ref.sha256));
+    expect(h.handed.map((file) => path.basename(file))).toEqual(['New.txt']);
   });
 
   it.skipIf(!posix)('takes a file only by the exact name the folder lists', async () => {
@@ -585,6 +610,105 @@ describe('the hand-over and the mark (#939, § 16)', () => {
   });
 });
 
+describe.each<Form>(['.lila', 'folder'])('%s: a quit during an operation (#939)', (form) => {
+  const big = new Uint8Array(48 * 1024 * 1024).fill(5);
+  const entry = `attachments/${sha(big)}.pdf`;
+  const extra = { ...documentFile('big', { file: entry, name: 'Big.pdf', mediaType: 'application/pdf', size: big.length, sha256: sha(big) }), [entry]: big };
+  const exporting = async (): Promise<string[]> => (await readdir(tmp)).filter((name) => name.startsWith('.lila-export'));
+  const until = async (done: () => Promise<boolean>): Promise<void> => {
+    while (!(await done())) await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  it('aborts an open, hashing or writing, and leaves no copy; nothing starts afterwards', async () => {
+    for (const writing of [false, true]) {
+      const h = await open(form, extra);
+      await h.files.open(h.ask(FORM, hashOf(ENTRY.pdf)));
+      const opening = messageOf(h.files.open(h.ask('big', sha(big))));
+      if (writing) await until(async () => (await tree(temp)).length === 2);
+      await h.files.stop();
+      expect(await opening).toBe('E-ADJUNTO: The copy of the file could not be written (ABORT_ERR).');
+      expect(await tree(temp)).toHaveLength(1);
+      await h.folders.close();
+      expect(await readdir(temp)).toEqual([]);
+      expect(h.handed).toHaveLength(1);
+      const files = await snapshot(tmp);
+      for (const channel of ['open', 'export', 'read'] as const) {
+        await expect(h.files[channel](h.ask(FORM, hashOf(ENTRY.pdf))), channel).rejects.toThrow('(ABORT_ERR)');
+      }
+      expect(await snapshot(tmp)).toEqual(files);
+    }
+  });
+
+  it('aborts an export and removes its temporary file: what was there stays', async () => {
+    const h = await open(form, extra);
+    await writeFile(join(tmp, 'copy.bin'), 'old');
+    const running = messageOf(h.files.export(h.ask('big', sha(big))));
+    await until(async () => (await exporting()).length === 1);
+    await h.files.stop();
+    expect(await exporting()).toEqual([]);
+    expect(await running).toContain('(ABORT_ERR)');
+    expect(await readFile(join(tmp, 'copy.bin'), 'utf8')).toBe('old');
+  });
+
+  it('does not wait for the copy: not for a write, nor for a flush that never ends', async () => {
+    const probe = await openFile(join(tmp, 'probe'), 'w');
+    const handle = Object.getPrototypeOf(probe) as typeof probe;
+    await probe.close();
+    for (const step of ['writeFile', 'sync'] as const) {
+      const h = await open(form, extra);
+      let hung = false;
+      const spy = vi.spyOn(handle, step).mockImplementation(() => { hung = true; return new Promise(() => {}); });
+      try {
+        const running = messageOf(h.files.export(h.ask('big', sha(big))));
+        await until(async () => hung);
+        const from = Date.now();
+        await h.files.stop();
+        expect(Date.now() - from, step).toBeLessThan(STOP_MS / 2);
+        expect(await exporting()).toEqual([]);
+        expect(await running).toContain('(ABORT_ERR)');
+      } finally {
+        spy.mockRestore();
+      }
+    }
+  });
+
+  it('aborted after the bytes, does not replace the file; once replaced, the export stays', async () => {
+    let stop: Promise<void> | undefined;
+    const h = await open(form, {}, { mark: async () => { stop = h.files.stop(); } });
+    await writeFile(join(tmp, 'copy.bin'), 'old');
+    await expect(h.files.export(h.ask(FORM, hashOf(ENTRY.pdf)))).rejects.toThrow('(ABORT_ERR)');
+    await stop;
+    expect(await exporting()).toEqual([]);
+    expect(await readFile(join(tmp, 'copy.bin'), 'utf8')).toBe('old');
+
+    const done = await open(form);
+    await done.files.export(done.ask(FORM, hashOf(ENTRY.pdf)));
+    await done.files.stop();
+    expect(sha(await readFile(join(tmp, 'copy.bin')))).toBe(hashOf(ENTRY.pdf));
+    // Not handed to a program either.
+    const opening = await open(form, {}, { mark: async () => { void opening.files.stop(); } });
+    await expect(opening.files.open(opening.ask(FORM, hashOf(ENTRY.pdf)))).rejects.toThrow('(ABORT_ERR)');
+    expect(opening.handed).toEqual([]);
+    expect(await tree(temp)).toEqual([]);
+  });
+
+  it('does not wait for a dialog or a program, and only so long for a disk', async () => {
+    const never = () => new Promise<never>(() => {});
+    for (const [channel, given, slow] of [['export', { choose: never }, false], ['open', { openPath: never }, false], ['export', { mark: never }, true]] as const) {
+      const reached = Promise.withResolvers<void>();
+      const h = await open(form, {}, Object.fromEntries(Object.entries(given).map(([name, run]) => [name, () => { reached.resolve(); return run(); }])));
+      void h.files[channel](h.ask(FORM, hashOf(ENTRY.pdf))).catch(() => {});
+      await reached.promise;
+      const from = Date.now();
+      await h.files.stop();
+      const took = Date.now() - from;
+      if (slow) expect(took).toBeGreaterThanOrEqual(STOP_MS - 5);
+      expect(took).toBeLessThan(slow ? STOP_MS + 900 : STOP_MS / 2);
+      await rm(h.dir, { recursive: true });
+    }
+  });
+});
+
 describe('where an export can go (#939, § 9.3)', () => {
   const invalid = /^E-DESTINO-INVALIDO: /;
   const exportTo = async (form: Form, prepare: (dir: string) => Promise<string>, before?: (h: Awaited<ReturnType<typeof open>>) => Promise<void>) => {
@@ -742,6 +866,38 @@ describe('the temporary folders (#939)', () => {
     expect((await stat(await next.fresh())).isDirectory()).toBe(true);
   });
 
+  it('one asked for while they are deleted is deleted too, or not made', async () => {
+    const record = join(tmp, 'userData', 'opened.txt');
+    for (let turn = 0; turn < 60; turn++) {
+      const folders = createOpenedFolders(record, temp);
+      await writeFile(join(await folders.fresh(), 'a'), 'a');
+      const before = turn % 3 === 0 ? folders.fresh().catch(() => null) : undefined;
+      const cleaning = turn % 2 === 0 ? folders.close() : folders.clean();
+      for (let wait = 0; wait < turn % 10; wait++) await new Promise((resolve) => setImmediate(resolve));
+      const late = await folders.fresh().catch(() => null);
+      await Promise.all([before, cleaning]);
+      const there = await readdir(temp);
+      expect(there, String(turn)).toHaveLength(late === null ? 0 : 1);
+      if (turn % 2 === 0) expect(late).toBeNull();
+      // Whatever is there is recorded: the next launch deletes it.
+      for (const name of there) expect(await readFile(record, 'utf8')).toContain(name);
+      await createOpenedFolders(record, temp).clean();
+      expect(await readdir(temp)).toEqual([]);
+    }
+  });
+
+  it.skipIf(!posix)('are found again under a path with a line break, and after a line cut by a crash', async () => {
+    const record = join(tmp, 'userData', 'opened.txt');
+    const odd = join(temp, 'a\n"b');
+    await mkdir(odd);
+    await writeFile(record, '"/cut');
+    await createOpenedFolders(record, odd).fresh();
+    expect(await readdir(odd)).toHaveLength(1);
+    await createOpenedFolders(record, temp).clean();
+    expect(await readdir(odd)).toEqual([]);
+    expect(await readdir(join(tmp, 'userData'))).toEqual([]);
+  });
+
   it.skipIf(!posix)('nothing that is not in the record, or is a link, is touched', async () => {
     const record = join(tmp, 'userData', 'opened.txt');
     const uuid = '00000000-0000-4000-8000-00000000000';
@@ -753,7 +909,7 @@ describe('the temporary folders (#939)', () => {
     await symlink(mine, join(temp, `lila-open-${uuid}2`));
     await mkdir(join(mine, `lila-open-${uuid}3`));
     await symlink(mine, join(temp, 'way'));
-    await writeFile(record, [join(temp, `lila-open-${uuid}2`), join(temp, 'way', `lila-open-${uuid}3`), mine, `lila-open-${uuid}1`, '..', ''].join('\n'));
+    await writeFile(record, [join(temp, `lila-open-${uuid}2`), join(temp, 'way', `lila-open-${uuid}3`), mine, `lila-open-${uuid}1`, '..', '', 7, null].map((line) => JSON.stringify(line)).concat('{', join(temp, `lila-open-${uuid}1`)).join('\n'));
     const before = await readdir(temp);
     await createOpenedFolders(record, temp).clean();
     expect(await readdir(temp)).toEqual(before);

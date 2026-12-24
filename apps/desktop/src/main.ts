@@ -464,6 +464,8 @@ const staging = createStaging(stagingRoot, {
 });
 /** The temporary copies of the attachments that were opened (#939, `attachmentFiles.ts`). */
 const openedFolders = createOpenedFolders(path.join(app.getPath('userData'), 'opened-attachments.txt'), app.getPath('temp'));
+/** Aborts the opens and exports in progress at quit (#939); set once the channels are there. */
+let stopAttachments = async (): Promise<void> => {};
 
 const sessionWriter = createSessionStateWriter(sessionStatePath);
 /** Set once the queued session-state writes have drained at quit (#565, see `will-quit` below). */
@@ -841,6 +843,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
     mark: e2e.mark === 'fail' ? async () => { throw new Error('LILA_E2E_MARK'); } : downloadMark(process.platform),
     strings,
   });
+  stopAttachments = attachmentFiles.stop;
   const refused = (event: string) => async (error: unknown): Promise<never> => {
     await e2eLog(event, { error: (error as Error).message });
     throw error;
@@ -1536,7 +1539,10 @@ app.on('will-quit', (event) => {
   // process alive; whatever temporary it leaves is swept at the next launch.
   const limit = new Promise<void>((resolve) => setTimeout(resolve, 3000));
   // The recovery queue first: the copy that protects a staging folder may be about to be deleted.
-  const staged = gotSingleInstanceLock ? Promise.all([recoveryQueue.then(() => staging.sweep()), openedFolders.clean()]) : undefined;
+  // Here and not before: until every window is closed, the user can still cancel the quit.
+  const staged = gotSingleInstanceLock
+    ? Promise.all([recoveryQueue.then(() => staging.sweep()), stopAttachments().then(() => openedFolders.close())])
+    : undefined;
   void Promise.race([Promise.all([sessionWriter.idle(), staged]), limit]).then(() => {
     sessionFlushed = true;
     app.quit();

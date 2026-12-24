@@ -413,6 +413,47 @@ describe('open, export and read an attachment in main.ts (#939)', () => {
     expect(await temporary()).toEqual([]);
   });
 
+  it('a quit that is cancelled changes nothing; one during an open or an export leaves nothing', async () => {
+    const chosen = join(tmp, 'out.pdf');
+    vi.stubEnv('LILA_E2E_EXPORT_FILE', chosen);
+    vi.stubEnv('LILA_E2E_CLOSE', 'cancel');
+    const dir = await repository('a', 'a');
+    const big = new Uint8Array(48 * 1024 * 1024).fill(5);
+    const sha256 = createHash('sha256').update(big).digest('hex');
+    const file = `attachments/${sha256}.pdf`;
+    await writeFile(join(dir, file), big);
+    await writeFile(join(dir, 'catalog/document/big.json'), JSON.stringify({
+      type: 'document', id: 'big', name: 'Big', revision: 1, attachment: { file, name: 'Big.pdf', mediaType: 'application/pdf', size: big.length, sha256 },
+    }));
+    const target = { project: 'a', dir, id: ID, sha256: PDF };
+    for (const [channel, started] of [
+      ['lila:openAttachment', async () => (await temporary()).length > 0],
+      ['lila:exportAttachment', async () => (await readdir(tmp)).some((name) => name.startsWith('.lila-export'))],
+    ] as const) {
+      await launch();
+      await invoke('lila:openRecent', dir);
+      await invoke('lila:setDirty', true);
+      const prevented = vi.fn();
+      state.events.get('before-quit')!({ preventDefault: prevented });
+      expect(prevented).toHaveBeenCalled();
+      await vi.waitFor(async () => expect((await log('closeRequested')).at(-1)).toMatchObject({ decision: 'stay' }));
+      await invoke('lila:openAttachment', target);
+      expect(await invoke('lila:exportAttachment', target)).toEqual({ path: chosen, marked: true });
+      expect(createHash('sha256').update(await readFile(state.opened.at(-1)!)).digest('hex')).toBe(PDF);
+      await rm(join(state.opened.at(-1)!, '../..'), { recursive: true });
+      const handed = state.opened.length;
+
+      const running = invoke(channel, { ...target, id: 'big', sha256 }).then(() => 'done', (error: Error) => error.message);
+      while (!(await started())) await new Promise((resolve) => setImmediate(resolve));
+      await quit();
+      expect(await running, channel).toContain('(ABORT_ERR)');
+      expect(await temporary()).toEqual([]);
+      expect((await readdir(tmp)).filter((name) => name.startsWith('.lila-export'))).toEqual([]);
+      expect(createHash('sha256').update(await readFile(chosen)).digest('hex')).toBe(PDF);
+      expect(state.opened).toHaveLength(handed);
+    }
+  });
+
   it('exports where the seam says, reads bytes, and the three channels have the sender guard', async () => {
     const chosen = join(tmp, 'out.pdf');
     vi.stubEnv('LILA_E2E_EXPORT_FILE', chosen);
