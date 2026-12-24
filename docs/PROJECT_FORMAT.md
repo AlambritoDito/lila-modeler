@@ -38,18 +38,26 @@ roadmap](ROADMAP.md) says in what order it is planned.
 Entries are written in a canonical order — manifest, model, scenarios sorted by name, runs sorted
 by id — with a fixed timestamp, so saving the same project twice produces identical bytes.
 
-**A removed scenario.** A `.lila` holds the scenarios of the project that was saved. In a folder, a
-save in place also deletes (#1359) the `*.scenario.json` of a process that the project no longer
-has, when it is certain that the project held it: the session wrote it, or found it there the first
-time it read the folder. A later read does not tell that the project on screen holds what it saw, so
-a scenario that another program adds stays until a save writes it, even if it was loaded by opening
-the folder again; removed before that save, it stays in the folder. A doubt keeps the file: one that
-could not be read, a symbolic link, one whose name is now spelled otherwise (letter case, Unicode
-form), one that a later read found changed or missing, and every file of a session that never read
-it. One changed on disk since the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the
-save overwrites. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete
-none (a deleted process's folder stays, [below](#version-2-the-repository)). The stored runs of a
-removed scenario stay in `runs/`.
+**A removed scenario.** A save in place deletes a scenario that the project no longer has, from a
+`.lila` or from a folder, only when the session held it; a doubt keeps it. One changed on disk since
+the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save overwrites.
+
+- **In a `.lila`**, what the last successful read or write of the file found is what may be deleted:
+  a scenario, a stored run or a whole process (which leaves with its scenarios and runs).
+- **In a folder**, its `*.scenario.json` (#1359) is deleted when the session wrote it, or found it the
+  first time it read the folder. A later read does not add to that, so a scenario another program adds
+  stays until a save writes it. A symbolic link, a file that could not be read, one whose name is now
+  spelled otherwise (letter case, Unicode form) and one that a later read found changed or missing
+  stay too. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete none (a
+  deleted process's folder stays, [below](#version-2-the-repository)), and the stored runs of a
+  removed scenario stay in `runs/`.
+
+**A read that does not open.** A read that is refused changes nothing of what the next save compares
+with or may delete, and in the desktop app neither does an Open that does not open (a BPMN that does
+not parse, for instance): a change another program made is still `E-CAMBIO-EXTERNO`. The reload after
+an outside change is not covered yet: one that does not open still counts, so a save that follows it
+writes over that change without asking
+([#1471](https://github.com/AlambritoDito/lila-modeler/issues/1471)).
 
 A `model.bpmn` is UTF-8. One that is not (an archive made by hand or by another tool) opens with
 U+FFFD in place of what cannot be read, and every `lila` command that opens its process says so on
@@ -451,8 +459,21 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   document no longer has is deleted, also when another program changed it meanwhile; one both changed
   is written as the document has it. Without «overwrite» the changed file is still refused with
   `E-CAMBIO-EXTERNO`. A record that another program changed into one this build cannot read is
-  not deleted: it is a kept entry. Scenarios, runs and whole processes added by another program are
-  not covered: the overwrite drops them from a `.lila`.
+  not deleted: it is a kept entry.
+- **And the scenarios, runs and processes another program added** (#1392). A save that overwrites
+  keeps a scenario or a run added to a process the project still has, and a whole process, with its
+  files and its entry in the manifest (listed after the project's own), byte for byte in a `.lila`
+  and untouched in a folder. A project with one process becomes a repository on disk. What may be
+  deleted is what the last read or write found, as in [a removed scenario](#layout) for a `.lila`: a
+  process another program added can be deleted as soon as the project has been read again. A kept
+  scenario keeps its revision in the manifest, so its stored runs stay as current as they were. A scenario or
+  run of a name that the project also writes is the same one: the project's is written. A process is
+  its id (version 3) or its slug. When another program's process has the slug of one the project
+  adds, or of one the session never read that differs from the project's, both cannot be written:
+  nothing is (`E-CARPETA-OCUPADA`), and «Save as» to another destination keeps yours. Not covered: a
+  process whose `model.bpmn` is missing, a «Save as» to a destination this session never read or
+  wrote, and, in a folder that the save turns from version 1 into a repository, a scenario added at
+  the root, which stays there unused.
 - **Every copy carries them, byte for byte, in both directions**: `.lila` → `.lila`, `.lila` →
   folder, folder → folder and folder → `.lila`. A copy also writes every catalog object that was not
   changed in the session with the bytes it was read from. The engine is given them: `preserved`

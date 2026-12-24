@@ -5,6 +5,7 @@
  * cost much, so it is parsed as it always was: normal files are not even scanned.
  */
 import { agentToolMessages } from '../messages/agent-tools.js';
+import { esProblem } from '../messages/es-problems.js';
 import type { Locale } from '../messages/index.js';
 
 /** A text this short is parsed without a look: at its worst it takes about 100 MB. */
@@ -62,11 +63,10 @@ export function parseProjectJson(text: string): unknown {
 
 export class JsonBoundsError extends Error {}
 
-/** `message` with the reason of a bound, if it holds one, in `locale`; any other stays. */
+/** `message`, a reason of `problems` (#1436), in `locale`; what has no words in it stays. */
 export function localizedReason(message: string, locale: Locale): string {
   if (locale === 'en') return message;
   const english = reasons('en');
   const bound = (['depth', 'values'] as const).find((key) => message.includes(english[key]));
-  if (bound === undefined) return message;
-  return message.replace(english[bound], reasons(locale)[bound]).replace(' Not loaded; kept as is.', ` ${agentToolMessages(locale).jsonNotLoaded()}`);
+  return esProblem(bound === undefined ? message : message.replace(english[bound], reasons(locale)[bound]));
 }

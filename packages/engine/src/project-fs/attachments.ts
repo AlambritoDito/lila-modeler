@@ -189,7 +189,7 @@ export async function lilaAttachmentList(request: LilaCatalogTarget & { readonly
 export async function pruneLilaAttachments(target: LilaCatalogTarget): Promise<readonly string[]> {
   const locale = target.locale ?? 'en';
   const project = await openLilaProject(target.file, { locale });
-  let { attachmentsRemoved } = await planLilaWrite(project.file, project.document, { prune: true });
+  let { attachmentsRemoved } = await planLilaWrite(project.file, project.document, { prune: true, asRead: true });
   // Nothing to remove: the file is not rewritten.
   if (attachmentsRemoved.length > 0) {
     await writeLilaProject(project.processes[0]!, project.document, locale, {

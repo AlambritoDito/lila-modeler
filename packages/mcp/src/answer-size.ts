@@ -54,10 +54,16 @@ const NARROWER: ReadonlyMap<string, (args: Args) => string | null> = new Map([
 const WRITES_ON_REQUEST: ReadonlySet<string> = new Set(['run_simulation', 'compare_scenarios', 'export_diagram', 'export_map']);
 
 /**
- * The encoding warnings of one call, in its language, each with the reader's line for the same file;
- * calls that run at the same time have one each.
+ * What a warning is said about: the entry of the project, and the line a report's `notes` give the
+ * reader's problem with it. Neither for a file read straight from disk.
  */
-const calls = new AsyncLocalStorage<{ readonly locale: Locale; readonly warnings: Map<string, string> }>();
+interface Said {
+  readonly entry?: string;
+  readonly line?: string;
+}
+
+/** The encoding warnings of one call, in its language; calls that run at the same time have one each. */
+const calls = new AsyncLocalStorage<{ readonly locale: Locale; readonly warnings: Map<string, Said> }>();
 
 /** Whether `result` is within the bound, with the room the warnings of the call will take in it. */
 export function fits(result: CallToolResult): boolean {
@@ -85,14 +91,15 @@ function objectIn(text: string): Record<string, unknown> | undefined {
 }
 
 /**
- * `block` without what a warning says already: the reader's lines in the `problems` an insight view
- * adds after its answer, as `lila` leaves them off (`alreadyWarned`). `undefined` when none is left.
+ * `block` without what a warning says already: the reader's encoding problems in the `problems` an
+ * insight view adds after its answer, as `lila` leaves them off (`alreadyWarned`). Told by their
+ * file and kind, never by what they say. `undefined` when none is left.
  */
-function unsaid(block: CallToolResult['content'][number], lines: ReadonlySet<string>): CallToolResult['content'][number] | undefined {
+function unsaid(block: CallToolResult['content'][number], entries: ReadonlySet<string>): CallToolResult['content'][number] | undefined {
   const data = block.type === 'text' ? objectIn(block.text) : undefined;
   const problems = data?.['problems'];
   if (data === undefined || !Array.isArray(problems) || Object.keys(data).length !== 1) return block;
-  const left = (problems as { file: string; message: string }[]).filter(({ file, message }) => !lines.has(`${file}: ${message}`));
+  const left = (problems as { file: string; encoding?: unknown }[]).filter(({ file, encoding }) => encoding === undefined || !entries.has(file));
   if (left.length === problems.length) return block;
   return left.length === 0 ? undefined : { type: 'text', text: JSON.stringify({ problems: left }) };
 }
@@ -100,14 +107,16 @@ function unsaid(block: CallToolResult['content'][number], lines: ReadonlySet<str
 /**
  * `result` with the warnings it does not say yet: in the `encodingWarning` of its JSON object, as
  * `validate_bpmn` answers, or in one more text block when it is an error or has structured content.
- * The reader's English lines for the same files go from its `notes` and from the blocks after the first.
+ * The reader's lines for the same files go from its `notes` and from the blocks after the first.
  */
-function warned(result: CallToolResult, warnings: ReadonlyMap<string, string>): CallToolResult {
+function warned(result: CallToolResult, warnings: ReadonlyMap<string, Said>): CallToolResult {
   if (warnings.size === 0) return result;
-  const lines = new Set(warnings.values());
+  const about = [...warnings.values()];
+  const entries = new Set(about.flatMap(({ entry }) => entry ?? []));
+  const lines = new Set(about.flatMap(({ line }) => line ?? []));
   let data = objectIn(textOf(result));
   const first = result.content.slice(0, 1);
-  const rest = result.content.slice(1).flatMap((block) => unsaid(block, lines) ?? []);
+  const rest = result.content.slice(1).flatMap((block) => unsaid(block, entries) ?? []);
   const notes = data?.['notes'];
   if (data !== undefined && Array.isArray(notes) && notes.some((note) => lines.has(note as string))) {
     data = { ...data, notes: notes.filter((note) => !lines.has(note as string)) };
@@ -176,16 +185,16 @@ export function boundAnswers(server: McpServer, localeOf: (locale: Locale | unde
   onLilaProcessOpened((lila) => {
     const call = calls.getStore();
     if (call === undefined) return;
-    for (const { warning, said } of lilaEncodingWarnings(lila, call.locale)) call.warnings.set(warning, said);
+    for (const { entry, warning, said } of lilaEncodingWarnings(lila, call.locale)) call.warnings.set(warning, { entry, line: said });
   });
-  onUnreadableJsonRead((warning) => calls.getStore()?.warnings.set(warning, warning), () => calls.getStore()?.locale);
+  onUnreadableJsonRead((warning) => calls.getStore()?.warnings.set(warning, {}), () => calls.getStore()?.locale);
   type Handler = (args: Record<string, unknown>, context: unknown) => Promise<CallToolResult> | CallToolResult;
   type Register = (name: string, config: { annotations?: { readOnlyHint?: boolean } }, handler: Handler) => unknown;
   const register = server.registerTool.bind(server) as unknown as Register;
   const bounded: Register = (name, config, handler) =>
     register(name, config, (args, context) => {
       const locale = localeOf(args['locale'] as Locale | undefined);
-      const call = { locale, warnings: new Map<string, string>() };
+      const call = { locale, warnings: new Map<string, Said>() };
       return calls.run(call, () =>
         collectDamagedCarried(locale, async () => {
           const result = withDamagedCarried(await handler(args, context));

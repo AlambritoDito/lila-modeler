@@ -107,16 +107,34 @@ describe('a model and a scenario that are not UTF-8', () => {
     expect(count((await call(name, { project: plain, ...args })).texts, MODEL)).toBe(0);
   });
 
+  const sheet = () => ({ format: 'html', saveTo: join(dir, 'report.html'), overwrite: true });
+
   test.each([
-    ['export_manual', () => ({ format: 'html', saveTo: join(dir, 'manual.html'), overwrite: true })],
+    ['export_manual', sheet],
+    ['export_risk_report', sheet],
     ['get_process_card', () => ({})],
+    ['get_object_card', () => ({ id: 'r' })],
     ['get_repository_summary', () => ({})],
+    ['get_process_sipoc', () => ({})],
+    ['get_impact_report', () => ({ id: 'r', type: 'role' })],
   ])('%s says each file once, in the call’s language, without the reader’s line beside it', async (name, args) => {
+    const withRole = join(dir, 'role.lila');
+    const role = new TextEncoder().encode(JSON.stringify({ type: 'role', id: 'r', name: 'Role', revision: 1 }));
+    writeFileSync(withRole, zipSync({ ...unzipSync(new Uint8Array(readFileSync(both))), 'catalog/role/r.json': role }));
     for (const locale of ['en', 'es']) {
-      const { isError, texts } = await call(name, { project: both, locale, ...args() });
+      const { isError, texts } = await call(name, { project: withRole, locale, ...args() });
       expect(isError, texts.join('\n')).toBe(false);
-      expect(texts.join('\n')).not.toContain('is not UTF-8, as a .lila requires');
+      expect(texts.join('\n')).not.toContain(locale === 'en' ? 'is not UTF-8, as a .lila requires' : 'no está en UTF-8, como exige un .lila');
       expect(count(texts, locale === 'en' ? MODEL : 'no son UTF-8 válido')).toBe(2);
+    }
+  });
+
+  test('list_process_versions gives the reason of a card that was not loaded in the call’s language', async () => {
+    const broken = join(dir, 'card.lila');
+    writeFileSync(broken, zipSync({ ...unzipSync(new Uint8Array(readFileSync(plain))), 'records/process-version/x.json': new TextEncoder().encode('[]') }));
+    for (const [locale, reason] of [['en', 'the content is not a JSON object. Not loaded; kept as is.'], ['es', 'el contenido no es un objeto JSON. No se cargó; se conserva tal cual.']] as const) {
+      const { texts } = await call('list_process_versions', { project: broken, locale });
+      expect((JSON.parse(texts[0]!) as { problems: unknown }).problems).toEqual([{ file: 'records/process-version/x.json', message: reason }]);
     }
   });
 

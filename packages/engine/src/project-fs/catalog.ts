@@ -342,7 +342,7 @@ export async function writeOperation(
   // if the file changed since (`E-CAMBIO-EXTERNO`).
   if (written) await writeLilaProject(project.processes[0]!, result.document, locale, { ...attachments, onReport: (done) => (report = done) });
   else if (result.changed && (staged.size > 0 || project.document.catalog?.some((o) => o['attachment'] !== undefined))) {
-    report = await planLilaWrite(project.file, result.document, attachments);
+    report = await planLilaWrite(project.file, result.document, { ...attachments, asRead: true });
   }
   return {
     write: {
