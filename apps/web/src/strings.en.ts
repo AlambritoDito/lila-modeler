@@ -39,6 +39,7 @@
  *   field in the file, not a label; `docs/SCENARIO_FORMAT.md` is their spelling.
  */
 
+import { calidadEn } from './calidad/textos.en';
 import { versionesEn } from './versiones/textos.en';
 
 /** Weekdays of the calendar format, in canonical order (`CalendarEditor.DIAS`). */
@@ -3571,4 +3572,6 @@ export const en = {
   },
   /** The screens of versions (#918): `versiones/textos.en.ts`. */
   versiones: versionesEn,
+  /** The screens of quality records (#919): `calidad/textos.en.ts`. */
+  calidad: calidadEn,
 } as const;
