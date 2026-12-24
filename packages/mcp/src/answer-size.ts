@@ -4,12 +4,14 @@
  * that is too large becomes a refusal that says how to ask for less (when an argument still can)
  * and, for a tool that writes, whether it wrote. Refused, never truncated; an answer under the bound is passed on untouched.
  *
- * The same pass says which of the `.lila` processes the call opened are not UTF-8 (#1311).
+ * The same pass says which of the `.lila` processes the call opened are not UTF-8 (#1311), the first
+ * ones and how many more (#1445), and which damaged entries its writes carried (#1367).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { lilaEncodingWarnings, onLilaProcessOpened } from '@lila-modeler/engine/cli-shared';
-import { messages, type Locale } from '@lila-modeler/engine/messages';
+import { lilaEncodingWarnings, onLilaProcessOpened, onUnreadableJsonRead } from '@lila-modeler/engine/cli-shared';
+import { agentToolMessages, LISTED_IDS, messages, type Locale } from '@lila-modeler/engine/messages';
+import { collectDamagedCarried, damagedCarried } from '@lila-modeler/engine/project-fs';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 
 /** Under the client's 10 MB read buffer, with room for the JSON-RPC envelope. */
@@ -52,18 +54,32 @@ const NARROWER: ReadonlyMap<string, (args: Args) => string | null> = new Map([
 const WRITES_ON_REQUEST: ReadonlySet<string> = new Set(['run_simulation', 'compare_scenarios', 'export_diagram', 'export_map']);
 
 /**
- * The encoding warnings of one call, in its language, each with the reader's line for the same file;
- * calls that run at the same time have one each.
+ * What a warning is said about: the entry of the project, and the line a report's `notes` give the
+ * reader's problem with it. Neither for a file read straight from disk.
  */
-const calls = new AsyncLocalStorage<{ readonly locale: Locale; readonly warnings: Map<string, string> }>();
+interface Said {
+  readonly entry?: string;
+  readonly line?: string;
+}
 
-/** Whether `result` is within the bound, with the room the warnings of the call will take in it. */
+/** The encoding warnings of one call, in its language; calls that run at the same time have one each. */
+const calls = new AsyncLocalStorage<{ readonly locale: Locale; readonly warnings: Map<string, Said> }>();
+
+/** Longer than a path on disk makes a warning; only a name inside an archive does that. */
+const LONGEST_WARNING = 5000;
+
+/** `warning`, or its beginning and its end, which name the file and say what is wrong with it. */
+function shortened(warning: string): string {
+  if (warning.length <= LONGEST_WARNING) return warning;
+  // Never half of a surrogate pair.
+  return `${warning.slice(0, LONGEST_WARNING - 500).replace(/[\uD800-\uDBFF]$/, '')}…${warning.slice(-500).replace(/^[\uDC00-\uDFFF]/, '')}`;
+}
+
+/** Whether `result`, as it leaves with the warnings of the call, is within the bound. */
 export function fits(result: CallToolResult): boolean {
-  const warnings = calls.getStore()?.warnings;
-  // Quoted twice, as inside the JSON text of a block, plus the name of the field or the block.
-  const room = warnings === undefined || warnings.size === 0 ? 0 : 64 + Buffer.byteLength(JSON.stringify(JSON.stringify([...warnings.keys()].join('\n'))));
+  const call = calls.getStore();
   try {
-    return Buffer.byteLength(JSON.stringify(result)) + room <= MAX_ANSWER_BYTES;
+    return Buffer.byteLength(JSON.stringify(call === undefined ? result : warned(result, call.warnings, call.locale))) <= MAX_ANSWER_BYTES;
   } catch {
     // Longer than a JavaScript string can be.
     return false;
@@ -83,14 +99,15 @@ function objectIn(text: string): Record<string, unknown> | undefined {
 }
 
 /**
- * `block` without what a warning says already: the reader's lines in the `problems` an insight view
- * adds after its answer, as `lila` leaves them off (`alreadyWarned`). `undefined` when none is left.
+ * `block` without what a warning says already: the reader's encoding problems in the `problems` an
+ * insight view adds after its answer, as `lila` leaves them off (`alreadyWarned`). Told by their
+ * file and kind, never by what they say. `undefined` when none is left.
  */
-function unsaid(block: CallToolResult['content'][number], lines: ReadonlySet<string>): CallToolResult['content'][number] | undefined {
+function unsaid(block: CallToolResult['content'][number], entries: ReadonlySet<string>): CallToolResult['content'][number] | undefined {
   const data = block.type === 'text' ? objectIn(block.text) : undefined;
   const problems = data?.['problems'];
   if (data === undefined || !Array.isArray(problems) || Object.keys(data).length !== 1) return block;
-  const left = (problems as { file: string; message: string }[]).filter(({ file, message }) => !lines.has(`${file}: ${message}`));
+  const left = (problems as { file: string; encoding?: unknown }[]).filter(({ file, encoding }) => encoding === undefined || !entries.has(file));
   if (left.length === problems.length) return block;
   return left.length === 0 ? undefined : { type: 'text', text: JSON.stringify({ problems: left }) };
 }
@@ -98,14 +115,17 @@ function unsaid(block: CallToolResult['content'][number], lines: ReadonlySet<str
 /**
  * `result` with the warnings it does not say yet: in the `encodingWarning` of its JSON object, as
  * `validate_bpmn` answers, or in one more text block when it is an error or has structured content.
- * The reader's English lines for the same files go from its `notes` and from the blocks after the first.
+ * At most `LISTED_IDS` of them, counting those it says already, then how many more. The reader's lines
+ * for the same files, listed or not, go from its `notes` and from the blocks after the first.
  */
-function warned(result: CallToolResult, warnings: ReadonlyMap<string, string>): CallToolResult {
+function warned(result: CallToolResult, warnings: ReadonlyMap<string, Said>, locale: Locale): CallToolResult {
   if (warnings.size === 0) return result;
-  const lines = new Set(warnings.values());
+  const about = [...warnings.values()];
+  const entries = new Set(about.flatMap(({ entry }) => entry ?? []));
+  const lines = new Set(about.flatMap(({ line }) => line ?? []));
   let data = objectIn(textOf(result));
   const first = result.content.slice(0, 1);
-  const rest = result.content.slice(1).flatMap((block) => unsaid(block, lines) ?? []);
+  const rest = result.content.slice(1).flatMap((block) => unsaid(block, entries) ?? []);
   const notes = data?.['notes'];
   if (data !== undefined && Array.isArray(notes) && notes.some((note) => lines.has(note as string))) {
     data = { ...data, notes: notes.filter((note) => !lines.has(note as string)) };
@@ -117,8 +137,11 @@ function warned(result: CallToolResult, warnings: ReadonlyMap<string, string>): 
     data?.['encodingWarning'],
     ...(Array.isArray(data?.['notes']) ? data['notes'] : []),
   ]);
-  const missing = [...warnings.keys()].filter((warning) => !said.has(warning));
-  if (missing.length === 0) return { ...result, content };
+  const unsaidWarnings = [...warnings.keys()].filter((warning) => !said.has(warning));
+  if (unsaidWarnings.length === 0) return { ...result, content };
+  const listed = unsaidWarnings.slice(0, Math.max(0, LISTED_IDS - (warnings.size - unsaidWarnings.length)));
+  const more = unsaidWarnings.length - listed.length;
+  const missing = [...listed.map(shortened), ...(more === 0 ? [] : [agentToolMessages(locale).moreNotUtf8(more)])];
   if (data === undefined || result.isError === true || result.structuredContent !== undefined) {
     return { ...result, content: [...content, { type: 'text', text: missing.join('\n') }] };
   }
@@ -150,6 +173,23 @@ function refusal(tool: string, args: Args, result: CallToolResult, readOnly: boo
 }
 
 /**
+ * #1367: the answer of a call whose writes carried damaged entries, with their names and what that
+ * means. In the JSON of the answer; in a second block beside a `structuredContent`, whose schema is
+ * the tool's own, and beside a text that is not a JSON object.
+ */
+function withDamagedCarried(answer: CallToolResult): CallToolResult {
+  const carried = damagedCarried();
+  if (carried === undefined) return answer;
+  // Bounded: it goes on top of an answer, or of a refusal, that may already be at the limit.
+  const said = { damagedCarried: carried.first, damagedCarriedCount: carried.entries.length, damagedCarriedWarning: carried.warning };
+  const [first, ...rest] = answer.content;
+  if (answer.isError !== true && answer.structuredContent === undefined && first?.type === 'text' && first.text.startsWith('{')) {
+    return { ...answer, content: [{ ...first, text: JSON.stringify({ ...(JSON.parse(first.text) as object), ...said }, null, 2) }, ...rest] };
+  }
+  return { ...answer, content: [...answer.content, { type: 'text', text: JSON.stringify(said, null, 2) }] };
+}
+
+/**
  * Makes every tool registered on `server` from now on answer within the bound, and name the models
  * and scenarios that are not UTF-8 of the processes it opened.
  */
@@ -157,20 +197,24 @@ export function boundAnswers(server: McpServer, localeOf: (locale: Locale | unde
   onLilaProcessOpened((lila) => {
     const call = calls.getStore();
     if (call === undefined) return;
-    for (const { warning, said } of lilaEncodingWarnings(lila, call.locale)) call.warnings.set(warning, said);
+    for (const { entry, warning, said } of lilaEncodingWarnings(lila, call.locale)) call.warnings.set(warning, { entry, line: said });
   });
+  onUnreadableJsonRead((warning) => calls.getStore()?.warnings.set(warning, {}), () => calls.getStore()?.locale);
   type Handler = (args: Record<string, unknown>, context: unknown) => Promise<CallToolResult> | CallToolResult;
   type Register = (name: string, config: { annotations?: { readOnlyHint?: boolean } }, handler: Handler) => unknown;
   const register = server.registerTool.bind(server) as unknown as Register;
   const bounded: Register = (name, config, handler) =>
     register(name, config, (args, context) => {
       const locale = localeOf(args['locale'] as Locale | undefined);
-      const call = { locale, warnings: new Map<string, string>() };
-      return calls.run(call, async () => {
-        const result = await handler(args, context);
-        const answer = fits(result) ? result : refusal(name, args, result, config.annotations?.readOnlyHint === true, locale);
-        return warned(answer, call.warnings);
-      });
+      const call = { locale, warnings: new Map<string, Said>() };
+      return calls.run(call, () =>
+        collectDamagedCarried(locale, async () => {
+          const result = withDamagedCarried(await handler(args, context));
+          // A refusal of a write that was done still says what it carried: nothing else will.
+          const answer = fits(result) ? result : withDamagedCarried(refusal(name, args, result, config.annotations?.readOnlyHint === true, locale));
+          return warned(answer, call.warnings, locale);
+        }),
+      );
     });
   server.registerTool = bounded as unknown as McpServer['registerTool'];
 }

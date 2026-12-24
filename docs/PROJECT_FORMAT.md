@@ -38,18 +38,44 @@ roadmap](ROADMAP.md) says in what order it is planned.
 Entries are written in a canonical order — manifest, model, scenarios sorted by name, runs sorted
 by id — with a fixed timestamp, so saving the same project twice produces identical bytes.
 
-**A removed scenario.** A `.lila` holds the scenarios of the project that was saved. In a folder, a
-save in place also deletes (#1359) the `*.scenario.json` of a process that the project no longer
-has, when it is certain that the project held it: the session wrote it, or found it there the first
-time it read the folder. A later read does not tell that the project on screen holds what it saw, so
-a scenario that another program adds stays until a save writes it, even if it was loaded by opening
-the folder again; removed before that save, it stays in the folder. A doubt keeps the file: one that
-could not be read, a symbolic link, one whose name is now spelled otherwise (letter case, Unicode
-form), one that a later read found changed or missing, and every file of a session that never read
-it. One changed on disk since the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the
-save overwrites. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete
-none (a deleted process's folder stays, [below](#version-2-the-repository)). The stored runs of a
-removed scenario stay in `runs/`.
+**A removed scenario.** A save in place deletes a scenario that the project no longer has, from a
+`.lila` or from a folder, only when the session held it; a doubt keeps it. One changed on disk since
+the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save overwrites.
+
+- **In a `.lila`**, what the last successful read or write of the file found is what may be deleted:
+  a scenario, a stored run or a whole process (which leaves with its scenarios and runs).
+- **In a folder**, its `*.scenario.json` (#1359) is deleted when the session wrote it, or found it the
+  first time it read the folder. A later read does not add to that, so a scenario another program adds
+  stays until a save writes it. A symbolic link, a file that could not be read, one whose name is now
+  spelled otherwise (letter case, Unicode form) and one that a later read found changed or missing
+  stay too. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete none (a
+  deleted process's folder stays, [below](#version-2-the-repository)), and the stored runs of a
+  removed scenario stay in `runs/`.
+
+**A replaced process** (#1399). A version 1 folder holds one process at its root. When a save in
+place of the same project writes none with the `model.id` of its manifest, what the old process
+leaves there and the new one does not hold moves to `processes/<slug>-old/` (then `-old-2`, …), byte
+for byte and in the same all-or-nothing commit: each scenario the session may delete (above) and each
+stored run that it wrote, or found the first time it read the folder; a later read does not add to
+that. The side folder is never read back, and «Save as» and other copies do not carry it.
+
+- **What the new process writes under the same name is written over**, as `model.bpmn` is: its own
+  `as-is.scenario.json` replaces the old one, which the person deleted with its process.
+- **Nothing else moves.** A diagram drawn again, whatever ids it gets, still holds its scenarios and
+  runs. A file the session never knew (one another program added), a file that does not read, a
+  symbolic link and a name too long for the writer stay at the root, and the new process reads or
+  reports them. So does everything when the manifest is missing or does not read, when the new
+  process has the same `model.id`, and after a recovery whose record says nothing of a file.
+- **Not in a save that is not in place:** «Save as», a copy, a save of a single `.bpmn`, a `.lila`.
+- A save cut off by a killed process can leave old files at the root; their copies are already in the
+  side folder.
+
+**A read that does not open.** A read that is refused changes nothing of what the next save compares
+with or may delete, and in the desktop app neither does an Open that does not open (a BPMN that does
+not parse, for instance): a change another program made is still `E-CAMBIO-EXTERNO`. The reload after
+an outside change is not covered yet: one that does not open still counts, so a save that follows it
+writes over that change without asking
+([#1471](https://github.com/AlambritoDito/lila-modeler/issues/1471)).
 
 A `model.bpmn` is UTF-8. One that is not (an archive made by hand or by another tool) opens with
 U+FFFD in place of what cannot be read, and every `lila` command that opens its process says so on
@@ -59,8 +85,8 @@ import it again (`lila process import --replace`).
 
 The app does not keep them for the diagram it has open: it writes that diagram again, so a save, even
 with no edit, replaces the bytes with UTF-8 holding the replacement characters. Only the processes
-that were not opened keep them. «Save as» to a project folder writes the replacement characters too;
-the `.lila` it came from is not touched.
+that were not opened keep them. «Save as» to a project folder writes the replacement characters of the
+open diagram too; the `.lila` it came from is not touched.
 
 A `*.scenario.json` is UTF-8 too. One that is not, in a `.lila` or in a project folder, is warned about
 in the same way, naming the file. A save that does not change what the scenario says (the JSON value,
@@ -82,6 +108,29 @@ The CLI and MCP tools refuse a change that would leave U+FFFD in such a scenario
 (`E-ESCENARIO-NO-UTF8`): replace every unreadable character in that change, or convert the file to UTF-8
 (in a `.lila`, unzip it, convert the file and zip it again). A scenario with no U+FFFD written over it,
 and deleting it, are accepted. The app writes a scenario you edit as UTF-8, with the U+FFFD still in it.
+
+A `*.scenario.json` given to a command by its path (`lila run`, `lila project create --scenario`,
+`patch_scenario`) that is not UTF-8 is warned about too; what is written from it (a new project, a
+stored run) holds U+FFFD.
+
+The other text files of a project follow the same rules: `lila-project.json`, the stored runs, the
+catalog objects, the maps and the `model.bpmn` of a project folder. One that is not UTF-8 is warned
+about by name, and a save that does not change what it says writes back its bytes, taken from its own
+place only: in place, in a copy between a `.lila` and a folder, and when the layout moves it. A stored
+run is never written over: a save leaves a run file that holds the same JSON value as it is, however it
+is formatted or encoded, and refuses one that holds another (`E-RUN-DUPLICADO`).
+
+- For the manifest, what it says is its project, processes, limits and revisions: formatting, `engine`
+  and fields this version does not know do not count. A change that would write it with U+FFFD is
+  refused (`E-ARCHIVO-NO-UTF8`; `E-ESCENARIO-NO-UTF8` is what a scenario gives). Most edits raise a
+  revision there, so a damaged manifest usually has to be converted to UTF-8 first. A write that only
+  adds a stored run leaves it as it is.
+- A change to a damaged catalog object or map that would leave U+FFFD in it is refused too
+  (`E-ARCHIVO-NO-UTF8`).
+- The app, which warns on opening, writes what you edit as UTF-8, with the U+FFFD still in it.
+- A `model.bpmn` of a folder that is read as Windows-1252 keeps its bytes on a save in place; a copy to a
+  `.lila`, which is UTF-8, holds the same characters converted.
+- A measurement, version card or quality file that is not UTF-8 is not loaded, and is kept as it is.
 
 ### When a run was saved
 
@@ -366,12 +415,17 @@ Opening is tolerant where the format is loose and strict where it is not:
   process when the project becomes a repository or goes back to one process. Deleting the process
   that holds it is refused until you fix or remove it by hand, and so is any save that would put it
   where the project already writes an entry.
-- Two exceptions (#1441). **A scenario saved with the name of one that could not be read replaces
-  it**, at the root or in `processes/<slug>/`: in a folder, on a save of the app and on
-  `patch_scenario` with `saveTo`; in a `.lila`, on a save of the app that does not move the entry
-  (`patch_scenario` and `lila scenario patch` refuse that name). And when a save turns a version 1
-  **folder** into a repository, an unreadable scenario or run of any other name stays at the root
-  with its bytes, and is no longer reported.
+- **No save writes over or deletes a file that could not be read** (#1441). A scenario or run whose
+  name a save needs (also in another letter case) stays as `<name>.unreadable.scenario.json` or
+  `<name>.unreadable.result.json` (`.unreadable-2`, … when taken), with its bytes, and the next open
+  reports it there; the saved one takes the name. When a version 1 folder becomes a repository, every
+  unreadable scenario and run at its root moves to `processes/<slug>/` of the first process; a
+  symbolic link among them, the `runs` folder included, refuses that save and is named. A tool that
+  names its target refuses instead: `patch_scenario` with `saveTo` and `lila scenario patch`. So does
+  a save that would write a catalog object or a map over a file that already could not be read when
+  the project was opened (one broken after that is replaced if you choose to overwrite), and, in a
+  folder that stays as it is, a save of a run with the id of an unreadable one (`E-RUN-DUPLICADO`). A
+  copy into another folder still replaces that folder whole, what it cannot read included.
 - A missing `lila-project.json` or a missing `model.bpmn` is **fatal**: there is no project.
 - A **byte order mark** at the start of a file (one, and only there) is not part of its text, in a
   `.lila` and in a folder alike (#1070). A save of a folder leaves a marked file that already says
@@ -423,8 +477,21 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   document no longer has is deleted, also when another program changed it meanwhile; one both changed
   is written as the document has it. Without «overwrite» the changed file is still refused with
   `E-CAMBIO-EXTERNO`. A record that another program changed into one this build cannot read is
-  not deleted: it is a kept entry. Scenarios, runs and whole processes added by another program are
-  not covered: the overwrite drops them from a `.lila`.
+  not deleted: it is a kept entry.
+- **And the scenarios, runs and processes another program added** (#1392). A save that overwrites
+  keeps a scenario or a run added to a process the project still has, and a whole process, with its
+  files and its entry in the manifest (listed after the project's own), byte for byte in a `.lila`
+  and untouched in a folder. A project with one process becomes a repository on disk. What may be
+  deleted is what the last read or write found, as in [a removed scenario](#layout) for a `.lila`: a
+  process another program added can be deleted as soon as the project has been read again. A kept
+  scenario keeps its revision in the manifest, so its stored runs stay as current as they were. A scenario or
+  run of a name that the project also writes is the same one: the project's is written. A process is
+  its id (version 3) or its slug. When another program's process has the slug of one the project
+  adds, or of one the session never read that differs from the project's, both cannot be written:
+  nothing is (`E-CARPETA-OCUPADA`), and «Save as» to another destination keeps yours. Not covered: a
+  process whose `model.bpmn` is missing, a «Save as» to a destination this session never read or
+  wrote, and, in a folder that the save turns from version 1 into a repository, a scenario added at
+  the root, which stays there unused.
 - **Every copy carries them, byte for byte, in both directions**: `.lila` → `.lila`, `.lila` →
   folder, folder → folder and folder → `.lila`. A copy also writes every catalog object that was not
   changed in the session with the bytes it was read from. The engine is given them: `preserved`
@@ -547,7 +614,9 @@ scenario, run, measurement, map or catalog file that no longer reads is treated 
 one: excluded, kept byte for byte and reported in `problems`, with the checksum, and the rest of the
 project opens (after a save it has a valid checksum and still does not read, so it stays excluded).
 A mismatch in an attachment entry (`attachments/<sha256>[.<ext>]`) is kept and reported in the same
-way. Any other mismatch (the manifest, a model, content that still reads, an entry this version does
+way. A write that keeps such an entry never stops for it: it stores the bytes as found under a valid
+checksum, and because opening reports nothing afterwards, the engine names the entry in that
+write's report (`damagedCarried`, #1367), which the CLI and the MCP server say once. Any other mismatch (the manifest, a model, content that still reads, an entry this version does
 not read) refuses the archive, naming the entry. Litter and folder records are not checked. An entry
 whose name only one of its two headers marks as UTF-8 is read as the directory says, and a folder
 record (a name that ends in `/`) that holds bytes is ignored; `problems` names both.
@@ -572,11 +641,36 @@ that cannot get the lock within 3 seconds refuses with `E-ARCHIVO-OCUPADO` (noth
 holder touches the lock every 2 seconds, so a lock untouched for 10 seconds is removed as left by a
 crash; a writer only removes a lock whose token (a random id written into it) it has checked.
 
+Before it removes such a lock of a `.lila`, the writer removes the temporary files of that file
+(`<file>.lila.tmp-<random id>`, and no other file). A writer that was suspended for more than 10
+seconds (a computer that sleeps) then cannot replace a newer save when it resumes: its save is refused
+with `E-ARCHIVO-OCUPADO`. If they cannot be removed (or the folder cannot be listed), nothing is
+written, and the answer is `E-DESTINO-INVALIDO`, naming the file or the folder in the way. The lock
+stays: saves are refused until it is 10 seconds old again, and then the removal is tried again. A temporary removed this way is of a save that never finished, so the `.lila` still
+holds the last one that did.
+
 A save of a `.lila` that is a symbolic link writes the file the link points to, so the link stays
 one; the temporary file and the lock are beside that file, the same for both names. A link that leads
 to no file is refused with `E-ENLACE-ROTO`. A file with no write permission (the read-only attribute
 on Windows) is refused with `E-SOLO-LECTURA`, also when the caller asked to overwrite. Neither
 writes anything.
+
+### Only regular files are read
+
+A file of a folder, a `.lila`, a lock and a path a scenario names are read only when they are regular
+files, directly or through a symbolic link that is otherwise accepted. Anything else (a named pipe, a
+socket, a folder, a device) is not opened. A read that needs it is refused with `E-NO-REGULAR`, naming
+it; a manifest that is a link to one is refused the same way. A pipe, a socket or a device where a
+folder's files are only listed (a scenario, a run, `process.json`, a catalog object, a map, a file
+under `records/` or `attachments/`) is passed over and reported in the problems with `E-NO-REGULAR`; no
+save replaces or removes it, and a copy does not carry it. A folder under such a name is passed over in
+silence, as before.
+
+The one exception is what the user types for `lila`: a path on its command line, however the argument
+holds it (`path`, `--option=path`, `name=path`), and `/dev/stdin` or `/dev/fd/N` wherever it is
+written, `extends` included, may be a pipe, so that `lila run model.bpmn <(…)` and `--ops /dev/stdin`
+keep working. A `.lila`, the files of a folder that is opened, an attachment and the sheets of a
+catalog or of measurements must be regular files.
 
 ### More than one writer of a folder
 

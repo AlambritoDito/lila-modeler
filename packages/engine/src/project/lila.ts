@@ -190,9 +190,9 @@ export interface LilaPreserved {
   readonly entries: Readonly<Record<string, Uint8Array>>;
   /**
    * The bytes each catalog object, each map (`maps/<id>.json`, RM-02 § 2.5), each measurement file
-   * (RM-05 § 2.4), each version card (RM-09 § 2.2), each quality record and their switch (RM-10 § 2.2)
-   * and each model (#1147) and scenario (#1361) that is not UTF-8 was read from, by entry name: an
-   * unchanged one is written back with them.
+   * (RM-05 § 2.4), each version card (RM-09 § 2.2), each quality record and their switch (RM-10 § 2.2),
+   * and the manifest, each model (#1147), scenario (#1361) and run (#1421) that is not UTF-8 was read
+   * from, by entry name: an unchanged one is written back with them.
    */
   readonly objects: Readonly<Record<string, Uint8Array>>;
   /**
@@ -229,13 +229,14 @@ export function lilaRecordPaths(document: ProjectDocument): Set<string> {
 /**
  * `preserved` with each loaded record whose entry name is not in `seen` moved from `objects` to
  * `entries`: a record this session never read or wrote (another program's) is written back and never
- * taken for a deleted one, as a folder keeps its file (#1338). The bytes of a model or a scenario are
- * no record.
+ * taken for a deleted one, as a folder keeps its file (#1338). The bytes of the manifest, a model, a
+ * scenario or a run are no record.
  */
 export function keepUnseenRecords(
   preserved: LilaPreserved,
   seen: ReadonlySet<string>,
-  isRecord: (name: string) => boolean = (name) => !name.endsWith(MODEL_FILE) && !name.endsWith(SCENARIO_SUFFIX),
+  isRecord: (name: string) => boolean = (name) =>
+    name !== MANIFEST_FILE && !name.endsWith(MODEL_FILE) && !name.endsWith(SCENARIO_SUFFIX) && !name.endsWith(RUN_SUFFIX),
 ): LilaPreserved {
   const unseen = Object.keys(preserved.objects).filter((name) => isRecord(name) && !seen.has(name));
   if (unseen.length === 0) return preserved;
@@ -331,6 +332,7 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
     if ('object' in read) {
       extras.catalog.push(read.object);
       extras.objects[name] = raw;
+      noteEncoding(name, raw, extras);
       const [field] = catalogFieldProblems(read.object);
       if (field !== undefined) extras.problems.push({ file: name, message: `${field} Loaded read-only; kept as is.` });
     } else {
@@ -348,6 +350,7 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
     if ('map' in read) {
       extras.maps.push(read.map);
       extras.objects[name] = raw;
+      noteEncoding(name, raw, extras);
     } else {
       // Excluded and explained (RM-02 § 8.1), and kept byte for byte.
       extras.problems.push({ file: name, message: read.problem });
@@ -465,7 +468,7 @@ export function isUtf8(raw: Uint8Array): boolean {
 }
 
 /**
- * #726, #1361: a `.lila` is UTF-8; a model or scenario that is not is read as before, with a problem
+ * #726, #1361, #1421: a `.lila` is UTF-8; a text file that is not is read as before, with a problem
  * saying so, and its bytes are kept: its text does not give them back (#1147).
  */
 function noteEncoding(file: string, raw: Uint8Array, { problems, objects }: Extras): void {
@@ -481,17 +484,39 @@ function modelText(file: string, raw: Uint8Array, extras: Extras): string {
 }
 
 /**
- * #1361: `raw`, what the file of a scenario held, when it is not UTF-8 and `scenario` still says what it
- * says (`sameValue`): the bytes to write back. The caller passes the file that scenario was read from
- * (`scenarioSource`), never another that reads the same: decoding is lossy, equal values are not equal bytes.
+ * #1361, #1421: `raw`, what the JSON file of a scenario, a run or the manifest held, when it is not
+ * UTF-8 and `value` still says what it says (`sameValue` of `read` of each): the bytes to write back.
+ * The caller passes the file that value was read from (`scenarioSource`), never another that reads the
+ * same: decoding is lossy, equal values are not equal bytes.
  */
-export function scenarioOriginal(raw: Uint8Array | null | undefined, scenario: unknown): Uint8Array | undefined {
+export function scenarioOriginal(
+  raw: Uint8Array | null | undefined,
+  value: unknown,
+  read: (parsed: Record<string, unknown>) => unknown = (parsed) => parsed,
+): Uint8Array | undefined {
   if (raw === null || raw === undefined || isUtf8(raw)) return undefined;
   try {
-    return sameValue(readScenarioEntry(raw), scenario) ? raw : undefined;
+    return sameValue(read(readScenarioEntry(raw)), read(value as Record<string, unknown>)) ? raw : undefined;
   } catch {
-    return undefined; // a file of a folder that is not a scenario by now
+    return undefined; // a file of a folder that is not what it was by now
   }
+}
+
+/** What a manifest says of its project, whatever its formatting: `engine` and unknown fields do not count. */
+export function manifestValue(manifest: Record<string, unknown>): unknown {
+  const { version, id, name, model, scenarioRevisions, limits, processes } = manifest;
+  if (Array.isArray(processes)) return { version, id, name, processes: readRepositoryManifest(manifest), limits };
+  const { id: modelId, name: modelName, revision } = model as Record<string, unknown>;
+  return { id, name, model: { id: modelId, name: modelName, revision }, scenarioRevisions: scenarioRevisions ?? {} };
+}
+
+/** The manifest a `.lila` of `document` holds, without the `engine` stamp. */
+export function writtenManifest(document: ProjectDocument): Record<string, unknown> {
+  const version = formatVersionOf(document);
+  if (version === 2) return { ...repositoryManifestOf(document) };
+  if (version === 3) return version3ManifestOf(document, processesOf(document));
+  const { engine: _engine, ...manifest } = manifestOf(document);
+  return manifest;
 }
 
 /**
@@ -719,8 +744,15 @@ export function copyLilaEntries(
     readonly withoutRecords?: boolean | undefined;
     readonly without?: Iterable<string> | undefined;
   } = {},
-): { readonly bytes: Uint8Array<ArrayBuffer>; readonly entries: Readonly<Record<string, Uint8Array>>; readonly recordsLeftOut: number } {
-  const source = unzip(bytes);
+): {
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly entries: Readonly<Record<string, Uint8Array>>;
+  readonly recordsLeftOut: number;
+  /** The copied entries that do not match their CRC-32; the copy gives them a valid one (#1367). */
+  readonly damaged: readonly string[];
+} {
+  const flagged: string[] = [];
+  const source = unzip(bytes, flagged);
   const { files, put } = archiveFiles();
   const entries = Object.create(null) as Record<string, Uint8Array>;
   const without = new Set(Array.from(options.without ?? [], folderNameKey));
@@ -737,7 +769,7 @@ export function copyLilaEntries(
     put(name, source[name]!);
     entries[name] = source[name]!;
   }
-  return { bytes: zipWithinLimits(files), entries, recordsLeftOut };
+  return { bytes: zipWithinLimits(files), entries, recordsLeftOut, damaged: flagged.filter((name) => Object.hasOwn(entries, name)).sort() };
 }
 
 /** The switch and the three folders of the quality records, as `folderNameKey` compares names. */
@@ -761,7 +793,12 @@ function isUnderQuality(name: string): boolean {
  * catalog object is written with the bytes it was read from. A version 3 document whose processes
  * lack an id gets fresh ones here; call `asVersion3` first to keep them stable across saves.
  */
-export function encodeLila(document: ProjectDocument, preserved: LilaPreserved | null = null): Uint8Array<ArrayBuffer> {
+export function encodeLila(
+  document: ProjectDocument,
+  preserved: LilaPreserved | null = null,
+  /** Told of each kept entry written: its name in the archive and in `preserved.entries`. */
+  onKept?: (name: string, source: string) => void,
+): Uint8Array<ArrayBuffer> {
   assertNotSkipped(preserved);
   const valid = readProjectDocument(document);
   const deep = tooDeepScenario(processesOf(valid));
@@ -793,26 +830,31 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
       if (!isRunEntry(name)) {
         throw new ProjectFormatError('LILA-ENTRY-PATH', `run ids must be flat names; got ${JSON.stringify(run.id)}.`);
       }
-      put(`${prefix}${name}`, json(run));
+      // #1421: a run that was not UTF-8 and that still says the same keeps its bytes.
+      const own = source === undefined ? undefined : scenarioOriginal(preserved?.objects[`${source}${name}`], run);
+      put(`${prefix}${name}`, own ?? json(run));
     }
   };
 
   /** Where the first process of a version 1 archive was, once it moves to `processes/<slug>/`. */
   const unfolded = (i: number): string | undefined => (i === 0 && preserved?.slugs.length === 0 ? MODEL_FILE : undefined);
+  /** #1421: a manifest that was not UTF-8 and that still says the same keeps its bytes. */
+  const putManifest = (manifest: object): void =>
+    put(MANIFEST_FILE, scenarioOriginal(preserved?.objects[MANIFEST_FILE], manifest, manifestValue) ?? strToU8(manifestText(manifest)));
   const version = formatVersionOf(valid);
   if (version === 1) {
-    put(MANIFEST_FILE, strToU8(manifestText(manifestOf(valid))));
+    putManifest(manifestOf(valid));
     // Folded back from a repository (#725), its process was under `processes/<slug>/`.
     const survivor = preserved === null || preserved.slugs.length === 0 ? undefined : survivorOf(valid, preserved);
     putProcess('', valid, survivor === undefined ? undefined : `${PROCESSES_DIR}/${survivor}/${MODEL_FILE}`);
   } else if (version === 2) {
-    put(MANIFEST_FILE, strToU8(manifestText({ ...repositoryManifestOf(valid), engine: engineVersion })));
+    putManifest({ ...repositoryManifestOf(valid), engine: engineVersion });
     slugs = processesOf(valid).map((p) => p.slug);
     for (const [i, process] of processesOf(valid).entries()) putProcess(`${PROCESSES_DIR}/${process.slug}/`, process, unfolded(i));
   } else {
     const processes = processesOf(valid).map((p) => (p.id !== undefined ? p : { ...p, id: newProcessId() }));
     slugs = processes.map((p) => p.slug);
-    put(MANIFEST_FILE, strToU8(manifestText({ ...version3ManifestOf(valid, processes), engine: engineVersion })));
+    putManifest({ ...version3ManifestOf(valid, processes), engine: engineVersion });
     for (const [i, process] of processes.entries()) putProcess(`${PROCESSES_DIR}/${process.slug}/`, process, unfolded(i));
     for (const object of [...(valid.catalog ?? [])].sort(compareCatalogObjects)) {
       const path = catalogObjectPath(object);
@@ -863,12 +905,15 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
     if (card !== undefined) {
       throw new ProjectFormatError('LILA-DOCUMENT', `the version file ${card} could not be read; fix it by hand first. Nothing was written.`, card);
     }
-    const written = (name: string): boolean => Object.hasOwn(files, name) || own.has(name);
+    const written = new Set([...Object.keys(files), ...own.keys()]);
     // Not the files of a deleted version (§ 3.3), nor those the document writes itself.
     const deleted = deletedVersionFiles(valid, Object.entries(preserved.objects));
     const names = Object.keys(preserved.entries).filter((name) => !deleted.has(name) && !contents.has(name));
     const placed = placeKeptEntries(names, preserved, { version, slugs, survivor: survivorOf(valid, preserved) }, written);
-    for (const [name, source] of placed) tail.push([name, preserved.entries[source] as Uint8Array]);
+    for (const [name, source] of placed) {
+      tail.push([name, preserved.entries[source] as Uint8Array]);
+      onKept?.(name, source);
+    }
   }
   for (const [name, bytes] of tail.sort(([a], [b]) => keptOrder(a, b))) {
     put(name, bytes);
@@ -1030,8 +1075,12 @@ export function placeKeptEntries(
   names: readonly string[],
   from: Pick<LilaPreserved, 'slugs' | 'models'>,
   to: { readonly version: 1 | 2 | 3; readonly slugs: readonly string[]; readonly survivor: string | undefined },
-  written: (name: string) => boolean,
+  writtenNames: ReadonlySet<string>,
 ): [string, string][] {
+  const written = (name: string): boolean => writtenNames.has(name);
+  const taken = new Set([...writtenNames].map(folderNameKey));
+  /** #1441: scenarios and runs that could not be read and whose name the document writes itself. */
+  const aside: [string, string][] = [];
   const { version, slugs, survivor } = to;
   const fromRepository = from.slugs.length > 0;
   const placed = new Map<string, string>();
@@ -1059,6 +1108,12 @@ export function placeKeptEntries(
         );
       }
     }
+    // `owned` is a scenario or a run of a process: here, one that could not be read. The saved one
+    // takes the name (also in another letter case) and these bytes go under a free one below.
+    if (owned && taken.has(folderNameKey(target))) {
+      aside.push([target, name]);
+      continue;
+    }
     const moved = target !== name;
     const other = placed.get(target);
     if ((moved && written(target)) || other !== undefined) {
@@ -1081,11 +1136,44 @@ export function placeKeptEntries(
         );
       }
     }
-    // The document writes this entry itself now: a scenario of this process fixed since.
+    // Another kept entry that the document writes itself.
     if (written(target)) continue;
     placed.set(target, name);
   }
+  for (const target of placed.keys()) taken.add(folderNameKey(target));
+  const candidates = new Map<string, Generator<string, never>>();
+  for (const [target, name] of aside) {
+    const key = folderNameKey(target);
+    let free = candidates.get(key);
+    if (free === undefined) candidates.set(key, (free = asideNames(target)));
+    let next = free.next().value;
+    while (taken.has(folderNameKey(next))) next = free.next().value;
+    taken.add(folderNameKey(next));
+    placed.set(next, name);
+  }
   return [...placed].sort(([a], [b]) => keptOrder(a, b));
+}
+
+/**
+ * The names (#1441) that keep the bytes of the scenario or run file `name`, which could not be read,
+ * once a save needs `name`: `as-is.unreadable.scenario.json`, `as-is.unreadable-2.scenario.json`…
+ * The stem is cut so that a long one still fits in a folder. Endless: take the first one free.
+ */
+export function* asideNames(name: string): Generator<string, never> {
+  const suffix = name.endsWith(SCENARIO_SUFFIX) ? SCENARIO_SUFFIX : RUN_SUFFIX;
+  const folder = name.slice(0, name.lastIndexOf('/') + 1);
+  const base = name.slice(folder.length, -suffix.length).replace(/(\.unreadable(-\d+)?)+$/, ''); // a kept one is not marked twice
+  for (let n = 1; ; n++) {
+    const tail = `.unreadable${n > 1 ? `-${n}` : ''}${suffix}`;
+    let stem = '';
+    let room = MAX_SEGMENT_BYTES - tail.length;
+    for (const char of base) {
+      room -= strToU8(char).length;
+      if (room < 0) break;
+      stem += char;
+    }
+    yield `${folder}${stem}${tail}`;
+  }
 }
 
 /** The order of the entries after the document's own (RM-01 § 1.5): attachments first, then by name. */
@@ -1396,6 +1484,7 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
     if (isRunEntry(name)) {
       try {
         runs.push(readRunEntry(raw));
+        noteEncoding(name, raw, extras);
       } catch (error) {
         keepUnreadable(name, raw, error, extras);
       }
@@ -1403,6 +1492,7 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
     }
     readOtherEntry(name, raw, extras);
   }
+  noteEncoding(MANIFEST_FILE, manifestRaw, extras);
   const catalog = finishCatalog(extras);
   checkVersionFolders(extras);
   checkAttachments(extras, catalog);
@@ -1441,6 +1531,10 @@ export function readLilaPreserved(bytes: Uint8Array): {
   readonly preserved: LilaPreserved;
   /** The entries that do not match their CRC-32: what they say is not to be trusted. */
   readonly damaged: readonly string[];
+  /** Every entry as read, and the processes the manifest lists (none in version 1), with its `limits` (#1392). */
+  readonly files: Readonly<Record<string, Uint8Array>>;
+  readonly manifest: Record<string, unknown>;
+  readonly processes: readonly ProcessManifest[];
 } {
   const damaged: string[] = [];
   const entries = unzip(bytes, damaged);
@@ -1472,6 +1566,7 @@ export function readLilaPreserved(bytes: Uint8Array): {
   };
   const skipped = (name: string): boolean => name === MANIFEST_FILE || name.endsWith('/') || inLayout(name) === MODEL_FILE;
   const extras = newExtras(manifests);
+  if (!isUtf8(manifestRaw)) extras.objects[MANIFEST_FILE] = manifestRaw;
   for (const name of Object.keys(entries)) {
     // #1147: the writer keeps the bytes of an unchanged model that is not UTF-8.
     if (inLayout(name) === MODEL_FILE && !isUtf8(entries[name]!)) extras.objects[name] = entries[name]!;
@@ -1484,7 +1579,10 @@ export function readLilaPreserved(bytes: Uint8Array): {
         if (isScenarioEntry(rest)) {
           readScenarioEntry(raw);
           if (!isUtf8(raw)) extras.objects[name] = raw; // #1361, as a model's
-        } else readRunEntry(raw);
+        } else {
+          readRunEntry(raw);
+          if (!isUtf8(raw)) extras.objects[name] = raw; // #1421
+        }
       } catch (error) {
         keepUnreadable(name, raw, error, extras);
       }
@@ -1492,7 +1590,7 @@ export function readLilaPreserved(bytes: Uint8Array): {
     }
     readOtherEntry(name, raw, extras);
   }
-  return { id: parsed.id, preserved: preservedOf(extras), damaged };
+  return { id: parsed.id, preserved: preservedOf(extras), damaged, files: entries, manifest: parsed, processes: manifests };
 }
 
 /**
@@ -1641,6 +1739,7 @@ function decodeRepository(
     if (target !== undefined && isRunEntry(rest)) {
       try {
         target.runs.push(readRunEntry(raw));
+        noteEncoding(name, raw, extras);
       } catch (error) {
         keepUnreadable(name, raw, error, extras);
       }
@@ -1648,6 +1747,7 @@ function decodeRepository(
     }
     readOtherEntry(name, raw, extras);
   }
+  noteEncoding(MANIFEST_FILE, entries[MANIFEST_FILE] as Uint8Array, extras);
   const catalog = finishCatalog(extras);
   checkVersionFolders(extras);
   checkAttachments(extras, catalog);

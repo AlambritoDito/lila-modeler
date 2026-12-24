@@ -198,7 +198,11 @@ lila export risk-report <repo.lila> --out f.docx|f.html [--format docx|html] [--
 **No se sobrescribe nada**: un archivo de salida que ya existe es un error y no se escribe nada,
 salvo con `--force`. El archivo que se exporta (el `.lila` o `.bpmn`) nunca es un destino, con
 `--force` o sin él, por ninguna ruta que llegue a él. Cada archivo se escribe en un temporal a su
-lado y se publica de una vez, así que un error nunca deja medio archivo.
+lado y se publica de una vez, así que un error nunca deja medio archivo. Con `--force` o sin él,
+un destino que ya existe y no es un archivo normal (una carpeta, un dispositivo, una tubería, un
+socket) se rechaza y queda como está, igual que una ruta con un padre que no es una carpeta. Un
+enlace simbólico en `--out` se reemplaza, no se escribe a través de él; se rechaza el que lleva a
+un dispositivo, una tubería o un socket, y el que está directamente en `/dev` (`/dev/stdout`).
 
 ```bash
 npx lila export diagram examples/pedido.lila --out results/pedido.svg
@@ -612,9 +616,12 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
 
 - `lila catalog list <proyecto.lila>` lista los objetos, por tipo y luego por id (`--type t` para un
   solo tipo), con la versión de formato del archivo. `--json` imprime lo de `list_catalog`,
-  `{ file, formatVersion, objects }`.
+  `{ file, formatVersion, objects }`. Los archivos de catálogo que no se pudieron cargar no figuran en
+  la lista: un aviso en stderr dice cuántos, y `--json` añade `filesNotLoaded` (`lila project show`
+  dice cuáles y por qué).
 - `lila catalog show <proyecto.lila> <id>` imprime un objeto entero, con su revisión (pásala como
-  `--base-revision` a `update`). `--json` imprime lo de `get_catalog_object`, `{ file, object }`.
+  `--base-revision` a `update`). `--json` imprime lo de `get_catalog_object`, `{ file, object }`. Si
+  no se pudo cargar el archivo del objeto, el comando lo dice, nombra el archivo y sale con `1`.
 - `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity --name <nombre>` crea un
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
   `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),
@@ -833,7 +840,8 @@ npx lila catalog attachments hotel.lila --verify
   través de él. Una carpeta, un archivo de solo lectura y un `.lila` de un formato más nuevo no se
   reemplazan.
 - Cada adjunto al que un documento se refiere se comprueba contra su hash. El que no coincide se
-  copia tal cual y se imprime. `--json` imprime `{ file, attachmentsNotIncluded, attachmentsDamaged }`
+  copia tal cual y se imprime (si sus bytes tampoco coinciden con la suma del archivo, lo dice en
+  su lugar el aviso de entradas dañadas). `--json` imprime `{ file, attachmentsNotIncluded, attachmentsDamaged }`
   (nombres de entrada): los archivos que un documento nombra y la copia no tiene, y los que no son lo
   que dice su documento.
 - `--without-records` deja fuera los [registros de calidad](../QUALITY_RECORDS.md) (§ 8.2) y su
@@ -1369,6 +1377,33 @@ npx lila process edit -p examples/pedido.lila --ops examples/outline/pedido-edit
 ```
 Código de salida: `1`.
 
+## Qué conserva una escritura de un modelo
+
+Vale para los comandos y las herramientas MCP que escriben un modelo BPMN. La salida se escribe de
+nuevo a partir de lo que el lector tomó del archivo; no se edita como texto.
+
+- Una tabulación o un retorno de carro escritos como referencia (`&#9;`, `&#13;`, `&#xD;`) en un
+  atributo o en el texto de un elemento siguen siendo una referencia, también cuando el cambio mueve o
+  copia el valor. Un valor nuevo que pone el cambio se escribe con los caracteres, salvo que el archivo
+  tenga ese mismo texto con referencias. Si un archivo tiene un texto de las dos maneras, cada uno se
+  distingue por su lugar, y una copia en otro lugar se escribe con los caracteres. El espacio en blanco
+  alrededor de un id no es parte del id y se va.
+- Una escritura se rechaza, nombrando el elemento, cuando un elemento BPMN tiene dos veces un hijo
+  del que solo se lee uno (dos condiciones en un flujo, dos `targetRef` en una asociación de datos) y
+  el que quedaría fuera tiene un atributo o contenido. Dos `conversationAssociation` son la
+  excepción: el formato los admite, se lee uno y el otro se pierde sin rechazo.
+
+Esto no se conserva y nada lo avisa:
+
+- Los comentarios XML (alguno dentro de un elemento de otra herramienta puede sobrevivir) y las
+  instrucciones de procesamiento.
+- El orden del texto mezclado en un elemento de otra herramienta: en `<a>uno<b/>dos</a>`, `uno` y
+  `dos` salen juntos, antes de `<b/>`.
+- El texto que es solo espacio en blanco, referencias incluidas, también junto a una sección CDATA:
+  `<documentation>&#9;</documentation>` sale vacío.
+- La forma: la sangría, el orden de atributos y declaraciones y las secciones CDATA, que pueden salir
+  como texto escapado.
+
 ## Opciones generales
 
 Aplican a cualquier subcomando, en cualquier posición de la línea de comandos:
@@ -1414,6 +1449,13 @@ Las tablas de texto en stdout llevan los mismos números; existen para una perso
 terminal, no para parsearlas.
 
 ## Un `.lila` como entrada (#466)
+
+Un comando que escribe un `.lila` conserva, byte a byte, una entrada que no puede usar y que no
+coincide con su suma de verificación (CRC-32), y la guarda con una válida, así que al abrir el
+proyecto ya no se avisa de ella. Ese comando lo dice una vez (#1367): un aviso en stderr con los
+primeros veinte nombres de entrada y cuántos más hay y, en una respuesta `--json`, `damagedCarried`
+con todos. Un archivo sin daño no
+imprime nada nuevo.
 
 Un archivo `.lila` es un **zip** de una carpeta de proyecto Lila (`docs/PROJECT_FORMAT.md`).
 `validate`, `run` y `compare` lo aceptan donde aceptan un `.bpmn`; no hay que descomprimir nada

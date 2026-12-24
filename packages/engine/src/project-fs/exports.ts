@@ -35,7 +35,7 @@ import type { RunResult } from '../core/result.js';
 import { elementsCsv, flowsCsv, percentilesCsv, processCsv, resourcesCsv } from '../csv.js';
 import { RESOURCE_WAIT, elementSampler } from '../element-percentiles.js';
 import { formatDuration, SECONDS_PER_UNIT, type BaseTimeUnit } from '../format.js';
-import { comparablePath } from '../cli-shared.js';
+import { assertReplaceableFile, comparablePath } from '../cli-shared.js';
 import { messages, type Locale } from '../messages/index.js';
 import { buildProcessDocument, draftOriginLines, toDocx, toHtml, versionOriginLines } from '../process-document.js';
 import { personScrubber } from '../project/insights-persons.js';
@@ -46,7 +46,7 @@ import { buildRepositoryManual } from '../repository-manual.js';
 import { buildRiskReport } from '../risk-report.js';
 import { percentilesSheet, resourceNamesOf, scenarioSheets } from '../xlsx-report.js';
 import { workbook } from '../xlsx.js';
-import { lilaEncodingWarning, readBpmnFile } from './bpmn-file.js';
+import { lilaEncodingWarning, problemLine, readBpmnFile } from './bpmn-file.js';
 import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openExportSource, openLilaProject, openVersion, type LilaProcess, type LilaVersion } from './input.js';
 import { isLilaPath } from './paths.js';
 import { readFileSync } from './read-file.js';
@@ -492,7 +492,7 @@ export async function exportReport(request: ReportRequest): Promise<ReportExport
   const report = kind === 'manual'
     ? await buildRepositoryManual(project.document, { ...options, format, processes })
     : await buildRiskReport(project.document, options);
-  const notes = [...(project.document.problems ?? []).map((p) => `${p.file}: ${p.message}`), ...report.notes];
+  const notes = [...(project.document.problems ?? []).map((p) => problemLine(p, locale)), ...report.notes];
   return {
     data: format === 'docx' ? toDocx(report.doc) : toHtml(report.doc),
     file: project.file,
@@ -509,7 +509,8 @@ let sequence = 0;
 /** A temporary file next to `target`, created exclusively, holding `contents`. */
 function stage(target: string, contents: string | Uint8Array): string {
   for (;;) {
-    const temporary = `${target}.tmp-${process.pid}-${sequence++}`;
+    // A `.lila` is named as `writeLilaFile` names its own, so a lock takeover removes it (#1340).
+    const temporary = `${target}.tmp-${isLilaPath(target) ? crypto.randomUUID() : `${process.pid}-${sequence++}`}`;
     let fd: number;
     try {
       fd = openSync(temporary, 'wx');
@@ -622,14 +623,22 @@ export function assertExportTarget(target: string, options: WriteExportOptions):
 
 function assertWritable(target: string, options: WriteExportOptions, locale: Locale): void {
   assertNotSource(target, options.source, locale);
+  assertReplaceableFile(target, locale);
   if (!existsSync(target)) return;
-  const overwrite = options.overwrite === true;
-  if (lstatSync(target).isDirectory()) throw new Error(messages(locale).cli.cannotWrite(target));
-  if (!overwrite) throw new Error(messages(locale).cli.exportTargetExists(target));
+  if (options.overwrite !== true) throw new Error(messages(locale).cli.exportTargetExists(target));
 }
 
 /** Writes one export file atomically; refused if it exists, unless `overwrite`. Returns its absolute path. */
 export function writeExportFile(file: string, contents: string | Uint8Array, options: WriteExportOptions = {}): string {
+  return stageExportFile(file, contents, options).publish();
+}
+
+/** `writeExportFile` in two steps, for a caller that must look at its lock between them (#1340). */
+export function stageExportFile(
+  file: string,
+  contents: string | Uint8Array,
+  options: WriteExportOptions = {},
+): { readonly publish: () => string; readonly discard: () => void } {
   const locale = options.locale ?? 'en';
   const overwrite = options.overwrite === true;
   // `out/` names a directory; resolving it would silently drop the slash and write a file there.
@@ -638,17 +647,25 @@ export function writeExportFile(file: string, contents: string | Uint8Array, opt
   assertWritable(target, options, locale);
   mkdirSync(dirname(target), { recursive: true });
   const temporary = stage(target, contents);
-  try {
-    publish(temporary, target, overwrite, locale);
-  } catch (error) {
+  const discard = (): void => {
     try {
       unlinkSync(temporary);
     } catch {
       // published, or already gone
     }
-    throw error;
-  }
-  return target;
+  };
+  return {
+    publish: () => {
+      try {
+        publish(temporary, target, overwrite, locale);
+      } catch (error) {
+        discard();
+        throw error;
+      }
+      return target;
+    },
+    discard,
+  };
 }
 
 /** Whether two paths name one file: the same real path, or the same device and inode (a hard link, a case variant). */

@@ -53,6 +53,7 @@ import type { SubprocessInfo } from './bpmn/parse.js';
 import type { ProcessIR } from './core/ir.js';
 import type { RunResult } from './core/result.js';
 import { messages, type Locale } from './messages/index.js';
+import { externalUnits } from './project/external-units.js';
 import { isSilentWhenAbsent, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
 import { CONTROL_TOKENS } from './project/catalog-values.js';
 import { byName, riskAssessment, type RiskBasis } from './project/risk-views.js';
@@ -1001,7 +1002,10 @@ export function buildRoleReport(input: RoleReportInput): ProcessDocument {
   if (role.description) blocks.push({ kind: 'paragraph', label: C.docDocumentation(), text: role.description });
   if (typeof role.unitRef === 'string' && role.unitRef !== '') {
     const unit = input.catalog?.find((o) => o.type === 'unit' && o.id === role.unitRef);
-    const text = input.catalog === undefined ? role.unitRef : (unit?.name ?? C.docNotInCatalog(role.unitRef));
+    let text = input.catalog === undefined ? role.unitRef : (unit?.name ?? C.docNotInCatalog(role.unitRef));
+    // #1014 (RM-06 § 3.3): an external role says which unit makes it one.
+    const from = unit === undefined ? undefined : externalUnits(input.catalog!).get(unit.id);
+    if (from !== undefined) text += `, ${C.docExternal(input.catalog!.find((o) => o.type === 'unit' && o.id === from)!.name)}`;
     blocks.push({ kind: 'paragraph', label: C.docUnit(), text });
   }
   if (assignments.length === 0) {

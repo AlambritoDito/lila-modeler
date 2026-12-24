@@ -14,7 +14,8 @@
 
 import { BpmnModdle as createModdle } from 'bpmn-moddle';
 import { Reader } from 'moddle-xml';
-import { collapseSpace, unescapeXml } from './ids.js';
+import { collapseSpace, trimSpace, unescapeXml } from './ids.js';
+import { LILA_MODDLE } from './moddle-extensions.js';
 
 /** Nodo del árbol moddle. Solo los campos que lee el parser. */
 export interface ModdleElement {
@@ -181,17 +182,197 @@ export function renameReferences(moddle: object, sanitizedToOriginal: ReadonlyMa
   renames.set(moddle, new Map([...sanitizedToOriginal].map(([sanitized, original]) => [unescapeXml(original), sanitized])));
 }
 
+/** The property of each Lila element that names something: `ref`, or `roleRef` of a responsibility. */
+const LILA_REFERENCES: ReadonlyMap<string, 'ref' | 'roleRef'> = new Map(
+  Object.values(LILA_MODDLE).flatMap(({ prefix, types }) =>
+    types.flatMap(({ name, properties }) =>
+      properties.flatMap((property) => {
+        // The `ref` of an attribute value names a definition of the file, not a catalog object.
+        if (name === 'AttributeValue' || (property.name !== 'ref' && property.name !== 'roleRef')) return [];
+        return [[`${prefix}:${name}`, property.name as 'ref' | 'roleRef'] as const];
+      }),
+    ),
+  ),
+);
+
+interface Padded {
+  element: Record<string, unknown>;
+  property: string;
+  written: string;
+  read: string;
+}
+
+/** By the root read, the Lila references the file writes with white space around them. */
+const padded = new WeakMap<object, Padded[]>();
+
+/**
+ * Reads each Lila reference without the white space around its id (#1426), and keeps what the file
+ * says so that a write of an untouched one gives it back.
+ */
+function trimReferences(root: object | undefined, elements: readonly Record<string, unknown>[]): void {
+  const found: Padded[] = [];
+  for (const element of elements) {
+    const property = LILA_REFERENCES.get(element['$type'] as string);
+    const written = property === undefined ? undefined : element[property];
+    if (property === undefined || typeof written !== 'string') continue;
+    const read = trimSpace(written);
+    if (read === written) continue;
+    element[property] = read;
+    found.push({ element, property, written, read });
+  }
+  if (root !== undefined && found.length > 0) padded.set(root, found);
+}
+
+/** The padded Lila references of the tree read as `root`, for what rewrites values before a write (#1417). */
+export const paddedReferences = (root: object): readonly { written: string; read: string }[] => padded.get(root) ?? [];
+
+/** `moddle.toXML` with the references of `trimReferences` as the file has them, but for those changed since. */
+function writeAsRead(moddle: Moddle): void {
+  const write = moddle.toXML;
+  if (write === undefined) return;
+  moddle.toXML = function (root, options) {
+    const same = (padded.get(root) ?? []).filter(({ element, property, read }) => element[property] === read);
+    for (const { element, property, written } of same) element[property] = written;
+    try {
+      // The writer runs inside the call, before its promise: the tree is put back at once.
+      return write.call(this, root, options);
+    } finally {
+      for (const { element, property, read } of same) element[property] = read;
+    }
+  };
+}
+
+/** A character reference that can be above U+FFFF. Nearly every file has none and is read as it is. */
+const MAY_BE_ASTRAL = /&#(?:x0*[1-9A-Fa-f][0-9A-Fa-f]{4}|0*[1-9][0-9]{4})/;
+
+/** The comments, CDATA sections, PIs and `<!` declarations of `xml`, in order, ended where saxen ends them. */
+function* literalSpans(xml: string): Generator<readonly [from: number, to: number]> {
+  /** Past the next `end` from `from`; the end of the text without one. */
+  const past = (end: string, from: number): number => {
+    const at = xml.indexOf(end, from);
+    return at === -1 ? xml.length : at + end.length;
+  };
+  /** Past the `>` of the tag at `from`: the one inside a quoted value does not end it. */
+  const pastTag = (from: number): number => {
+    const stop = /[>"']/g;
+    stop.lastIndex = from;
+    for (let found = stop.exec(xml); found !== null; found = stop.exec(xml)) {
+      if (found[0] === '>') return stop.lastIndex;
+      const close = xml.indexOf(found[0], stop.lastIndex);
+      if (close !== -1) stop.lastIndex = close + 1;
+    }
+    return xml.length;
+  };
+  let to: number;
+  for (let from = xml.indexOf('<'); from !== -1; from = xml.indexOf('<', to)) {
+    if (xml.startsWith('<![CDATA[', from)) to = past(']]>', from);
+    else if (xml.startsWith('<!--', from)) to = past('-->', from);
+    else if (xml.startsWith('<?', from)) to = past('?>', from);
+    else {
+      to = pastTag(from);
+      if (xml[from + 1] !== '!') continue;
+    }
+    yield [from, to];
+  }
+}
+
+/** A reference that was replaced: where its character stands in the new text, and how much shorter the text is up to it. */
+interface Cut {
+  readonly at: number;
+  readonly removed: number;
+}
+
+/**
+ * `xml` with each reference to a character above U+FFFF (`&#x1F600;`, `&#128512;`) as the character
+ * itself: saxen decodes it with `String.fromCharCode`, which reads U+F600 (#1444). Only where saxen
+ * decodes: not in a comment, CDATA or a PI. Every other reference stays, an invalid one included.
+ */
+function astralCharacters(xml: string): { readonly xml: string; readonly cuts: readonly Cut[] } {
+  const cuts: Cut[] = [];
+  if (!MAY_BE_ASTRAL.test(xml)) return { xml, cuts };
+  const spans = literalSpans(xml);
+  let span = spans.next().value;
+  const pieces: string[] = [];
+  let kept = 0;
+  let removed = 0;
+  for (const match of xml.matchAll(/&#(?:x([0-9A-Fa-f]+)|([0-9]+));/g)) {
+    const code = match[1] === undefined ? Number(match[2]) : Number.parseInt(match[1], 16);
+    if (!(code > 0xffff && code <= 0x10ffff)) continue;
+    while (span !== undefined && span[1] <= match.index) span = spans.next().value;
+    if (span !== undefined && span[0] <= match.index) continue;
+    const character = String.fromCodePoint(code);
+    pieces.push(xml.slice(kept, match.index), character);
+    kept = match.index + match[0].length;
+    const at = match.index - removed;
+    removed += match[0].length - character.length;
+    cuts.push({ at, removed });
+  }
+  if (cuts.length === 0) return { xml, cuts };
+  pieces.push(xml.slice(kept));
+  return { xml: pieces.join(''), cuts };
+}
+
+/**
+ * The `line` and `column` moddle-xml puts in a message, as those of the text before `cuts`: whoever
+ * reads them looks in the file (`readLossless`, a person). A reference has no line break.
+ */
+function inTheFile(xml: string, cuts: readonly Cut[]): (message: string) => string {
+  let starts: number[] | undefined;
+  /** How much shorter than the file the text is before `offset`. */
+  const removedBefore = (offset: number): number => {
+    let low = 0;
+    let high = cuts.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (cuts[middle]!.at < offset) low = middle + 1;
+      else high = middle;
+    }
+    return cuts[low - 1]?.removed ?? 0;
+  };
+  return (message) =>
+    message.replace(/(\n\tline: (\d+)\n\tcolumn: )(\d+)/, (whole, head: string, line: string, column: string) => {
+      starts ??= [0, ...Array.from(xml.matchAll(/\r\n|\r|\n/g), (end) => end.index + end[0].length)];
+      const from = starts[Number(line)];
+      if (from === undefined) return whole;
+      return `${head}${Number(column) + removedBefore(from + Number(column)) - removedBefore(from)}`;
+    });
+}
+
+/** `moddle`'s read of `xml`, with characters above U+FFFF read right and positions those of `xml`. */
+async function readAstral(xml: string, read: (xml: string) => ReturnType<Moddle['fromXML']>): ReturnType<Moddle['fromXML']> {
+  const decoded = astralCharacters(xml);
+  if (decoded.cuts.length === 0) return read(xml);
+  const restore = inTheFile(decoded.xml, decoded.cuts);
+  const fix = (warnings: readonly { message: string }[] | undefined): void => {
+    for (const warning of warnings ?? []) warning.message = restore(warning.message);
+  };
+  try {
+    const result = await read(decoded.xml);
+    fix(result.warnings);
+    return result;
+  } catch (error) {
+    if (error instanceof Error) {
+      error.message = restore(error.message);
+      fix((error as Error & { warnings?: { message: string }[] }).warnings);
+    }
+    throw error;
+  }
+}
+
 /**
  * Makes `moddle.fromXML` safe for those ids, and reads a reference whatever white space surrounds
- * it (`collapseSpace`); bpmn-js reads with its own instance of moddle.
+ * it (`collapseSpace`, and `trimReferences` for the Lila ones, which `moddle.toXML` writes back);
+ * bpmn-js reads with its own instance of moddle.
  */
 export function idSafe<T extends object>(moddle: T, unicodeIds = false, observe?: Observe): T {
   const target = moddle as unknown as Moddle;
+  writeAsRead(target);
   target.fromXML = (xml, typeName = 'bpmn:Definitions') => {
     // The same three steps as `BpmnModdle.prototype.fromXML`.
     const reader = new Reader({ model: target, lax: true });
     const rootHandler = reader.handler(typeName);
     let context: unknown;
+    const read: Record<string, unknown>[] = [];
     Object.defineProperty(rootHandler, 'context', {
       get: () => context,
       set: (created: ReadContext) => {
@@ -210,6 +391,7 @@ export function idSafe<T extends object>(moddle: T, unicodeIds = false, observe?
             return;
           }
           add.call(this, element);
+          read.push(element as Record<string, unknown>);
         };
         context = created;
       },
@@ -228,9 +410,10 @@ export function idSafe<T extends object>(moddle: T, unicodeIds = false, observe?
         reference.id = elementsById[id] === undefined ? (renamed?.get(id) ?? id) : id;
       }
       end.call(this);
+      trimReferences((this as { element?: object }).element, read);
     };
     observe?.(rootHandler as object);
-    return reader.fromXML(xml, rootHandler) as ReturnType<Moddle['fromXML']>;
+    return readAstral(xml, (text) => reader.fromXML(text, rootHandler) as ReturnType<Moddle['fromXML']>);
   };
   return moddle;
 }

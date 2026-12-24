@@ -6,6 +6,8 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { unzipSync, zipSync } from 'fflate';
+import { processesOf } from '@lila-modeler/engine/project';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachmentsHotel, attachmentsHotelEntries } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
 import { projectHash } from './keptEntries.js';
@@ -182,5 +184,86 @@ describe('attachments in main.ts (#938)', () => {
     await vi.waitFor(() => expect(state.quits).toBe(quits + 1));
     expect(held).toBe(true);
     expect(await folders()).toEqual([]);
+  });
+});
+
+describe('an Open that did not open (#1398)', () => {
+  /** A folder, or the same project as a `.lila`. */
+  const container = async (kind: string): Promise<string> => {
+    const folder = await repository('a', 'project-a');
+    if (kind === 'folder') return folder;
+    const file = join(tmp, 'a.lila');
+    await writeFile(file, zipSync(attachmentsHotelEntries()));
+    return file;
+  };
+  const rename = async (at: string): Promise<Uint8Array> => {
+    if (at.endsWith('.lila')) {
+      const entries = unzipSync(new Uint8Array(await readFile(at)));
+      const manifest = `${new TextDecoder().decode(entries['lila-project.json'])}\n`;
+      await writeFile(at, zipSync({ ...entries, 'lila-project.json': new TextEncoder().encode(manifest) }));
+      return readFile(at);
+    }
+    const manifest = join(at, 'lila-project.json');
+    await writeFile(manifest, `${await readFile(manifest, 'utf8')}\n`);
+    return readFile(manifest);
+  };
+
+  it.each([
+    ['lila:openRecent', 'folder'],
+    ['lila:openRecent', '.lila'],
+    ['lila:readProject', 'folder'],
+  ])('%s of a %s: a step that fails after the read takes it back', async (channel, kind) => {
+    await launch();
+    const at = await container(kind);
+    const reply = await invoke('lila:openRecent', at);
+    const theirs = await rename(at);
+    // The recents can no longer be persisted.
+    await rm(join(state.userData, 'estado.json'), { force: true });
+    await mkdir(join(state.userData, 'estado.json', 'x'), { recursive: true });
+    await expect(invoke(channel, at)).rejects.toThrow();
+    await expect(save(at, reply)).rejects.toThrow('E-CAMBIO-EXTERNO');
+    expect(await readFile(at.endsWith('.lila') ? at : join(at, 'lila-project.json'))).toEqual(theirs);
+  });
+
+  it('a refused read leaves the earlier Open as it was: a deletion there still sticks', async () => {
+    await launch();
+    const dir = await repository('a', 'project-a');
+    const { processes: [process] } = JSON.parse(await readFile(join(dir, 'lila-project.json'), 'utf8'));
+    const scenario = join(dir, 'processes', process.slug, 'a.scenario.json');
+    await writeFile(scenario, '{"version":1,"name":"A"}');
+    const reply = await invoke('lila:openRecent', dir);
+    const { problems: _p, loose: _l, attachments: _a, occupiedSlugs: _o, ...document } = reply;
+    expect(processesOf(document as never).flatMap((p) => Object.keys(p.scenarios))).toEqual(['a.scenario.json']);
+    await mkdir(join(tmp, 'empty'));
+    await expect(invoke('lila:openRecent', join(tmp, 'empty'))).rejects.toThrow('E-SIN-MODELO');
+    await save(dir, reply, { scenarios: {}, ...(reply.processes ? { processes: reply.processes.map((p: object) => ({ ...p, scenarios: {} })) } : {}) });
+    await expect(readFile(scenario)).rejects.toThrow('ENOENT');
+  });
+
+  it('is taken back even when the project on screen can no longer be watched', async () => {
+    await launch();
+    const dir = await repository('a', 'project-a');
+    const reply = await invoke('lila:openRecent', dir);
+    const manifest = join(dir, 'lila-project.json');
+    await writeFile(manifest, `${await readFile(manifest, 'utf8')}\n`);
+    await invoke('lila:openRecent', dir);
+    await invoke('lila:watchProject', join(tmp, 'gone'));
+    await expect(save(dir, reply)).rejects.toThrow('E-CAMBIO-EXTERNO');
+  });
+
+  it.each(['lila:watchProject', 'lila:forgetProject'])('%s takes the read back before the save that follows', async (channel) => {
+    await launch();
+    const dir = await repository('a', 'project-a');
+    const reply = await invoke('lila:openRecent', dir);
+    if (channel === 'lila:forgetProject') {
+      // No project before: a first read of another one, whose save must ask.
+      await invoke(channel);
+    } else {
+      const manifest = join(dir, 'lila-project.json');
+      await writeFile(manifest, `${await readFile(manifest, 'utf8')}\n`);
+      await invoke('lila:openRecent', dir);
+    }
+    if (channel === 'lila:watchProject') void invoke(channel, dir); // not awaited: it is one-way
+    await expect(save(dir, reply)).rejects.toThrow('E-CAMBIO-EXTERNO');
   });
 });

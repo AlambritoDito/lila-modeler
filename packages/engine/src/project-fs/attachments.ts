@@ -31,12 +31,14 @@ import {
   verifyAttachment,
 } from '../project/index.js';
 import type { AttachmentIndex, Evidence, LilaPreserved, ProjectDocument } from '../project/index.js';
+import { noteDamagedCarried } from './damaged-carried.js';
 import { guarded, writeOperation, type LilaCatalogTarget, type LilaCatalogWrite } from './catalog.js';
-import { assertExportTarget, writeExportFile } from './exports.js';
-import { openLilaProject, writeLilaProject } from './input.js';
+import { assertExportTarget, stageExportFile, writeExportFile } from './exports.js';
+import { lilaWriteError, openLilaProject, writeLilaProject } from './input.js';
+import { errorCode } from './lock.js';
 import { asProjectIOError, assertWritable, attachmentIndexOf, NewerLilaError, planLilaWrite, readLilaBytes, withLilaLock } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
-import { ProjectIOError, writeReport } from './projectIO.js';
+import { LeftoverError, ProjectIOError, writeReport } from './projectIO.js';
 
 export interface LilaAttachmentSummary {
   /** The entries of § 2.2 the file holds, unreferenced ones included. */
@@ -187,7 +189,7 @@ export async function lilaAttachmentList(request: LilaCatalogTarget & { readonly
 export async function pruneLilaAttachments(target: LilaCatalogTarget): Promise<readonly string[]> {
   const locale = target.locale ?? 'en';
   const project = await openLilaProject(target.file, { locale });
-  let { attachmentsRemoved } = await planLilaWrite(project.file, project.document, { prune: true });
+  let { attachmentsRemoved } = await planLilaWrite(project.file, project.document, { prune: true, asRead: true });
   // Nothing to remove: the file is not rewritten.
   if (attachmentsRemoved.length > 0) {
     await writeLilaProject(project.processes[0]!, project.document, locale, {
@@ -235,7 +237,13 @@ export async function copyLilaProject(request: {
   readonly overwrite?: boolean | undefined;
   readonly locale?: LilaCatalogTarget['locale'];
 }): Promise<
-  { readonly file: string; readonly attachmentsNotIncluded: readonly string[]; readonly attachmentsDamaged: readonly string[] } & LilaRecordsLeftOut
+  {
+    readonly file: string;
+    readonly attachmentsNotIncluded: readonly string[];
+    readonly attachmentsDamaged: readonly string[];
+    /** #1367: entries that do not match their CRC-32, copied as found under a valid one. */
+    readonly damagedCarried?: readonly string[];
+  } & LilaRecordsLeftOut
 > {
   const { out, withoutAttachments, withoutRecords, withoutEvidence, overwrite } = request;
   const locale = request.locale ?? 'en';
@@ -285,17 +293,34 @@ export async function copyLilaProject(request: {
         const newer = there === null ? null : unsupportedLilaVersion(there);
         if (newer !== null) throw new NewerLilaError(basename(target), newer);
       }
+      const staged = stageExportFile(target, copy.bytes, options);
       // Suspended for longer than the lock lasts: another writer may have saved meanwhile (#1031).
-      if (!(await held())) throw new ProjectIOError('E-ARCHIVO-OCUPADO', '');
-      writeExportFile(target, copy.bytes, options);
+      if (!(await held())) {
+        staged.discard();
+        throw new ProjectIOError('E-ARCHIVO-OCUPADO', '');
+      }
+      try {
+        staged.publish();
+      } catch (error) {
+        // The writer that took the lock over removed the temporary (#1340).
+        if (errorCode(error) === 'ENOENT' && existsSync(dirname(target))) throw new ProjectIOError('E-ARCHIVO-OCUPADO', '');
+        throw error;
+      }
+      noteDamagedCarried(copy.damaged, locale);
     });
   } catch (error) {
     if (error instanceof NewerLilaError) throw new Error(`${error.code}: ${C.lilaNewerVersion(target, error.version)}`);
     if (error instanceof ProjectIOError && error.code === 'E-ARCHIVO-OCUPADO') throw new Error(C.lilaBusy(target));
     if (error instanceof ProjectIOError && error.code === 'E-SOLO-LECTURA') throw new Error(C.lilaReadOnly(target));
+    if (error instanceof LeftoverError) throw lilaWriteError(error, target, locale);
     throw error;
   }
-  const answer = { file: target, attachmentsNotIncluded: report.attachmentsNotIncluded, attachmentsDamaged: report.attachmentsDamaged };
+  const answer = {
+    file: target,
+    attachmentsNotIncluded: report.attachmentsNotIncluded,
+    attachmentsDamaged: report.attachmentsDamaged,
+    ...(copy.damaged.length > 0 ? { damagedCarried: copy.damaged } : {}),
+  };
   if (evidence === undefined) return answer;
   const unreferenced = attachmentIndexOf(document, { ...project.preserved, entries: copy.entries }).unreferenced.length;
   return {

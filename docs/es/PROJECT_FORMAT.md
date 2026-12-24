@@ -40,19 +40,49 @@ organizacional](ROADMAP.md) dice en qué orden está planeado.
 Las entradas se escriben en un orden canónico —manifiesto, modelo, escenarios por nombre, corridas
 por id— y con una fecha fija, así que guardar dos veces el mismo proyecto produce los mismos bytes.
 
-**Un escenario quitado.** Un `.lila` tiene los escenarios del proyecto que se guardó. En una carpeta,
-un guardado en el mismo sitio además borra (#1359) el `*.scenario.json` de un proceso que el proyecto
-ya no tiene, cuando es seguro que el proyecto lo tuvo: la sesión lo escribió, o lo encontró ahí la
-primera vez que leyó la carpeta. Una lectura posterior no dice que el proyecto en pantalla tenga lo
-que ella vio, así que un escenario que añade otro programa se queda hasta que un guardado lo escriba,
-aunque se haya cargado al abrir la carpeta otra vez; si se quita antes de ese guardado, se queda en la
-carpeta. Ante la duda, el archivo se queda: uno que no se pudo leer, un enlace simbólico, uno cuyo
-nombre ahora se escribe de otra forma (mayúsculas, forma Unicode), uno que una lectura posterior
-encontró cambiado o ausente y todos los de una sesión que nunca los leyó. Uno que cambió en disco
-desde la última lectura da `E-CAMBIO-EXTERNO` y no se escribe nada, salvo que el guardado
-sobrescriba. «Guardar como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran
-ninguno (la carpeta de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)). Las corridas
-guardadas de un escenario quitado se quedan en `runs/`.
+**Un escenario quitado.** Un guardado en el mismo sitio borra de un `.lila` o de una carpeta un
+escenario que el proyecto ya no tiene solo cuando la sesión lo tenía; ante la duda, se queda. Uno que
+cambió en disco desde la última lectura da `E-CAMBIO-EXTERNO` y no se escribe nada, salvo que el
+guardado sobrescriba.
+
+- **En un `.lila`**, se puede borrar lo que encontró la última lectura o escritura correcta del
+  archivo: un escenario, una corrida guardada o un proceso entero (que se va con sus escenarios y
+  corridas).
+- **En una carpeta**, su `*.scenario.json` (#1359) se borra cuando la sesión lo escribió o lo encontró
+  la primera vez que leyó la carpeta. Una lectura posterior no añade nada a eso, así que un escenario
+  que añade otro programa se queda hasta que un guardado lo escriba. También se quedan un enlace
+  simbólico, un archivo que no se pudo leer, uno cuyo nombre ahora se escribe de otra forma
+  (mayúsculas, forma Unicode) y uno que una lectura posterior encontró cambiado o ausente. «Guardar
+  como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran ninguno (la carpeta
+  de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)), y las corridas guardadas de un
+  escenario quitado se quedan en `runs/`.
+
+**Un proceso sustituido** (#1399). Una carpeta versión 1 guarda un solo proceso en su raíz. Cuando un
+guardado en el mismo sitio del mismo proyecto no escribe ninguno con el `model.id` de su manifiesto,
+lo que el proceso anterior deja allí y el nuevo no tiene se mueve a `processes/<slug>-old/` (luego
+`-old-2`, …), byte a byte y en el mismo commit de todo o nada: cada escenario que la sesión puede
+borrar (arriba) y cada corrida guardada que escribió, o que encontró la primera vez que leyó la carpeta;
+una lectura posterior no añade nada a eso. La carpeta aparte no se vuelve a leer, y «Guardar como» y las demás copias no la llevan.
+
+- **Lo que el proceso nuevo escribe con el mismo nombre se escribe encima**, igual que `model.bpmn`:
+  su `as-is.scenario.json` sustituye al anterior, que la persona borró con su proceso.
+- **Nada más se mueve.** Un diagrama vuelto a dibujar, tenga los ids que tenga, sigue teniendo sus
+  escenarios y corridas. Un archivo que la sesión nunca conoció (uno que añadió otro programa), un
+  archivo que no se puede leer, un enlace simbólico y un nombre demasiado largo para escribirlo se
+  quedan en la raíz, y el proceso nuevo los lee o los informa. También se queda todo cuando el
+  manifiesto falta o no se puede leer, cuando el proceso nuevo tiene el mismo `model.id`, y tras una
+  recuperación cuyo registro no dice nada de un archivo.
+- **No en un guardado que no sea en el mismo sitio:** «Guardar como», una copia, guardar un solo
+  `.bpmn`, un `.lila`.
+- Un guardado cortado por un proceso al que se mata puede dejar archivos anteriores en la raíz; sus
+  copias ya están en la carpeta aparte.
+
+**Una lectura que no llega a abrirse.** Una lectura rechazada no cambia nada de aquello con lo que
+compara el siguiente guardado ni de lo que puede borrar, y en la app de escritorio tampoco un «Abrir»
+que no llega a abrir (por ejemplo, un BPMN que no se puede interpretar): un cambio hecho por otro
+programa sigue dando `E-CAMBIO-EXTERNO`. La recarga tras un cambio externo aún no está cubierta: una
+que no llega a abrir sigue contando, así que el guardado que la sigue escribe encima de ese cambio
+sin preguntar ([#1471](https://github.com/AlambritoDito/lila-modeler/issues/1471)).
 
 Un `model.bpmn` es UTF-8. Uno que no lo es (un archivo hecho a mano o por otra herramienta) se abre
 con U+FFFD en lugar de lo que no se puede leer, y cada comando de `lila` que abre su proceso lo dice
@@ -63,7 +93,8 @@ escribir los bytes que tenía. Las herramientas de la CLI y de MCP que editaría
 La aplicación no los conserva para el diagrama que tiene abierto: vuelve a escribirlo, así que al
 guardar, aunque no hayas editado nada, los bytes se sustituyen por UTF-8 con los caracteres de
 sustitución. Solo los conservan los procesos que no se abrieron. «Guardar como» en una carpeta de
-proyecto también escribe los caracteres de sustitución; el `.lila` de origen no se toca.
+proyecto también escribe los caracteres de sustitución del diagrama abierto; el `.lila` de origen no se
+toca.
 
 Un `*.scenario.json` también es UTF-8. De uno que no lo es, en un `.lila` o en una carpeta de
 proyecto, se avisa igual, nombrando el archivo. Un guardado que no cambia lo que dice el escenario (el
@@ -87,6 +118,31 @@ Las herramientas de la CLI y de MCP rechazan un cambio que dejaría U+FFFD en un
 UTF-8 (en un `.lila`, descomprímelo, convierte el archivo y comprímelo de nuevo). Se aceptan escribir
 sobre él un escenario sin U+FFFD y borrarlo. La aplicación escribe en UTF-8 un escenario que edites, con
 los U+FFFD que tenga.
+
+De un `*.scenario.json` que se le da a un comando por su ruta (`lila run`, `lila project create
+--scenario`, `patch_scenario`) y que no es UTF-8 también se avisa; lo que se escribe a partir de él (un
+proyecto nuevo, una corrida guardada) lleva U+FFFD.
+
+Los demás archivos de texto de un proyecto siguen las mismas reglas: `lila-project.json`, las corridas
+guardadas, los objetos del catálogo, los mapas y el `model.bpmn` de una carpeta de proyecto. De uno que
+no es UTF-8 se avisa nombrándolo, y un guardado que no cambia lo que dice vuelve a escribir sus bytes,
+tomados solo de su propio lugar: en el mismo sitio, en una copia entre un `.lila` y una carpeta, y
+cuando la disposición lo mueve. Una corrida guardada nunca se sobrescribe: un guardado deja como está el
+archivo de una corrida que contiene el mismo valor JSON, sea cual sea su formato o codificación, y
+rechaza el que contiene otro (`E-RUN-DUPLICADO`).
+
+- En el manifiesto, lo que dice es su proyecto, sus procesos, sus límites y sus revisiones: el formato,
+  `engine` y los campos que esta versión no conoce no cuentan. Un cambio que lo escribiría con U+FFFD se
+  rechaza (`E-ARCHIVO-NO-UTF8`; `E-ESCENARIO-NO-UTF8` es el de un escenario). La mayoría de las
+  ediciones suben ahí una revisión, así que un manifiesto dañado normalmente hay que convertirlo antes a
+  UTF-8. Una escritura que solo añade una corrida guardada lo deja como está.
+- También se rechaza un cambio en un objeto del catálogo o un mapa dañado que dejaría U+FFFD en él
+  (`E-ARCHIVO-NO-UTF8`).
+- La aplicación, que avisa al abrir, escribe en UTF-8 lo que edites, con los U+FFFD que tenga.
+- Un `model.bpmn` de una carpeta que se lee como Windows-1252 conserva sus bytes al guardar en el mismo
+  sitio; una copia a un `.lila`, que es UTF-8, lleva los mismos caracteres convertidos.
+- Un archivo de mediciones, ficha de versión o registro de calidad que no es UTF-8 no se carga y se
+  conserva tal cual.
 
 ### Cuándo se guardó una corrida
 
@@ -385,12 +441,19 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   Se mueve con su proceso cuando el proyecto pasa a ser un repositorio o vuelve a tener un solo
   proceso. Borrar el proceso que la contiene se rechaza hasta que la arregles o la quites a mano, y
   también cualquier guardado que la pondría donde el proyecto ya escribe una entrada.
-- Dos excepciones (#1441). **Un escenario guardado con el nombre de uno que no se pudo leer lo
-  reemplaza**, en la raíz o en `processes/<slug>/`: en una carpeta, al guardar desde la app y con
-  `patch_scenario` y `saveTo`; en un `.lila`, al guardar desde la app sin que la entrada se mueva
-  (`patch_scenario` y `lila scenario patch` rechazan ese nombre). Y cuando un guardado convierte una
-  **carpeta** de versión 1 en repositorio, un escenario o corrida ilegible de cualquier otro nombre
-  se queda en la raíz con sus bytes, y ya no se informa.
+- **Ningún guardado escribe encima de un archivo que no se pudo leer ni lo borra** (#1441). Un
+  escenario o una corrida cuyo nombre necesita el guardado (también con otras mayúsculas) queda como
+  `<nombre>.unreadable.scenario.json` o `<nombre>.unreadable.result.json` (`.unreadable-2`, … si
+  está ocupado), con sus bytes, y la siguiente apertura lo informa ahí; el que se guarda se queda con
+  el nombre. Cuando una carpeta de versión 1 pasa a ser un repositorio, todos los escenarios y
+  corridas ilegibles de su raíz se mueven a `processes/<slug>/` del primer proceso; un enlace
+  simbólico entre ellos, incluida la carpeta `runs`, hace que se rechace ese guardado y se nombra.
+  Una herramienta que nombra su destino lo rechaza: `patch_scenario` con `saveTo` y `lila scenario
+  patch`. También se rechaza el guardado que escribiría un objeto del catálogo o un mapa sobre un
+  archivo que ya no se podía leer al abrir el proyecto (uno que se rompe después se reemplaza si
+  eliges sobrescribir) y, en una carpeta que no cambia de forma, el guardado de una corrida con el id
+  de una ilegible (`E-RUN-DUPLICADO`). Una copia en otra carpeta sigue reemplazando esa carpeta
+  entera, incluido lo que no puede leer.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
 - Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
   de su texto, ni en un `.lila` ni en una carpeta (#1070). Guardar una carpeta deja como está un
@@ -446,9 +509,23 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   archivo. El que la sesión leyó o escribió y el documento ya no tiene se borra, también si otro
   programa lo cambió mientras tanto; el que cambiaron los dos se escribe como lo tiene el documento.
   Sin «sobrescribir», el archivo cambiado se sigue rechazando con `E-CAMBIO-EXTERNO`. Un registro que
-  otro programa dejó ilegible para esta versión no se borra: es una entrada conservada. Los
-  escenarios, las corridas y los procesos enteros que añadió otro programa no entran: al
-  sobrescribir, el `.lila` los pierde.
+  otro programa dejó ilegible para esta versión no se borra: es una entrada conservada.
+- **Y los escenarios, las corridas y los procesos que añadió otro programa** (#1392). Un guardado que
+  sobrescribe conserva un escenario o una corrida añadidos a un proceso que el proyecto sigue
+  teniendo, y un proceso entero, con sus archivos y su entrada en el manifiesto (listado después de
+  los propios del proyecto), byte a byte en un `.lila` y sin tocarlos en una carpeta. Un proyecto de
+  un solo proceso pasa a ser un repositorio en el disco. Se puede borrar lo que encontró la última
+  lectura o escritura, como en [un escenario quitado](#disposición) para un `.lila`: un proceso que
+  añadió otro programa se puede borrar en cuanto el proyecto se ha vuelto a leer. Un escenario
+  conservado mantiene su revisión en el manifiesto, así que sus corridas guardadas siguen igual de
+  vigentes. Un escenario o una corrida
+  con un nombre que el proyecto también escribe es el mismo: se escribe el del proyecto. Un proceso es
+  su id (versión 3) o su slug. Cuando el proceso de otro programa tiene el slug de uno que el proyecto
+  añade, o el de uno que la sesión nunca leyó y que difiere del que tiene el proyecto, no se pueden
+  escribir los dos: no se escribe nada (`E-CARPETA-OCUPADA`), y «Guardar como» en otro destino
+  conserva lo tuyo. No entra: un proceso al que le falta su `model.bpmn`, un «Guardar como» sobre un
+  destino que esta sesión nunca leyó ni escribió y, en una carpeta que el guardado convierte de
+  versión 1 en repositorio, un escenario añadido en la raíz, que se queda ahí sin usarse.
 - **Toda copia las lleva, byte a byte, en las dos direcciones**: `.lila` → `.lila`, `.lila` →
   carpeta, carpeta → carpeta y carpeta → `.lila`. Una copia escribe además cada objeto del catálogo
   que no cambió en la sesión con los bytes de los que se leyó. Al motor se le pasan: `preserved`
@@ -575,7 +652,10 @@ escenario, corrida, medición, mapa u objeto de catálogo que ya no se puede lee
 cualquier archivo ilegible: se excluye, se conserva byte a byte y se informa en `problems`, con la
 suma de verificación, y el resto del proyecto se abre (tras guardar tiene una suma válida y sigue sin
 poder leerse, así que sigue excluido). Una diferencia en una entrada de adjunto
-(`attachments/<sha256>[.<ext>]`) se conserva y se informa igual. Cualquier otra (el manifiesto, un
+(`attachments/<sha256>[.<ext>]`) se conserva y se informa igual. Una escritura que conserva una de
+esas entradas nunca se detiene por ella: guarda los bytes tal como están con una suma válida y, como
+al abrir ya no se avisa de nada, el motor nombra la entrada en el informe de esa escritura
+(`damagedCarried`, #1367), que la CLI y el servidor MCP dicen una vez. Cualquier otra (el manifiesto, un
 modelo, contenido que todavía se lee, una entrada que esta versión no lee) rechaza el archivo y
 nombra la entrada. La basura y las carpetas no se comprueban. Una entrada cuyo nombre solo una de
 sus dos cabeceras marca como UTF-8 se lee como dice el directorio, y un registro de carpeta (un
@@ -602,11 +682,39 @@ procesos distintos (el escritorio, la CLI, servidores MCP) se turnen; quien no c
 segundos, así que un bloqueo sin tocar durante 10 segundos se borra como restos de un cierre
 inesperado; nadie borra un bloqueo cuyo token (un id aleatorio escrito dentro) no haya comprobado.
 
+Antes de borrar un bloqueo así de un `.lila`, quien escribe borra los temporales de ese archivo
+(`<archivo>.lila.tmp-<id aleatorio>`, y ningún otro). Así, un programa que estuvo suspendido más de
+10 segundos (un equipo que se duerme) no puede reemplazar un guardado más nuevo al despertar: su
+guardado se rechaza con `E-ARCHIVO-OCUPADO`. Si no se pueden borrar (o no se puede listar la carpeta),
+no se escribe nada y la respuesta es `E-DESTINO-INVALIDO`, que nombra el archivo o la carpeta que lo
+impide. El bloqueo se queda: los guardados se rechazan hasta que vuelva a cumplir 10 segundos, y
+entonces se intenta borrarlos otra vez. Un temporal borrado así es de un guardado que
+nunca terminó: el `.lila` conserva el último que sí.
+
 Guardar un `.lila` que es un enlace simbólico escribe el archivo al que apunta, así que el enlace
 sigue siéndolo; el temporal y el bloqueo quedan junto a ese archivo, los mismos para los dos nombres.
 Un enlace que no lleva a ningún archivo se rechaza con `E-ENLACE-ROTO`. Un archivo sin permiso de
 escritura (el atributo de solo lectura en Windows) se rechaza con `E-SOLO-LECTURA`, también si se
 pidió sobrescribir. Ninguno escribe nada.
+
+### Solo se leen archivos normales
+
+Un archivo de una carpeta, un `.lila`, un bloqueo y una ruta que nombra un escenario se leen solo
+cuando son archivos normales, directamente o a través de un enlace simbólico que por lo demás se
+acepte. Cualquier otra cosa (una tubería con nombre, un socket, una carpeta, un dispositivo) no se
+abre. La lectura que lo necesita se rechaza con `E-NO-REGULAR`, nombrándolo; un manifiesto que es un
+enlace a una de esas cosas se rechaza igual. Una tubería, un socket o un dispositivo donde los archivos
+de una carpeta solo se listan (un escenario, una corrida, `process.json`, un objeto del catálogo, un
+mapa, un archivo bajo `records/` o `attachments/`) se pasa por alto y se avisa en los problemas con
+`E-NO-REGULAR`; ningún guardado lo sustituye ni lo borra, y una copia no lo lleva. Una carpeta con uno
+de esos nombres se pasa por alto sin aviso, como antes.
+
+La única excepción es lo que el usuario escribe para `lila`: una ruta en su línea de órdenes, la
+contenga como la contenga el argumento (`ruta`, `--opcion=ruta`, `nombre=ruta`), y `/dev/stdin` o
+`/dev/fd/N` se escriban donde se escriban, `extends` incluido, pueden ser una tubería, para que
+`lila run model.bpmn <(…)` y `--ops /dev/stdin` sigan funcionando. Un `.lila`, los archivos de una
+carpeta que se abre, un adjunto y las hojas de un catálogo o de mediciones tienen que ser archivos
+normales.
 
 ### Varios programas escribiendo en una carpeta
 

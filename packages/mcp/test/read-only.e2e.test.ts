@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { readLilaFile, writeLilaFile } from '@lila-modeler/engine/project-fs';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { RELEASED, versionsHotelLila } from '../../engine/test/project/fixtures/versions-hotel.js';
@@ -198,4 +199,18 @@ test('#1231: the two version reads leave the file untouched', async () => {
   await answer('compare_process_versions', { project: file, before: RELEASED, after: 'draft', results: true });
   expect(readFileSync(file).equals(bytes)).toBe(true);
   expect(statSync(file).mtimeMs).toBe(mtimeMs);
+}, 60_000);
+
+test('#1437: the catalog reads say that a file was not loaded', async () => {
+  const file = join(cwd, 'broken-catalog.lila');
+  const entries = unzipSync(readFileSync(join(repo, 'examples/pedido.lila')));
+  entries['catalog/role/role-broken.json'] = strToU8('{');
+  writeFileSync(file, zipSync(entries));
+
+  expect(await answer('list_catalog', { project: file })).toMatchObject({ objects: [], filesNotLoaded: 1 });
+  const asked = await call('get_catalog_object', { project: file, id: 'role-broken', locale: 'es' });
+  expect(asked.isError).toBe(true);
+  expect(asked.text).toContain('no se cargó el archivo de "role-broken": catalog/role/role-broken.json: ');
+  const unknown = await call('get_catalog_object', { project: file, id: 'role-none' });
+  expect(unknown.text).toContain('has no catalog object with the id "role-none"');
 }, 60_000);

@@ -216,3 +216,15 @@ test('a view whose names would repeat without bound is refused', async () => {
   expect(register.out.length).toBeLessThan(200_000);
   expect(register.out).toContain('Not written: over 32,767 characters.');
 });
+
+test('heatmap answers for a scale whose level lists hold a label with no text form (#1435)', async () => {
+  for (const [field, label] of [['likelihoodLevels', { toString: 1 }], ['impactLevels', { toString: null }]] as const) {
+    const file = await hotel(RISK_CATALOG.map((o) => (o === SCALE ? { ...o, [field]: [label, 'b'] } : o)));
+    const text = await risk('heatmap', file);
+    expect(text).toMatchObject({ code: 0, err: '' });
+    expect(text.out).toContain('This scale has no grid');
+    const json = await risk('heatmap', file, '--json');
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.out)).toMatchObject({ cells: [], scale: SCALE_5X5 });
+  }
+});

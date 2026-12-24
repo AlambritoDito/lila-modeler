@@ -123,3 +123,23 @@ test('#1361: a new scenario file that takes U+FFFD from one that is not UTF-8 sa
   expect(await notes({ saveTo: join(scratch, 'otro.scenario.json'), locale: 'es' })).toContain('tiene caracteres ilegibles (U+FFFD)');
   expect(readFileSync(path).equals(bytes)).toBe(true);
 });
+
+test('#1421: a dry run of a scenario by path warns about the file and says what the write would say', async () => {
+  const path = copyAsIs();
+  writeFileSync(path, Buffer.from(JSON.stringify({ ...(JSON.parse(readFileSync(path, 'utf8')) as object), name: 'Caf\u00e9' }), 'latin1'));
+  const saveTo = join(scratch, 'hijo.scenario.json');
+  for (const locale of ['en', 'es']) {
+    const answers = [];
+    for (const dryRun of [true, false]) {
+      const answer = await call('patch_scenario', { scenario: path, patch: FOUR_COOKS, saveTo, dryRun, locale });
+      expect(answer.isError, answer.text).toBe(false);
+      answers.push(JSON.parse(answer.text) as { notes: string[]; encodingWarning?: string });
+      rmSync(saveTo, { force: true });
+    }
+    const [dry, written] = answers;
+    expect(dry!.notes.slice(1)).toEqual(written!.notes);
+    expect(written!.notes.join('\n')).toContain(locale === 'en' ? 'holds unreadable characters' : 'ilegibles');
+    expect(dry!.encodingWarning).toContain(`"${path}"`);
+    expect(written!.encodingWarning).toEqual(dry!.encodingWarning);
+  }
+});

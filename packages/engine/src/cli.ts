@@ -37,6 +37,7 @@ import {
   type LoadedScenarioResult,
   type ParsedIr,
   type StagedFile,
+  printJson,
 } from './cli-shared.js';
 import {
   ELEMENT_COLUMNS,
@@ -50,8 +51,9 @@ import {
 import { compare, type CompareResult, type CompareScope } from './core/compare.js';
 import { compareWorkbook, resourceName, resourceNamesOf, scenarioWorkbook } from './xlsx-report.js';
 import { DIAGRAM_OVERLAYS, exportDiagram, exportDocument, exportResults, writeExportDirectory, writeExportFile, type DiagramOverlay } from './project-fs/exports.js';
+import { collectDamagedCarried, damagedCarried } from './project-fs/damaged-carried.js';
 import { saveSimulationRun } from './project-fs/save-run.js';
-import { readFileSync } from './project-fs/read-file.js';
+import { allowPipes, readFileSync, saidIn } from './project-fs/read-file.js';
 import { simulate } from './core/run.js';
 import type { EventLogRow, RunResult } from './core/result.js';
 import {
@@ -163,7 +165,7 @@ async function validateCommand(
   const catalogWarnings = await lilaCatalogWarnings(lila, locale);
 
   if (json) {
-    console.log(JSON.stringify(catalogWarnings === undefined ? report : { ...report, catalogWarnings }, null, 2));
+    printJson(catalogWarnings === undefined ? report : { ...report, catalogWarnings });
     return validation.errors.length > 0 ? 1 : 0;
   }
 
@@ -1154,7 +1156,8 @@ async function dispatchProcess(argv: readonly string[], locale: Locale): Promise
     // every issue with its path. The text still goes to stderr through `main`.
     if (argv.includes('--json')) {
       const issues = (error as { issues?: unknown }).issues;
-      console.log(JSON.stringify({ error: error instanceof Error ? error.message : String(error), ...(Array.isArray(issues) ? { issues } : {}) }, null, 2));
+      saidIn(error, locale);
+      printJson({ error: error instanceof Error ? error.message : String(error), ...(Array.isArray(issues) ? { issues } : {}) });
     }
     throw error;
   }
@@ -1197,7 +1200,7 @@ async function processCommand(argv: readonly string[], locale: Locale): Promise<
 
   if (sub === 'show') {
     const read = await readLilaOutline(values.project, { process: values.process, locale });
-    if (values.json === true) console.log(JSON.stringify({ slug: read.slug, outline: read.outline, warnings: read.warnings }, null, 2));
+    if (values.json === true) printJson({ slug: read.slug, outline: read.outline, warnings: read.warnings });
     else {
       printOutline(read.outline, read.slug, locale);
       for (const warning of read.warnings) console.error(`${C.warningLabel()}: ${warning}`);
@@ -1223,7 +1226,7 @@ async function processCommand(argv: readonly string[], locale: Locale): Promise<
       layout: values['no-layout'] !== true,
       locale,
     });
-    if (values.json === true) console.log(JSON.stringify(edited, null, 2));
+    if (values.json === true) printJson(edited);
     else {
       console.log(edited.summary);
       for (const change of edited.changes) console.log(`  ${change.op}: ${change.message}`);
@@ -1251,7 +1254,7 @@ async function processCommand(argv: readonly string[], locale: Locale): Promise<
     locale,
   });
   if (values.json === true) {
-    console.log(JSON.stringify(created, null, 2));
+    printJson(created);
   } else {
     console.log(created.summary);
     for (const warning of created.warnings) console.log(`${C.warningLabel()} ${warning.code} ${warning.id}: ${warning.message}`);
@@ -1287,29 +1290,44 @@ export async function main(argv: readonly string[]): Promise<number> {
   // #1147: every command that opens a `.lila` says so when a model in it is not UTF-8.
   const stop = command === 'mcp' ? undefined : warnOnUnreadableModels(locale);
 
-  try {
-    if (command === 'validate') return await dispatchValidate(args, locale);
-    if (command === 'run') return await dispatchRun(args, locale);
-    if (command === 'compare') return await dispatchCompare(args, locale);
-    if (command === 'export') return await dispatchExport(args, locale);
-    if (command === 'process' && isProcessToolSubcommand(args)) return await dispatchProcessTools(args, locale);
-    if (command === 'scenario') return await dispatchScenarioTools(args, locale);
-    if (command === 'project') return await dispatchProjectTools(args, locale);
-    if (command === 'catalog') return await dispatchCatalogTools(args, locale);
-    if (command === 'risk') return await dispatchRiskTools(args, locale);
-    if (command === 'insights') return await dispatchInsightsTools(args, locale);
-    if (command === 'kpi') return await dispatchKpiTools(args, locale);
-    if (command === 'map') return await dispatchMapTools(args, locale);
-    if (command === 'quality') return await dispatchQualityTools(args, locale);
-    if (command === 'mcp') return await dispatchMcp(args, locale);
-    if (command === 'process') return await dispatchProcess(args, locale);
-    console.error(C.unknownCommand(command));
-    console.error(C.usage());
-    return 1;
-  } catch (error) {
-    console.error(C.commandError(command, error instanceof Error ? error.message : String(error)));
-    return 1;
-  } finally {
-    stop?.();
-  }
+  // #1504: `lila run <(…)` and `--ops /dev/stdin` read a pipe on purpose; a server has no such input.
+  const forget = command === 'mcp' ? undefined : allowPipes(args);
+
+  // #1367: what the writes of this command carried is said once, after what the command prints.
+  return await collectDamagedCarried(locale, async () => {
+    try {
+      return await dispatchCommand(command, args, locale);
+    } catch (error) {
+      saidIn(error, locale);
+      console.error(C.commandError(command, error instanceof Error ? error.message : String(error)));
+      return 1;
+    } finally {
+      const carried = damagedCarried();
+      if (carried !== undefined) console.error(`${C.warningLabel()} ${carried.warning}`);
+      stop?.();
+      forget?.();
+    }
+  });
+}
+
+async function dispatchCommand(command: string, args: readonly string[], locale: Locale): Promise<number> {
+  const C = messages(locale).cli;
+  if (command === 'validate') return await dispatchValidate(args, locale);
+  if (command === 'run') return await dispatchRun(args, locale);
+  if (command === 'compare') return await dispatchCompare(args, locale);
+  if (command === 'export') return await dispatchExport(args, locale);
+  if (command === 'process' && isProcessToolSubcommand(args)) return await dispatchProcessTools(args, locale);
+  if (command === 'scenario') return await dispatchScenarioTools(args, locale);
+  if (command === 'project') return await dispatchProjectTools(args, locale);
+  if (command === 'catalog') return await dispatchCatalogTools(args, locale);
+  if (command === 'risk') return await dispatchRiskTools(args, locale);
+  if (command === 'insights') return await dispatchInsightsTools(args, locale);
+  if (command === 'kpi') return await dispatchKpiTools(args, locale);
+  if (command === 'map') return await dispatchMapTools(args, locale);
+  if (command === 'quality') return await dispatchQualityTools(args, locale);
+  if (command === 'mcp') return await dispatchMcp(args, locale);
+  if (command === 'process') return await dispatchProcess(args, locale);
+  console.error(C.unknownCommand(command));
+  console.error(C.usage());
+  return 1;
 }

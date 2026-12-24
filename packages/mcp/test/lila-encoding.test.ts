@@ -107,16 +107,34 @@ describe('a model and a scenario that are not UTF-8', () => {
     expect(count((await call(name, { project: plain, ...args })).texts, MODEL)).toBe(0);
   });
 
+  const sheet = () => ({ format: 'html', saveTo: join(dir, 'report.html'), overwrite: true });
+
   test.each([
-    ['export_manual', () => ({ format: 'html', saveTo: join(dir, 'manual.html'), overwrite: true })],
+    ['export_manual', sheet],
+    ['export_risk_report', sheet],
     ['get_process_card', () => ({})],
+    ['get_object_card', () => ({ id: 'r' })],
     ['get_repository_summary', () => ({})],
+    ['get_process_sipoc', () => ({})],
+    ['get_impact_report', () => ({ id: 'r', type: 'role' })],
   ])('%s says each file once, in the call’s language, without the reader’s line beside it', async (name, args) => {
+    const withRole = join(dir, 'role.lila');
+    const role = new TextEncoder().encode(JSON.stringify({ type: 'role', id: 'r', name: 'Role', revision: 1 }));
+    writeFileSync(withRole, zipSync({ ...unzipSync(new Uint8Array(readFileSync(both))), 'catalog/role/r.json': role }));
     for (const locale of ['en', 'es']) {
-      const { isError, texts } = await call(name, { project: both, locale, ...args() });
+      const { isError, texts } = await call(name, { project: withRole, locale, ...args() });
       expect(isError, texts.join('\n')).toBe(false);
-      expect(texts.join('\n')).not.toContain('is not UTF-8, as a .lila requires');
+      expect(texts.join('\n')).not.toContain(locale === 'en' ? 'is not UTF-8, as a .lila requires' : 'no está en UTF-8, como exige un .lila');
       expect(count(texts, locale === 'en' ? MODEL : 'no son UTF-8 válido')).toBe(2);
+    }
+  });
+
+  test('list_process_versions gives the reason of a card that was not loaded in the call’s language', async () => {
+    const broken = join(dir, 'card.lila');
+    writeFileSync(broken, zipSync({ ...unzipSync(new Uint8Array(readFileSync(plain))), 'records/process-version/x.json': new TextEncoder().encode('[]') }));
+    for (const [locale, reason] of [['en', 'the content is not a JSON object. Not loaded; kept as is.'], ['es', 'el contenido no es un objeto JSON. No se cargó; se conserva tal cual.']] as const) {
+      const { texts } = await call('list_process_versions', { project: broken, locale });
+      expect((JSON.parse(texts[0]!) as { problems: unknown }).problems).toEqual([{ file: 'records/process-version/x.json', message: reason }]);
     }
   });
 
@@ -245,5 +263,83 @@ describe('a model and a scenario that are not UTF-8', () => {
     expect(Buffer.byteLength(JSON.stringify(answer))).toBeLessThanOrEqual(MAX_ANSWER_BYTES);
     expect(answer.isError).toBe(true);
     expect(count(answer.content.map((c) => c.text), MODEL)).toBe(2);
+  }, 30_000);
+});
+
+// #1445: an answer lists the first warnings and says how many more, whatever the archive holds.
+describe('an archive with many files that are not UTF-8', () => {
+  const file = join(dir, 'many.lila');
+  /** pedido with `names.length` scenarios that are not UTF-8 (and, from `hand`, its model), and `more` entries. */
+  const make = (names: string[], more: Record<string, Uint8Array> = {}, from = hand): void => {
+    const entries = unzipSync(new Uint8Array(readFileSync(from)));
+    const scenario = new TextDecoder().decode(entries['as-is.scenario.json']).replace(/"description": *"/, '"description": "Café ');
+    const bytes = Uint8Array.from(Buffer.from(scenario, 'latin1'));
+    writeFileSync(file, zipSync({ ...entries, ...Object.fromEntries(names.map((name) => [`${name}.scenario.json`, bytes])), ...more }));
+  };
+  const numbered = (n: number, tail = ''): string[] => Array.from({ length: n }, (_, i) => `s${String(i).padStart(5, '0')}${tail}`);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
+    return { isError: result.isError === true, texts: result.content.map((c) => c.text), bytes: Buffer.byteLength(JSON.stringify(result)) };
+  };
+  const listed = (texts: string[], locale = 'en'): number => texts.join('\n').split(locale === 'en' ? 'not valid UTF-8' : 'no son UTF-8 válido').length - 1;
+  const report = () => ({ project: file, format: 'html', saveTo: join(dir, 'many.html'), overwrite: true });
+
+  test('20 are all listed; more are counted, and the reader’s lines for them stay out', async () => {
+    // The model counts: 19 scenarios make 20.
+    make(numbered(19));
+    const all = await call('get_process_bpmn', { project: file });
+    expect(listed(all.texts)).toBe(20);
+    expect(all.texts.join('\n')).not.toContain('not listed');
+    make(numbered(20));
+    for (const [locale, rest] of [['en', 'and 1 more file that is not UTF-8'], ['es', 'y 1 archivo más que no es UTF-8']] as const) {
+      const { texts } = await call('get_process_bpmn', { project: file, locale });
+      expect(listed(texts, locale)).toBe(20);
+      expect((JSON.parse(texts[0]!) as { encodingWarning: string }).encodingWarning).toContain(rest);
+    }
+    make(numbered(500));
+    for (const [name, args] of [['export_manual', report()], ['get_process_card', { project: file }], ['export_document', report()]] as const) {
+      for (const [locale, rest, line] of [['en', 'and 481 more files', 'is not UTF-8, as a .lila'], ['es', 'y 481 archivos más', 'no está en UTF-8, como exige']] as const) {
+        const { isError, texts } = await call(name, { ...args, locale });
+        expect(isError, texts.join('\n').slice(0, 300)).toBe(false);
+        expect(listed(texts, locale)).toBe(20);
+        expect(texts.join('\n')).toContain(rest);
+        expect(texts.join('\n')).not.toContain(line);
+      }
+    }
+  }, 30_000);
+
+  test('long names are cut, never inside a pair, and a write that was done is answered', async () => {
+    // Characters of two units, at odd and even places, and the ones JSON escapes.
+    make(numbered(200).map((name, i) => `${name}${'x'.repeat(i % 2)}${'😀'.repeat(6000)}${'\u0001"'.repeat(9000)}${'😀'.repeat(200)}${'y'.repeat(i % 2)}`), {}, plain);
+    const answer = await call('define_attribute', { project: file, name: 'SLA', type: 'number', appliesTo: 'task' });
+    expect(answer.isError, answer.texts.join('\n').slice(0, 300)).toBe(false);
+    expect(answer.bytes).toBeLessThan(1_000_000);
+    const warning = (JSON.parse(answer.texts[0]!) as { encodingWarning: string }).encodingWarning;
+    expect(listed([warning])).toBe(20);
+    expect(warning).toContain('and 180 more files');
+    expect(warning).toContain('…');
+    expect(warning).not.toMatch(/[\uD800-\uDFFF]/u);
+  }, 30_000);
+
+  test('an answer is not refused for the rows and lines the warnings replace', async () => {
+    // 12 MB of names, twice: in the reader's `problems` and in what the warnings would be.
+    make(numbered(200, 'x'.repeat(60_000)));
+    const answer = await call('get_process_card', { project: file });
+    expect(answer.isError, answer.texts.join('\n').slice(0, 300)).toBe(false);
+    // One block: the reader's `problems` are all said by the warnings.
+    expect(answer.texts).toHaveLength(1);
+    expect(listed(answer.texts)).toBe(20);
+  }, 30_000);
+
+  test('a refusal of a write that was done says so, with the warnings bounded', async () => {
+    // Maps that do not read: their lines are in the report's notes, which are over the limit.
+    const maps = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`maps/${i}${'x'.repeat(60_000)}.json`, new TextEncoder().encode('[]')]));
+    make(numbered(100), maps);
+    const answer = await call('export_manual', report());
+    expect(answer.isError).toBe(true);
+    expect(answer.texts[0]).toContain('The write HAPPENED');
+    expect(listed(answer.texts)).toBe(20);
+    expect(answer.texts[1]).toContain('and 81 more files');
+    expect(answer.bytes).toBeLessThan(100_000);
   }, 30_000);
 });

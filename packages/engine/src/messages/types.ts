@@ -545,11 +545,14 @@ export interface CliMessages {
   /** #1361: the same for a scenario file written where it lies. */
   scenarioNotUtf8: (file: string) => string;
   /** #1361: `file`, a scenario just written (or that would be), took U+FFFD from a file or version that has no more than that. */
+  manifestNotUtf8: (file: string) => string;
+  lilaManifestNotUtf8: (file: string) => string;
   scenarioHoldsUnreadable: (file: string) => string;
   lilaChangedOnDisk: (file: string) => string;
   /** Another writer held the file's lock for too long (the busy code of `project-fs/lilaFile.ts`). */
   lilaBusy: (file: string) => string;
   lilaReadOnly: (file: string) => string;
+  lilaLeftover: (file: string, path: string, kind: 'folder' | 'file', reason: string) => string;
   lilaBrokenLink: (file: string) => string;
 
   /* --- app-free exports (#538): `lila export` and the MCP export tools -- */
@@ -585,6 +588,8 @@ export interface CliMessages {
   exportWriteFailed: (target: string, code: string) => string;
   exportAlreadyWritten: (files: string) => string;
   exportNotDirectory: (path: string) => string;
+  /** An export whose destination is a device, a pipe or a socket (#1362). */
+  exportNotRegular: (target: string) => string;
   exportUnknownKind: (kind: string) => string;
   exportPaths: () => string;
   /** `accepted` arrives already joined (`docx, html`). */
@@ -885,6 +890,8 @@ export interface McpMessages {
   patchSameTarget: (target: string) => string;
   /** `patch_scenario` with `saveTo` naming an entry the file holds but could not read (#725). */
   patchTargetUnreadable: (target: string) => string;
+  /** `patch_scenario` with `saveTo` naming a file on disk that cannot be read (#1441). */
+  patchTargetFileUnreadable: (target: string) => string;
 }
 
 /** The texts of versions (RM-09, `docs/VERSIONS.md`), for the CLI, the documents and the app. */

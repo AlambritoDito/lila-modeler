@@ -17,6 +17,7 @@ import { posix } from 'node:path';
 import { validateBpmnXml, type TargetingScenario, type ValidateBpmnReport, type ValidationResult } from '@lila-modeler/engine/bpmn';
 import {
   absolutePath,
+  assertReplaceableFile,
   comparablePath,
   compareWarnings,
   lilaCatalogWarnings,
@@ -60,6 +61,7 @@ import {
   writeExportDirectory,
   writeExportFile,
   type ReportRequest,
+  isUnreadableScenario,
   writeProjectFolderScenario,
   type ScenarioSources,
   type JsonPatchOp,
@@ -580,7 +582,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The JSON at `file`, or `undefined` when there is none or it cannot be read (it is then written over). */
+/** The JSON at `file`, or `undefined` when there is none or it cannot be read. */
 function existingJson(file: string, locale: Locale): unknown {
   try {
     return existsSync(file) ? readJsonFile(file, locale) : undefined;
@@ -589,14 +591,19 @@ function existingJson(file: string, locale: Locale): unknown {
   }
 }
 
+/** #1361: a patch merges what it extends, and a new scenario takes the name of its parent: U+FFFD from one that is not UTF-8 is said. */
+function lossyNotes(file: string, scenario: unknown, locale: Locale, sources: ScenarioSources): string[] {
+  const lossy = JSON.stringify(scenario).includes('\uFFFD') && [...sources.keys()].some((source) => existsSync(source) && !isUtf8(readFileSync(source)));
+  return lossy ? [messages(locale).cli.scenarioHoldsUnreadable(file)] : [];
+}
+
 /** `scenario` over `file`; in a project folder, with the revisions of `lila-project.json` (#997). */
 async function writeScenario(file: string, scenario: unknown, locale: Locale, sources: ScenarioSources): Promise<{ file: string; notes: string[] }> {
   const { written, note } = await writeProjectFolderScenario(file, scenario, locale, {}, sources);
-  // #1361: a patch merges what it extends, and a new scenario takes the name of its parent: U+FFFD from one that is not UTF-8 is said.
-  const lossy = JSON.stringify(scenario).includes('\uFFFD') && [...sources.keys()].some((source) => existsSync(source) && !isUtf8(readFileSync(source)));
+  const lossy = lossyNotes(file, scenario, locale, sources);
   return {
     file: written ? file : writeJsonAtomic(file, scenario, locale),
-    notes: [...(note === undefined ? [] : [note]), ...(lossy ? [messages(locale).cli.scenarioHoldsUnreadable(file)] : [])],
+    notes: [...(note === undefined ? [] : [note]), ...lossy],
   };
 }
 
@@ -637,6 +644,12 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   const dryRun = input.dryRun === true;
   const M = messages(locale).mcp;
   const scenarioPath = absolutePath(scenario);
+  // #1362: the file to be written is refused before anything reads it, as a read of a pipe never ends.
+  try {
+    assertReplaceableFile(absolutePath(saveTo ?? scenario), locale);
+  } catch (error) {
+    return fail(message(error));
+  }
   // What the patch is worked out from: another writer may save these files before this one does (#1031).
   const sources = new Map<string, string | undefined>();
   let base: ResolvedScenario;
@@ -679,7 +692,7 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
       } catch (error) {
         return fail(message(error));
       }
-      return textResult({ scenario: outcome.scenario, file: scenarioPath, written: false, dryRun, notes: [agentToolMessages(locale).patchDryRun(scenarioPath), ...outcome.notes] });
+      return textResult({ scenario: outcome.scenario, file: scenarioPath, written: false, dryRun, notes: [agentToolMessages(locale).patchDryRun(scenarioPath), ...lossyNotes(scenarioPath, outcome.scenario, locale, sources), ...outcome.notes] });
     }
     try {
       const { file, notes } = await writeScenario(scenarioPath, withRelativeModel(outcome.scenario, scenarioPath), locale, sources);
@@ -715,6 +728,10 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   const outcome = await validatePatchedScenario(resolvedCandidate, locale);
   if (!outcome.ok) return fail(outcome.error);
   const existing = existingJson(saveToPath, locale);
+  // #1441: what cannot be read is never written over, as in a `.lila`.
+  if ((existing === undefined && existsSync(saveToPath)) || (await isUnreadableScenario(saveToPath))) {
+    return fail(M.patchTargetFileUnreadable(saveToPath));
+  }
   sources.set(saveToPath, existing === undefined ? undefined : JSON.stringify(existing));
   if (sameScenario(existing, candidate)) {
     return textResult({ scenario: outcome.scenario, file: saveToPath, written: false, dryRun, notes: [M.patchSameTarget(saveToPath), ...outcome.notes] });
@@ -725,7 +742,7 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
     } catch (error) {
       return fail(message(error));
     }
-    return textResult({ scenario: outcome.scenario, file: saveToPath, written: false, dryRun, notes: [agentToolMessages(locale).patchDryRun(saveToPath), ...outcome.notes] });
+    return textResult({ scenario: outcome.scenario, file: saveToPath, written: false, dryRun, notes: [agentToolMessages(locale).patchDryRun(saveToPath), ...lossyNotes(saveToPath, candidate, locale, sources), ...outcome.notes] });
   }
 
   try {

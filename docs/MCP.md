@@ -23,14 +23,18 @@ stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the proj
 its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UTF8`,
 [PROJECT_FORMAT.md](PROJECT_FORMAT.md#layout)). The same holds for a scenario that is not UTF-8, also
 one in a project folder or written by path (`E-ESCENARIO-NO-UTF8`), except that a change leaving no
-U+FFFD in it is accepted.
+U+FFFD in it is accepted. The manifest, runs, catalog objects, maps and a folder's model that are not
+UTF-8 follow the same rules (`E-ARCHIVO-NO-UTF8`), and a scenario read from a path is warned about.
 
 Every tool that opens a process of a `.lila` or a project folder names each of those files that is not
 UTF-8, once per answer and in the language of the call: in `encodingWarning` of the JSON answer (one
 line per file), or in a further text block when the answer is an error or has structured content. An
 answer that already says it (the `notes` of `compare_scenarios` or `export_document`) does not repeat
 it, and the reader's line for that file is left out of `notes` and of the `problems` block that follows
-an answer (the `problems` of `get_project` are its data and stay). A tool that looks at the whole repository opens all its processes; a tool given `version`, to read or
+an answer (the `problems` of `get_project` are its data and stay). An answer names at most 20 of those
+files and says how many more there are (`lila` names them all on stderr); the reader's lines for those
+it does not name are left out too, and a warning over 5,000 characters, which takes a very long name
+inside an archive, keeps its beginning and its end. A tool that looks at the whole repository opens all its processes; a tool given `version`, to read or
 export a saved version, opens none. With `dryRun`, a change the real call would refuse for this reason is refused too.
 
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
@@ -158,9 +162,11 @@ export a saved version, opens none. With `dryRun`, a change the real call would 
 - **`delete_scenario({ project, process?, scenario, dryRun?, locale? })`** deletes a scenario with
   its saved runs. Returns `{ file, dryRun, written, process, entry, removedRuns, summary, notes }`.
 - **`list_catalog({ project, type?, locale? })`** lists the catalog objects of a `.lila`, writing
-  nothing. Returns `{ file, formatVersion, objects }`.
+  nothing. Returns `{ file, formatVersion, objects }`, plus `filesNotLoaded` when catalog files could
+  not be loaded: how many are not listed (`get_project` says which and why).
 - **`get_catalog_object({ project, id, type?, locale? })`** reads one catalog object, writing
   nothing. Returns `{ file, object }`, plus `attachmentState` for a document with an attached file.
+  Asking for an object whose file could not be loaded is an error that says so and names the file.
 - **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, attachment?, dryRun?, locale? })`**
   creates a role, unit, system, document, position, person, risk scale, risk, control, KPI, product or data entity. Returns `{ file, dryRun, changed, written, object,
   created, updated, deleted, processes, wouldUpgrade, note? }`.
@@ -210,6 +216,7 @@ scenario) and contains only the changed keys. `extends` is relative to the new f
 `remove` becomes `null`, the inheritance deletion marker. A destination equal to the source
 or parent is rejected because it would create an inheritance cycle. Existing destination files
 are overwritten; “new file” describes the derived scenario, not an exclusive-create guarantee.
+A destination that exists and cannot be read is refused instead (#1441).
 
 **In a project folder** (a file next to `lila-project.json`, or in `processes/<slug>/` of a
 repository), both modes also raise in that manifest the revision of the written scenario and of
@@ -231,6 +238,13 @@ A `.lila` (`docs/PROJECT_FORMAT.md`) is accepted wherever a tool takes a model (
 `validate_bpmn`/`describe_process`, `model` of `run_simulation`/`compare_scenarios`, and
 `project` of `patch_scenario`. The rules are the CLI's (`docs/CLI.md`, «A `.lila` as input»):
 
+- **Damaged entries** (#1367): a tool that writes a `.lila` keeps, byte for byte, an entry it cannot
+  use that does not match its checksum (CRC-32), and stores it under a valid one, so opening the
+  project never reports it again. Its answer, and only that one, has `damagedCarried` (the first
+  twenty entry names, each cut at 100 characters), `damagedCarriedCount` (how many there are) and
+  `damagedCarriedWarning` (the sentence, in the call's language); beside a structured result
+  (`run_simulation` with `saveRun`, `import_catalog_sheet`) they are a text block of their own. Tell
+  the person.
 - **`process`** is the slug of the process when the project holds several (a version 2
   repository). With one process it is implicit; with several and no `process`, the tool fails
   with a message that lists the slugs. `process` with a `.bpmn` is an error, not ignored.

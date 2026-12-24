@@ -7,7 +7,7 @@ export { isProcessSlug, processesOf, processIds, processSlug, withProcesses } fr
 export { ProjectFormatError, readProjectDocument, runProblem } from './document.js';
 export type { ProjectErrorCode } from './document.js';
 export { JSON_CHARS_PER_VALUE, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason } from './json-bounds.js';
-export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, isUtf8, scenarioOriginal, scenarioSource, keepUnseenRecords, keepUnseenVersions, lilaRecordPaths, copyLilaEntries, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, unsupportedLilaVersion, version3ManifestOf } from './lila.js';
+export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, asideNames, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, isUtf8, manifestValue, scenarioOriginal, scenarioSource, writtenManifest, keepUnseenRecords, keepUnseenVersions, lilaRecordPaths, copyLilaEntries, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, unsupportedLilaVersion, version3ManifestOf } from './lila.js';
 export type { DecodedLila, LilaPreserved, ProcessManifest, RepositoryManifest } from './lila.js';
 export {
   ATTACHMENT_TYPES,
@@ -236,7 +236,7 @@ export {
   updateCatalogObject,
 } from './catalog-ops.js';
 export type { AssessRiskRequest, CatalogChange, CatalogErrorCode, CatalogFields, CatalogOperationResult, CatalogProblem, DefaultScaleLabels } from './catalog-ops.js';
-export { CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogCsv, catalogTable, catalogTableCsv, catalogTableWorkbook, catalogWorkbook, isTableCatalogType } from './catalog-table.js';
+export { CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogCsv, catalogTable, catalogTableCsv, catalogTableWorkbook, catalogWorkbook, isTableCatalogType, unloadedCatalogFiles } from './catalog-table.js';
 export type { CatalogTable, CatalogTableInput, CatalogTableReport, TableColumn, TableColumnKind, TableCatalogType, TableExportReport } from './catalog-table.js';
 export { applyCatalogBatch, parseCatalogCell, planCatalogImport, readCatalogSheets } from './catalog-import.js';
 export type {

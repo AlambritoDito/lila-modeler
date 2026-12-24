@@ -35,12 +35,15 @@ import {
   preservedFromFolder,
   FolderGoneError,
   NewerLilaError,
+  NotRegularFileError,
   ProjectIOError,
   readLilaFile,
   adoptDiskState,
   readProjectFolder,
   readQuietly,
   rememberLilaCards,
+  rememberState,
+  seenLilaCards,
   writeLilaFile,
   writeProjectFolder,
   type FolderKept,
@@ -58,6 +61,30 @@ export type Source =
 /** The registered source of each open project, by project id. */
 export type SourceRegistry = Map<string, Source>;
 
+/** How to take back the last read, while it may still turn out not to have opened (#1398). */
+const lastRead = new WeakMap<SourceRegistry, (doubt: boolean) => void>();
+
+/**
+ * The last `readProjectKeeping` did not become the open project: what a save compares with and may
+ * delete, and the source registered for that id, go back to what they were before it. Once, and only
+ * while nothing was written since. `doubt`: as for `rememberState`, for a caller that cannot tell
+ * whether it opened.
+ */
+export function undoLastRead(registry: SourceRegistry, doubt = false): void {
+  const undo = lastRead.get(registry);
+  lastRead.delete(registry);
+  undo?.(doubt);
+}
+
+function keepUndo(registry: SourceRegistry, id: string, restore: (doubt: boolean) => void): void {
+  const before = registry.get(id);
+  lastRead.set(registry, (doubt) => {
+    restore(doubt);
+    if (before === undefined) registry.delete(id);
+    else registry.set(id, before);
+  });
+}
+
 /**
  * Reads the project at `dir` (a `.lila` or a folder; `modelFile` as `readProjectFolder`) and
  * registers `dir` as its source. A loose diagram has no container: whatever was registered for its
@@ -68,8 +95,10 @@ export async function readProjectKeeping(
   dir: string,
   modelFile?: string,
 ): Promise<ProjectFolderReply & { readonly attachments: readonly AttachmentEntry[] }> {
+  const restore = rememberState(dir);
   if (isLilaPath(dir)) {
     const { preserved, document, problems, loose } = await readLilaFile(dir);
+    keepUndo(registry, document.id, restore);
     registry.set(document.id, { kind: 'lila', path: dir, preserved });
     const attachments = Object.keys(preserved.entries)
       .filter(underAttachments)
@@ -77,9 +106,30 @@ export async function readProjectKeeping(
     return { document, problems, loose, attachments };
   }
   const { kept, document, problems, loose } = await readProjectFolder(dir, modelFile);
+  keepUndo(registry, document.id, restore);
   if (loose) registry.delete(document.id);
   else registry.set(document.id, { kind: 'folder', path: dir, kept });
   return { document, problems, loose, attachments: loose ? [] : kept.entries.filter(({ file }) => underAttachments(file)) };
+}
+
+/**
+ * `readProjectKeeping`, then `open` with what it read. If `open` fails, nothing opens: the read is
+ * taken back (#1398). Not when the read itself is refused: what could be taken back then belongs to an
+ * earlier Open, which may be on screen. `open` moves the watcher last, so a failure leaves it put.
+ */
+export async function readAndOpen<T>(
+  registry: SourceRegistry,
+  dir: string,
+  modelFile: string | undefined,
+  open: (read: Awaited<ReturnType<typeof readProjectKeeping>>) => Promise<T>,
+): Promise<T> {
+  const read = await readProjectKeeping(registry, dir, modelFile);
+  try {
+    return await open(read);
+  } catch (error) {
+    undoLastRead(registry);
+    throw error;
+  }
 }
 
 /** What `attachments` of a read reply lists (RM-04 § 5.2): names outside the entry grammar too. */
@@ -131,6 +181,7 @@ export async function writeProjectKeeping(
     // `keptFromFolder` throws and `preservedFromFolder` rejects before anything is written.
     throw copy?.kind === 'folder' ? asCopySourceError(error, copy.path, folderKept ?? copy.kept) : error;
   }
+  lastRead.delete(registry); // What was written is what is known now.
   if (isLilaPath(dir)) {
     let written: ReturnType<typeof readLilaPreserved> | null = null;
     try {
@@ -216,6 +267,7 @@ export function copySourceMessage(strings: Strings, error: CopySourceError): str
  * the engine says it.
  */
 export function diskErrorMessage(strings: Strings, error: ProjectIOError): string {
+  if (error instanceof NotRegularFileError) return strings.noEsArchivo(error.path);
   if (error instanceof FolderGoneError) return strings.carpetaDesaparecida(error.folder, error.wrote);
   if (error instanceof NewerLilaError) return strings.archivoMasNuevo(error.file, error.version);
   return error.damagedEntry === undefined ? error.message : strings.archivoDanado(JSON.stringify(error.damagedEntry));
@@ -261,6 +313,7 @@ export async function restoreSource(
   record: { readonly project: string; readonly source: string | null; readonly files?: DiskState } | null,
 ): Promise<RestoredSource> {
   if (record === null || record.source === null) return { kind: 'none' };
+  lastRead.delete(registry); // What is adopted below is not to be taken back.
   let recovery: ReturnType<typeof readLilaPreserved>;
   try {
     recovery = readLilaPreserved(recoveryBytes);
@@ -289,7 +342,7 @@ export async function restoreSource(
       const { document, preserved, problems } = await readQuietly(() => readLilaFile(path));
       if (document.id !== id) return { kind: 'gone', path: record.source };
       adoptDiskState(path, files ?? []);
-      rememberLilaCards(path, held);
+      rememberLilaCards(path, new Set([...seenLilaCards(path), ...held]));
       registry.set(id, { kind: 'lila', path, preserved: keepUnseenVersions(preserved, held) });
       return { kind: 'registered', path, container: 'lila', problems: ofRecords(problems) };
     }

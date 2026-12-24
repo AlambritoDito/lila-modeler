@@ -18,14 +18,20 @@ Un `.lila` es UTF-8: un modelo suyo que no lo es se anota en los problemas del p
 bytes mientras no se edite, y ninguna herramienta lo edita (`E-MODELO-NO-UTF8`,
 [PROJECT_FORMAT.md](PROJECT_FORMAT.md#disposición)). Lo mismo vale para un escenario que no es UTF-8,
 también en una carpeta de proyecto o escrito por su ruta (`E-ESCENARIO-NO-UTF8`), salvo que se acepta
-un cambio que no deje U+FFFD en él.
+un cambio que no deje U+FFFD en él. El manifiesto, las corridas, los objetos del catálogo, los mapas y el
+modelo de una carpeta que no son UTF-8 siguen las mismas reglas (`E-ARCHIVO-NO-UTF8`), y de un
+escenario leído por su ruta se avisa.
 
 Toda tool que abre un proceso de un `.lila` o de una carpeta de proyecto nombra cada uno de esos
 archivos que no es UTF-8, una vez por respuesta y en el idioma de la llamada: en `encodingWarning` de
 la respuesta JSON (una línea por archivo), o en un bloque de texto más cuando la respuesta es un error
 o lleva contenido estructurado. Una respuesta que ya lo dice (las `notes` de `compare_scenarios` o
 `export_document`) no lo repite, y la línea del lector sobre ese archivo se quita de `notes` y del
-bloque `problems` que sigue a una respuesta (los `problems` de `get_project` son sus datos y se quedan). Una tool que mira todo el repositorio abre todos sus procesos; una tool a la que
+bloque `problems` que sigue a una respuesta (los `problems` de `get_project` son sus datos y se quedan).
+Una respuesta nombra como mucho 20 de esos archivos y dice cuántos más hay (`lila` los nombra todos en
+stderr); las líneas del lector sobre los que no nombra también se quitan, y un aviso de más de 5000
+caracteres, que solo se da con un nombre muy largo dentro de un archivo comprimido, conserva su
+principio y su final. Una tool que mira todo el repositorio abre todos sus procesos; una tool a la que
 se le pasa `version`, para leer o exportar una versión guardada, no abre ninguno. Con `dryRun`, un cambio que la llamada real rechazaría por este
 motivo también se rechaza.
 
@@ -112,7 +118,8 @@ motivo también se rechaza.
     (§ 6). Si `saveTo` apunta al propio `scenario` (o a `extendsFrom`), el archivo heredaría de sí
     mismo: es un ciclo de `extends` y la tool falla sin escribir — para parchear en sitio, se omite
     `saveTo`. Un archivo de destino existente se sobrescribe: «nuevo» describe el escenario
-    derivado, no una garantía de creación exclusiva.
+    derivado, no una garantía de creación exclusiva. Un destino que existe y no se puede leer sí se
+    rechaza (#1441).
 
   El patch soporta `add`/`replace`/`remove`/`test` (RFC 6902) con punteros RFC 6901
   (`/resources/cajero/capacity`); **no** soporta `move` ni `copy` — son las dos operaciones que
@@ -204,10 +211,11 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   escenario con sus corridas guardadas. Devuelve `{ file, dryRun, written, process, entry,
   removedRuns, summary, notes }`.
 - **`list_catalog({ project, type?, locale? })`** (#672) — lista los objetos del catálogo de un
-  `.lila`, sin escribir nada. Devuelve `{ file, formatVersion, objects }`.
+  `.lila`, sin escribir nada. Devuelve `{ file, formatVersion, objects }`, más `filesNotLoaded` cuando
+  no se pudieron cargar archivos de catálogo: cuántos no figuran (`get_project` dice cuáles y por qué).
 - **`get_catalog_object({ project, id, type?, locale? })`** (#672) — lee un objeto del catálogo, sin
   escribir nada. Devuelve `{ file, object }`, más `attachmentState` en un documento con archivo
-  adjunto.
+  adjunto. Pedir un objeto cuyo archivo no se pudo cargar es un error que lo dice y nombra el archivo.
 - **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, attachment?, dryRun?, locale? })`**
   (#672) — crea un rol, una unidad, un sistema, un documento, un puesto, una persona, una escala de
   riesgo, un riesgo, un control, un KPI, un producto o una entidad de datos. Devuelve `{ file, dryRun, changed,
@@ -255,6 +263,13 @@ Un `.lila` (`docs/PROJECT_FORMAT.md`) se acepta donde una tool recibe un modelo 
 `validate_bpmn`/`describe_process`, `model` de `run_simulation`/`compare_scenarios` y `project`
 de `patch_scenario`. Las reglas son las de la CLI (`docs/CLI.md`, «Un `.lila` como entrada»):
 
+- **Entradas dañadas** (#1367): una tool que escribe un `.lila` conserva, byte a byte, una entrada
+  que no puede usar y que no coincide con su suma de verificación (CRC-32), y la guarda con una
+  válida, así que al abrir el proyecto ya no se avisa de ella. Su respuesta, y solo esa, lleva
+  `damagedCarried` (los primeros veinte nombres de entrada, cada uno cortado a los 100 caracteres),
+  `damagedCarriedCount` (cuántas son) y `damagedCarriedWarning` (la frase, en el idioma de la
+  llamada); junto a un resultado estructurado (`run_simulation` con `saveRun`,
+  `import_catalog_sheet`) van en un bloque de texto aparte. Díselo a la persona.
 - **`process`** es el slug del proceso cuando el proyecto tiene varios (un repositorio de
   versión 2). Con un solo proceso es implícito; con varios y sin `process`, la tool falla con un
   mensaje que lista los slugs. `process` con un `.bpmn` es un error, no se ignora.

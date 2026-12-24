@@ -110,7 +110,12 @@ describe('a project that holds such a file (#1080)', () => {
     expect(problems.map((p) => p.file).sort()).toEqual([...files].sort());
     for (const problem of problems) expect(problem.message).toContain(reason);
     await writeProjectFolder(dir, document);
-    for (const name of files) expect((await readFile(join(dir, name), 'utf8')) === hostile[name]).toBe(true);
+    // The catalog makes it a repository: the scenario and the run move with their process (#1441).
+    const { slug } = processesOf((await readProjectFolder(dir)).document)[0]!;
+    for (const name of files) {
+      const now = /scenario|^runs/.test(name) ? `processes/${slug}/${name}` : name;
+      expect((await readFile(join(dir, now), 'utf8')) === hostile[name]).toBe(true);
+    }
   });
 
   test.each([1, 3])('a version %i manifest is refused with its code', async (version) => {

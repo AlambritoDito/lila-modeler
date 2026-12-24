@@ -168,7 +168,9 @@ describe('a scenario file a save in place keeps', () => {
     await mkdir(root);
     await writeProjectFolder(root, single());
     await writeProjectFolder(root, { ...single(), model: { ...single().model, id: 'm-other' }, scenarios: {} });
-    expect(await files(root)).toEqual([A, B]);
+    // #1399: none is deleted, and none is left for the new process to read.
+    expect(await files(root)).toEqual([]);
+    expect(await files(join(root, 'processes', 'one-old'))).toEqual([A, B]);
   });
 
   it('every one, on a loose diagram or a copy to another folder', async () => {
@@ -296,7 +298,9 @@ describe('a scenario a later read saw for the first time stays', () => {
     manifest.processes.push({ ...manifest.processes[0]!, slug: 'three' });
     await writeFile(join(path, 'lila-project.json'), JSON.stringify(manifest));
     await expect(read(path)).rejects.toMatchObject({ code: 'E-SIN-MODELO' });
-    await writeProjectFolder(path, opened);
+    // #1398: the rejected read recorded nothing, so the save says that the manifest changed.
+    await expect(writeProjectFolder(path, opened)).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    await writeProjectFolder(path, opened, { overwrite: true });
     expect(await files(folder)).toEqual([added, A, B]);
   });
 
