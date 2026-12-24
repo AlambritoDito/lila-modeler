@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { parseBpmn, undrawableIds, type EncodingNote } from '@lila-modeler/engine/bpmn';
-import { localizedReason, processesOf, serializeMap, updateMap, withMaps, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
+import { attachmentOf, localizedReason, processesOf, serializeMap, updateMap, withMaps, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
 import type { OpenPathRequest, Recent, SaveOutcome } from '../../desktop/src/bridge.js';
 import type { Escenarios, ExtrasRepositorio } from './App';
 import type { CatalogUndoEntry } from './catalogUndo';
@@ -335,6 +335,8 @@ export function useGuardarYAbrir(de: {
         : partes.map((p) => ({ ...p, scenarioRevisions: previo[1][0][3], runIds: previo[1][0][4] })));
       const saved = await adapter.saveProject(doc, { saveAs, ...(asFolder ? { asFolder: true } : {}) });
       if (saved === null) return 'cancelled';
+      // #940: the browser copies what the file keeps in the background; if that failed, it is said once.
+      void adapter.recoveryNotice?.(doc.id).then((aviso) => { if (aviso !== null) setIoError((e) => (e === null ? aviso : `${e} · ${aviso}`)); });
       // A one-process save writes version 1: its old `processes/<slug>/` is no longer its own (#517).
       slugsEnDisco.current = new Set(repositorio ? processesOf(doc).map((p) => p.slug) : []);
       // «Guardar como» crea el proyecto completo en la carpeta elegida: deja de ser suelto.
@@ -473,7 +475,12 @@ export function useGuardarYAbrir(de: {
     // Nothing else runs before the first canvas, so the lock is free here.
     const soltar = tomarIoLock();
     if (soltar === null) return;
-    void activate(doc, true, tokenRef.current)
+    const token = tokenRef.current; // Before the wait: an edit made meanwhile is not replaced.
+    void (async () => {
+      // #940: `presentEntries` has the attachments only once they are read back (2 s at most).
+      if (doc.catalog?.some((o) => attachmentOf(o) !== null)) await adapter?.missingKeptEntries?.(doc.id);
+      await activate(doc, true, token);
+    })()
       .catch((error: unknown) => setIoError(error instanceof Error ? error.message : String(error)))
       .finally(soltar);
   }, [modelador, adapter]);

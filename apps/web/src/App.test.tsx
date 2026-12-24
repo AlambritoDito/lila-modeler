@@ -3380,6 +3380,55 @@ it('restores the saved browser project after the canvas becomes ready', async ()
   expect(container.textContent).toContain('Restored project');
 });
 
+describe('attachments kept by the browser (#940)', () => {
+  const sha256 = 'a'.repeat(64);
+  const attachment = { file: `attachments/${sha256}.pdf`, name: 'a.pdf', mediaType: 'application/pdf', size: 1, sha256 };
+  const withFile = (): ProjectDocument => ({ ...proyecto('browser-project', 'Restored project'), formatVersion: 3, catalog: [{ type: 'document', id: 'form', name: 'Form', revision: 1, attachment }] } as ProjectDocument);
+  async function restore(saved: ProjectDocument) {
+    const back = deferred<{ entries: string[]; objects: number }>();
+    const missingKeptEntries = vi.fn(() => back.promise);
+    Object.assign(session, { restoreSession: vi.fn(() => saved), missingKeptEntries });
+    mocks.abrir.mockClear();
+    await remontar();
+    return { back, missingKeptEntries };
+  }
+
+  it('a restored project with an attached file is shown once its files are read back', async () => {
+    const { back, missingKeptEntries } = await restore(withFile());
+    expect(missingKeptEntries).toHaveBeenCalledWith('browser-project');
+    expect(container.textContent).not.toContain('Restored project');
+    await act(async () => { back.resolve({ entries: [], objects: 0 }); });
+    await vi.waitFor(() => expect(container.textContent).toContain('Restored project'));
+  });
+
+  it('an edit made while it waits is not replaced', async () => {
+    const { back } = await restore(withFile());
+    await act(async () => mocks.changed());
+    await act(async () => { back.resolve({ entries: [], objects: 0 }); });
+    await vi.waitFor(() => expect(container.textContent).toContain(T.app.errorProyectoCambio));
+    expect(container.textContent).not.toContain('Restored project');
+  });
+
+  it('one without attached files does not wait, nor asks', async () => {
+    const { missingKeptEntries } = await restore({ ...withFile(), catalog: [{ type: 'document', id: 'form', name: 'Form', revision: 1 }] });
+    expect(container.textContent).toContain('Restored project');
+    expect(missingKeptEntries).not.toHaveBeenCalled();
+  });
+
+  it('a save says what a reload will not bring back, when the store has something to say', async () => {
+    const recoveryNotice = vi.fn(async (): Promise<string | null> => null).mockResolvedValueOnce('Not in recovery: a.pdf');
+    Object.assign(session, { recoveryNotice });
+    vi.mocked(session.saveProject).mockResolvedValueOnce(null);
+    await click(T.app.guardar);
+    expect(recoveryNotice).not.toHaveBeenCalled();
+    await click(T.app.guardar);
+    await vi.waitFor(() => expect(container.textContent).toContain('Not in recovery: a.pdf'));
+    await click(T.app.guardar);
+    await vi.waitFor(() => expect(recoveryNotice).toHaveBeenCalledTimes(2));
+    expect(container.textContent).not.toContain('Not in recovery');
+  });
+});
+
 // Integration: the splash waits for the real shell's readiness callback, including StrictMode.
 it('startup waits for the canvas and does not return after simulation', async () => {
   await act(async () => root.unmount());
