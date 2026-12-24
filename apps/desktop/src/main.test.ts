@@ -3,7 +3,8 @@
  * handlers, launch and quit, over real files. What the stand-in cannot show (the native dialog, a
  * real window closing) is left to the run of the built app.
  */
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
@@ -21,11 +22,12 @@ const electron = vi.hoisted(() => {
     frame: { url: 'lila://app/index.html' },
     loaded: false,
     quits: 0,
+    sent: [] as unknown[][],
   };
   const nothing = () => {};
   class BrowserWindow {
     webContents = {
-      mainFrame: state.frame, on: nothing, send: nothing, setWindowOpenHandler: nothing,
+      mainFrame: state.frame, on: nothing, send: (...message: unknown[]) => { state.sent.push(message); }, setWindowOpenHandler: nothing,
     };
     on = nothing;
     isDestroyed = () => false;
@@ -183,6 +185,109 @@ describe('attachments in main.ts (#938)', () => {
     state.events.get('will-quit')!({ preventDefault: () => { held = true; } });
     await vi.waitFor(() => expect(state.quits).toBe(quits + 1));
     expect(held).toBe(true);
+    expect(await folders()).toEqual([]);
+  });
+});
+
+describe('saves with attachments in main.ts (#948)', () => {
+  const FILE = `attachments/${createHash('sha256').update('%PDF-1.4 now\n').digest('hex')}.pdf`;
+  const container = async (form: string): Promise<string> => {
+    const folder = await repository('a', 'a');
+    if (form === 'folder') return folder;
+    const lila = join(tmp, 'a.lila');
+    await writeFile(lila, zipSync({ ...attachmentsHotelEntries(), 'lila-project.json': new Uint8Array(await readFile(join(folder, 'lila-project.json'))) }));
+    return lila;
+  };
+  /** The catalog of `reply` with `attachment` in the document `id`, or without one. */
+  const catalog = (reply: { catalog: Record<string, unknown>[] }, id: string, attachment?: object) => ({
+    catalog: reply.catalog.map(({ attachment: old, ...object }) =>
+      (object['id'] !== id ? { ...object, ...(old === undefined ? {} : { attachment: old }) } : { ...object, ...(attachment ? { attachment } : {}) })),
+  });
+  // Of this test's project: the watcher of an earlier one still sees its folder deleted.
+  const reloads = () => state.sent.filter(([channel, dir]) => channel === 'lila:reload' && String(dir).startsWith(tmp)).length;
+  // Longer than the watcher waits (`RELOAD_DEBOUNCE_MS`).
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 600));
+  beforeEach(async () => {
+    state.sent = [];
+    await writeFile(join(tmp, 'a.pdf'), '%PDF-1.4 now\n');
+  });
+
+  it.each(['.lila', 'folder'])('%s: answers the report and the entries after the save, and never offers its own reload', async (form) => {
+    await launch();
+    const dir = await container(form);
+    const reply = await invoke('lila:openRecent', dir);
+    const ref = await stage('a', dir);
+    const attached = catalog(reply, ID, ref);
+    const written = await save(dir, reply, attached);
+    expect(written.attachmentsWritten).toEqual([FILE]);
+    expect(written.attachments).toContainEqual({ file: FILE, size: 13 });
+    const removed = await save(dir, reply, catalog(reply, ID));
+    expect(removed.attachmentsRemoved).toEqual([FILE]);
+    expect(removed.attachments).not.toContainEqual({ file: FILE, size: 13 });
+    // The staging folder of the repository being saved stays.
+    expect(await readFile(join(root, projectHash('a'), FILE), 'utf8')).toBe('%PDF-1.4 now\n');
+    await save(dir, reply, attached);
+    await settled();
+    expect(reloads()).toBe(0);
+    if (form === 'folder') {
+      await rm(join(dir, FILE));
+      await vi.waitFor(() => expect(reloads()).toBe(1), 3000);
+    } else {
+      await writeFile(dir, attachmentsHotel());
+      await vi.waitFor(() => expect(reloads()).toBe(1), 3000);
+    }
+  });
+
+  it('a folder only opened: an entry removed outside offers the reload, a chmod does not', async () => {
+    await launch();
+    const dir = await container('folder');
+    await invoke('lila:openRecent', dir);
+    const [entry] = (await readdir(join(dir, 'attachments'))).filter((name) => name.endsWith('.txt') && name.length > 64);
+    await chmod(join(dir, 'attachments', entry!), 0o600);
+    await settled();
+    expect(reloads()).toBe(0);
+    await rm(join(dir, 'attachments', entry!));
+    await vi.waitFor(() => expect(reloads()).toBe(1), 3000);
+  });
+
+  it('refuses over a staged file that is gone, in the language of the app, and accepts only a boolean `prune`', async () => {
+    await launch();
+    const dir = await container('folder');
+    const reply = await invoke('lila:openRecent', dir);
+    const ref = await stage('a', dir);
+    await rm(join(root, projectHash('a'), FILE));
+    await expect(save(dir, reply, catalog(reply, ID, ref))).rejects.toThrow(/^E-ADJUNTO \(unreadable\): The attached file "a\.pdf" .*"document-x9d2k7m4q1wa"/);
+    await expect(save(dir, reply, {}, { prune: 'yes' })).rejects.toThrow('E-ARGUMENTO');
+    expect((await save(dir, reply, {}, { prune: true })).attachmentsRemoved).toHaveLength(1);
+  });
+
+  it('a restored copy answers the entries of its source and of the staging folder, and names what is missing', async () => {
+    const log = join(tmp, 'log.jsonl');
+    vi.stubEnv('LILA_E2E_LOG', log);
+    vi.stubEnv('LILA_E2E_RECOVERY', 'restore');
+    const dir = await container('folder');
+    await mkdir(join(root, projectHash('a'), 'attachments'), { recursive: true });
+    await writeFile(join(root, projectHash('a'), FILE), '%PDF-1.4 now\n');
+    const recovery = join(state.userData, 'recovery.lila');
+    const bytes = zipSync({ ...attachmentsHotelEntries(), 'lila-project.json': new Uint8Array(await readFile(join(dir, 'lila-project.json'))) });
+    await writeRecoveryCopy(recovery, bytes, { version: 1, project: projectHash('a'), source: dir });
+    await launch();
+    const taken = await invoke('lila:takeRecovery');
+    expect(taken.attachments).toHaveLength(9);
+    expect(taken.attachments).toContainEqual({ file: FILE, size: 13 });
+    const [entry] = (await readFile(log, 'utf8')).split('\n').filter((line) => line.includes('recoverySource'));
+    expect(entry).toContain('These attached files are not included: \\"x.pdf\\".');
+  });
+
+  it('a discarded recovery leaves its staging folder to the next launch, which removes it', async () => {
+    const recovery = join(state.userData, 'recovery.lila');
+    await mkdir(join(root, projectHash('a')), { recursive: true });
+    await writeRecoveryCopy(recovery, attachmentsHotel(), { version: 1, project: projectHash('a'), source: null });
+    vi.stubEnv('LILA_E2E_RECOVERY', 'discard');
+    await launch();
+    expect(await folders()).toEqual(hashes('a'));
+    expect(await invoke('lila:takeRecovery')).toBeNull();
+    await launch();
     expect(await folders()).toEqual([]);
   });
 });

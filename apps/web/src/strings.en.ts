@@ -309,6 +309,11 @@ export const en = {
      */
     avisoEntradasSinRecuperacion: (archivos: string): string =>
       `This file holds entries Lila does not interpret (${archivos}). They are kept when you save to a file, but this browser\u2019s automatic recovery will not include them.`,
+    /** #948: files a save could not write, and files it holds with other bytes. `archivos`: `"name" ("document", …)`, quoted. */
+    adjuntosNoIncluidos: (archivos: string): string =>
+      `Saved without these attached files, which could not be found: ${archivos}. Attach them again, or remove the attachments.`,
+    adjuntosDanados: (archivos: string): string =>
+      `These attached files are damaged in the saved project: ${archivos}. Attach the right files again.`,
     /**
      * #819: after a reload, the kept entries of the project (#818) did not all come back; Save asks
      * before writing a file without them. `lista`: up to ten names, then `faltantesMas`.
@@ -3609,6 +3614,19 @@ export const en = {
       otraCategoria: (valor: string): string => `Other (${valor})`,
       /** The map would pass 2 MiB (RM-02 § 2.1): the change is refused. */
       noCabe: 'The map would be larger than 2 MiB: the change was not made.',
+    },
+    /** #1166: the picker of several objects of one type, and why it placed none. */
+    varios: {
+      titulo: (tipo: string): string => `Add to the map: ${tipo}`,
+      buscar: 'Search by name',
+      enElMapa: 'on the map',
+      elegidos: (n: number, maximo: number): string => `${n} of ${maximo} chosen`,
+      limite: (maximo: number): string => `No more than ${maximo} objects at once.`,
+      sinSitio: (maximo: number, hay: number): string =>
+        `A map holds at most ${maximo.toLocaleString('en')} nodes and this one has ${hay.toLocaleString('en')}: nothing was placed.`,
+      fuera: 'There is no room left inside the map’s coordinates: nothing was placed.',
+      anadir: 'Add to the map',
+      noCreado: 'The object was not created.',
     },
     /** #796: a map box whose target resolves to nothing, activated: a notice, no navigation. */
     destinoAusente: {

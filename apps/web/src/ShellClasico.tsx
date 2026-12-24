@@ -1858,7 +1858,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       {/* #791: a map hides everything else here (`app.css`); the BPMN canvas stays mounted behind it. */}
       {mapaEnLienzo !== undefined && documentoDeMapas !== undefined && (LienzoMapa !== null
         ? <LienzoMapa key={mapaEnLienzo.id} keeper={keeper} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa}
-          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)} onObjeto={activarObjeto}
+          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)} onObjeto={activarObjeto} catalogo={catalogoPanel}
           pedido={pedidoMapa?.mapa === mapaEnLienzo.id ? pedidoMapa : undefined} />
         : <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} />
       )}

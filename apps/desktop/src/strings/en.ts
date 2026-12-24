@@ -124,6 +124,12 @@ export const en = {
     nombre: 'The file name is too long or holds characters it cannot have.',
     ilegible: 'The file could not be read.',
     noPreparado: 'The file could not be copied; nothing was attached.',
+    /** `lila:writeProject` (#948): a staged file that is gone. Both arguments come quoted. */
+    perdido: (nombre: string, documentos: string) =>
+      `The attached file ${nombre} can no longer be read (used by: ${documentos}). Nothing was saved. Attach the file again, or remove the attachment, and then save.`,
+    noConservado:
+      'The attached files this save removes could not be copied first, and without that copy the removal could not be undone. Nothing was saved. Check that the disk is not full and that Lila Modeler may write to its own data folder, then save again.',
+    yMas: (n: number) => `and ${n} more`,
   },
   /** #1099: the Help entry there while Studio is the stored interface. Its own group: `menu` is pinned to the letter. */
   estudio: {
@@ -161,6 +167,9 @@ export const en = {
   recuperacionOrigen: {
     perdido: (ruta: string) =>
       `The restored work came from ${ruta}, which is no longer there or is now another project. The restored copy holds the document only: files the original kept beside it (attachments, maps, entries this version does not read) are not included.`,
+    /** #948: attached files that neither the source nor the staging folder has. */
+    sinAdjuntos: (nombres: string) =>
+      `These attached files are not included: ${nombres}. The documents still name them: attach the files again, or remove the attachments.`,
   },
   /** #951: an archive entry that does not match its CRC-32 (`E-ARCHIVO-DANADO`). */
   archivoDanado: (entrada: string) =>
