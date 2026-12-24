@@ -50,9 +50,11 @@ function Demo(): ReactNode {
     const staged = new Map<string, Uint8Array>();
     const made: MemoryQualityHost = memoryQualityHost(project, versionFileReader(preserved), {
       files: browserFiles({
+        // Nothing is saved here: the page stands for a store that would.
+        savesStaged: true,
         limits: () => made.document,
         open: () => (entry, bytes) => { staged.set(entry, bytes); },
-        entries: () => Object.entries(preserved.entries).flatMap(([file, bytes]) => (file.startsWith('attachments/') ? [{ file, size: bytes.length }] : [])),
+        entries: () => [...Object.entries(preserved.entries), ...staged].flatMap(([file, bytes]) => (file.startsWith('attachments/') ? [{ file, size: bytes.length }] : [])),
       }),
       today: query.get('today') ?? TODAY, showIds: query.has('ids'), onChange: redraw,
     });

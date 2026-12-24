@@ -2,8 +2,8 @@
  * The evidence of a record in its form (#1306, RM-10 § 6): each document with its file and size or its
  * URL, the files still to be added, and the two ways to add. It writes nothing: the form does, on Save.
  */
-import { attachmentOf, type ProjectDocument } from '@lila-modeler/engine/project';
-import { useMemo } from 'react';
+import { attachmentOf, type AttachmentEntry, type ProjectDocument } from '@lila-modeler/engine/project';
+import { useEffect, useMemo, useRef } from 'react';
 import { useLocale, useStrings } from '../i18n';
 import { documentName, shownName, type StagedFile } from './adjuntos';
 import { Buscador, type Choice } from './Buscador';
@@ -22,6 +22,8 @@ export interface EvidenciasProps {
   /** The documents of the catalog, by name. */
   readonly choices: readonly Choice[];
   readonly onChange: (chosen: readonly string[]) => void;
+  /** The entries the repository holds; left out where the app cannot tell. */
+  readonly present?: readonly AttachmentEntry[] | undefined;
   /** Files picked and not yet in the project. */
   readonly pending: readonly StagedFile[];
   readonly onDrop: (id: string) => void;
@@ -35,7 +37,7 @@ export interface EvidenciasProps {
   readonly children?: React.ReactNode;
 }
 
-export function Evidencias({ document, chosen, choices, onChange, pending, onDrop, onAdd, reading, notes, invalid, described, children }: EvidenciasProps): React.JSX.Element {
+export function Evidencias({ document, chosen, choices, onChange, present, pending, onDrop, onAdd, reading, notes, invalid, described, children }: EvidenciasProps): React.JSX.Element {
   const S = useStrings();
   const F = S.calidad.formulario;
   const E = S.calidad.evidencias;
@@ -43,12 +45,17 @@ export function Evidencias({ document, chosen, choices, onChange, pending, onDro
   const names = new Map(choices.map((c) => [c.value, c.label]));
   const documents = useMemo(() => new Map((document.catalog ?? []).flatMap((o) => (o.type === 'document' ? [[o.id, o] as const] : []))), [document]);
 
+  const there = present === undefined ? undefined : new Set(present.map((e) => e.file));
+  // What was not added must be in sight, not under the footer that stays at the bottom.
+  const said = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (notes.length > 0) said.current?.scrollIntoView?.({ block: 'nearest' }); }, [notes]);
+
   const file = (name: string, size: number): string => `${shownName(name)} · ${sizeText(size, locale)}`;
   function about(id: string): string | undefined {
     const object = documents.get(id);
     if (object === undefined) return undefined;
     const ref = attachmentOf(object);
-    if (ref !== null) return file(ref.name, ref.size);
+    if (ref !== null) return there?.has(ref.file) === false ? `${file(ref.name, ref.size)} · ${E.archivoFalta}` : file(ref.name, ref.size);
     if (object['attachment'] !== undefined) return E.archivoInvalido;
     return typeof object['url'] === 'string' ? shownName(object['url']) : undefined;
   }
@@ -79,11 +86,11 @@ export function Evidencias({ document, chosen, choices, onChange, pending, onDro
         invalid={invalid} described={described} onChoose={(v) => onChange([...chosen, v])} />
       {onAdd !== undefined && (
         <>
-          <button type="button" className="boton calidad-agregar-archivo" disabled={reading} onClick={onAdd}>{E.agregarArchivo}</button>
+          <button type="button" className="boton calidad-agregar-archivo" aria-disabled={reading} onClick={onAdd}>{E.agregarArchivo}</button>
           <span className="calidad-pista">{`${E.alGuardar} ${qualityTexts(locale).qualityEvidenceAdded()}`}</span>
         </>
       )}
-      <div role="status">
+      <div role="status" className="calidad-notas" ref={said}>
         {reading && <p className="calidad-pista">{E.leyendo}</p>}
         {notes.map((note, i) => <p key={i} className="calidad-error">{note}</p>)}
       </div>

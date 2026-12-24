@@ -225,6 +225,11 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   }, [host.revision, missed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const values = loaded?.values ?? {};
+  /** What a late answer finds, not what was there when it was asked for. */
+  const valuesNow = useRef(values);
+  valuesNow.current = values;
+  const baseNow = useRef<Values>({});
+  baseNow.current = loaded?.base ?? {};
   const edited = loaded !== null && Object.keys(changes(loaded.base, values, type)).length > 0;
   // What a panel was answered is as much the person's as what a field was typed.
   // A file picked, or still being read, is something the person did too.
@@ -375,44 +380,53 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     const files = host.files;
     if (files === undefined || running.current || reading || gone) return;
     const E = S.calidad.evidencias;
-    setReading(true);
     setNotes([]);
     setUnsaved(false);
+    // Nothing is blocked while the dialog is open: a browser may never say that it was dismissed.
+    const busyReading = (): void => { if (alive.current) setReading(true); };
     try {
-      const picked = await files.pick(() => newCatalogId('document'));
+      const picked = await files.pick(() => newCatalogId('document'), busyReading);
+      if (picked.length === 0) return;
+      busyReading();
       const now = await host.current();
       // A late answer never lands on another record (another form) or another project.
       if (!alive.current) return;
       if (now.id !== project.current) { setNotes([E.otroProyecto]); setMissed((n) => n + 1); return; }
-      const [accepted, said] = accept(now, picked);
-      setPending(accepted);
-      setNotes(said);
+      accept(now, picked);
     } catch (e) {
       if (alive.current) setNotes([reason(e, locale)]);
     } finally {
       if (alive.current) setReading(false);
     }
   }
-  /** The files still to be added with those of `picked` that can be, and what to say of the others. */
-  function accept(now: ProjectDocument, picked: readonly PickedFile[]): readonly [readonly StagedFile[], readonly string[]] {
-    const chosen = new Set(list('evidenceRefs'));
+  /** Keeps the files of `picked` that can be added, and says what there is to say of the others. */
+  function accept(now: ProjectDocument, picked: readonly PickedFile[]): void {
+    const listed = (from: Values): readonly string[] => (from['evidenceRefs'] as readonly string[] | undefined) ?? [];
+    const [chosen, stored] = [listed(valuesNow.current), listed(baseNow.current)];
+    const documents = new Map((now.catalog ?? []).flatMap((o) => (o.type === 'document' ? [[o.id, o] as const] : [])));
     const same = (a: StagedFile['attachment'], b: unknown): boolean => {
       const other = b as Partial<StagedFile['attachment']> | undefined;
       return other?.sha256 === a.sha256 && other.name === a.name;
     };
     const accepted = [...pendingNow.current];
+    const back: string[] = [];
     const said: string[] = [];
     let added = false;
     for (const file of picked) {
       if ('refused' in file) { said.push(refusedFile(file.name ?? '', file.refused)); continue; }
       const { attachment } = file;
-      if (accepted.some((p) => same(attachment, p.attachment)) || now.catalog?.some((o) => chosen.has(o.id) && same(attachment, o['attachment'])) === true) {
+      const holds = (id: string): boolean => same(attachment, documents.get(id)?.['attachment']);
+      if (accepted.some((p) => same(attachment, p.attachment)) || [...chosen, ...back].some(holds)) {
         said.push(S.calidad.evidencias.repetido(shownName(attachment.name)));
         continue;
       }
+      // Taken off the record here and picked again: its document comes back, not a second one.
+      const removed = stored.find(holds);
+      if (removed !== undefined) { file.keep(); back.push(removed); added = true; continue; }
       try {
         // Tried on a copy, so that what Save would refuse is refused now.
         addDocuments(now, [...accepted, file], host.files!.entries());
+        file.keep();
         accepted.push(file);
         added = true;
       } catch (e) {
@@ -420,7 +434,14 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       }
     }
     if (added && said.length > 0) said.push(S.calidad.evidencias.losDemas);
-    return [accepted, said];
+    pendingNow.current = accepted;
+    setPending(accepted);
+    if (back.length > 0) {
+      const next = [...chosen, ...back];
+      // In the order the record holds them, so that putting one back is no change.
+      set('evidenceRefs', [...stored.filter((id) => next.includes(id)), ...next.filter((id) => !stored.includes(id))]);
+    }
+    setNotes(said);
   }
 
   /** A refusal as it is shown: the engine's text, its field and what that field needs. */
@@ -669,6 +690,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   const evidence = (
     <Evidencias
       document={loaded.document} chosen={list('evidenceRefs')} choices={catalogChoices.documents} onChange={(v) => set('evidenceRefs', v)}
+      present={host.files?.entries() ?? host.attachments?.()}
       pending={pending} onDrop={(dropped) => setPending((now) => now.filter((p) => p.id !== dropped))}
       onAdd={host.files === undefined ? undefined : () => { void addFiles(); }} reading={reading} notes={notes}
       invalid={invalid('evidenceRefs')} described={described('evidenceRefs')}
@@ -776,7 +798,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
             <button type="button" className="boton primario" onClick={() => {
               const { then, only } = asking;
               setAsking(null);
-              if (only === undefined) { setLoaded({ ...loaded, values: loaded.base }); setAsked(null); }
+              if (only === undefined) { setLoaded({ ...loaded, values: loaded.base }); setAsked(null); setPending([]); setNotes([]); }
               then();
             }}>{asking.only === undefined ? F.descartar : S.calidad.cambios.descartarRespuestas}</button>
             <button type="button" className="boton" autoFocus onClick={keep}>{F.seguir}</button>

@@ -117,6 +117,7 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-elegidos > li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .calidad-detalle { color: var(--fg-muted); display: block; font-size: 11px; }
 .calidad-agregar-archivo { align-self: flex-start; }
+.calidad-notas { scroll-margin-bottom: 72px; }
 .calidad-pregunta-evidencia p { overflow-wrap: anywhere; }
 .calidad-vinculados { border-top: 1px solid var(--border-strong); display: flex; flex-direction: column; gap: 6px; padding-top: 12px; }
 .calidad-vinculados > div { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }

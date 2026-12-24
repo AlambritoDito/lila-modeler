@@ -149,6 +149,7 @@ export const calidadEs: Widen<typeof calidadEn> = {
     porAgregar: 'se agrega al guardar',
     leyendo: 'Leyendo los archivos…',
     archivoInvalido: 'el archivo adjunto no es válido',
+    archivoFalta: 'no viene en esta copia',
     rechazado: (nombre: string, por: string): string => (nombre === '' ? `No se agregó: ${por}.` : `No se agregó ${nombre}: ${por}.`),
     limite: (tamano: string): string => `como máximo ${tamano}`,
     repetido: (nombre: string): string => `${nombre} ya es evidencia de este registro.`,

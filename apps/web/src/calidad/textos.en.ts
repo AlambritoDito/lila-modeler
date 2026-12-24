@@ -154,6 +154,7 @@ export const calidadEn = {
     porAgregar: 'added when you save',
     leyendo: 'Reading the files…',
     archivoInvalido: 'the attached file is not valid',
+    archivoFalta: 'not included in this copy',
     rechazado: (nombre: string, por: string): string => (nombre === '' ? `Not added: ${por}.` : `Not added, ${nombre}: ${por}.`),
     limite: (tamano: string): string => `at most ${tamano}`,
     repetido: (nombre: string): string => `${nombre} is already evidence of this record.`,

@@ -3,7 +3,7 @@
  * ways an app stages their bytes. Bytes never enter `ProjectDocument`.
  */
 import {
-  ATTACHMENT_TYPES, attachFile, AttachmentError, attachmentExtension, attachmentName, attachmentOf, attachmentPath,
+  ATTACHMENT_TYPES, attachFile, AttachmentError, attachmentExtension, attachmentName, attachmentPath,
   checkNewAttachment, createCatalogObject, sha256Hex, withCatalog,
   type AttachmentEntry, type AttachmentRef, type ProjectDocument,
 } from '@lila-modeler/engine/project';
@@ -24,23 +24,21 @@ export function documentName(file: string): string {
 
 /**
  * `document` with one new `document` object for each file, named after it without its extension, and
- * the file attached to it. `present` are the entries of the container, for `repository-full`; those
- * other documents name count too. Refused as `attachFile` refuses, and then there is no result at all.
+ * the file attached to it. `present` are the entries of the container and those staged, for
+ * `repository-full`: an attachment whose file is not there does not count (RM-04 § 2.5). Refused as
+ * `attachFile` refuses, and then there is no result at all.
  */
-export function addDocuments(document: ProjectDocument, files: readonly StagedFile[], present: readonly AttachmentEntry[]): ProjectDocument {
+export function addDocuments(document: ProjectDocument, files: readonly Pick<StagedFile, 'id' | 'attachment'>[], present: readonly AttachmentEntry[]): ProjectDocument {
   let next = document;
+  const held = new Map(present.map((e) => [e.file, e.size]));
   for (const { id, attachment } of files) {
     const { name, size, sha256 } = attachment;
-    const held = new Map(present.map((e) => [e.file, e.size]));
-    for (const object of next.catalog ?? []) {
-      const ref = attachmentOf(object);
-      if (ref !== null) held.set(ref.file, ref.size);
-    }
     const made = createCatalogObject(next, { type: 'document', name: documentName(name) });
     // The id the bytes were staged for (RM-04 § 5.2), not the one the operation drew.
     const named = withCatalog(made.document, made.document.catalog!.map((o) => (o.id === made.object.id ? { ...o, id } : o)));
     const entries = [...held].map(([file, bytes]) => ({ file, size: bytes }));
     next = attachFile(named, entries, { id, baseRevision: made.object.revision, name, size, sha256 }).document;
+    held.set(attachment.file, size);
   }
   return next;
 }
@@ -60,14 +58,17 @@ function askForFiles(): Promise<readonly File[]> {
 
 /**
  * `QualityFiles` of the browser. `open` is asked when the picker is, and answers where the bytes of
- * the repository of that moment go: its session byte store (RM-04 § 5.3, #940).
+ * the repository of that moment go: its session byte store (RM-04 § 5.3, #940). `entries` are those
+ * of that store, what `open` was given included.
  */
 export function browserFiles(app: {
+  /** Said by whoever gives it: saving writes what `open` was given, when a document refers to it (#940). */
+  readonly savesStaged: true;
   readonly limits: () => Pick<ProjectDocument, 'limits'>;
   readonly open: () => (entry: string, bytes: Uint8Array) => void;
   readonly entries: () => readonly AttachmentEntry[];
 }): QualityFiles {
-  const stage = async (file: File, store: (entry: string, bytes: Uint8Array) => void): Promise<AttachmentRef> => {
+  const read = async (file: File): Promise<{ readonly attachment: AttachmentRef; readonly bytes: Uint8Array }> => {
     const limits = app.limits();
     // Before the content is read (§ 6.1, step 2), and again on the bytes really read.
     checkNewAttachment(limits, [], { name: file.name, size: file.size });
@@ -75,20 +76,21 @@ export function browserFiles(app: {
     checkNewAttachment(limits, [], { name: file.name, size: bytes.length });
     const name = attachmentName(file.name);
     const sha256 = await sha256Hex(bytes);
-    const entry = attachmentPath(sha256, name);
-    store(entry, bytes);
-    return { file: entry, name, mediaType: ATTACHMENT_TYPES.get(attachmentExtension(name)!)!, size: bytes.length, sha256 };
+    const mediaType = ATTACHMENT_TYPES.get(attachmentExtension(name)!)!;
+    return { attachment: { file: attachmentPath(sha256, name), name, mediaType, size: bytes.length, sha256 }, bytes };
   };
   return {
     entries: app.entries,
-    pick: async (nextId) => {
+    pick: async (nextId, onReading) => {
       const store = app.open();
       const picked: PickedFile[] = [];
-      // One after another: never all their bytes at once.
-      for (const file of await askForFiles()) {
+      const files = await askForFiles();
+      if (files.length > 0) onReading?.();
+      // One after another: never all being read at once.
+      for (const file of files) {
         try {
-          const attachment = await stage(file, store);
-          picked.push({ id: nextId(), attachment });
+          const { attachment, bytes } = await read(file);
+          picked.push({ id: nextId(), attachment, keep: () => store(attachment.file, bytes) });
         } catch (error) {
           if (!(error instanceof AttachmentError)) throw error;
           picked.push({ name: file.name, refused: error.problem });
@@ -99,19 +101,33 @@ export function browserFiles(app: {
   };
 }
 
+const NONE: readonly AttachmentEntry[] = [];
+/** What each store staged and a screen kept, since its container was last read. */
+const keptBy = new WeakMap<object, { readonly read: readonly AttachmentEntry[]; readonly project: string; readonly files: Map<string, number> }>();
+
 /**
- * `QualityFiles` of a store that stages by itself, the desktop (#938): its dialog takes one file.
- * `undefined` where the store cannot. `project` is the id of the open project.
+ * `QualityFiles` of a store that stages by itself, with a dialog that takes one file (`stage`, #938).
+ * `undefined` where the store cannot stage, or does not say that its save writes what it staged
+ * (`savesStaged`): the desktop until #948. `project` is the id of the open project.
  */
-export function storeFiles(store: Pick<ProjectSessionStore, 'stage' | 'presentEntries'>, project: () => string): QualityFiles | undefined {
-  if (store.stage === undefined) return undefined;
+export function storeFiles(store: Pick<ProjectSessionStore, 'stage' | 'presentEntries' | 'savesStaged'>, project: () => string): QualityFiles | undefined {
+  if (store.stage === undefined || store.savesStaged !== true) return undefined;
+  const kept = () => {
+    const [read, id] = [store.presentEntries?.() ?? NONE, project()];
+    let now = keptBy.get(store);
+    if (now === undefined || now.read !== read || now.project !== id) keptBy.set(store, now = { read, project: id, files: new Map() });
+    return now;
+  };
   return {
-    entries: () => store.presentEntries?.() ?? [],
+    entries: () => {
+      const { read, files } = kept();
+      return [...new Map([...read.map((e) => [e.file, e.size] as const), ...files])].map(([file, size]) => ({ file, size }));
+    },
     pick: async (nextId) => {
-      const id = nextId();
+      const [id, { files }] = [nextId(), kept()];
       try {
         const attachment = await store.stage!(project(), id);
-        return attachment === null ? [] : [{ id, attachment }];
+        return attachment === null ? [] : [{ id, attachment, keep: () => { files.set(attachment.file, attachment.size); } }];
       } catch (error) {
         if (!(error instanceof AttachmentError)) throw error;
         return [{ refused: error.problem }];

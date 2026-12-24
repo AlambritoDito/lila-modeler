@@ -3,6 +3,7 @@
 import { attachmentOf, AttachmentError, sha256Hex, type ProjectDocument } from '@lila-modeler/engine/project';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { qualityHotel } from '../../../../packages/engine/test/project/fixtures/quality-hotel';
+import { DesktopStore } from '../store/DesktopStore';
 import { addDocuments, browserFiles, shownName, storeFiles } from './adjuntos';
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -26,7 +27,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 const staged = new Map<string, Uint8Array>();
 const files = (document: ProjectDocument = qualityHotel()) =>
-  browserFiles({ limits: () => document, open: () => (entry, data) => { staged.set(entry, data); }, entries: () => [] });
+  browserFiles({ savesStaged: true, limits: () => document, open: () => (entry, data) => { staged.set(entry, data); }, entries: () => [] });
 let n = 0;
 const nextId = (): string => `document-${String((n += 1)).padStart(12, '0')}`;
 
@@ -51,13 +52,21 @@ describe('addDocuments', () => {
     expect(made.map((o) => attachmentOf(o)?.name)).toContain('__proto__.png');
   });
 
-  it('counts for repository-full what the container and the other documents hold, each entry once', async () => {
+  it('does not count an attachment whose file is not there', async () => {
+    const without = addDocuments(qualityHotel(), [{ id: 'document-000000000001', attachment: await attachment('a.png', 'abcdef') }], []);
+    const full = { ...without, limits: { repositoryBytes: 6 } };
+    expect(() => addDocuments(full, [{ id: 'document-000000000002', attachment: { ...attachmentOf(without.catalog!.find((o) => o.id === 'document-000000000001')!)!, sha256: 'b'.repeat(64), file: `attachments/${'b'.repeat(64)}.png` } }], [])).not.toThrow();
+  });
+
+  it('counts for repository-full what is there and what is being added, each entry once', async () => {
     const before = { ...qualityHotel(), limits: { repositoryBytes: 6 } };
     const three = await attachment('a.png', 'abc');
     const present = [{ file: three.file, size: 3 }];
     // The same bytes add nothing; three more fit; a seventh byte does not.
-    const after = addDocuments(before, [{ id: 'document-000000000001', attachment: three }, { id: 'document-000000000002', attachment: await attachment('b.png', 'def') }], present);
-    await expect(async () => addDocuments(after, [{ id: 'document-000000000003', attachment: await attachment('c.png', 'g') }], present)).rejects.toThrow(AttachmentError);
+    const two = [{ id: 'document-000000000001', attachment: three }, { id: 'document-000000000002', attachment: await attachment('b.png', 'def') }];
+    expect(() => addDocuments(before, two, present)).not.toThrow();
+    const seventh = { id: 'document-000000000003', attachment: await attachment('c.png', 'g') };
+    expect(() => addDocuments(before, [...two, seventh], present)).toThrow(AttachmentError);
   });
 });
 
@@ -68,7 +77,20 @@ describe('browserFiles', () => {
     const picked = await files().pick(nextId);
     expect(picked.map((p) => ('refused' in p ? p.refused.reason : p.attachment.name))).toEqual(
       ['a.png', 'type-not-allowed', 'empty', 'too-large', 'unreadable', 'no-extension', 'name', 'b.PNG']);
+    // Nothing is staged for good until the screen keeps it: a refused file is let go.
+    expect(staged.size).toBe(0);
+    for (const p of picked) if ('keep' in p) p.keep();
     expect([...staged.keys()]).toEqual(picked.flatMap((p) => ('attachment' in p ? [p.attachment.file] : [])));
+  });
+
+  it('says that bytes are being read only once the dialog has given files', async () => {
+    const reading = vi.fn();
+    dialog(null);
+    await files().pick(nextId, reading);
+    expect(reading).not.toHaveBeenCalled();
+    dialog([fake('a.png', 'aa')]);
+    await files().pick(nextId, reading);
+    expect(reading).toHaveBeenCalledOnce();
   });
 
   it('refuses a file that grew over the limit between the picking and the reading', async () => {
@@ -86,29 +108,48 @@ describe('browserFiles', () => {
     dialog([fake('a.png', 'aa')]);
     let open = 'first';
     const into: string[] = [];
-    const picking = browserFiles({ limits: qualityHotel, open: () => { const project = open; return () => { into.push(project); }; }, entries: () => [] }).pick(nextId);
+    const picking = browserFiles({ savesStaged: true, limits: qualityHotel, open: () => { const project = open; return () => { into.push(project); }; }, entries: () => [] }).pick(nextId);
     open = 'second';
-    await picking;
+    for (const p of await picking) if ('keep' in p) p.keep();
     expect(into).toEqual(['first']);
   });
 });
 
 describe('storeFiles', () => {
   it('is left out where the store cannot stage', () => {
-    expect(storeFiles({}, () => 'p')).toBeUndefined();
+    expect(storeFiles({ savesStaged: true }, () => 'p')).toBeUndefined();
   });
 
-  it('stages one file for a fresh id, and passes a refusal and a cancel on', async () => {
-    const one = await attachment('a.png', 'aa');
+  it('is left out for a store that does not say its save writes what it staged: the desktop of today', () => {
+    const desktop = new DesktopStore({ stageAttachment: async () => null } as unknown as ConstructorParameters<typeof DesktopStore>[0]);
+    expect(desktop.stage).toBeDefined();
+    expect(storeFiles(desktop, () => 'p')).toBeUndefined();
+  });
+
+  it('is not given by the browser either without saying so', () => {
+    // @ts-expect-error `savesStaged` is required.
+    browserFiles({ limits: qualityHotel, open: () => () => {}, entries: () => [] });
+  });
+
+  it('stages one file for a fresh id, passes a refusal and a cancel on, and counts what was kept', async () => {
+    const [one, two] = [await attachment('a.png', 'aa'), await attachment('b.png', 'bbb')];
     const asked: string[][] = [];
-    const answers = [async () => one, async () => null, async () => { throw new AttachmentError({ reason: 'empty' }); }, async () => { throw new Error('ENOSPC'); }];
-    const made = storeFiles({ stage: (project, id) => { asked.push([project, id]); return answers.shift()!(); }, presentEntries: () => [{ file: one.file, size: 2 }] }, () => 'p')!;
-    expect(await made.pick(() => 'document-a')).toEqual([{ id: 'document-a', attachment: one }]);
+    const answers = [async () => two, async () => null, async () => { throw new AttachmentError({ reason: 'empty' }); }, async () => { throw new Error('ENOSPC'); }];
+    let read = [{ file: one.file, size: 2 }];
+    const store = { savesStaged: true as const, stage: (project: string, id: string) => { asked.push([project, id]); return answers.shift()!(); }, presentEntries: () => read };
+    const made = storeFiles(store, () => 'p')!;
+    const [picked] = await made.pick(() => 'document-a');
+    expect(picked).toMatchObject({ id: 'document-a', attachment: two });
+    expect(made.entries()).toHaveLength(1);
+    (picked as { keep: () => void }).keep();
+    // Another screen over the same store counts it too, until the container is read again.
+    expect(storeFiles(store, () => 'p')!.entries()).toEqual([{ file: one.file, size: 2 }, { file: two.file, size: 3 }]);
+    read = [...read];
+    expect(made.entries()).toHaveLength(1);
     expect(await made.pick(() => 'document-b')).toEqual([]);
     expect(await made.pick(() => 'document-c')).toEqual([{ refused: { reason: 'empty' } }]);
     await expect(made.pick(() => 'document-d')).rejects.toThrow('ENOSPC');
     expect(asked[0]).toEqual(['p', 'document-a']);
-    expect(made.entries()).toHaveLength(1);
   });
 });
 
