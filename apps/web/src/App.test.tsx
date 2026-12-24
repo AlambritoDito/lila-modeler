@@ -1687,7 +1687,7 @@ it('un diagrama suelto lo advierte en el pie, y «Guardar como» deja de adverti
   expect(T.app.diagramaSuelto).toContain(T.app.guardarComo);
 
   await act(async () => { puente.menu('guardarComo'); });
-  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: true });
+  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: true, onReport: expect.any(Function) });
   expect(pie.textContent).not.toContain(T.app.diagramaSuelto);
 });
 
@@ -1775,7 +1775,7 @@ it.each([
   else await act(async () => { if (que === 'modelo') mocks.changed(); else mocks.scenarioChange(); });
   expect(container.textContent).toContain(T.app.sinGuardar);
   await act(async () => { puente.menu('guardar'); });
-  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: false });
+  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: false, onReport: expect.any(Function) });
   expect(container.textContent).toContain(esperado);
   expect(session.setDirty).toHaveBeenLastCalledWith(esperado === T.app.sinGuardar);
 
@@ -3611,6 +3611,19 @@ it('takeRecovery opens the copy dirty, without the welcome screen (#459)', async
   expect(container.textContent).toContain('Recuperado');
   expect(container.textContent).toContain(T.app.sinGuardar);
   expect(container.querySelector('.bienvenida')).toBeNull();
+});
+
+it('#948: a restored copy tells the store which attached files its source holds; one that does not open says nothing', async () => {
+  const attachments = [{ file: `attachments/${'a'.repeat(64)}.pdf`, size: 3 }];
+  const copia = encodeLila(proyecto('p9', 'Recuperado') as ProjectDocument);
+  for (const [bytes, veces] of [[copia, 1], [new Uint8Array([1, 2, 3]), 0]] as const) {
+    const restored = vi.fn();
+    Object.assign(session, { restored });
+    puenteRecuperacion(bytes, { takeRecovery: vi.fn().mockResolvedValue({ bytes, attachments }) });
+    await montar();
+    expect(restored).toHaveBeenCalledTimes(veces);
+    if (veces === 1) expect(restored).toHaveBeenCalledWith(attachments);
+  }
 });
 
 it('saving a restored copy goes through «Save as», never back to a file (#459)', async () => {
@@ -6386,6 +6399,41 @@ it('a change on disk with nothing unsaved reloads, keeping the mode, the process
   expect(modoActivo()).toBe(T.app.modos.simular); // Still in Simulate.
   // Reloaded is saved: nothing asks before closing.
   expect(vi.mocked(session.setDirty!).mock.calls.at(-1)).toEqual([false]);
+});
+
+it('#948: a reload that does not draw is taken back, and one that does is not', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  const undoOpen = vi.fn();
+  Object.assign(session, { undoOpen });
+  const doc = proyecto('p2', 'Outside') as ProjectDocument;
+  const [setDirty, dibujado] = [vi.mocked(session.setDirty!), mocks.abrir.mock.calls.length];
+  reload.mockResolvedValueOnce({ ...doc, model: { ...doc.model, xml: '<broken' } });
+  await avisar();
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(undoOpen).toHaveBeenCalledOnce(); });
+  expect(container.querySelector('[role="alert"].error')).not.toBeNull();
+  expect(container.textContent).not.toContain('Outside');
+  expect(setDirty.mock.calls.at(-1)).toEqual([false]);
+  reload.mockResolvedValueOnce(doc);
+  await avisar();
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(container.textContent).toContain('Outside'); });
+  expect(mocks.abrir.mock.calls.length).toBeGreaterThan(dibujado);
+  expect(undoOpen).toHaveBeenCalledOnce();
+});
+
+it('#948: a save says once which attached file it could not write, by its name and its document', async () => {
+  const [bytes, entry] = ['a'.repeat(64), `attachments/${'a'.repeat(64)}.pdf`];
+  const doc = { ...hotelTables(), catalog: [{ type: 'document', id: 'constructor', name: 'Check-in form', revision: 1,
+    attachment: { file: entry, name: 'form.pdf', mediaType: 'application/pdf', size: 1, sha256: bytes } }] } as ProjectDocument;
+  const report = { attachmentsWritten: [], attachmentsRemoved: [], attachmentsNotIncluded: [entry], attachmentsDamaged: [] };
+  await abrirRepositorio(doc);
+  await esperarReparse();
+  vi.mocked(session.saveProject).mockImplementation(async (saved, options) => { options?.onReport?.(report); return saved; });
+  const alerta = () => container.querySelector('[role="alert"].error')?.textContent ?? '';
+  await click(T.app.guardar);
+  expect(alerta()).toContain(T.app.adjuntosNoIncluidos('"form.pdf" ("Check-in form")'));
+  expect(container.textContent).toContain(T.app.guardado);
+  await click(T.app.guardar);
+  expect(alerta()).toBe('');
 });
 
 it('#1043: a reload with the tables open reads their rows again', async () => {
