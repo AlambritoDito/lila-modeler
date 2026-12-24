@@ -13,6 +13,7 @@ import type { Theme } from './theme/applyTheme';
 import type { Locale } from './i18n';
 import { aPng, descargar, imprimirSvg, nombreArchivo } from './exportarDiagrama';
 import { svgDelMapa } from './exportarMapa';
+import type { useIndiceDeUsos } from './mapa/useIndiceDeUsos';
 import type { ProjectStore } from './store/ProjectStore';
 import { guardadoRetenido } from './edicionEnCurso';
 import { useOperacionesDeProyecto, type ExtrasRepositorio } from './useProyecto';
@@ -59,6 +60,7 @@ export function accionesDeExportacion(de: {
   readonly confirmarEdicion: () => void;
   readonly extrasDelRepositorio: React.MutableRefObject<ExtrasRepositorio>;
   readonly documentoDeMapas: ProjectDocument | undefined;
+  readonly relacionesParaExportar: ReturnType<typeof useIndiceDeUsos>['paraExportar'];
   readonly tema: Theme | null | undefined;
   readonly ioLock: React.MutableRefObject<object | null>;
   readonly procesos: ProcessDocument[];
@@ -78,8 +80,8 @@ export function accionesDeExportacion(de: {
   readonly procesoId: string;
 }) {
   const {
-    projectName, setIoError, modelador, mapaEnLienzo, confirmarEdicion, extrasDelRepositorio, documentoDeMapas, tema,
-    ioLock, procesos, activo, procesoEnLienzo, S, tomarIoLock, corridaActual, documentoDelCatalogo, escenarios,
+    projectName, setIoError, modelador, mapaEnLienzo, confirmarEdicion, extrasDelRepositorio, documentoDeMapas,
+    relacionesParaExportar, tema, ioLock, procesos, activo, procesoEnLienzo, S, tomarIoLock, corridaActual, documentoDelCatalogo, escenarios,
     escenarioId, modelosDeEscenarios, locale, logs, aceptaPerdida, store, procesoId,
   } = de;
   /** #94: an export of the RACI view (#824: or of a table, `tabla` its name): a download on the web, the save dialog on the desktop. */
@@ -124,8 +126,10 @@ export function accionesDeExportacion(de: {
     const nombre = nombreArchivo(mapa?.name ?? projectName);
     const lila = DESKTOP ? window.lila : undefined;
     try {
+      // #1167: the export has the relations, so it waits for the processes to be read.
+      const relaciones = mapa === undefined ? undefined : await relacionesParaExportar({ ...documentoDeMapas!, maps: maps! }, mapa);
       const svg = mapa !== undefined
-        ? svgDelMapa({ ...documentoDeMapas!, maps: maps! }, mapa.id, tipo, temaClaro(tema) ? 'light' : 'dark')
+        ? svgDelMapa({ ...documentoDeMapas!, maps: maps! }, mapa.id, tipo, temaClaro(tema) ? 'light' : 'dark', relaciones)
         : await modelador.exportarSvg({ papel: tipo !== 'svg' });
       if (tipo === 'imprimir' || (tipo === 'pdf' && lila === undefined)) imprimirSvg(svg, nombre);
       else if (tipo === 'png') {
