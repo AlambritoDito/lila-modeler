@@ -80,6 +80,7 @@ import { storageKey } from './channel';
 import { recordar } from './usePreferencias';
 import { extrasDe } from './useProyecto';
 import { etiquetaEscenario, escenarioResuelto, semillaEscenario, type Escenarios } from './useSimulacion';
+import { SipocView } from './SipocView';
 import { serviciosDe } from './useLienzos';
 import { SIN_RASTRO } from './useNavegacion';
 import { temaClaro } from './useExportaciones';
@@ -312,7 +313,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     pendingAction, replaceDialog, setPendingAction, avisoSistema, avisoDialog, setAvisoSistema, temas, cambiarSeguir,
     confirmarPerdida, exportDialog, responderPerdida, preguntaMejora, mejoraDialog, responderMejora, faltantes,
     faltantesDialog, responderFaltantes, faltantesCancelar, cambiarCatalogoEnProcesos, indiceCatalogo, procesosDelCatalogo,
-    irAUso, errorCatalogo, exportarRaci, exportarInformeRol, apertura, abrirMapaEnNodo, irAUsoDeRiesgo,
+    irAUso, procesoEnLienzo, errorCatalogo, exportarRaci, exportarInformeRol, apertura, abrirMapaEnNodo, irAUsoDeRiesgo,
     borrarMedicionesSinKpi, documentoDeMediciones, escribirMediciones, aperturaActual, tablasAbierto, extrasDelRepositorio,
     editarCeldaCatalogo, abrirProcesoDelArbol, bienvenida, recientes, dirty, recientesMenu, conLienzoMapa, idioma,
     cambiarIdioma, setDensidad, cambiarAvanzado, guardarTemas, seleccionarTema, seguir, ranuras, cambiarRanura, setKaraoke,
@@ -356,6 +357,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const [resumenAbierto, setResumenAbierto] = useState(false);
   const [resumenTapado, setResumenTapado] = useState(false);
   const [fichaDeProceso, setFichaDeProceso] = useState<string | undefined>(undefined);
+  /** #1015: the SIPOC view, on the process asked for or else the canvas one. */
+  const [sipocDe, setSipocDe] = useState<{ readonly inicial?: string } | null>(null);
   /** #785: the risk heatmap. */
   const [mapaAbierto, setMapaAbierto] = useState(false);
   const [matrizAbierta, setMatrizAbierta] = useState(false);
@@ -463,6 +466,11 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setFichaDeProceso(undefined);
     setFichaAbierta(true);
   }
+  /** #1015: the SIPOC view, under the same conditions as the catalog panel. */
+  function abrirSipoc(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setSipocDe({});
+  }
   /** #930: the repository summary, under the same conditions as the catalog panel. */
   function abrirResumen(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
@@ -502,10 +510,31 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setFichaAbierta(false);
     setCatalogoAbierto(false);
     setResumenAbierto(false);
+    setSipocDe(null);
   }
   function irDesdeFichaObjeto(destino: DestinoFicha): void {
     soltarVistas();
     void irDesdeFicha(destino);
+  }
+  /**
+   * #1015: a process without suppliers or customers leads to its panel, where they are added: the
+   * pool selected, or nothing, which shows the process of the diagram.
+   */
+  async function irAPanelDeProceso(slug: string, { bpmnProcess, name }: { bpmnProcess: string; name: string }, lista: 'suppliers' | 'customers'): Promise<void> {
+    soltarVistas();
+    await irAUso({ slug, element: '' }, true);
+    // A switch of process that was refused has said why itself.
+    if (procesos.length > 1 && procesoEnLienzo.current !== slug) return;
+    elegirModo('modelar');
+    setPestana('documentacion');
+    fijarRegion('modelar', 'derecha', true);
+    const pool = serviciosDe(modelador)?.elementRegistry.filter((el) =>
+      el.type === 'bpmn:Participant' && (el.businessObject as { processRef?: { id?: string } } | undefined)?.processRef?.id === bpmnProcess)[0];
+    if (pool?.id !== undefined) modelador?.seleccionar?.(pool.id, { centrar: true });
+    // Another process of the same file, without a pool: the canvas does not draw it, and the panel shows the first.
+    else if (modelador?.elemento !== undefined && modelador.elemento(bpmnProcess) === undefined) { setIoError(S.registroRiesgos.sinDibujo(name)); return; }
+    // The lists are far down the tab: its add button takes the focus, which brings it into view, once the panel is drawn.
+    requestAnimationFrame(() => document.getElementById(ID_REGION.derecha)?.querySelector<HTMLElement>(`section.partes[aria-label="${S.partes.titulo[lista]}"] .anadir`)?.focus());
   }
   /** #785: the risk heatmap, under the same conditions as the catalog panel. */
   function abrirMapaRiesgos(): void {
@@ -651,7 +680,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #1097: what the commands of `comandos.ts` call. Built again on every render, like the handlers. */
   const manos: Manos = {
     projectAction, guardar, exportar, exportarImagen, exportarDocumento, abrirCatalogo, abrirRaci, abrirTablas, abrirTexto, abrirArbol,
-    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirCalidad, abrirKpis, abrirFicha, abrirResumen,
+    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirCalidad, abrirKpis, abrirFicha, abrirSipoc, abrirResumen,
     deshacerCambioCatalogo, abrirListaMapas, abrirElMapa, abrirAcerca, abrirReporte, elegirModo, setRutasActivas,
     abrirAjustes: () => { if (!karaoke && !ajustesDialog.current?.open) ajustesDialog.current?.showModal(); },
   };
@@ -1377,7 +1406,24 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         inicial={fichaDeProceso}
         onIr={(destino) => { setResumenAbierto(false); void irDesdeFicha(destino); }}
         onFicha={setFichaObjeto}
+        onSipoc={(slug) => setSipocDe({ inicial: slug })}
         onCerrar={() => setFichaAbierta(false)}
+      />}
+      {sipocDe !== null && <SipocView
+        leer={leerParaRaci}
+        revision={revisionDeKpis}
+        apertura={apertura}
+        mostrarIds={avanzado}
+        inicial={sipocDe.inicial}
+        onExportar={async (tipo, datos, proceso) => {
+          let cancelado = false;
+          const fallo = await exportarRaci(tipo, datos, `${S.sipoc.titulo} ${proceso}`, () => { cancelado = true; });
+          return cancelado ? false : fallo;
+        }}
+        onIr={irDesdeFichaObjeto}
+        onFicha={setFichaObjeto}
+        onPanelProceso={(slug, proceso, lista) => void irAPanelDeProceso(slug, proceso, lista)}
+        onCerrar={() => setSipocDe(null)}
       />}
       {resumenAbierto && <RepositorySummary
         leer={leerParaRaci}

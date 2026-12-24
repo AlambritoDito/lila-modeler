@@ -362,7 +362,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     seleccion, avanzado, setPasoVisible, pasoVisible, setPestana, setSeleccion, densidad, decoratedTheme, pendingAction,
     replaceDialog, setPendingAction, avisoSistema, avisoDialog, setAvisoSistema, temas, cambiarSeguir, confirmarPerdida,
     exportDialog, responderPerdida, preguntaMejora, mejoraDialog, responderMejora, faltantes, faltantesDialog,
-    responderFaltantes, faltantesCancelar, cambiarCatalogoEnProcesos, indiceCatalogo, procesosDelCatalogo, irAUso,
+    responderFaltantes, faltantesCancelar, cambiarCatalogoEnProcesos, indiceCatalogo, procesosDelCatalogo, irAUso, procesoEnLienzo,
     errorCatalogo, exportarRaci, exportarInformeRol, apertura, abrirMapaEnNodo, irAUsoDeRiesgo, borrarMedicionesSinKpi,
     documentoDeMediciones, escribirMediciones, aperturaActual, tablasAbierto, extrasDelRepositorio, editarCeldaCatalogo,
     abrirProcesoDelArbol, bienvenida, recientes, dirty, recientesMenu, conLienzoMapa, idioma, cambiarIdioma, setDensidad,

@@ -146,6 +146,7 @@ export function menuTemplate(
         estado.loose ? { label: S.registrosCalidad, enabled: false, visible: false } : deCatalogo(S.registrosCalidad, 'registrosCalidad'),
         deCatalogo(S.kpis, 'kpis'),
         deCatalogo(S.fichaProceso, 'fichaProceso'),
+        deCatalogo(S.sipoc, 'sipoc'),
         deCatalogo(S.resumenRepositorio, 'resumenRepositorio'),
         { label: S.deshacerCatalogo, enabled: estado.undoCatalog, click: () => send('deshacerCatalogo') },
         // #994: the Maps list. The window hides it on a loose diagram; a native item stays, disabled.

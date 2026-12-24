@@ -122,7 +122,7 @@ function catalogo(S: Strings, estado: Estado): Fila[] {
     // #1302: a loose diagram has no entry at all.
     ...(suelto ? [] : [fila(S.calidad.vista.abrir)]),
     fila(S.tableroKpi.abrir),
-    fila(S.fichaProceso.abrir), fila(S.resumenRepositorio.abrir),
+    fila(S.fichaProceso.abrir), fila(S.sipoc.abrir), fila(S.resumenRepositorio.abrir),
     [S.catalogo.deshacer, '', true],
   ];
 }
@@ -190,7 +190,7 @@ function filasPaleta(S: Strings, estado: Estado, escritorio: boolean): string[] 
     ...si(proceso, accion(M.exportarDocx), accion(M.exportarHtml)),
     accion(S.app.importarBpmn), accion(S.app.acercaDe), accion(S.app.reportarProblema),
     ...si(repositorio, accion(S.mapas.abrirElMapa), accion(S.mapas.abrir('Back office')), accion(S.mapas.abrir('Hotel'))),
-    ...si(repositorio, accion(S.resumenRepositorio.abrir), accion(S.calidad.vista.abrir)),
+    ...si(repositorio, accion(S.resumenRepositorio.abrir), accion(S.sipoc.titulo), accion(S.calidad.vista.abrir)),
   ];
 }
 describe.each([['browser', false], ['desktop', true]] as const)('the commands of the %s app (#1097)', (_nombre, escritorio) => {
