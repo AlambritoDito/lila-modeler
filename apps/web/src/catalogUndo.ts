@@ -3,8 +3,8 @@
  * snapshot, separate from the canvas undo.
  *
  * The catalog operations (#672) are pure and return a new document, so the document before a change
- * is its snapshot. The entry keeps it with the change summary; undoing puts back the catalog and the
- * processes that change rewrote, and nothing else. The version 3 upgrade is never undone
+ * is its snapshot. The entry keeps it with the change summary; undoing puts back the catalog, the
+ * processes and the maps (RM-07 § 10.4) that change rewrote, and nothing else. The version 3 upgrade is never undone
  * (`withCatalog` keeps a version 3 document at version 3, RM-01 § 1.3). After an undo there is
  * nothing to undo until the next catalog change. Memory only: closing or opening a project drops it.
  *
@@ -15,7 +15,7 @@
  * rather than lose that edit to the snapshot.
  */
 import type { ReferenceChanges, RewrittenProcess } from './catalogDelete';
-import { processesOf, withCatalog, withMeasurements, withProcesses, type CatalogBatchResult, type CatalogChange, type CatalogOperationResult, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
+import { processesOf, serializeMap, withCatalog, withMaps, withMeasurements, withProcesses, type CatalogBatchResult, type CatalogChange, type CatalogOperationResult, type MapDocument, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
 
 /** The one change that can be undone: the document before it and what it changed. */
 export interface CatalogUndoEntry {
@@ -31,6 +31,8 @@ export interface CatalogUndoEntry {
    *   whether it was edited since (`editedSince`), when that would drop the edit.
    */
   readonly rewritten?: ReadonlyMap<string, { readonly revert: ReferenceChanges; readonly revision: number }>;
+  /** RM-07 § 10.4: by id, each map the change rewrote, as it left it: what tells whether it was edited since. */
+  readonly maps?: ReadonlyMap<string, MapDocument>;
   /** #970: the KPIs whose measurement files the change wrote; undoing puts back those files and no other. */
   readonly measured?: readonly string[];
 }
@@ -46,12 +48,18 @@ export function measurementUndo(before: ProjectDocument, ...kpis: string[]): Cat
  */
 export function recordCatalogChange(
   before: ProjectDocument,
-  result: Pick<CatalogOperationResult, 'changed' | 'change'> | Pick<CatalogBatchResult, 'applied' | 'change'>,
+  result: Pick<CatalogOperationResult, 'changed' | 'change' | 'document'> | Pick<CatalogBatchResult, 'applied' | 'change' | 'document'>,
   rewritten: readonly Pick<RewrittenProcess, 'slug' | 'revert' | 'after'>[] = [],
 ): CatalogUndoEntry | null {
   if (!('changed' in result ? result.changed : result.applied > 0)) return null;
-  if (rewritten.length === 0) return { before, change: result.change };
-  return { before, change: result.change, rewritten: new Map(rewritten.map((r) => [r.slug, { revert: r.revert, revision: r.after.model.revision }])) };
+  const ids = new Set(result.change.maps);
+  const maps = new Map((result.document.maps ?? []).filter((m) => ids.has(m.id)).map((m) => [m.id, m]));
+  return {
+    before,
+    change: result.change,
+    ...(maps.size === 0 ? {} : { maps }),
+    ...(rewritten.length === 0 ? {} : { rewritten: new Map(rewritten.map((r) => [r.slug, { revert: r.revert, revision: r.after.model.revision }])) }),
+  };
 }
 
 /**
@@ -82,6 +90,32 @@ export function editedSince(current: ProjectDocument, entry: CatalogUndoEntry, c
 }
 
 /**
+ * The maps of `current` that `entry` rewrote and that were edited after it: the caller refuses the
+ * undo and names them. A map is compared by what it says, its revision aside: an edit on the canvas
+ * keeps the revision until a save.
+ */
+export function editedMapsSince(current: Pick<ProjectDocument, 'maps'>, entry: CatalogUndoEntry): MapDocument[] {
+  return (current.maps ?? []).filter((map) => {
+    const left = entry.maps?.get(map.id);
+    return left !== undefined && left !== map && serializeMap({ ...map, revision: left.revision }) !== serializeMap(left);
+  });
+}
+
+/**
+ * The maps `entry` rewrote back as they were, one revision up. One edited since is left as it is, so
+ * that no caller can overwrite the edit, and one deleted since stays deleted.
+ */
+function restoreMaps(current: ProjectDocument, entry: CatalogUndoEntry): ProjectDocument {
+  if (entry.maps === undefined) return current;
+  const edited = new Set(editedMapsSince(current, entry).map((m) => m.id));
+  const previous = new Map((entry.before.maps ?? []).map((m) => [m.id, m]));
+  return withMaps(current, (current.maps ?? []).map((map) => {
+    const was = entry.maps!.has(map.id) && !edited.has(map.id) ? previous.get(map.id) : undefined;
+    return was === undefined ? map : { ...was, revision: map.revision + 1 };
+  }));
+}
+
+/**
  * `current` with the catalog of `entry.before`, and the BPMN of each process the change rewrote (by
  * slug) as it was before, its revision one up as any other model change (its runs become stale).
  * The measurements of a KPI the change deleted or wrote (`measured`) come back, and only those (RM-05
@@ -100,7 +134,7 @@ export function undoCatalogChange(current: ProjectDocument, entry: CatalogUndoEn
     });
     document = withProcesses(current, processes, { repository: current.process !== undefined });
   }
-  const restored = withCatalog(document, entry.before.catalog ?? []);
+  const restored = withCatalog(restoreMaps(document, entry), entry.before.catalog ?? []);
   if (entry.measured !== undefined) {
     const written = new Set(entry.measured);
     const kept = (restored.measurements ?? []).filter((file) => !written.has(file.id));

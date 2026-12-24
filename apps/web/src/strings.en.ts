@@ -2398,6 +2398,8 @@ export const en = {
     /** #675: the undo of a change that rewrote processes, one of them edited since and not on the canvas. */
     deshacerEditado: (procesos: string): string =>
       `${procesos} was edited after that catalog change. Open it and undo from there, so that edit is kept.`,
+    /** RM-07 § 10.4: the undo of a change that rewrote maps, one of them edited since. */
+    deshacerMapaEditado: (mapas: string): string => `The map ${mapas} was edited after that catalog change: undoing it would lose that edit.`,
     /** #1050: a change refused by one process, and why its model cannot be read or written back. */
     procesoRechazado: (proceso: string, motivo: string): string => `${proceso} cannot be rewritten: ${motivo}`,
     xmlRoto: 'its BPMN is not valid XML',
@@ -2938,6 +2940,7 @@ export const en = {
     ilegibles: (n: number): string => `${n === 1 ? '1 process' : `${n} processes`} could not be read, so some checks are partial or not made:`,
     abrirProceso: (nombre: string): string => `Open the card of the process ${nombre}`,
     abrirNodo: (nodo: string, mapa: string): string => `Open the map ${mapa} at ${nodo}`,
+    enMapas: (n: number): string => (n === 1 ? 'On 1 map' : `On ${n} maps`),
     falta: (tipo: string, id: string): string => `${tipo} not found: ${id}`,
     proceso: 'Process',
     mapa: 'Map',
@@ -3022,8 +3025,10 @@ export const en = {
       poolLinks: 'Resource pools',
       processUses: 'Used in processes',
       objectUses: 'Used by other objects',
+      mapUses: 'On maps',
       unreadable: 'May be used there',
     },
+    grupo: (nombre: string): string => `Group: ${nombre}`,
     sinUso: 'This object is not used.',
     sinUsoLegible: 'No use found in the processes that could be read.',
     noLegible: 'process could not be read',

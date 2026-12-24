@@ -10,13 +10,16 @@ import {
   formatVersionOf,
   processesOf,
   updateCatalogObject,
+  withMaps,
+  type MapDocument,
   withMeasurements,
   withProcesses,
   type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
 import { rewrittenProcesses } from './catalogDelete';
-import { editedSince, measurementUndo, nextCatalogUndo, recordCatalogChange, undoCatalogChange } from './catalogUndo';
+import { editedMapsSince, editedSince, measurementUndo, nextCatalogUndo, recordCatalogChange, undoCatalogChange } from './catalogUndo';
+import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 
 const xml = (rol: string): string => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="D" targetNamespace="urn:t">
@@ -154,7 +157,7 @@ describe('catalog undo', () => {
       ['a', { revert: new Map([['T', [{ relation: 'responsibility:R', id: 'cajero' }]]]), revision: 3 }],
       ['b', { revert: new Map([['T', [{ relation: 'responsibility:R', id: 'cajero' }]]]), revision: 3 }],
     ]);
-    expect(recordCatalogChange(conCajero, { changed: false, change: borrado.change }, reescritos)).toBeNull();
+    expect(recordCatalogChange(conCajero, { changed: false, change: borrado.change, document: borrado.document }, reescritos)).toBeNull();
 
     // Nothing edited since: nothing stands in the way of the undo.
     expect(editedSince(borrado.document, entrada)).toEqual([]);
@@ -163,5 +166,64 @@ describe('catalog undo', () => {
     expect(editedSince(editado, entrada).map((p) => p.slug)).toEqual(['b']);
     // Unless it is the one on the canvas, which is put back in place.
     expect(editedSince(editado, entrada, 'b')).toEqual([]);
+  });
+});
+
+describe('#1164: maps (RM-07 § 10.4)', () => {
+  const HOTEL = mapKindsHotel();
+  const mapa = (doc: ProjectDocument, id = APPLICATIONS_MAP_ID): MapDocument => doc.maps!.find((m) => m.id === id)!;
+  const nodo = (doc: ProjectDocument) => mapa(doc).nodes.find((n) => !('faulty' in n) && n.id === 'node-pay000000001');
+  const conMapa = (doc: ProjectDocument, id: string, cambio: (m: MapDocument) => MapDocument): ProjectDocument =>
+    withMaps(doc, doc.maps!.map((m) => (m.id === id ? cambio(m) : m)));
+  const movido = (m: MapDocument): MapDocument => ({ ...m, nodes: m.nodes.map((n, i) => (i === 0 ? { ...n, x: 999 } : n)) });
+  const borrar = async (como: { removeReferences: true } | { replaceWith: string } = { removeReferences: true }) => {
+    const borrado = await deleteCatalogObject(HOTEL, { id: PAYMENT_GATEWAY, ...como });
+    return { despues: borrado.document, entrada: recordCatalogChange(HOTEL, borrado)! };
+  };
+
+  it('puts back target and name, one revision up, and the dependency', async () => {
+    const { despues, entrada } = await borrar();
+    expect(nodo(despues)).toMatchObject({ name: 'Payment gateway' });
+    expect(nodo(despues)).not.toHaveProperty('target');
+    expect(editedMapsSince(despues, entrada)).toEqual([]);
+    const deshecho = undoCatalogChange(despues, entrada);
+    expect(mapa(deshecho).nodes).toEqual(mapa(HOTEL).nodes);
+    expect(mapa(deshecho).revision).toBe(mapa(despues).revision + 1);
+    expect(deshecho.catalog!.find((o) => o.id === PROPERTY_SYSTEM)).toMatchObject({ dependsOnRefs: [PAYMENT_GATEWAY] });
+    // The map the change did not rewrite is the very object.
+    expect(mapa(deshecho, DOCUMENTS_MAP_ID)).toBe(mapa(despues, DOCUMENTS_MAP_ID));
+  });
+
+  it('after «replace with», puts back the target', async () => {
+    const { despues, entrada } = await borrar({ replaceWith: PROPERTY_SYSTEM });
+    expect(nodo(despues)).toMatchObject({ target: { object: PROPERTY_SYSTEM } });
+    expect(mapa(undoCatalogChange(despues, entrada)).nodes).toEqual(mapa(HOTEL).nodes);
+  });
+
+  it('a map edited since is named, and never written over; an edit to another map stays', async () => {
+    const { despues, entrada } = await borrar();
+    // The canvas keeps the revision until a save.
+    const editado = conMapa(despues, APPLICATIONS_MAP_ID, movido);
+    expect(editedMapsSince(editado, entrada).map((m) => m.name)).toEqual(['Applications']);
+    expect(mapa(undoCatalogChange(editado, entrada))).toBe(mapa(editado));
+
+    const otro = conMapa(despues, DOCUMENTS_MAP_ID, movido);
+    expect(editedMapsSince(otro, entrada)).toEqual([]);
+    const deshecho = undoCatalogChange(otro, entrada);
+    expect(mapa(deshecho, DOCUMENTS_MAP_ID)).toBe(mapa(otro, DOCUMENTS_MAP_ID));
+    expect(mapa(deshecho).nodes).toEqual(mapa(HOTEL).nodes);
+  });
+
+  it('a revision alone, as a save gives, is not an edit; a copy with the same content neither', async () => {
+    const { despues, entrada } = await borrar();
+    const guardado = conMapa(despues, APPLICATIONS_MAP_ID, (m) => ({ ...m, revision: m.revision + 1, nodes: [...m.nodes] }));
+    expect(editedMapsSince(guardado, entrada)).toEqual([]);
+    expect(mapa(undoCatalogChange(guardado, entrada)).revision).toBe(mapa(guardado).revision + 1);
+  });
+
+  it('a map deleted since stays deleted', async () => {
+    const { despues, entrada } = await borrar();
+    const sinEl = withMaps(despues, despues.maps!.filter((m) => m.id !== APPLICATIONS_MAP_ID));
+    expect(undoCatalogChange(sinEl, entrada).maps!.map((m) => m.id)).toEqual([DOCUMENTS_MAP_ID]);
   });
 });
