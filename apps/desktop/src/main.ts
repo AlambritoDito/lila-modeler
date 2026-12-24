@@ -561,10 +561,13 @@ async function openInClassic(win: BrowserWindow): Promise<void> {
       const copy = await readRecoveryFile(recoveryPath).catch(() => null);
       if (dirty && copy === null && !(await confirmClose(win))) return;
       win.webContents.forcefullyCrashRenderer();
-      // Read again: «Discard» above deletes it. Offered to the new page, as at a launch.
-      recoveryAtLaunch = await readRecoveryFile(recoveryPath).catch(() => null);
-      recoveryOffered = false;
     }
+    // A copy still on disk has not reached a saved document: the window hung, or it took the copy and
+    // has no canvas to restore it on. The new page is offered it as at a launch; otherwise its first
+    // clean document would delete it. Read after the question, whose «Discard» deletes it.
+    await recoveryQueue;
+    recoveryAtLaunch = await readRecoveryFile(recoveryPath).catch(() => null);
+    recoveryOffered = false;
     if (win.isDestroyed()) return;
     dirty = false;
     unwatchProject(win);

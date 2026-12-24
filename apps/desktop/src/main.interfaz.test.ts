@@ -156,6 +156,19 @@ it('a second launch with the argument reaches a hung window: after 5 s the recov
   expect([...(await invoke('lila:takeRecovery')).bytes]).toEqual([1, 2, 3]);
 });
 
+it('a copy the window took and could not restore (no canvas) is offered again to the new page, not deleted', async () => {
+  await stored('estudio');
+  await writeFile(join(state.userData, 'recovery.lila'), new Uint8Array([1, 2, 3]));
+  await launch();
+  state.answers = [0]; // Restore: the copy is in the page's memory, and stays on disk.
+  expect([...(await invoke('lila:takeRecovery')).bytes]).toEqual([1, 2, 3]);
+  openInClassic();
+  await vi.waitFor(() => expect(state.log).toContain('reload'));
+  await invoke('lila:setDirty', false); // The new page's first, clean document.
+  state.answers = [0];
+  expect([...(await invoke('lila:takeRecovery')).bytes]).toEqual([1, 2, 3]);
+});
+
 it('a hung window with unsaved changes and no copy is asked about, and Cancel leaves it', async () => {
   await stored('estudio');
   await launch();
