@@ -3,7 +3,7 @@
  * Products in the catalog panel (#1253, RM-08 § 2): the real panel over the engine's operations
  * (`CatalogPanel.risk.harness`) and the product Hotel of #1244.
  */
-import { decodeLila, encodeLila, processesOf, type CatalogObject, type ProjectDocument } from '@lila-modeler/engine/project';
+import { decodeLila, encodeLila, processesOf, type CatalogObject } from '@lila-modeler/engine/project';
 import { agentToolMessages } from '@lila-modeler/engine/messages';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -70,6 +70,20 @@ describe('products in the catalog panel (#1253)', () => {
     await tecla(entrada, 'Enter');
     expect(alertas(d)).toEqual([]);
     expect(refs(ROOM_NIGHT)).toEqual([BREAKFAST]);
+  });
+
+  it('a dismissed refusal does not come back when an undo restores the catalog it was said about', async () => {
+    const d = await montar(productsHotel());
+    await elegir(d, 'Room night');
+    await anadir(d, 'Hotel stay');
+    expect(alertas(d)).toHaveLength(1);
+    const nombre = control(detalle(d), P.nombre);
+    await teclear(nombre, 'Night');
+    await tecla(nombre, 'Enter');
+    expect(alertas(d)).toEqual([]);
+    await deshacer(d);
+    expect(objeto(ROOM_NIGHT).name).toBe('Room night');
+    expect(alertas(d)).toEqual([]);
   });
 
   it('refuses a change of a row that closes a loop, and keeps what it had', async () => {
@@ -160,10 +174,9 @@ describe('products in the catalog panel (#1253)', () => {
     expect(filas(d)).toEqual(['']);
   });
 
-  it('a repository without products saves the same bytes after the panel is opened', async () => {
-    const base: ProjectDocument = { ...productsHotel(), catalog: productsHotel().catalog!.filter((o) => o.type !== 'product') };
-    const bytes = await encodeLila(base);
+  it('opening the panel writes nothing', async () => {
+    const base = productsHotel();
     await montar(base);
-    expect(await encodeLila(doc)).toEqual(bytes);
+    expect(doc).toBe(base);
   });
 });
