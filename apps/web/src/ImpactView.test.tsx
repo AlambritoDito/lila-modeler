@@ -481,6 +481,33 @@ describe('the buttons of the other dialogs', () => {
     });
   }
 
+  it('the panel asked to leave for a row says what is pending, and leaves when asked again', async () => {
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const raiz = createRoot(contenedor);
+    const salir: { current: (() => Promise<boolean>) | null } = { current: null };
+    const cerrado = vi.fn();
+    const escala: CatalogObject = { type: 'risk-scale', id: 'risk-scale-s', name: 'Scale S', revision: 1, ...T.catalogo.escalaPorDefecto };
+    await act(async () => {
+      raiz.render(<CatalogPanel catalogo={{ conCatalogo: true, objetos: [escala], crear: async () => null, adoptar: async () => null }} indice="pending" procesos={[]} objeto="risk-scale/risk-scale-s"
+        actualizar={async () => null} eliminar={async () => null} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={cerrado} salir={salir} />);
+    });
+    desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
+    const nuevo = contenedor.querySelector<HTMLInputElement>(`input[aria-label="${T.catalogo.panel.escala.nuevoProbabilidad}"]`)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(nuevo, 'Sixth');
+      nuevo.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    let salio: boolean | undefined;
+    // As a card that was over it leaves it: closed.
+    contenedor.querySelector('dialog')!.close();
+    await act(async () => { salio = await salir.current!(); });
+    expect([salio, cerrado.mock.calls.length, contenedor.querySelector('dialog')!.open]).toEqual([false, 0, true]);
+    expect(texto(contenedor)).toContain(T.catalogo.panel.sinGuardar(T.catalogo.panel.escala.probabilidad, 'Scale S'));
+    await act(async () => { salio = await salir.current!(); });
+    expect([salio, cerrado.mock.calls.length]).toEqual([true, 1]);
+  });
+
   it('a card or panel opened over a report offers no other one', async () => {
     await montar(hotel, { type: 'unit', id: FRONT_OFFICE });
     const contenedor = document.createElement('div');

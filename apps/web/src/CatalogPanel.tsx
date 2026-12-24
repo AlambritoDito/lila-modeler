@@ -20,7 +20,7 @@
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
 import { catalogKey, isEditableCatalogObject, isKnownCatalogType, isUnknownTyped, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
 import { KpiFields } from './KpiFields';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice, type DeleteRefusal, type DeleteStatement } from './catalogDelete';
@@ -80,12 +80,17 @@ interface Props {
   /** Why the last change was refused, if it was. */
   error?: string | null | undefined;
   onCerrar: () => void;
+  /**
+   * #1016: asks the panel to leave, by its one rule (#1044), for a row that replaces it: `false` when
+   * it stays to say what is pending, and asked again it discards it.
+   */
+  salir?: { current: (() => Promise<boolean>) | null } | undefined;
 }
 
 /** As the engine checks a `url` (RM-01 § 2.2): absolute `http`/`https`. The engine has the last word. */
 const ES_URL = /^https?:\/\/\S+$/i;
 
-export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onImpacto, onValoresKpi, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
+export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onImpacto, onValoresKpi, puedeDeshacer, onDeshacer, onIr, error, onCerrar, salir }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
   const sinInforme = useSinInforme();
@@ -189,6 +194,15 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     onCerrar();
     return true;
   }
+  useLayoutEffect(() => {
+    if (salir === undefined) return;
+    salir.current = () => {
+      // A card that was over the panel may have gone without giving it back: what is pending is said on screen.
+      if (dialogo.current?.open === false) dialogo.current.showModal();
+      return cerrar();
+    };
+    return () => { salir.current = null; };
+  });
 
   const objetos = catalogo.objetos;
   const grupos = groupCatalog(objetos, consulta);
