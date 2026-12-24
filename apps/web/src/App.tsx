@@ -594,7 +594,6 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const procesoEnLienzo = useRef<string | undefined>(undefined);
   const [paletaAbierta, setPaletaAbierta] = useState(false);
   const cerrarMenuFuera = useRef<{ menu: HTMLDetailsElement; cerrar: (e: PointerEvent) => void } | null>(null);
-  /** `.bpmn` que llegó antes de que el lienzo estuviera listo; lo abre `abrirRuta` (LILA-072). */
   const [baseId, setBaseId] = useState('as-is.scenario.json');
   const adapter = projectStore(store);
   const [modoElegido, setModo] = useState<ModoId>('modelar');

@@ -669,6 +669,7 @@ export function useAbrirDesdeFuera(de: {
     S, modelador, adapter, tokenRef, setIoError, ioLock, tomarIoLock, respuestaPerdida, pendingAction,
     bienvenida, setBienvenida, setRecientes, activate, projectAction,
   } = de;
+  /** `.bpmn` que llegó antes de que el lienzo estuviera listo; lo abre `abrirRuta` (LILA-072). */
   const rutaPendiente = useRef<OpenPathRequest | null>(null);
   /** #572: the same for a `.lila` the installed PWA was launched with; `abrirLanzado` opens it. */
   const lanzadoPendiente = useRef<FileSystemFileHandle | null>(null);
