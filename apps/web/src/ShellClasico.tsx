@@ -14,7 +14,7 @@ import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken } from './project';
-import { adoptReference, applyCatalogBatch, CatalogError, catalogKey, createCatalogObject, formatVersionOf, updateCatalogObject, processesOf, processSlug, withProcesses, type CatalogObject, type KnownCatalogType, type ProcessDocument, type KpiPlace, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, CatalogError, catalogKey, createCatalogObject, formatVersionOf, updateCatalogObject, processesOf, processSlug, resolveMapTarget, withProcesses, type CatalogObject, type KnownCatalogType, type ProcessDocument, type KpiPlace, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { attemptDelete, type DeleteChoice, type DeleteStatement } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
@@ -39,6 +39,7 @@ import { PestanasProcesos } from './PestanasProcesos';
 import { mapasEnOrden, MapView } from './MapView';
 import { MapNodePanel } from './mapa/MapNodePanel';
 import { MapOutline } from './mapa/MapOutline';
+import type { DestinoObjeto } from './mapa/objetos';
 import type { ProcessIR } from '@lila-modeler/engine';
 import { Lienzo, type Alineacion } from './Modeler';
 import { Paleta } from './Paleta';
@@ -314,7 +315,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     editarCeldaCatalogo, abrirProcesoDelArbol, bienvenida, recientes, dirty, recientesMenu, conLienzoMapa, idioma,
     cambiarIdioma, setDensidad, cambiarAvanzado, guardarTemas, seleccionarTema, seguir, ranuras, cambiarRanura, setKaraoke,
     arrastreIzquierda, setPaletaAncho, verCuellos, setVerCuellos, setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa,
-    setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, seleccionMapa, activarDestino, hayCarriles, setModelador,
+    setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada, seleccionMapa, activarDestino, hayCarriles, setModelador,
     setEstado, rutasActivas, reproduciendo, arrastreDock, setDockAlto, pestanaDock, setPestanaDock, arrastre,
     setPanelAncho, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
@@ -462,6 +463,13 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setFichaTapada(false);
     setFichaObjeto({ type, id });
+  }
+  /** #1165: an object box activated (canvas, outline, panel «Open»): the card of its object. */
+  function activarObjeto({ type, object }: DestinoObjeto): void {
+    if (documentoDelPanel === undefined) return;
+    const r = resolveMapTarget(documentoDelPanel, { type, object });
+    if (r.resolved) abrirFichaObjeto({ type: type as ObjetoFicha['type'], id: object });
+    else setAvisoLlamada(S.mapas.destinoAusente.objeto);
   }
   /** #929: «Open card» in the catalog panel. A panel that was over a card gives way to it. */
   function fichaDesdeCatalogo({ type, id }: ObjetoFicha): void {
@@ -1850,7 +1858,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       {/* #791: a map hides everything else here (`app.css`); the BPMN canvas stays mounted behind it. */}
       {mapaEnLienzo !== undefined && documentoDeMapas !== undefined && (LienzoMapa !== null
         ? <LienzoMapa key={mapaEnLienzo.id} keeper={keeper} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa}
-          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)}
+          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)} onObjeto={activarObjeto}
           pedido={pedidoMapa?.mapa === mapaEnLienzo.id ? pedidoMapa : undefined} />
         : <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} />
       )}
@@ -1858,7 +1866,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       {mapaEnLienzo !== undefined && documentoDelPanel !== undefined && (
         <MapOutline documento={documentoDelPanel} mapa={mapaEnLienzo.id} seleccion={seleccionMapa.mapa === mapaEnLienzo.id ? seleccionMapa.ids : []}
           // The read-only fallback has no canvas selection: the list marks the entry itself.
-          onSeleccionar={(id) => { if (lienzoMapa.current?.seleccionar(id) !== true) setSeleccionMapa({ mapa: mapaEnLienzo.id, ids: [id] }); }} onActivar={(destino) => activarDestino(mapaEnLienzo.id, destino)} />
+          onSeleccionar={(id) => { if (lienzoMapa.current?.seleccionar(id) !== true) setSeleccionMapa({ mapa: mapaEnLienzo.id, ids: [id] }); }} onActivar={(destino) => activarDestino(mapaEnLienzo.id, destino)} onObjeto={activarObjeto} />
       )}
       {/* Lote M, C6: the step's short hint over the canvas (design 1a, «PASO 2 · Elige una tarea…»). */}
       {modo === 'simular' && pasoVisible !== null && (
@@ -2024,6 +2032,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
             onNodo={(id, cambio) => lienzoMapa.current?.cambiarNodo(id, cambio) ?? false}
             onSeleccionar={(id) => lienzoMapa.current?.seleccionar(id) ?? false}
             onMapa={escribirCamposDelMapa}
+            onTipo={escribirCamposDelMapa}
+            onObjeto={activarObjeto}
           />
         )}
         {/* In Results the panel is the run's summary (design 05): the six KPIs, the engine's
@@ -2130,7 +2140,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onMapa={abrirMapa}
         onAbrirElMapa={abrirElMapa}
         pedirMapas={pedirMapas}
-        onNuevoMapa={(nombre) => void nuevoMapa(nombre)}
+        elegirTipoDeMapa
+        onNuevoMapa={(nombre, tipo) => void nuevoMapa(nombre, tipo)}
         onRenombrarMapa={renombrarMapa}
         onBorrarMapa={borrarMapa}
         usosDeMapa={usosDeMapa}
