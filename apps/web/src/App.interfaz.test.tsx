@@ -187,6 +187,39 @@ it('with `estudio` stored it draws the frame with the focus on its way back, tak
   await enEspera(() => expect(document.activeElement).not.toBe(document.body));
 });
 
+const cuadros = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 100)); }); };
+
+it('with the theme late, the mark stays until Studio can be seen', async () => {
+  localStorage.setItem('lila.interfaz', 'estudio');
+  let llegar = (): void => {};
+  const tema = new Promise<void>((r) => { llegar = r; });
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => { await tema; return { ok: true, json: async () => ({ name: 'test', tokens: {} }) }; }));
+  await montar();
+  await enEspera(() => expect(marco()).not.toBeNull());
+  await cuadros();
+  expect(marca()).toBe('1');
+  await act(async () => llegar());
+  await enEspera(() => expect(marca()).toBeNull());
+});
+
+it('back from a start in Studio with the welcome screen up, the focus is on it and not on the canvas behind', async () => {
+  // Only the desktop has a welcome screen.
+  window.lila = {
+    readSettings: async () => ({ interfaz: 'estudio' }), writeSettings: async () => {},
+    onOpenPath: () => () => {}, pendingOpenPath: async () => null, onMenu: () => () => {},
+  } as unknown as NonNullable<Window['lila']>;
+  try {
+    await montar();
+    await enEspera(() => expect(marco()).not.toBeNull());
+    await click(volver());
+    await enEspera(() => expect(modelers.size).toBe(1));
+    await enEspera(() => expect(container.querySelector('.bienvenida button')).not.toBeNull());
+    await enEspera(() => expect(document.activeElement).toBe(container.querySelector('.bienvenida button')));
+  } finally {
+    delete window.lila;
+  }
+});
+
 it('`?interfaz=clasica` opens Classic with `estudio` stored, and it stays', async () => {
   localStorage.setItem('lila.interfaz', 'estudio');
   window.history.replaceState(null, '', '/?editor&interfaz=clasica');

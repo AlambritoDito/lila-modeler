@@ -3,7 +3,7 @@
  * and uses nothing of Studio: the error boundary around it, the mark that says it got drawn, and the
  * notice of a start that fell back.
  */
-import { Component, useEffect, useRef } from 'react';
+import { Component, useEffect } from 'react';
 import { useStrings } from './i18n';
 import { finishStartup } from './startup';
 
@@ -16,16 +16,11 @@ interface Props {
 
 function Fallo({ listo, onClasica }: Omit<Props, 'children'>): React.JSX.Element {
   const S = useStrings();
-  const boton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!listo) return;
-    finishStartup();
-    boton.current?.focus();
-  }, [listo]);
   return (
     <main style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, minHeight: '100vh', padding: 16, textAlign: 'center', background: 'var(--bg-base)', color: 'var(--fg-primary)' }}>
       <h1 role="alert" style={{ fontSize: 18, margin: 0, maxWidth: '32em' }}>{S.estudio.fallo}</h1>
-      <button ref={boton} type="button" className="boton primario" onClick={onClasica}>{S.estudio.volver}</button>
+      <button type="button" className="boton primario" onClick={onClasica}>{S.estudio.volver}</button>
+      <AlAparecer listo={listo} />
     </main>
   );
 }
@@ -39,16 +34,21 @@ export class LimiteEstudio extends Component<Props, { fallo: boolean }> {
 }
 
 /**
- * Calls `luego` once two frames have been drawn. A sibling of Studio inside the boundary: an error in
- * Studio takes it away, and a loop never lets the frames come.
+ * For the frame and the boundary's screen, once the theme is applied: takes the start screen away
+ * (there is no canvas here that would) and puts the focus on the way back. With `luego`, calls it two
+ * drawn frames after that. A sibling of Studio inside the boundary: an error in Studio takes it away,
+ * and a loop never lets the frames come.
  */
-export function DosCuadros({ luego }: { readonly luego: () => void }): null {
+export function AlAparecer({ listo, luego }: { readonly listo: boolean; readonly luego?: () => void }): null {
   useEffect(() => {
-    let cuadro = requestAnimationFrame(() => { cuadro = requestAnimationFrame(luego); });
+    if (!listo) return undefined;
+    finishStartup();
+    document.querySelector<HTMLElement>('main button')?.focus();
+    let cuadro = requestAnimationFrame(() => { cuadro = requestAnimationFrame(() => luego?.()); });
     return () => cancelAnimationFrame(cuadro);
-    // Once, when Studio appears.
+    // Once, when it can be seen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [listo]);
   return null;
 }
 

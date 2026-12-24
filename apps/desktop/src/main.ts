@@ -544,22 +544,24 @@ function windowAnswers(win: BrowserWindow): Promise<boolean> {
 }
 
 /**
- * Stores `clasica` and opens the window again: through the question of closing when it answers, and
+ * Opens the window again with `clasica` stored: through the question of closing when it answers, and
  * with the recovery copy offered when it does not. Nothing unsaved goes without being asked: a hung
- * window with no copy to offer gets the close question too, where «Save» cannot succeed.
+ * window with no copy to offer gets the close question too, where «Save» cannot succeed. «Cancel»
+ * stores nothing.
  */
 async function openInClassic(win: BrowserWindow): Promise<void> {
   if (goingClassic || win.isDestroyed()) return;
   goingClassic = true;
   try {
+    const answers = await windowAnswers(win);
+    if (!answers) await recoveryQueue; // A copy still being written.
+    const hasCopy = !answers && (await readRecoveryFile(recoveryPath).catch(() => null)) !== null;
+    if (dirty && !hasCopy && !(await confirmClose(win))) return;
+    // Only now: after «Cancel» Studio is still the stored interface, with the Help entry and the
+    // argument still there should it hang later.
     await storeClassic();
     refreshMenu();
-    if (await windowAnswers(win)) {
-      if (dirty && !(await confirmClose(win))) return;
-    } else {
-      await recoveryQueue; // A copy still being written.
-      const copy = await readRecoveryFile(recoveryPath).catch(() => null);
-      if (dirty && copy === null && !(await confirmClose(win))) return;
+    if (!answers) {
       // A reload asked before the process is gone is lost. Not forever: one already gone says nothing.
       const gone = new Promise<void>((resolve) => {
         win.webContents.once('render-process-gone', () => resolve());

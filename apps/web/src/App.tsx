@@ -25,7 +25,7 @@ import './app.css';
 import './theme/montana.css';
 import { arranqueDeInterfaz, recordar, useAplicarPreferencias, usePreferencias, VUELTA } from './usePreferencias';
 import type { Ajustes } from '../../desktop/src/bridge.js';
-import { AvisoEstudio, DosCuadros, LimiteEstudio } from './LimiteEstudio';
+import { AlAparecer, AvisoEstudio, LimiteEstudio } from './LimiteEstudio';
 // Only the type: what it draws comes by `import()`.
 import type { ShellStudio } from './studio/ShellStudio';
 import { useAbrirDesdeFuera, useArchivo, useFaltantes, useGuardadoPendiente, useGuardarYAbrir } from './useArchivo';
@@ -394,7 +394,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   useEffect(() => {
     if (!enfocar.current || estudio !== null || modelador === null) return;
     enfocar.current = false;
-    if (document.querySelector('dialog[open], .bienvenida') !== null) return;
+    if (document.querySelector('dialog[open]') !== null) return;
+    // The canvas took the focus when it was made: the welcome screen over it takes it back.
+    const bienvenida = document.querySelector<HTMLElement>('.bienvenida button');
+    if (bienvenida !== null) { bienvenida.focus(); return; }
     if (mapaEnLienzo === undefined) modelador.enfocar?.();
     else lienzoMapa.current?.diagrama()?.get<{ focus(): void }>('canvas').focus();
     if (document.activeElement === document.body) document.querySelector<HTMLElement>('.menu-archivo > summary')?.focus();
@@ -407,8 +410,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const aClasica = (): void => { void recordar(VUELTA); interfaz.dejar(); };
     return (
       <LimiteEstudio listo={listo} onClasica={aClasica}>
-        <Estudio listo={listo} densidad={nucleo.densidad} onClasica={aClasica} />
-        <DosCuadros luego={() => void recordar({ estudioArrancando: false })} />
+        <Estudio S={S.estudio} densidad={nucleo.densidad} onClasica={aClasica} />
+        <AlAparecer listo={listo} luego={() => void recordar({ estudioArrancando: false })} />
       </LimiteEstudio>
     );
   }

@@ -138,8 +138,10 @@ it('with unsaved changes it asks as closing does: Cancel keeps the window, Disca
   await vi.waitFor(() => expect(state.log).toEqual(['question']));
   await new Promise((r) => setTimeout(r, 50));
   expect(state.log).toEqual(['question']);
+  // «Cancel» left everything as it was: the way out is still there, should this window hang later.
+  expect((await ajustes())['interfaz']).toBe('estudio');
+  expect(help()).toContain('Open in the classic interface');
   state.answers = [1];
-  await invoke('lila:writeSettings', { interfaz: 'estudio' });
   openInClassic();
   await vi.waitFor(() => expect(state.log).toEqual(['question', 'question', 'reload']));
 });
@@ -181,4 +183,7 @@ it('a hung window with unsaved changes and no copy is asked about, and Cancel le
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   openInClassic();
   await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(1000); expect(state.log).toEqual(['question']); });
+  vi.useRealTimers();
+  await new Promise((r) => setTimeout(r, 50));
+  expect((await ajustes())['interfaz']).toBe('estudio');
 });
