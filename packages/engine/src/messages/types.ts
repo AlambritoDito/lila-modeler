@@ -887,6 +887,8 @@ export interface McpMessages {
   patchSameTarget: (target: string) => string;
   /** `patch_scenario` with `saveTo` naming an entry the file holds but could not read (#725). */
   patchTargetUnreadable: (target: string) => string;
+  /** `patch_scenario` with `saveTo` naming a file on disk that cannot be read (#1441). */
+  patchTargetFileUnreadable: (target: string) => string;
 }
 
 /** The texts of versions (RM-09, `docs/VERSIONS.md`), for the CLI, the documents and the app. */

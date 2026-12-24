@@ -43,6 +43,7 @@ import { LOCK_STALE_MS, withLilaLock, type LockHeld } from './lock.js';
 import {
   ARCHIVE_BYTES,
   ARCHIVE_ENTRIES,
+  asideNames,
   asVersion3,
   AttachmentError,
   attachmentIndex,
@@ -615,6 +616,13 @@ export async function assertNotFrozen(dir: string, locale: Locale = 'en'): Promi
   const error = new VersionError('frozen', repository);
   error.message = error.textIn(locale);
   throw error;
+}
+
+/** `true` when the reader of a project folder cannot read `file`, a scenario on disk (#1441), in any letter case. */
+export async function isUnreadableScenario(file: string): Promise<boolean> {
+  const problems: ProjectProblem[] = [];
+  await readQuietly(() => readScenarios(dirname(file), problems, new Map()));
+  return problems.some((p) => folderNameKey(p.file) === folderNameKey(basename(file)));
 }
 
 /** `assertNotFrozen` for the folder or the `model.bpmn` (in any case: the same file on many disks) about to be opened or saved. */
@@ -2355,7 +2363,7 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
   const carried = [...kept.names, ...[...(kept.unseen ?? [])].filter((name) => !held.has(name))].filter(
     (name) => !deleted.has(name) && !contents.has(name),
   );
-  const placed = placeKeptEntries(carried, kept, { version, slugs, survivor: survivorOf(document, kept) }, (name) => written.has(name));
+  const placed = placeKeptEntries(carried, kept, { version, slugs, survivor: survivorOf(document, kept) }, written);
   names.push(...placed.map(([target]) => target));
   const added = stagedFor(document, staged);
   const listed = new Set(names);
@@ -3451,6 +3459,8 @@ async function writeFolder(
   await assertNoExternalChanges([...trackedWrites, ...removals, ...dropped.removals], options.overwrite === true);
   if (!diagramOnly) await keepScenarioBytes(dir, trackedWrites, document, options.kept);
   await keepMarked(trackedWrites);
+  // #1441. A copy places what the source could not read itself (`placeKeptEntries`).
+  const aside = copy === null && !diagramOnly ? (await keptAside(dir, dir, trackedWrites, false)).writes : [];
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
 
   // A loose diagram is saved alone: it has no attachments.
@@ -3460,7 +3470,7 @@ async function writeFolder(
   // copy does not have (so a crash before the manifest leaves the old one with every file it names).
   const writes: PendingWrite[] =
     copy === null
-      ? [...(attachments?.writes ?? []), ...trackedWrites, ...runWrites, ...dropped.removals, ...(attachments?.removals ?? [])]
+      ? [...(attachments?.writes ?? []), ...aside, ...trackedWrites, ...runWrites, ...dropped.removals, ...(attachments?.removals ?? [])]
       : [...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...early, manifestWrite, ...late];
   const folders = [...(copy?.folders() ?? []), ...((attachments?.writes.length ?? 0) > 0 ? [join(dir, 'attachments')] : [])];
   const creatable = new Set([runsDir, ...folders]);
@@ -3492,7 +3502,7 @@ async function writeFolder(
   // Snapshot posterior a la escritura: para el próximo `writeProjectFolder` de este proceso, "lo
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
-  await rememberWritten([...(copy?.writes ?? []), ...trackedWrites, ...removals, ...dropped.removals].map(({ dest }) => dest), held);
+  await rememberWritten([...(copy?.writes ?? []), ...aside, ...trackedWrites, ...removals, ...dropped.removals].map(({ dest }) => dest), held);
   if (!diagramOnly) noteScenarioFiles(dir, document.scenarios, dropped.gone);
   return copy?.report() ?? attachments?.report() ?? NO_REPORT;
 }
@@ -3736,10 +3746,30 @@ async function writeRepositoryFolder(
     for (const removal of found.removals) removals.push(removal);
   }
 
+  // #1441: the bytes of what cannot be read and this save writes over, or the upgrade would leave at
+  // the root, where no later open looks. A copy places them itself (`placeKeptEntries`).
+  const aside: PendingWrite[] = [];
+  if (copy === null) {
+    for (const p of processes) {
+      const processDir = join(processesDir, p.slug);
+      for (const write of (await keptAside(processDir, processDir, trackedWrites, false)).writes) aside.push(write);
+    }
+    if (enDisco === null) {
+      const first = processes[0]!;
+      const to = join(processesDir, first.slug);
+      const left = await keptAside(dir, to, [...trackedWrites, ...runWrites], true);
+      for (const write of left.writes) {
+        aside.push(write);
+        if (dirname(write.dest) !== to) creatable.add(dirname(write.dest));
+      }
+      for (const removal of left.removals) if (!removals.some(({ dest }) => dest === removal.dest)) removals.push(removal);
+    }
+  }
+
   const objects = version3
     ? await catalogChanges(dir, document.catalog ?? [], creatable, copy?.objects)
-    : { writes: [], removals: [], kept: new Set<string>() };
-  const maps = version3 ? await mapChanges(dir, document.maps ?? [], creatable, copy?.objects) : { writes: [], removals: [], kept: new Set<string>() };
+    : { writes: [], removals: [], kept: new Set<string>(), unreadable: undefined };
+  const maps = version3 ? await mapChanges(dir, document.maps ?? [], creatable, copy?.objects) : { writes: [], removals: [], kept: new Set<string>(), unreadable: undefined };
   const measurements = version3
     ? await measurementChanges(dir, document.measurements ?? [], creatable, options.overwrite === true, copy?.objects)
     : { writes: [], removals: [], kept: new Set<string>() };
@@ -3777,7 +3807,7 @@ async function writeRepositoryFolder(
   // (`E-CAMBIO-EXTERNO`), not its own folder.
   for (const process of processes) {
     if (listados.has(process.slug)) continue;
-    const ajenos = await foreignFiles(join(processesDir, process.slug), process, trackedWrites);
+    const ajenos = await foreignFiles(join(processesDir, process.slug), process, [...trackedWrites, ...aside, ...(copy?.writes ?? [])]);
     if (ajenos.length > 0) {
       throw new ProjectIOError(
         'E-CARPETA-OCUPADA',
@@ -3793,6 +3823,9 @@ async function writeRepositoryFolder(
   await keepScenarioBytes(dir, [...trackedWrites, ...moved], document, options.kept);
   await keepMarked([manifestWrite, ...trackedWrites, ...moved]);
   await assertNothingAppeared(dir, [...trackedWrites, ...catalog.writes, ...moved], options.overwrite === true);
+  // #1441, after those two: a file that appeared or changed is said to have changed.
+  const excluded = objects.unreadable ?? maps.unreadable;
+  if (excluded !== undefined) throw new ProjectIOError('E-DOCUMENTO', excludedFile(excluded));
   // The manifest goes after every process file and before the retirements (QA of #511, nit 4): a
   // crash half-way through the first version 2 save leaves the version 1 manifest pointing at the
   // root files, still there, instead of a version 2 one pointing at folders not written yet.
@@ -3809,6 +3842,7 @@ async function writeRepositoryFolder(
   const writes: PendingWrite[] = [
     ...(copy?.writes ?? []),
     ...(attachments?.writes ?? []),
+    ...aside,
     ...trackedWrites,
     ...runWrites,
     ...catalog.writes,
@@ -3833,7 +3867,7 @@ async function writeRepositoryFolder(
   // The object files now hold exactly the document's objects, written or kept: those are the ones a
   // later save may remove, and an external change to them is `E-CAMBIO-EXTERNO`.
   for (const path of catalog.kept) catalogObjectFiles.add(path);
-  const written = [...(copy?.writes ?? []), ...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced];
+  const written = [...(copy?.writes ?? []), ...aside, ...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced];
   await rememberWritten([...written.map(({ dest }) => dest), ...catalog.kept], held);
   for (const { dest } of [...catalog.removals, ...replaced]) catalogObjectFiles.delete(dest);
   for (const p of processes) noteScenarioFiles(join(processesDir, p.slug), p.scenarios, []);
@@ -3853,10 +3887,11 @@ async function catalogChanges(
   objects: readonly CatalogObject[],
   creatable: Set<string>,
   originals?: ReadonlyMap<string, Uint8Array>,
-): Promise<{ writes: PendingWrite[]; removals: PendingWrite[]; kept: ReadonlySet<string> }> {
+): Promise<{ writes: PendingWrite[]; removals: PendingWrite[]; kept: ReadonlySet<string>; unreadable?: string | undefined }> {
   const catalogDir = join(dir, CATALOG_DIR);
   const writes: PendingWrite[] = [];
   const kept = new Set<string>();
+  let unreadable: string | undefined;
   for (const object of objects) {
     const problem = catalogObjectProblem(object);
     if (problem !== null) throw new ProjectIOError('E-DOCUMENTO', `${catalogObjectPath(object)}: ${problem}`);
@@ -3875,11 +3910,15 @@ async function catalogChanges(
     if (await isRegularFile(dest)) {
       const current = await readFile(dest);
       if (original !== undefined ? current.equals(original) : sameCatalogObject(textOf(current), object)) continue;
+      // #1441: an adopted object with the id of a file that does not read.
+      if (originals === undefined && !catalogObjectFiles.has(dest) && !('object' in readCatalogObject(object.type, object.id, textOf(current)))) {
+        unreadable ??= catalogObjectPath(object);
+      }
     }
     writes.push({ dest, content: original ?? catalogObjectText(object) });
   }
   const removals: PendingWrite[] = [];
-  if (await isSymlink(catalogDir)) return { writes, removals, kept };
+  if (await isSymlink(catalogDir)) return { writes, removals, kept, unreadable };
   for (const type of await listDir(catalogDir)) {
     if (!isCatalogType(type.name) || !type.isDirectory()) continue;
     const typeDir = join(catalogDir, type.name);
@@ -3891,7 +3930,7 @@ async function catalogChanges(
       if (!kept.has(path) && catalogObjectFiles.has(path)) removals.push({ dest: path, content: null });
     }
   }
-  return { writes, removals, kept };
+  return { writes, removals, kept, unreadable };
 }
 
 /**
@@ -3906,10 +3945,11 @@ async function mapChanges(
   maps: readonly MapDocument[],
   creatable: Set<string>,
   originals?: ReadonlyMap<string, Uint8Array>,
-): Promise<{ writes: PendingWrite[]; removals: PendingWrite[]; kept: ReadonlySet<string> }> {
+): Promise<{ writes: PendingWrite[]; removals: PendingWrite[]; kept: ReadonlySet<string>; unreadable?: string | undefined }> {
   const mapsDir = join(dir, MAPS_DIR);
   const writes: PendingWrite[] = [];
   const kept = new Set<string>();
+  let unreadable: string | undefined;
   for (const map of maps) {
     const entry = `${MAPS_DIR}/${(map as { id?: unknown }).id}${JSON_SUFFIX}`;
     if (!isMapDocument(map)) throw new ProjectIOError('E-DOCUMENTO', `${entry}: not a valid map (RM-02 § 2).`);
@@ -3919,7 +3959,13 @@ async function mapChanges(
     await assertDirUsable(mapsDir);
     creatable.add(mapsDir);
     // A file that already holds the map, however formatted, is left alone.
-    if ((await isRegularFile(dest)) && sameMapBytes(asBytes(await readFile(dest)), map)) continue;
+    if (await isRegularFile(dest)) {
+      const current = asBytes(await readFile(dest));
+      if (sameMapBytes(current, map)) continue;
+      if (originals === undefined && !catalogObjectFiles.has(dest) && !('map' in readMapBytes(map.id, current))) {
+        unreadable ??= entry;
+      }
+    }
     try {
       // The bytes it was read from when they hold it, else canonical.
       writes.push({ dest, content: mapFileBytes(map, originals?.get(entry)) });
@@ -3930,13 +3976,13 @@ async function mapChanges(
     }
   }
   const removals: PendingWrite[] = [];
-  if (await isSymlink(mapsDir)) return { writes, removals, kept };
+  if (await isSymlink(mapsDir)) return { writes, removals, kept, unreadable };
   for (const entry of await listDir(mapsDir)) {
     if (!entry.isFile() || !entry.name.endsWith(JSON_SUFFIX)) continue;
     const path = join(mapsDir, entry.name);
     if (!kept.has(path) && catalogObjectFiles.has(path)) removals.push({ dest: path, content: null });
   }
-  return { writes, removals, kept };
+  return { writes, removals, kept, unreadable };
 }
 
 /**
@@ -4167,6 +4213,11 @@ export function excludedVersion(entry: string): string {
   return `El archivo de versión "${entry}" no se pudo leer; corrígelo antes a mano. No se escribió nada.`;
 }
 
+/** The text of `E-DOCUMENTO` for a catalog object or a map that would replace the excluded file `entry` (#1441). */
+function excludedFile(entry: string): string {
+  return `"${entry}" no se pudo leer y se conserva tal cual, así que no se puede escribir encima. No se escribió nada: corrige o quita ese archivo a mano y vuelve a guardar.`;
+}
+
 /** The text of `E-DOCUMENTO` for measurements that would replace the excluded file `entry` (RM-05 § 9.1). */
 export function excludedMeasurements(entry: string): string {
   return `"${entry}" no se pudo leer y se conserva tal cual, así que las mediciones de ese KPI no se pueden escribir encima. No se escribió nada: corrige o quita ese archivo a mano y vuelve a guardar.`;
@@ -4178,7 +4229,7 @@ export function excludedMeasurements(entry: string): string {
  * (same-named or not: none of them was written for this process) and the `runs/*.result.json`
  * that `process` does not hold (a run with its id is compared byte for byte, `E-RUN-DUPLICADO`).
  * A file that already holds exactly what `writes` would put there is none of those: nothing is lost
- * by writing it, and it is what a save cut short leaves behind (#1172).
+ * by writing it, and it is what a save cut short leaves behind (#1172), text or bytes (#1441).
  */
 async function foreignFiles(processDir: string, process: Pick<ProcessDocument, 'runs'>, writes: readonly PendingWrite[] = []): Promise<string[]> {
   const stale: string[] = [];
@@ -4206,12 +4257,72 @@ async function foreignFiles(processDir: string, process: Pick<ProcessDocument, '
   for (const name of stale) {
     const content = ours.get(join(processDir, name));
     const same =
-      typeof content === 'string' &&
+      content !== undefined &&
+      content !== null &&
       (await isRegularFile(join(processDir, name))) &&
-      (await readFile(join(processDir, name)).then((current) => current.equals(Buffer.from(content)), () => false));
+      (await readFile(join(processDir, name)).then(
+        async (current) => current.equals(typeof content === 'object' && 'copyFrom' in content ? await readChecked(content.copyFrom) : Buffer.from(content)),
+        () => false,
+      ));
     if (!same) foreign.push(name);
   }
   return foreign;
+}
+
+/**
+ * #1441: what keeps the bytes of every scenario of `from` (and run, with `leaving`) that the reader
+ * cannot read, for whatever reason it has, and that a save would lose. In place: those one of
+ * `writes` would write over, under an `asideNames` name beside them. `leaving` (`from` is the root of
+ * a version 1 folder that becomes a repository, `to` its first process): all of them, moved to `to`,
+ * where the next open reports them, under their own name when `writes` and the disk leave it free. A
+ * name that already holds the same bytes is taken again, so a save cut short can be tried again. The
+ * writes go before the save's own, so the bytes are never nowhere.
+ */
+async function keptAside(
+  from: string,
+  to: string,
+  writes: readonly PendingWrite[],
+  leaving: boolean,
+): Promise<{ writes: PendingWrite[]; removals: PendingWrite[] }> {
+  const problems: ProjectProblem[] = [];
+  await readQuietly(async () => {
+    await readScenarios(from, problems, new Map());
+    if (leaving) await readRuns(from, problems);
+  });
+  const taken = new Map(writes.map(({ dest }) => [folderNameKey(relative(to, dest).split(sep).join('/')), dest]));
+  const listed = new Map<string, Map<string, Dirent[]>>(); // each folder once, by `folderNameKey`
+  const identity = (path: string): Promise<string> => lstat(path, { bigint: true }).then((info) => `${info.dev}:${info.ino}`, () => '');
+  const aside: PendingWrite[] = [];
+  const removals: PendingWrite[] = [];
+  for (const file of problems.map((p) => p.file).sort()) {
+    const source = join(from, file);
+    if (!(await isRegularFile(source).catch(() => false))) continue; // a link, or the `runs` folder itself
+    const over = taken.get(folderNameKey(file));
+    if (!leaving && (over === undefined || (await identity(over)) !== (await identity(source)))) continue;
+    const bytes = await readFile(source); // one that cannot be read at all refuses the save, by name
+    const names = asideNames(file);
+    for (let name = leaving ? file : names.next().value; ; name = names.next().value) {
+      const key = folderNameKey(name);
+      if (taken.has(key)) continue;
+      const dest = join(to, ...name.split('/'));
+      let entries = listed.get(dirname(dest));
+      if (entries === undefined) {
+        listed.set(dirname(dest), (entries = new Map()));
+        for (const entry of await listDir(dirname(dest))) {
+          const same = entries.get(folderNameKey(entry.name));
+          if (same === undefined) entries.set(folderNameKey(entry.name), [entry]);
+          else same.push(entry);
+        }
+      }
+      const there = entries.get(folderNameKey(basename(dest))) ?? [];
+      if (there.length > 0 && !(there.every((entry) => entry.name === basename(dest) && entry.isFile()) && bytes.equals(await readFile(dest)))) continue;
+      taken.set(key, dest);
+      aside.push({ dest, content: bytes });
+      break;
+    }
+    if (leaving) removals.push({ dest: source, content: null });
+  }
+  return { writes: aside, removals };
 }
 
 /**

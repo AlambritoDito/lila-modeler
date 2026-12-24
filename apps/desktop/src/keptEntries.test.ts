@@ -804,12 +804,13 @@ describe('a restored recovery copy and the files added after the crash (#1002)',
   });
 
   it.each([
-    ['a new scenario', NIGHT, withNight],
-    ['a new catalog object', ADDED_ROLE, (d: ProjectDocument) => ({ ...d, catalog: [...d.catalog!, { type: 'role' as const, id: 'role-added0outside', name: 'Mine', revision: 1 }] })],
-    ['a new map', ADDED_MAP, (d: ProjectDocument) => ({ ...d, maps: [...d.maps!, JSON.parse(HOTEL_MAP.replaceAll(HOTEL_MAP_ID, 'map-added0outside'))] })],
-  ])('%s does not overwrite a file of that name created outside (#1028)', async (_name, entry, edit) => {
+    // What appears is a readable file of its kind: one that is not is never written over (#1441).
+    ['a new scenario', NIGHT, withNight, '{"outside":true}\n'],
+    ['a new catalog object', ADDED_ROLE, (d: ProjectDocument) => ({ ...d, catalog: [...d.catalog!, { type: 'role' as const, id: 'role-added0outside', name: 'Mine', revision: 1 }] }), '{"type":"role","id":"role-added0outside","name":"Theirs","revision":1}\n'],
+    ['a new map', ADDED_MAP, (d: ProjectDocument) => ({ ...d, maps: [...d.maps!, JSON.parse(HOTEL_MAP.replaceAll(HOTEL_MAP_ID, 'map-added0outside'))] }), HOTEL_MAP.replaceAll(HOTEL_MAP_ID, 'map-added0outside').replace(/"name": ?"/, '$&Theirs ')],
+  ])('%s does not overwrite a file of that name created outside (#1028)', async (_name, entry, edit, outside) => {
     const document = edit((await readProjectKeeping(sources, folder)).document);
-    await writeFolder(folder, { [entry]: strToU8('{"outside":true}\n') });
+    await writeFolder(folder, { [entry]: strToU8(outside) });
     const hashes = await folderHashes(folder);
     await expect(writeProjectKeeping(sources, folder, document, {})).rejects.toMatchObject({
       code: 'E-CAMBIO-EXTERNO',

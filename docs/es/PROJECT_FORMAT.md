@@ -385,6 +385,15 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   Se mueve con su proceso cuando el proyecto pasa a ser un repositorio o vuelve a tener un solo
   proceso. Borrar el proceso que la contiene se rechaza hasta que la arregles o la quites a mano, y
   también cualquier guardado que la pondría donde el proyecto ya escribe una entrada.
+- **Ningún guardado escribe encima de un archivo que no se pudo leer ni lo borra** (#1441). Un
+  escenario o una corrida cuyo nombre necesita el guardado (también con otras mayúsculas) queda como
+  `<nombre>.unreadable.scenario.json` o `<nombre>.unreadable.result.json` (`.unreadable-2`, … si
+  está ocupado), con sus bytes, y la siguiente apertura lo informa ahí; el que se guarda se queda con
+  el nombre. Cuando una carpeta de versión 1 pasa a ser un repositorio, todos los escenarios y
+  corridas ilegibles de su raíz se mueven a `processes/<slug>/` del primer proceso. Una herramienta
+  que nombra su destino lo rechaza: `patch_scenario` con `saveTo` y `lila scenario patch`. También se
+  rechaza el guardado que escribiría un objeto del catálogo o un mapa sobre un archivo que no se pudo
+  leer. Una copia en otra carpeta sigue reemplazando esa carpeta entera, incluido lo que no puede leer.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
 - Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
   de su texto, ni en un `.lila` ni en una carpeta (#1070). Guardar una carpeta deja como está un
