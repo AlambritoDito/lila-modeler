@@ -19,7 +19,9 @@
 .calidad-interruptor input[aria-disabled='true'] { cursor: not-allowed; opacity: 0.5; }
 .calidad-interruptor input:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: 2px; }
 .calidad-mando { position: relative; }
-.calidad-confirmar { align-items: center; background: var(--bg-elevated); border: 1px solid var(--border-strong); bottom: calc(100% + 8px); box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 8px; left: 0; padding: 10px 12px; position: absolute; width: 100%; z-index: 2; }
+.calidad-confirmar { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+/* Only the question of the switch hangs over it; the one of a form is in its footer. */
+.calidad-mando > .calidad-confirmar { background: var(--bg-elevated); border: 1px solid var(--border-strong); bottom: calc(100% + 8px); box-sizing: border-box; left: 0; padding: 10px 12px; position: absolute; width: 100%; z-index: 2; }
 .calidad-confirmar p { flex: 1 1 100%; }
 
 /* QualityList (#1303). The filters that are always there, the ones behind "More filters", what is set, and the rows. */
