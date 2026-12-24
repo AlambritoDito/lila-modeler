@@ -1243,6 +1243,16 @@ describe('saved versions (#1233)', () => {
     expect(await store.readVersionFile('another', 'constructor', 'model.bpmn')).toBeNull();
   });
 
+  it('an older copy of the project that did not open leaves the frozen files of this one', async () => {
+    const { store, doc, h, escrito } = await abierto();
+    const { files } = await (await fixture!()).versionsHotel();
+    const vieja = zipSync(Object.fromEntries(Object.entries(unzipSync(new Uint8Array(await (await h.getFile()).arrayBuffer()))).filter(([n]) => !n.includes('/constructor'))));
+    await store.openHandle({ ...h, getFile: async () => new File([vieja as BlobPart], 'Older.lila') } as unknown as ManejadorArchivo);
+    store.undoOpen();
+    await store.saveProject(doc);
+    expect(new TextDecoder().decode(escrito()[de('constructor')])).toBe(files[de('constructor')]);
+  });
+
   it('a new version is written, read back and left out of the returned document and the mirror; a deleted one leaves with the save', async () => {
     const { store, doc, h, kept, escrito } = await abierto();
     const guardado = await store.saveProject(conNueva(doc));

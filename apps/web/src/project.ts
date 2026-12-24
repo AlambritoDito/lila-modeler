@@ -171,6 +171,20 @@ export function encodeProject(doc: ProjectDocument): Uint8Array<ArrayBuffer> {
 }
 
 /**
+ * What memory keeps now, for an open that may not take: the function returned puts it back. Another
+ * copy of the open project has its id, and `readLila` had replaced what this one keeps (QA of #1233).
+ */
+export function recordarConservadas(): () => void {
+  const antes = [conservadas, cargas, avisosPendientes].map((mapa) => ({ mapa: mapa as Map<string, unknown>, copia: [...mapa] }));
+  return () => {
+    for (const { mapa, copia } of antes) {
+      mapa.clear();
+      for (const [id, valor] of copia) mapa.set(id, valor);
+    }
+  };
+}
+
+/**
  * #1233: `datos`, the archive just written for `doc`, becomes what memory keeps when the save added
  * the frozen files of a new version or left out those of a deleted one (RM-09 §§ 2.5, 3.3). The
  * engine's writer already applied both rules; without versions nothing changes.

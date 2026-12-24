@@ -20,7 +20,7 @@ import { decodeBpmnBytes, type DecodedBpmn } from '@lila-modeler/engine/bpmn';
 import type { Scenario } from '@lila-modeler/engine/schema';
 import { strings } from '../i18n';
 import type { Faltantes } from '../project';
-import { aceptarFaltantes, assertReadableSize, cargarConservadas, conservadasDe, conservadasListas, conservarEscrito, encodeProject, readLila, readProject, sinAvisoRecuperacion } from '../project';
+import { aceptarFaltantes, assertReadableSize, cargarConservadas, conservadasDe, conservadasListas, conservarEscrito, encodeProject, readLila, readProject, recordarConservadas, sinAvisoRecuperacion } from '../project';
 import type { ProcessData, ProcessSummary, ProjectSessionStore, ProjectDocument } from './ProjectStore';
 import { storageKey } from '../channel';
 import { byteOrder, createKeptStore, projectHash } from './keptStore';
@@ -279,8 +279,8 @@ export class BrowserStore implements ProjectSessionStore {
    * a different project (New, a gallery example, an import) never reuses it.
    */
   private destino: Destino | null = null;
-  /** The destination before the last open, for `undoOpen`. */
-  private destinoPrevio: BrowserStore['destino'] = null;
+  /** Puts back what the last open replaced, for `undoOpen`. */
+  private deshacerApertura: () => void = () => {};
   /** #818: writes to the byte store run one after another in `cola`, in the background. */
   private cola: Promise<void> = Promise.resolve();
   /**
@@ -397,9 +397,11 @@ export class BrowserStore implements ProjectSessionStore {
     }
     const file = await elegirArchivo('.lila,.lila.json,.json');
     if (file === null) return null;
-    this.destinoPrevio = this.destino;
+    const deshacer = this.antesDeAbrir();
     this.destino = null;
-    return this.abierto(await leerProyecto(file));
+    const doc = await leerProyecto(file);
+    this.deshacerApertura = deshacer;
+    return this.abierto(doc);
   }
 
   /**
@@ -409,8 +411,9 @@ export class BrowserStore implements ProjectSessionStore {
    */
   async openHandle(handle: ManejadorArchivo): Promise<ProjectDocument> {
     const file = await handle.getFile();
+    const deshacer = this.antesDeAbrir();
     const doc = await leerProyecto(file);
-    this.destinoPrevio = this.destino;
+    this.deshacerApertura = deshacer;
     this.destino = handle.name.toLowerCase().endsWith(LILA_EXT) && handle.createWritable !== undefined
       ? { handle, projectId: doc.id, modificado: file.lastModified } : null;
     return this.abierto(doc);
@@ -513,9 +516,15 @@ export class BrowserStore implements ProjectSessionStore {
     }).catch(() => undefined);
   }
 
-  /** The project just read did not open (it does not parse): Save goes where it went before. */
+  private antesDeAbrir(): () => void {
+    const { destino, restaurado } = this;
+    const conservar = recordarConservadas();
+    return () => { this.destino = destino; this.restaurado = restaurado; conservar(); };
+  }
+
+  /** The project just read did not open (it does not parse): Save writes where and what it did before. */
   undoOpen(): void {
-    this.destino = this.destinoPrevio;
+    this.deshacerApertura();
   }
 
   /** A project with no file behind it (a gallery example, an import) is about to be shown. */
