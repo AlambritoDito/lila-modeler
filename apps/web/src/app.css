@@ -2728,6 +2728,13 @@ button.gcal-uso-fila:hover {
 .panel-mapa-problemas ul { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .panel-mapa-problemas li { color: var(--fg-primary); display: flex; flex-direction: column; font-size: 12px; gap: 4px; overflow-wrap: anywhere; }
 .panel-mapa-problemas li .boton { align-self: flex-start; }
+/* #1258: the panel of a product or data entity box, and its lists. */
+.panel-producto-dato-cuentas { display: flex; flex-direction: column; margin: 0; }
+.panel-mapa-lista ul { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.panel-mapa-lista li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.panel-mapa-lista li .catalogo-uso { padding-inline: 0; }
+.panel-mapa-lista .boton { align-self: flex-start; }
+.panel-mapa-lista .boton[aria-disabled='true'] { color: var(--fg-muted); cursor: default; }
 .zona-resultados { grid-area: lienzo; overflow: auto; padding: 16px; min-width: 0; z-index: 1; }
 /* Focused by «Open in Results» from the Simulate dock (#394). */
 .zona-resultados:focus-visible { outline: 1px solid var(--accent-primary); outline-offset: -1px; }
@@ -5967,4 +5974,8 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 /* #1165: the kind beside a map's name in the list, and what an object box shows. */
 .mapas-lista .mapas-tipo { color: var(--fg-muted); margin-left: 8px; }
 .panel-mapa .panel-mapa-objeto { margin: 0; overflow-wrap: anywhere; }
+/* #1168: the editor in a box's panel sits in its column of fields, and a refused placement stays in view. */
+.panel-mapa .panel-mapa-editor { padding: 0; }
+.panel-mapa .panel-mapa-editor .campo { align-items: flex-start; }
+.panel-mapa .panel-mapa-aviso { background: var(--bg-surface); bottom: 0; position: sticky; }
 .dialogo-mapa .campo-proceso select { min-width: 0; }

@@ -71,7 +71,7 @@ import DirectEditingModule from 'diagram-js-direct-editing';
 import {
   linkPath, mapGeometry, newMapItemId, processesOf, serializeMap, shownName,
   type MapDocument, type MapFaultyItem, type MapGeometry, type MapLink, type MapNode, type MapPoint, type ProjectDocument,
-  type KnownCatalogType, MAP_COORDINATE, MAP_KINDS, MAP_OBJECT_TYPES, 
+  type KnownCatalogType, type MapTarget, MAP_COORDINATE, MAP_KINDS, MAP_OBJECT_TYPES,
 } from '@lila-modeler/engine/project';
 import { marcarBorradorDeMapa } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
@@ -602,6 +602,11 @@ export interface MapCanvasHandle {
   cambiarNodo(id: string, cambio: (nodo: MapNode) => MapNode): boolean;
   /** #795: selects the drawn node or link `id` and scrolls it into view; `false` when it is not drawn. */
   seleccionar(id: string): boolean;
+  /**
+   * #1168 (*Put on the map*): a box for `destino` as one command, placed as the object tools place
+   * theirs; the selection and the focus stay. A text, and nothing placed, when it cannot.
+   */
+  ponerEnMapa(destino: MapTarget): string | null;
   /** The diagram-js instance, for what builds on this canvas and the tests. */
   diagrama(): Diagram | null;
 }
@@ -755,6 +760,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
       return true;
     },
     seleccionar: (id) => seleccionarEn(diagrama.current, id),
+    ponerEnMapa: (destino) => diagrama.current?.get<MapPalette>('mapPalette').poner([destino], false) ?? null,
     diagrama: () => diagrama.current,
   }), []);
 
