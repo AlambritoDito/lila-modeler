@@ -69,9 +69,9 @@ import DirectEditingModule from 'diagram-js-direct-editing';
 import {
   linkPath, mapGeometry, newMapItemId, processesOf, serializeMap, shownName,
   type MapDocument, type MapFaultyItem, type MapGeometry, type MapLink, type MapNode, type MapPoint, type ProjectDocument,
-  MAP_COORDINATE,
+  MAP_COORDINATE, MAP_OBJECT_TYPES,
 } from '@lila-modeler/engine/project';
-import { marcarBorrador } from '../edicionEnCurso';
+import { marcarBorradorDeMapa } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
 import { rotularMinimapa } from '../minimapa';
 import { mapKey, type CanvasKeeper, type KeptCanvas } from '../useLienzos';
@@ -79,6 +79,7 @@ import { moduloMinimapa } from '../moduloMinimapa';
 import { exportMap, reconciliar, type ElementosDelLienzo, type GeometriaDelLienzo, type ItemsDelMapa } from './exportMap';
 import { idDeEnlace, idDeNodo, idDelMapa, importarMapa, trazado, type Rectangulo } from './importMap';
 import { moduloMenuContextual } from './MapContextPad';
+import type { DestinoObjeto } from './objetos';
 import { esEtiquetaNueva, moduloPaleta, type ConfigDelModelado, type TextosDelModelado } from './MapPalette';
 import { esConexionMapa, esFiguraMapa, MapRenderer, type ConexionMapa, type ContextoDelMapa, type FiguraMapa } from './MapRenderer';
 import { moduloReglas, movimientoDentro, puntoDentro } from './MapRules';
@@ -154,10 +155,25 @@ interface ConfigDelMapa extends ConfigDelModelado {
   cabe(items: Partial<ItemsDelMapa>, lienzo?: Partial<GeometriaDelLienzo>): boolean;
   /** #796: a targeted process box activated (double-click, Enter). */
   activar?(nodo: MapNode): void;
+  /** #1165: what an object box stands for, activated the same way; `undefined` when the shell does not take it. */
+  objeto?(): ((destino: DestinoObjeto) => void) | undefined;
 }
 
-/** #796: a process box with a target, which Enter and double-click activate instead of editing its name. */
-const conDestino = (nodo: MapNode): boolean => nodo.kind === 'process' && nodo.target !== undefined;
+/**
+ * #796: activates a box with a target, which Enter and double-click do instead of editing its name:
+ * a process box, or an object box (RM-07 § 3) of a type of the registry. `false` for any other node.
+ */
+function activarNodoConDestino(config: ConfigDelMapa, nodo: MapNode, editando: boolean): boolean {
+  const destino = nodo.target;
+  if (nodo.kind === 'process' && destino !== undefined) {
+    if (!editando) config.activar?.(nodo);
+    return true;
+  }
+  const abrir = config.objeto?.();
+  if (nodo.kind !== 'object' || destino === undefined || !('object' in destino) || !Object.hasOwn(MAP_OBJECT_TYPES, destino.type) || abrir === undefined) return false;
+  if (!editando) abrir(destino);
+  return true;
+}
 
 /** `items` with `nuevo` in place of the item of its id, or appended. Linear. */
 function conItem<T extends { readonly id: string }>(items: readonly (T | MapFaultyItem)[], nuevo: T): (T | MapFaultyItem)[] {
@@ -441,7 +457,7 @@ class MapaComandos extends CommandInterceptor {
       const [unico, ...otros] = selection.get() as unknown[];
       if (!esFiguraMapa(unico) || otros.length > 0) return undefined;
       // Enter on a node with a target opens it (#796); F2 still edits its name.
-      if (tecla.key === 'Enter' && conDestino(unico.nodo)) { if (!edicion.isActive()) config.activar?.(unico.nodo); return true; }
+      if (tecla.key === 'Enter' && activarNodoConDestino(config, unico.nodo, edicion.isActive())) return true;
       edicion.activate(unico);
       return true;
     });
@@ -457,7 +473,7 @@ const FUENTE = 'Archivo, Helvetica, Arial, sans-serif';
  * target's name it starts from is never copied into it. A label committed empty is refused (an
  * existing one keeps its text; a new one, `MapPalette.ts`, is not created); a group or process
  * committed empty loses its `name`. A name that would take the map past 2 MiB is refused (§ 2.1).
- * #1046: a name typed and not committed yet makes the project unsaved (`marcarBorrador`).
+ * #1046: a name typed and not committed yet makes the project unsaved (`marcarBorradorDeMapa`).
  */
 class EdicionDeNombres {
   static $inject = ['directEditing', 'canvas', 'commandStack', 'modeling', 'elementFactory', 'eventBus', 'mapaModelo', 'config.mapa'];
@@ -477,30 +493,31 @@ class EdicionDeNombres {
     eventBus.on('element.dblclick', (evento: { element: unknown }) => {
       const el = evento.element;
       if (!esFiguraMapa(el)) return;
-      if (!conDestino(el.nodo)) edicion.activate(el);
-      else if (!edicion.isActive()) config.activar?.(el.nodo);
+      if (!activarNodoConDestino(config, el.nodo, edicion.isActive())) edicion.activate(el);
     });
     eventBus.on(['canvas.viewbox.changing', 'drag.init', 'element.mousedown'], () => { if (edicion.isActive()) edicion.complete(); });
     let abierta: { element: FiguraMapa; context: { text: string } } | undefined;
     eventBus.on('directEditing.activate', (evento: { active: typeof abierta }) => { abierta = evento.active; });
     canvas.getContainer().addEventListener('input', () => {
-      if (abierta !== undefined) marcarBorrador(this, this.conTexto(abierta.element, edicion.getValue(), abierta.context.text) !== undefined);
+      if (abierta !== undefined) marcarBorradorDeMapa(this, this.conTexto(abierta.element, edicion.getValue(), abierta.context.text) !== undefined);
     });
-    eventBus.on(['directEditing.deactivate', 'diagram.clear', 'diagram.destroy'], () => { abierta = undefined; marcarBorrador(this, false); });
+    eventBus.on(['directEditing.deactivate', 'diagram.clear', 'diagram.destroy'], () => { abierta = undefined; marcarBorradorDeMapa(this, false); });
   }
 
   activate(el: unknown): object | null {
     if (!esFiguraMapa(el)) return null;
     const nodo = el.nodo;
     const zoom = this.canvas.zoom();
-    const mostrado = nodo.kind === 'process' && nodo.target !== undefined ? shownName(this.config.contexto.documento, nodo) : undefined;
-    const texto = nodo.name ?? (mostrado !== undefined && !mostrado.broken ? mostrado.name : '');
+    const centrado = nodo.kind === 'process' || nodo.kind === 'object';
+    const mostrado = centrado && nodo.target !== undefined ? shownName(this.config.contexto.documento, nodo) : undefined;
+    // Only a name that resolves is offered: an id typed over would be stored, and a person's shown (RM-07 § 19).
+    const texto = nodo.name ?? (mostrado?.target?.resolved === true ? mostrado.name : '');
     const margen = nodo.kind === 'label' ? 0 : 8 * zoom;
     return {
       bounds: this.canvas.getAbsoluteBBox(el as never),
       text: texto,
-      style: { fontFamily: FUENTE, fontSize: `${12 * zoom}px`, lineHeight: 1.2, paddingTop: `${margen}px`, paddingBottom: `${margen}px`, paddingLeft: `${margen}px`, paddingRight: `${margen}px`, textAlign: nodo.kind === 'process' ? 'center' : 'left' },
-      options: { centerVertically: nodo.kind === 'process', resizable: false, autoResize: false },
+      style: { fontFamily: FUENTE, fontSize: `${12 * zoom}px`, lineHeight: 1.2, paddingTop: `${margen}px`, paddingBottom: `${margen}px`, paddingLeft: `${margen}px`, paddingRight: `${margen}px`, textAlign: centrado ? 'center' : 'left' },
+      options: { centerVertically: centrado, resizable: false, autoResize: false },
     };
   }
 
@@ -597,6 +614,8 @@ export interface MapCanvasProps {
   onSeleccion?: ((ids: readonly string[]) => void) | undefined;
   /** #796: a process box with a target activated (double-click, or Enter on the one selected node). */
   onActivar?: ((nodo: MapNode) => void) | undefined;
+  /** #1165: an object box with a target activated the same way. Without it, Enter and double-click edit its name. */
+  onObjeto?: ((destino: DestinoObjeto) => void) | undefined;
   /**
    * #796: what the shell asks of this canvas once it has drawn the map: select the node `nodo`
    * («On maps»), give the canvas the keyboard focus (a keyboard navigation landed here). Applied
@@ -624,7 +643,9 @@ const coloresDelTema = (): ContextoDelMapa['colores'] => ({ fill: token('--diagr
 
 /** The names the canvas shows from the document: a change repaints it. */
 function firmaDeNombres(documento: ProjectDocument): string {
-  return JSON.stringify([processesOf(documento).map((p) => [p.id ?? '', p.name]), (documento.maps ?? []).map((m) => [m.id, m.name])]);
+  return JSON.stringify([processesOf(documento).map((p) => [p.id ?? '', p.name]), (documento.maps ?? []).map((m) => [m.id, m.name]),
+    // #1164: an object node shows its object's name, which the catalog panel changes over the canvas.
+    (documento.catalog ?? []).map((o) => [o.id, o.name])]);
 }
 
 /** Where the history stands against the map it was given: back at `posicionLimpia` the canvas is `limpio`. */
@@ -651,6 +672,7 @@ interface Sesion extends KeptCanvas {
   readonly alCambiar: React.MutableRefObject<MapCanvasProps['onCambio']>;
   readonly alSeleccionar: React.MutableRefObject<MapCanvasProps['onSeleccion']>;
   readonly alActivar: React.MutableRefObject<MapCanvasProps['onActivar']>;
+  readonly alAbrirObjeto: React.MutableRefObject<MapCanvasProps['onObjeto']>;
   readonly inicial: React.MutableRefObject<MapDocument>;
   /** The element the diagram is drawn in. */
   nodo: HTMLDivElement | null;
@@ -664,24 +686,27 @@ function nuevaSesion(contexto: ContextoDelMapa, mapa: MapDocument): Sesion {
     textos: { current: undefined as unknown as TextosDelModelado }, config: { current: null },
     // Written on every render, before anything reads them.
     alCambiar: { current: undefined as unknown as MapCanvasProps['onCambio'] }, alSeleccionar: { current: undefined }, alActivar: { current: undefined },
+    alAbrirObjeto: { current: undefined },
     inicial: { current: mapa }, nodo: null, pedido: undefined, destroy: () => {},
   };
 }
 
-export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, pedido, ref, keeper }: MapCanvasProps): React.JSX.Element {
+export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, onObjeto, pedido, ref, keeper }: MapCanvasProps): React.JSX.Element {
   const S = useStrings();
   const locale = useLocale();
   const contenedor = useRef<HTMLDivElement>(null);
   // #1098: what belongs to the diagram, not to this mount: a canvas set aside comes back with it.
-  const [sesion] = useState(() => keeper?.find<Sesion>(mapKey(mapa.id)) ?? nuevaSesion({ documento, canvas, colores: coloresDelTema() }, mapa));
-  const { diagrama, estado, contexto, config, alCambiar, alSeleccionar, alActivar, inicial } = sesion;
+  const [sesion] = useState(() => keeper?.find<Sesion>(mapKey(mapa.id)) ?? nuevaSesion({ documento, canvas, colores: coloresDelTema(), locale }, mapa));
+  const { diagrama, estado, contexto, config, alCambiar, alSeleccionar, alActivar, alAbrirObjeto, inicial } = sesion;
   contexto.current.documento = documento;
+  contexto.current.locale = locale;
   const textos = sesion.textos;
   textos.current = S.mapas.modelado;
   config.current ??= {
     contexto: contexto.current,
     textos: () => textos.current,
     activar: (nodo) => alActivar.current?.(nodo),
+    objeto: () => alAbrirObjeto.current,
     cabe: (items, lienzo) => {
       const e = estado.current;
       const d = diagrama.current;
@@ -700,6 +725,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
   alCambiar.current = onCambio;
   alSeleccionar.current = onSeleccion;
   alActivar.current = onActivar;
+  alAbrirObjeto.current = onObjeto;
 
   useImperativeHandle(ref, () => ({
     deshacer: () => { const pila = diagrama.current?.get<CommandStack>('commandStack'); if (pila?.canUndo()) pila.undo(); },
@@ -834,7 +860,8 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canvas, tema]);
   const firma = useMemo(() => firmaDeNombres(documento), [documento]);
-  useEffect(repintar, [firma]);
+  // The language too: an object box says its type (#1165). One repaint for the two.
+  useEffect(repintar, [firma, locale]);
   useEffect(() => {
     const minimapa = contenedor.current?.querySelector('.djs-minimap');
     rotularMinimapa(minimapa?.querySelector('.toggle'), minimapa?.classList.contains('open') === true);

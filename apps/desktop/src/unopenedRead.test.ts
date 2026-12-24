@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeLila, processesOf, readLilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
 import { isOwnSnapshot } from '@lila-modeler/engine/project-fs';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
-import { readProjectKeeping, restoreSource, undoLastRead, writeProjectKeeping, type SourceRegistry } from './keptEntries.js';
+import { readAndOpen, readProjectKeeping, restoreSource, undoLastRead, writeProjectKeeping, type SourceRegistry } from './keptEntries.js';
 import { watchProject } from './projectWatcher.js';
 
 const xml = (id: string, task = 'T'): string => `<?xml version="1.0" encoding="UTF-8"?>
@@ -255,5 +255,52 @@ describe('the source registry and other projects (#1398)', () => {
     } finally {
       watcher.close();
     }
+  });
+});
+
+/** The ways an Open of `clone` can be refused, each through what `main.ts` calls. */
+const REFUSALS = [
+  ['a step of the main process fails after the read', (clone: string) =>
+    expect(readAndOpen(sources, clone, undefined, () => Promise.reject(new Error('recents')))).rejects.toThrow('recents')],
+  ['the renderer does not draw it (lila:watchProject)', async (clone: string) => {
+    await open(clone);
+    undoLastRead(sources);
+  }],
+  ['the renderer does not draw it, with nothing open before (lila:forgetProject)', async (clone: string) => {
+    await open(clone);
+    undoLastRead(sources, true);
+  }],
+] as const;
+
+describe.each(CONTAINERS)('the steps of #1401, the open project a $kind', ({ kind, create, change, bytes }) => {
+  describe.each(CONTAINERS)('a clone that is a $kind', (other) => {
+    it.each(REFUSALS)('%s: the save replaces nothing', async (_how, refuse) => {
+      const at = await create('a');
+      const clone = await other.create('b');
+      await other.change(clone, { 'notes.md': strToU8('of the clone') });
+      const document = await open(at);
+      await refuse(clone);
+      if (kind === 'folder') await change(at, { 'processes/front/theirs.scenario.json': added()['processes/front/theirs.scenario.json']! });
+      await save(at, document);
+      expect(await bytes(at, 'notes.md')).toBe('kept note');
+      if (kind !== 'folder') return;
+      expect(await bytes(at, 'processes/front/theirs.scenario.json')).toBe(strFromU8(added()['processes/front/theirs.scenario.json']!));
+    });
+  });
+});
+
+/** #1401, second defect: a folder this session read, and then saved to as a copy from the clone. */
+describe('a copy over a folder this session read (#1401)', () => {
+  const [folder] = CONTAINERS;
+
+  it.each(CONTAINERS)('from a clone that opened, a $kind: what another program added stays, and is said', async (other) => {
+    const at = await folder.create('a');
+    await open(at);
+    const document = await open(await other.create('b'));
+    await folder.change(at, { 'processes/front/theirs.scenario.json': json({ version: 1, name: 'Theirs' }) });
+    for (const saveAs of [true, false]) {
+      await expect(writeProjectKeeping(sources, at, document, { saveAs })).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    }
+    expect(await folder.bytes(at, 'processes/front/theirs.scenario.json')).toContain('Theirs');
   });
 });

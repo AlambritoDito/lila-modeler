@@ -5933,3 +5933,7 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .importar-kpi-futuro { color: var(--status-warning); }
 .importar-kpi-pie { align-items: center; border-top: 1px solid var(--border); display: flex; flex: none; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding: calc(8px * var(--espacio, 1)) 16px; }
 .importar-kpi-pie p { flex: 1 1 12rem; }
+/* #1165: the kind beside a map's name in the list, and what an object box shows. */
+.mapas-lista .mapas-tipo { color: var(--fg-muted); margin-left: 8px; }
+.panel-mapa .panel-mapa-objeto { margin: 0; overflow-wrap: anywhere; }
+.dialogo-mapa .campo-proceso select { min-width: 0; }

@@ -585,6 +585,8 @@ export interface AgentToolMessages {
   // The bounds of a JSON file of a project (#1080)
   jsonTooDeep: (levels: number) => string;
   jsonTooManyValues: () => string;
+  jsonTooDeepToWrite: (file: string, levels: number) => string;
+  manifestNotWritable: () => string;
   // KPI status and measurements (#965)
   kpiStatusHeader: (file: string, today: string) => string;
   kpiNone: () => string;
@@ -1006,6 +1008,8 @@ const en: AgentToolMessages = {
   insightPersonHidden: () => 'a person (name left out)',
   jsonTooDeep: (levels) => `the JSON is nested more than ${levels} levels deep, more than a project file needs; it was not parsed.`,
   jsonTooManyValues: () => 'the JSON holds too many values for its length, unlike any project file; it was not parsed.',
+  jsonTooDeepToWrite: (file, levels) => `"${file}" is nested more than ${levels} levels deep, so the next open would leave it out. Nothing was written.`,
+  manifestNotWritable: () => '"lila-project.json" would be nested too deeply, or hold too many values, for the next open to read it. Nothing was written.',
   kpiStatusHeader: (file, today) => `KPIs of ${file} on ${today}:`,
   kpiNone: () => 'no KPI to show',
   kpiWhole: () => 'whole indicator',
@@ -1725,6 +1729,8 @@ const es: AgentToolMessages = {
   insightPersonHidden: () => 'una persona (nombre omitido)',
   jsonTooDeep: (levels) => `el JSON está anidado a más de ${levels} niveles, más de lo que necesita un archivo de proyecto; no se analizó.`,
   jsonTooManyValues: () => 'el JSON contiene demasiados valores para su longitud, a diferencia de cualquier archivo de proyecto; no se analizó.',
+  jsonTooDeepToWrite: (file, levels) => `"${file}" está anidado a más de ${levels} niveles, así que la siguiente apertura lo dejaría fuera. No se escribió nada.`,
+  manifestNotWritable: () => '"lila-project.json" quedaría demasiado anidado, o con demasiados valores, para que la siguiente apertura lo lea. No se escribió nada.',
   kpiStatusHeader: (file, today) => `KPI de ${file} al ${today}:`,
   kpiNone: () => 'no hay ningún KPI que mostrar',
   kpiWhole: () => 'indicador completo',
