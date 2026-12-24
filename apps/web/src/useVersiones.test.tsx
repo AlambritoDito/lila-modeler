@@ -398,6 +398,24 @@ describe('results with processes (#1233, #1237)', () => {
     expect(sinGuardar()).toBe(false);
   });
 
+  it('a call right after a change sees what the change did', async () => {
+    const recuperado = hotel.files[`records/process-version/${RELEASED}/model.bpmn`]!;
+    // Check-in is off the canvas: its recovery is in the list only.
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button.pestana-proceso')].find((b) => b.textContent!.includes('Check-out'))!.click(); });
+    await pausa(250);
+    let leido = '';
+    await act(async () => {
+      await host().change(recuperar(RELEASED, 'draft'));
+      leido = processesOf((await host().current()).document)[0]!.model.xml;
+      await host().change(recuperar(BILLING, 'process'));
+    });
+    await pausa();
+    expect(leido).toBe(recuperado);
+    const { document, onCanvas } = await host().current();
+    expect(processesOf(document)[0]!.model.xml).toBe(recuperado);
+    expect(processesOf(document).at(-1)!.slug).toBe(onCanvas);
+  });
+
   it('a new process is added and opened', async () => {
     const antes = processesOf((await host().current()).document);
     const hecho = await cambiar(recuperar(BILLING, 'process'));

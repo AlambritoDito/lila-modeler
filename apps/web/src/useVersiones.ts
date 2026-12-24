@@ -3,7 +3,8 @@
  * It keeps no document of its own: it reads the project as a save does, and puts the result of one
  * operation of the engine back as one step, or nothing (RM-09 §§ 3, 5).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { processesOf, processSlug, upgradesToVersion3, withProcesses, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
 import { sinProcesosReemplazados, type CatalogUndoEntry } from './catalogUndo';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
@@ -74,7 +75,8 @@ export function useVersiones(de: VersionesDe): VersionsHost {
   actual.current = de;
   const montado = useRef(true);
   useEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
-  const [funciones] = useState(() => crearFunciones(actual, montado));
+  const [, repintar] = useReducer((n: number) => n + 1, 0);
+  const [funciones] = useState(() => crearFunciones(actual, montado, repintar));
   return {
     ...funciones,
     revision: JSON.stringify([de.apertura, de.carga, de.projectName, de.currentToken, de.marcaCatalogo, de.marcaMapas]),
@@ -84,7 +86,7 @@ export function useVersiones(de: VersionesDe): VersionsHost {
 }
 
 /** The functions of the host, made once: each reads the app as it is when it runs. */
-function crearFunciones(actual: Ref<VersionesDe>, montado: Ref<boolean>): Pick<VersionsHost, 'current' | 'read' | 'change' | 'today'> {
+function crearFunciones(actual: Ref<VersionesDe>, montado: Ref<boolean>, repintar: () => void): Pick<VersionsHost, 'current' | 'read' | 'change' | 'today'> {
   /** An operation of `change` is running: the lock is its own and the project is in step. */
   let operando = false;
 
@@ -94,12 +96,19 @@ function crearFunciones(actual: Ref<VersionesDe>, montado: Ref<boolean>): Pick<V
     return d.ioLock.current !== null || d.respuestaPerdida.current !== null || d.respuestaFaltantes.current !== null
       || d.respuestaMejora.current !== null || d.pendingAction !== null;
   };
-  /** Waits its turn, and for the reparse of the last edit and what it seeds (#420). */
+  const libre = (pausas: number): boolean => !ocupado() && (!actual.current.reparseandoRef.current || pausas >= PAUSAS_DE_REPARSEO);
+  /**
+   * Waits its turn, and for the reparse of the last edit and what it seeds (#420). It then renders
+   * what is still queued, as the result of a `change` that has just ended, so `actual` is the app as it is.
+   */
   async function turno(): Promise<void> {
-    await Promise.resolve(); // Never inside the effect that called: `confirmar` flushes a render.
+    await Promise.resolve(); // Never inside the effect that called: a render is flushed below.
     for (let pausas = 0; ; pausas++) {
       if (!montado.current) throw new Error(actual.current.S.app.versionesProyectoCambio);
-      if (!ocupado() && (!actual.current.reparseandoRef.current || pausas >= PAUSAS_DE_REPARSEO)) return;
+      if (libre(pausas)) {
+        flushSync(repintar);
+        if (libre(pausas)) return;
+      }
       await pausa();
     }
   }
