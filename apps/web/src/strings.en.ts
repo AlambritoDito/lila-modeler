@@ -2530,7 +2530,7 @@ export const en = {
         relacionPalabras: (n: number | null): string => (n === null ? 'New relation words' : `Relation ${n} words`),
         relacionQuitar: (n: number): string => `Remove relation ${n}`,
         palabras: 'Words',
-        descartada: (casilla: string): string => `Not saved: ${casilla} was typed for an entry that is no longer there.`,
+        descartada: (casilla: string, texto: string): string => `Not saved: “${texto}”, typed in ${casilla}. That entry changed or is gone; type it again.`,
         entrantes: 'Relations of other entities to this one',
         notaCampos: 'Data fields describe the data. This is not a place for real records.',
         nombreLargo: 'A name has at most 80 characters.',
