@@ -165,6 +165,7 @@ export const en = {
   nombresWindows: (list: string, more: number) =>
     `Nothing was written. Windows cannot use these names in a folder: ${list}${more > 0 ? ` and ${more} more` : ''} (reserved names such as CON or NUL, a final dot or space, or < > : " | ? *). Rename them, or save the project as a .lila file, which keeps them.`,
   /** #1172: the folder was moved or deleted while it was being saved; `wrote`: files had been replaced. */
+  noEsArchivo: (file: string) => `${file} is not a regular file (it is a folder, a device, a pipe or a socket), so it was not opened.`,
   carpetaDesaparecida: (folder: string, wrote: boolean) =>
     `The folder was moved or deleted while it was being saved, so the save did not finish: ${folder}. ${wrote ? 'If it is elsewhere now, it may hold both new and old files.' : 'Nothing was saved.'} Use Save as to keep your work.`,
   /** #1056: a save refused because of the version of the `.lila` it would replace. */

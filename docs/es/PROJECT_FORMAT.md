@@ -689,6 +689,15 @@ Un enlace que no lleva a ningún archivo se rechaza con `E-ENLACE-ROTO`. Un arch
 escritura (el atributo de solo lectura en Windows) se rechaza con `E-SOLO-LECTURA`, también si se
 pidió sobrescribir. Ninguno escribe nada.
 
+### Solo se leen archivos normales
+
+Un archivo de una carpeta, un `.lila`, un bloqueo y una ruta que nombra un escenario se leen solo
+cuando son archivos normales, directamente o a través de un enlace simbólico que por lo demás se
+acepte. Cualquier otra cosa (una tubería con nombre, un socket, una carpeta, un dispositivo) no se
+abre: se rechaza o se avisa con `E-NO-REGULAR`, nombrándola. La única excepción es una ruta escrita en
+la línea de órdenes de `lila` que no sea un `.lila` ni un archivo propio de una carpeta, para que
+`lila run model.bpmn <(…)` y `--ops /dev/stdin` sigan leyendo una tubería.
+
 ### Varios programas escribiendo en una carpeta
 
 Quien escribe en una carpeta de proyecto (el guardado del escritorio, `patch_scenario`) tiene

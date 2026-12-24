@@ -202,6 +202,17 @@ export class LeftoverError extends ProjectIOError {
   }
 }
 
+/**
+ * `E-NO-REGULAR` (#1504): something that is not a regular file is where a file is read; it was not
+ * opened. Its own class so that each front end can say it in its language.
+ */
+export class NotRegularFileError extends ProjectIOError {
+  constructor(readonly path: string) {
+    super('E-NO-REGULAR', `"${path}" is not a regular file (a folder, a device, a pipe or a socket), so it was not opened.`);
+    this.name = 'NotRegularFileError';
+  }
+}
+
 interface Manifest {
   readonly version: 1;
   readonly id: string;
@@ -1337,6 +1348,8 @@ async function readRepositoryManifestOf(dir: string): Promise<Record<string, unk
   } catch (error) {
     // Not rebuilt like a broken one: a save would write over what it holds (#1080).
     if (error instanceof JsonBoundsError) throw new ProjectIOError('E-MANIFEST', `"${MANIFEST_FILE}": ${localizedReason(error.message, 'es')}`);
+    // Nor is one that was not opened: a repository would read as a folder without its model (#1504).
+    if (error instanceof NotRegularFileError) throw error;
     return null;
   }
   if (!isPlainObject(parsed) || typeof parsed.version !== 'number' || parsed.version === 1) return null;
