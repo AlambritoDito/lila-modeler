@@ -123,7 +123,7 @@ export function CeldaLista({ editor, opciones, actuales }: Props): React.JSX.Ele
             aria-selected={elegidos.includes(o.id)}
             className={i === activo ? 'activa' : undefined}
             onMouseDown={(e) => { e.preventDefault(); setActivo(i); alternar(o.id); }}
-          >{o.label}</li>
+          >{o.label}{o.marca !== undefined && <>{' '}<span className="marca-externa">{o.marca}</span></>}</li>
         ))}
         {mostradas.length === 0 && <li role="option" aria-disabled="true" aria-selected={false} className="vacia">{S.catalogo.sinResultados}</li>}
         {lista.length > MAX_OPCIONES && <li role="option" aria-disabled="true" aria-selected={false} className="vacia">{S.tabla.masOpciones(lista.length - MAX_OPCIONES)}</li>}

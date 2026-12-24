@@ -233,7 +233,7 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
       </div>
       {conocido && p.resolved && <div className="sipoc-detalle">
         {nombreTipo(p.type)}
-        {p.external !== undefined && <> · {p.type === 'unit' && p.external === p.id ? F.externo : F.externoDe(unidades.get(p.external) ?? p.external)}</>}
+        {p.external !== undefined && <> · {p.type === 'unit' && p.external === p.id ? S.externas.unidad : S.externas[p.type === 'unit' ? 'unidadPor' : 'rolPor'](unidades.get(p.external) ?? p.external)}</>}
       </div>}
     </>;
   }

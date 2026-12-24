@@ -542,5 +542,6 @@ it('reads in Spanish', async () => {
   expect([...tablas()[0]!.querySelectorAll('h4')].map((h) => h.firstChild!.textContent))
     .toEqual(['Proveedores', 'Entradas', 'Proceso', 'Salidas', 'Clientes']);
   expect(texto(dialogo())).toContain(ES.sipoc.sinRelacion);
-  expect(texto(dialogo())).toContain('Externo (por Travel agency)');
+  expect(texto(dialogo())).toContain('Unidad · Externa (por Travel agency)');
+  expect(texto(dialogo())).toContain('Rol · Externo (por Guests)');
 });
