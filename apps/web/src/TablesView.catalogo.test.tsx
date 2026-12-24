@@ -17,6 +17,7 @@ import { GHOST_ROLE, INVOICE_TPL, KEY_ENCODER, PMS, REG_CARD, hotelTables } from
 import { nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { buildIndex, scanProcesses } from './catalogo';
 import { setLocale } from './i18n';
+import { mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { catalogToken } from './project';
 import { TablesView } from './TablesView';
 import { en as T } from './strings.en';
@@ -590,5 +591,32 @@ describe('the relations of a data entity (#1246, RM-08 § 11)', () => {
     await tecla(editor()!, 'Enter');
     expect(rechazo()).toContain('"relatesTo" must be a list of 1 to 100');
     expect(relaciones(estado.doc)).toEqual([{ ref: 'lost' }]);
+  });
+});
+
+describe('what a system depends on, in the table (#1163, RM-07 § 12)', () => {
+  const deps = (doc: ProjectDocument): unknown => objeto(doc, 'system', PROPERTY_SYSTEM)['dependsOnRefs'];
+
+  it('the two columns follow URL; the picker offers the other systems only', async () => {
+    const { estado } = await montar(mapKindsHotel(), { mostrarIds: true });
+    await pestana('Systems');
+    const columnas = cabeceras();
+    expect(columnas.slice(columnas.indexOf('URL') + 1, columnas.indexOf('URL') + 3)).toEqual(['Depends on (ids)', 'Depends on']);
+    const c = celda('Property system', 'Depends on');
+    await act(async () => { c.focus(); });
+    await tecla(c, 'F2');
+    expect(opciones()).toContain('Payment gateway');
+    expect(opciones()).not.toContain('Property system');
+    expect(deps(estado.doc)).toEqual([PAYMENT_GATEWAY]);
+  });
+
+  it.each([['en', T, 'cannot depend on itself.'], ['es', ES, 'no puede depender de sí mismo.']] as const)('refuses the own id in the words of § 5 (%s), nothing written', async (locale, S, texto) => {
+    setLocale(locale);
+    const { estado } = await montar(mapKindsHotel(), { mostrarIds: true });
+    await pestana(S.catalogo.panel.tipos.system);
+    await editarCelda('Property system', S.tablas.encabezados.dependsOnRefs, PROPERTY_SYSTEM);
+    expect(rechazo()).toContain(`system/${PROPERTY_SYSTEM} ${texto}`);
+    expect(rechazo()).not.toContain('Not saved');
+    expect(deps(estado.doc)).toEqual([PAYMENT_GATEWAY]);
   });
 });

@@ -659,6 +659,9 @@ describe('DesktopStore — extensiones de OP-14 incremento 2 (recientes, apertur
         expect(error?.message).toMatch(/^E-CAMBIO-EXTERNO: pedido\.lila /);
       }
       expect(S.almacen.errorCambioExterno('x')).toMatch(/Save As/);
+      // #1401: said of a file another program added too.
+      expect(S.almacen.errorCambioExterno('x')).toMatch(/was added, changed or removed/);
+      expect(es.almacen.errorCambioExterno('x')).toMatch(/se añadió, cambió o quitó/);
       expect(es.almacen.errorCambioExterno('x')).toMatch(/vuelve a abrirlo/);
     } finally {
       setLocale('en');
