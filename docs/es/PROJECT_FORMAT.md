@@ -561,7 +561,10 @@ escenario, corrida, medición, mapa u objeto de catálogo que ya no se puede lee
 cualquier archivo ilegible: se excluye, se conserva byte a byte y se informa en `problems`, con la
 suma de verificación, y el resto del proyecto se abre (tras guardar tiene una suma válida y sigue sin
 poder leerse, así que sigue excluido). Una diferencia en una entrada de adjunto
-(`attachments/<sha256>[.<ext>]`) se conserva y se informa igual. Cualquier otra (el manifiesto, un
+(`attachments/<sha256>[.<ext>]`) se conserva y se informa igual. Una escritura que conserva una de
+esas entradas nunca se detiene por ella: guarda los bytes tal como están con una suma válida y, como
+al abrir ya no se avisa de nada, el motor nombra la entrada en el informe de esa escritura
+(`damagedCarried`, #1367), que la CLI y el servidor MCP dicen una vez. Cualquier otra (el manifiesto, un
 modelo, contenido que todavía se lee, una entrada que esta versión no lee) rechaza el archivo y
 nombra la entrada. La basura y las carpetas no se comprueban. Una entrada cuyo nombre solo una de
 sus dos cabeceras marca como UTF-8 se lee como dice el directorio, y un registro de carpeta (un

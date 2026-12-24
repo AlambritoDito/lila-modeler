@@ -700,8 +700,15 @@ export function copyLilaEntries(
     readonly withoutRecords?: boolean | undefined;
     readonly without?: Iterable<string> | undefined;
   } = {},
-): { readonly bytes: Uint8Array<ArrayBuffer>; readonly entries: Readonly<Record<string, Uint8Array>>; readonly recordsLeftOut: number } {
-  const source = unzip(bytes);
+): {
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly entries: Readonly<Record<string, Uint8Array>>;
+  readonly recordsLeftOut: number;
+  /** The copied entries that do not match their CRC-32; the copy gives them a valid one (#1367). */
+  readonly damaged: readonly string[];
+} {
+  const flagged: string[] = [];
+  const source = unzip(bytes, flagged);
   const { files, put } = archiveFiles();
   const entries = Object.create(null) as Record<string, Uint8Array>;
   const without = new Set(Array.from(options.without ?? [], folderNameKey));
@@ -718,7 +725,7 @@ export function copyLilaEntries(
     put(name, source[name]!);
     entries[name] = source[name]!;
   }
-  return { bytes: zipWithinLimits(files), entries, recordsLeftOut };
+  return { bytes: zipWithinLimits(files), entries, recordsLeftOut, damaged: flagged.filter((name) => Object.hasOwn(entries, name)).sort() };
 }
 
 /** The switch and the three folders of the quality records, as `folderNameKey` compares names. */
@@ -742,7 +749,12 @@ function isUnderQuality(name: string): boolean {
  * catalog object is written with the bytes it was read from. A version 3 document whose processes
  * lack an id gets fresh ones here; call `asVersion3` first to keep them stable across saves.
  */
-export function encodeLila(document: ProjectDocument, preserved: LilaPreserved | null = null): Uint8Array<ArrayBuffer> {
+export function encodeLila(
+  document: ProjectDocument,
+  preserved: LilaPreserved | null = null,
+  /** Told of each kept entry written: its name in the archive and in `preserved.entries`. */
+  onKept?: (name: string, source: string) => void,
+): Uint8Array<ArrayBuffer> {
   assertNotSkipped(preserved);
   const valid = readProjectDocument(document);
   const { files, put } = archiveFiles();
@@ -847,7 +859,10 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
     const deleted = deletedVersionFiles(valid, Object.entries(preserved.objects));
     const names = Object.keys(preserved.entries).filter((name) => !deleted.has(name) && !contents.has(name));
     const placed = placeKeptEntries(names, preserved, { version, slugs, survivor: survivorOf(valid, preserved) }, written);
-    for (const [name, source] of placed) tail.push([name, preserved.entries[source] as Uint8Array]);
+    for (const [name, source] of placed) {
+      tail.push([name, preserved.entries[source] as Uint8Array]);
+      onKept?.(name, source);
+    }
   }
   for (const [name, bytes] of tail.sort(([a], [b]) => keptOrder(a, b))) {
     put(name, bytes);

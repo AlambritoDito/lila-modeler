@@ -869,7 +869,9 @@ async function webFiles(s) {
       for (const b of bytes) out += String.fromCharCode(b);
       return btoa(out);
     }, name);
-    s.record.write(s.part, `${step}: ${name}`, { files: unzipEntries(Buffer.from(text, 'base64')) });
+    const files = unzipEntries(Buffer.from(text, 'base64'));
+    s.record.write(s.part, `${step}: ${name}`, { files });
+    return files;
   };
   const events = (...expected) => (a) => JSON.stringify(a.events) === JSON.stringify(expected) || `${JSON.stringify(a.events)} instead of ${JSON.stringify(expected)}`;
   const says = (text) => (a) => a.status.includes(text) || `the status bar says “${a.status}”`;
@@ -983,6 +985,103 @@ async function webFiles(s) {
   await s.step('Control+s in its window', () => s.app.panel.keyboard.press('Control+s'), { expect: both(events('wrote mine.lila'), saved) });
   await s.step('dock it', () => s.page.click('button.desacoplar:visible'));
   await disk('the end', 'mine.lila');
+
+  // A project with no file to write back to, where only the catalog, or only a map, changes (#1386).
+  const noFile = async (why) => {
+    await s.page.evaluate(() => { window.__openPicker = window.showOpenFilePicker; delete window.showOpenFilePicker; });
+    await choose(`open the Hotel with no file for ${why}`, async () => {
+      await s.menu('Open');
+      const discard = s.page.locator('dialog[open] button:text-is("Discard")');
+      if (await discard.count() > 0) await discard.click();
+    }, 'hotel.lila', { expect: both(has('Greet guest'), saved) });
+    await s.page.evaluate(() => { window.showOpenFilePicker = window.__openPicker; });
+  };
+  const closed = async (what) => {
+    await s.step(`close the save picker after ${what}`, save, { expect: both(events('a file picker, closed'), unsaved) });
+    await s.step(`New after ${what}`, () => s.menu('New'), { expect: both(events(), question) });
+    await s.step(`back from New after ${what}`, answer('Cancel'), { expect: both(answered, unsaved) });
+  };
+  await set({ save: null });
+  await noFile('the catalog');
+  await s.step('create a role and nothing else', async () => {
+    await catalog.open(s);
+    await s.page.selectOption('dialog[open] select[aria-label="Type of the new object"]', 'role');
+    await s.page.fill('dialog[open] input[aria-label="Name of the new object"]', 'Porter');
+    await s.button('Create');
+    await catalog.close(s);
+  }, { expect: both(answered, unsaved) });
+  await closed('a change to the catalog');
+  await noFile('a map');
+  // Its name, not a box: a box only gets its new revision in the file, and would stay Unsaved by that alone.
+  await s.step('rename a map and nothing else', async () => {
+    await s.map('Hotel');
+    await s.page.click('button[aria-label^="Rename map"]');
+    await s.page.fill('dialog[open] input', 'Seaside');
+    await s.page.click('dialog[open] button.primario');
+  }, { expect: both(answered, unsaved) });
+  await closed('a change to a map');
+
+  // A launched file waits for the chooser that is open, and then opens.
+  await noFile('a launch');
+  await s.step('launch a file while the import chooser is open', async () => { await s.menu('Import BPMN…'); await launch('one.lila')(); }, { expect: both(events('file chooser'), has('Greet guest')) });
+  await s.step('the launched file once the chooser is closed', () => s.app.chooser.element().dispatchEvent('cancel'), { expect: both(events(), has('Second'), saved) });
+
+  // One export at a time: the first is held while its picture is made.
+  await s.page.evaluate(() => {
+    const { toBlob } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.toBlob = function held(...args) {
+      window.__release = () => { HTMLCanvasElement.prototype.toBlob = toBlob; toBlob.apply(this, args); };
+    };
+  });
+  await s.step('an export that is still running', async () => { await s.menu('Export process document (Word)'); await s.page.waitForFunction(() => window.__release !== undefined); }, { expect: events() });
+  await s.step('a second export meanwhile', () => s.menu('Export process document (HTML)'), { expect: both(events(), says('still running')) });
+  await s.step('the first export ends', () => s.save(() => s.page.evaluate(() => window.__release())), { expect: both(events('download Check-in.docx'), (a) => !a.status.includes('still running') || 'the notice is still there') });
+
+  // A cell of the tables still being typed is in no file, so it holds a save and an export (#1043). The
+  // File menu is behind the tables: its entries are clicked from the page, as the desktop's menu runs them.
+  const behindTables = (label) => s.page.locator('details.menu-archivo').getByRole('button', { name: label, exact: true, includeHidden: true }).evaluate((el) => el.click());
+  const typeCell = async (name, text) => {
+    await s.page.locator(`dialog[open] [role=grid] :text-is("${name}")`).first().dblclick();
+    await s.key('Control+a');
+    await (text === '' ? s.key('Delete') : s.type(text));
+  };
+  const roles = async (name, text) => {
+    await s.menu('Tables…');
+    await s.page.locator('dialog[open] [role=tab]', { hasText: 'Roles' }).first().click();
+    await typeCell(name, text);
+  };
+  const told = 'is not saved: press Enter';
+  const typing = (text) => both(events(), question, unsaved, (a) => (a.focus.includes('.tabla-editor') && a.focus.includes(`value="${text}"`)) || `the focus is on ${a.focus}`);
+  const held = (text) => both(typing(text), (a) => a.dialogs[0].text.includes(told) || 'the table does not say why');
+  const asked = both(events(), (a) => a.dialogs.length === 2 || `${a.dialogs.length} dialogs open`);
+  await s.step('open the Hotel for its tables', launch('mine.lila'), { expect: both(events(), has('Behind a dialog'), saved) });
+  await s.step('type in a cell of the tables', () => roles('Receptionist', 'Night desk'), { expect: typing('Night desk') });
+  await s.step('Control+s with the cell open', save, { expect: typing('Night desk') });
+  await s.step('Save with the cell open', () => behindTables('Save'), { expect: held('Night desk') });
+  for (const label of ['Export .bpmn', 'Export diagram as SVG', 'Export process document (Word)']) {
+    // Typed again, so that the table has to say why again.
+    await s.step(`${label} with the cell open`, async () => { await s.key('Escape'); await typeCell('Receptionist', 'Night desk'); await behindTables(label); }, { expect: held('Night desk') });
+  }
+  await s.step('launch a file with the cell open', async () => { await s.key('Escape'); await typeCell('Receptionist', 'Night desk'); await launch('one.lila')(); }, { expect: asked });
+  await s.step('back to the cell', answer('Cancel'), { expect: both(events(), question, unsaved, (a) => !a.dialogs[0].text.includes(told) || 'the table says why with nothing held') });
+  await s.step('Save and continue with the cell open', async () => { await launch('one.lila')(); await answer('Save and continue')(); }, { expect: held('Night desk') });
+  await s.step('finish the cell', () => s.key('Enter'), { expect: both(events(), question, unsaved, (a) => a.dialogs[0].text.includes('Night desk') || 'the table does not have it') });
+  await s.step('a name the table does not accept', async () => { await typeCell('Night desk', ''); await s.key('Enter'); }, { expect: both(typing(''), (a) => a.dialogs[0].text.includes('cannot be empty') || 'the table does not say why') });
+  await s.step('Save with the name not accepted', () => behindTables('Save'), { expect: held('') });
+  await s.step('leave the cell and the tables', async () => { await s.key('Escape'); await s.key('Escape'); }, { expect: both(events(), answered, unsaved) });
+  await s.step('save the finished cell', save, { expect: both(events('wrote mine.lila'), saved) });
+  await disk('save the finished cell', 'mine.lila');
+  await s.step('launch a file with another cell open', async () => { await roles('Night desk', 'Never saved'); await launch('one.lila')(); }, { expect: asked });
+  await s.step('discard the cell for that file', answer('Discard'), { expect: both(events(), answered, has('Second'), saved) });
+
+  // A name still being typed on the canvas goes into the file that Save writes over: no Enter, and no download.
+  await s.step('Save over the file while a name is typed', async () => {
+    await s.select('Task_Greet');
+    await s.key('F2'); await s.key('Control+a'); await s.type('Typed and saved');
+    await save();
+  }, { expect: both(events('wrote one.lila'), saved, has('Typed and saved')) });
+  const typed = await disk('Save over the file while a name is typed', 'one.lila');
+  s.record.check(s.part, 'Save over the file while a name is typed', JSON.stringify(typed).includes('Typed and saved'), 'the new name is not in the file');
 }
 
 /** Moving between processes and maps: the way back, the outline, what a map does not let one do. */
@@ -1019,7 +1118,9 @@ async function navigation(s) {
   await go('leave the map while typing', () => s.tab('Billing'), 'Issue invoice', '');
   await go('the box after leaving', () => s.map('Hotel'), 'Half planned', '');
   await s.step('on the map, from the tree', async () => { await s.menu('Process tree…'); await s.page.locator('dialog[open] .arbol-mapas button, dialog[open] button:has-text("Hotel")').first().click(); });
+  // Settled before the run: one asked for while the diagram is still being read waits, and shows an empty Results first.
   await s.tab('Check-in');
+  await settle(s.page);
 
   // What belongs to the process on the canvas does not follow to another.
   await s.step('a run and a comparison', async () => { await simulate(s); await resultRow(s, 'Verify booking'); await s.command('Compare with TO-BE'); await s.page.waitForSelector('.c5-deltas'); }, { expect: (a) => a.layout.includes('comparando') || 'not comparing' });
@@ -1027,14 +1128,26 @@ async function navigation(s) {
   await s.step('TO-BE of Archive, and its task', async () => { await s.mode('Simulate'); await s.page.click('.c5-escenario-boton'); await s.page.click('.c5-escenario-fila:has-text("TO-BE")'); await s.select('Task_File'); });
   await s.step('another process with another scenario', () => s.tab('Check-in'), { expect: (a) => a.scenario.includes('AS-IS') || a.scenario });
   await s.step('run after coming back', () => simulate(s), { expect: picked(false) });
-  // The task has no scenario data until the diagram is read again: leaving at once must not lose it.
+  // The task has no scenario data until the diagram is read again, 150 ms after the change: leaving at once
+  // must not lose it (#973). On a busy machine that reading came first, so the step was not about leaving
+  // any more, and the error the app shows for a moment on the way out was not said. The reading is held until
+  // the tab is clicked. That error stays in `said`: clearing it would hide what the app says, and the lost race.
+  let late = 0;
   await s.step('append a task and leave at once', async () => {
     await s.mode('Model');
     await s.select('Task_Payment');
+    await s.page.evaluate(() => {
+      const { setTimeout } = window;
+      let count = 0;
+      window.setTimeout = (run, ms, ...rest) => { if (ms === 150) count += 1; return setTimeout(run, ms === 150 ? 60_000 : ms, ...rest); };
+      window.__letRead = () => { window.setTimeout = setTimeout; return count; };
+    });
     await s.pad('append.append-task');
     await s.key('Escape');
+    late = await s.page.evaluate(() => window.__letRead());
     await s.tab('Billing');
   }, { expect: has('Issue invoice') });
+  s.record.check(s.part, 'append a task and leave at once', late > 0, 'no reading of the diagram was held: its delay is not 150 ms any more');
   const files = await s.files();
   s.record.check(s.part, 'append a task and leave at once', files['processes/check-in/as-is.scenario.json'].includes('Activity_'), 'the new task has no data in the scenario');
 }

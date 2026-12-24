@@ -17,6 +17,7 @@ import { posix } from 'node:path';
 import { validateBpmnXml, type TargetingScenario, type ValidateBpmnReport, type ValidationResult } from '@lila-modeler/engine/bpmn';
 import {
   absolutePath,
+  assertReplaceableFile,
   comparablePath,
   compareWarnings,
   lilaCatalogWarnings,
@@ -637,6 +638,12 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   const dryRun = input.dryRun === true;
   const M = messages(locale).mcp;
   const scenarioPath = absolutePath(scenario);
+  // #1362: the file to be written is refused before anything reads it, as a read of a pipe never ends.
+  try {
+    assertReplaceableFile(absolutePath(saveTo ?? scenario), locale);
+  } catch (error) {
+    return fail(message(error));
+  }
   // What the patch is worked out from: another writer may save these files before this one does (#1031).
   const sources = new Map<string, string | undefined>();
   let base: ResolvedScenario;

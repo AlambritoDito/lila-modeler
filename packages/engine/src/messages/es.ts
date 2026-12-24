@@ -1142,6 +1142,7 @@ export const es: Catalog = {
     exportAlreadyWritten: (files) => `Ya se escribió: ${files}.`,
     exportTargetExists: (target) => `${target} ya existe; no se escribió nada. Pasa --force (\`overwrite\` en MCP) para reemplazarlo.`,
     exportNotDirectory: (path) => `no se puede escribir dentro de ${path}: es un archivo, no un directorio.`,
+    exportNotRegular: (target) => `no se puede escribir ${target}: no es un archivo normal (es un dispositivo, una tubería o un socket); no se escribió nada.`,
     exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc, results, map, manual o risk-report.`,
     exportPaths: () => 'diagram|doc|results|map|manual|risk-report y un <modelo.bpmn|proyecto.lila>',
     exportInvalidFormat: (value, accepted) =>

@@ -192,7 +192,11 @@ lila export risk-report <repo.lila> --out f.docx|f.html [--format docx|html] [--
 **Nothing is overwritten**: an existing output file is an error and nothing is written, unless
 `--force`. The file being exported (the `.lila` or `.bpmn`) is never a destination, `--force` or
 not, by any path that reaches it. Every file is written to a temporary file next to it and then
-published at once, so an error never leaves half a file.
+published at once, so an error never leaves half a file. With `--force` or without it, a
+destination that is there and is not a regular file (a folder, a device, a pipe, a socket) is
+refused and left as it is, and so is a path with a parent that is not a folder. A symbolic link at
+`--out` is replaced, not written through; one that leads to a device, a pipe or a socket, or that
+is directly in `/dev` (`/dev/stdout`), is refused.
 
 ```bash
 npx lila export diagram examples/pedido.lila --out results/pedido.svg
@@ -806,7 +810,8 @@ npx lila catalog attachments hotel.lila --verify
   link, a symbolic link). A symbolic link at `--out` is replaced, not written through. A folder, a
   read-only file and a `.lila` of a newer format are not replaced.
 - Each attached file a document refers to is checked against its hash. One that does not match is
-  copied as found and printed. `--json` prints `{ file, attachmentsNotIncluded, attachmentsDamaged }`
+  copied as found and printed (by the warning about damaged entries instead, when its bytes do not
+  match the archive's checksum either). `--json` prints `{ file, attachmentsNotIncluded, attachmentsDamaged }`
   (entry names): the files a document names that the copy does not hold, and those that are not what
   their document says.
 - `--without-records` leaves out the [quality records](QUALITY_RECORDS.md) (§ 8.2) and their switch:
@@ -1394,6 +1399,11 @@ The text tables on stdout carry the same numbers; they exist for a human at a te
 parsing.
 
 ## A `.lila` as input (#466)
+
+A command that writes a `.lila` keeps, byte for byte, an entry it cannot use that does not match
+its checksum (CRC-32), and stores it under a valid one, so opening the project never reports it
+again. That command says so once (#1367): a warning on stderr with the first twenty entry
+names and how many more there are and, in a `--json` answer, `damagedCarried` with all of them. An archive without damage prints nothing new.
 
 A `.lila` file is a **zip** of a Lila project folder (`docs/PROJECT_FORMAT.md`). `validate`, `run`
 and `compare` take it wherever they take a `.bpmn`; nothing has to be unzipped first. The

@@ -35,7 +35,7 @@ import type { RunResult } from '../core/result.js';
 import { elementsCsv, flowsCsv, percentilesCsv, processCsv, resourcesCsv } from '../csv.js';
 import { RESOURCE_WAIT, elementSampler } from '../element-percentiles.js';
 import { formatDuration, SECONDS_PER_UNIT, type BaseTimeUnit } from '../format.js';
-import { comparablePath } from '../cli-shared.js';
+import { assertReplaceableFile, comparablePath } from '../cli-shared.js';
 import { messages, type Locale } from '../messages/index.js';
 import { buildProcessDocument, draftOriginLines, toDocx, toHtml, versionOriginLines } from '../process-document.js';
 import { personScrubber } from '../project/insights-persons.js';
@@ -623,10 +623,9 @@ export function assertExportTarget(target: string, options: WriteExportOptions):
 
 function assertWritable(target: string, options: WriteExportOptions, locale: Locale): void {
   assertNotSource(target, options.source, locale);
+  assertReplaceableFile(target, locale);
   if (!existsSync(target)) return;
-  const overwrite = options.overwrite === true;
-  if (lstatSync(target).isDirectory()) throw new Error(messages(locale).cli.cannotWrite(target));
-  if (!overwrite) throw new Error(messages(locale).cli.exportTargetExists(target));
+  if (options.overwrite !== true) throw new Error(messages(locale).cli.exportTargetExists(target));
 }
 
 /** Writes one export file atomically; refused if it exists, unless `overwrite`. Returns its absolute path. */

@@ -577,6 +577,7 @@ export async function writeLilaProject(
       // cross-process lock, replaces the shared map of `projectIO.ts`.
       const report = await writeLilaFile(input.file, clean, {
         ...options,
+        locale,
         overwrite: true,
         beforeWrite: async () => {
           if (!sameSnapshot(await snapshotOf(input.file), input.snapshot)) {

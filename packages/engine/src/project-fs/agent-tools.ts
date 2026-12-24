@@ -40,6 +40,7 @@ import { prefixesFirst } from '../bpmn/preserve.js';
 import { LayoutError } from '../bpmn/layout.js';
 import type { ProcessIR } from '../core/ir.js';
 import { toCsv } from '../csv.js';
+import { assertFolder } from '../cli-shared.js';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { raciMatrix, type RaciMatrix } from '../process-document.js';
 import {
@@ -106,6 +107,7 @@ import {
   impactReport,
   type ImpactReport,
 } from '../project/index.js';
+import { levelsOf } from '../project/risk-exports.js';
 import { impactWithoutPersons, scrubbedMessages, scrubber, withPersonRule } from '../project/insights-persons.js';
 import {
   parseScenario,
@@ -452,10 +454,8 @@ export async function lilaRiskHeatmap(request: RiskHeatmapRequest): Promise<Lila
 /** `lilaRiskHeatmap` with the level labels of its scale, for the text grid (none without a scale). */
 export async function lilaRiskHeatmapWithLevels(request: RiskHeatmapRequest) {
   const { catalog, view, scale, note } = await heatmapOf(request);
-  const found = catalog.find((o) => o.type === 'risk-scale' && o.id === scale);
-  const labels = (value: unknown): readonly string[] => (Array.isArray(value) ? value.map(String) : []);
   const heatmap: LilaRiskHeatmap = { ...view, scale, names: namesOf(catalog, 'risk-scale', 'risk'), ...note };
-  return { heatmap, likelihood: labels(found?.['likelihoodLevels']), impact: labels(found?.['impactLevels']) };
+  return { heatmap, ...levelsOf(catalog, view.scale) };
 }
 
 /** `riskHeatmapCsv` of the same view. */
@@ -1387,9 +1387,13 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   const overwrite = request.overwrite === true;
   const refuseExisting = (): void => {
     if (!existsSync(target)) return;
-    if (statSync(target).isDirectory()) throw new Error(T.createDirectory(target));
+    const there = statSync(target);
+    if (there.isDirectory()) throw new Error(T.createDirectory(target));
+    // Followed, as the write follows a symlink: a device or a pipe is never replaced (#1362).
+    if (!there.isFile()) throw new Error(messages(locale).cli.exportNotRegular(target));
     if (!overwrite) throw new Error(T.createExists(target));
   };
+  assertFolder(dirname(target), locale);
   refuseExisting();
   // The first folder this call creates, if any: removed again when the write fails (QA of #559).
   const created = mkdirSync(dirname(target), { recursive: true });

@@ -533,7 +533,9 @@ scenario, run, measurement, map or catalog file that no longer reads is treated 
 one: excluded, kept byte for byte and reported in `problems`, with the checksum, and the rest of the
 project opens (after a save it has a valid checksum and still does not read, so it stays excluded).
 A mismatch in an attachment entry (`attachments/<sha256>[.<ext>]`) is kept and reported in the same
-way. Any other mismatch (the manifest, a model, content that still reads, an entry this version does
+way. A write that keeps such an entry never stops for it: it stores the bytes as found under a valid
+checksum, and because opening reports nothing afterwards, the engine names the entry in that
+write's report (`damagedCarried`, #1367), which the CLI and the MCP server say once. Any other mismatch (the manifest, a model, content that still reads, an entry this version does
 not read) refuses the archive, naming the entry. Litter and folder records are not checked. An entry
 whose name only one of its two headers marks as UTF-8 is read as the directory says, and a folder
 record (a name that ends in `/`) that holds bytes is ignored; `problems` names both.

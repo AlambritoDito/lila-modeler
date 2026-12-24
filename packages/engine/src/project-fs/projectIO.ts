@@ -1825,6 +1825,12 @@ export interface WriteReport {
   readonly attachmentsNotIncluded: readonly string[];
   /** Hashed or measured by this save and not what a field says (V3, V4). Written or kept as found. */
   readonly attachmentsDamaged: readonly string[];
+  /**
+   * #1367: entries of a `.lila` that do not match their CRC-32 and that this write kept as found,
+   * under a valid one: nothing reports them after it. By their name in the file written; only when
+   * there are any.
+   */
+  readonly damagedCarried?: readonly string[];
 }
 
 /** The hash and length of bytes a save read or wrote. */

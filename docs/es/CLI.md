@@ -198,7 +198,11 @@ lila export risk-report <repo.lila> --out f.docx|f.html [--format docx|html] [--
 **No se sobrescribe nada**: un archivo de salida que ya existe es un error y no se escribe nada,
 salvo con `--force`. El archivo que se exporta (el `.lila` o `.bpmn`) nunca es un destino, con
 `--force` o sin él, por ninguna ruta que llegue a él. Cada archivo se escribe en un temporal a su
-lado y se publica de una vez, así que un error nunca deja medio archivo.
+lado y se publica de una vez, así que un error nunca deja medio archivo. Con `--force` o sin él,
+un destino que ya existe y no es un archivo normal (una carpeta, un dispositivo, una tubería, un
+socket) se rechaza y queda como está, igual que una ruta con un padre que no es una carpeta. Un
+enlace simbólico en `--out` se reemplaza, no se escribe a través de él; se rechaza el que lleva a
+un dispositivo, una tubería o un socket, y el que está directamente en `/dev` (`/dev/stdout`).
 
 ```bash
 npx lila export diagram examples/pedido.lila --out results/pedido.svg
@@ -833,7 +837,8 @@ npx lila catalog attachments hotel.lila --verify
   través de él. Una carpeta, un archivo de solo lectura y un `.lila` de un formato más nuevo no se
   reemplazan.
 - Cada adjunto al que un documento se refiere se comprueba contra su hash. El que no coincide se
-  copia tal cual y se imprime. `--json` imprime `{ file, attachmentsNotIncluded, attachmentsDamaged }`
+  copia tal cual y se imprime (si sus bytes tampoco coinciden con la suma del archivo, lo dice en
+  su lugar el aviso de entradas dañadas). `--json` imprime `{ file, attachmentsNotIncluded, attachmentsDamaged }`
   (nombres de entrada): los archivos que un documento nombra y la copia no tiene, y los que no son lo
   que dice su documento.
 - `--without-records` deja fuera los [registros de calidad](../QUALITY_RECORDS.md) (§ 8.2) y su
@@ -1414,6 +1419,13 @@ Las tablas de texto en stdout llevan los mismos números; existen para una perso
 terminal, no para parsearlas.
 
 ## Un `.lila` como entrada (#466)
+
+Un comando que escribe un `.lila` conserva, byte a byte, una entrada que no puede usar y que no
+coincide con su suma de verificación (CRC-32), y la guarda con una válida, así que al abrir el
+proyecto ya no se avisa de ella. Ese comando lo dice una vez (#1367): un aviso en stderr con los
+primeros veinte nombres de entrada y cuántos más hay y, en una respuesta `--json`, `damagedCarried`
+con todos. Un archivo sin daño no
+imprime nada nuevo.
 
 Un archivo `.lila` es un **zip** de una carpeta de proyecto Lila (`docs/PROJECT_FORMAT.md`).
 `validate`, `run` y `compare` lo aceptan donde aceptan un `.bpmn`; no hay que descomprimir nada

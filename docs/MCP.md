@@ -231,6 +231,13 @@ A `.lila` (`docs/PROJECT_FORMAT.md`) is accepted wherever a tool takes a model (
 `validate_bpmn`/`describe_process`, `model` of `run_simulation`/`compare_scenarios`, and
 `project` of `patch_scenario`. The rules are the CLI's (`docs/CLI.md`, «A `.lila` as input»):
 
+- **Damaged entries** (#1367): a tool that writes a `.lila` keeps, byte for byte, an entry it cannot
+  use that does not match its checksum (CRC-32), and stores it under a valid one, so opening the
+  project never reports it again. Its answer, and only that one, has `damagedCarried` (the first
+  twenty entry names, each cut at 100 characters), `damagedCarriedCount` (how many there are) and
+  `damagedCarriedWarning` (the sentence, in the call's language); beside a structured result
+  (`run_simulation` with `saveRun`, `import_catalog_sheet`) they are a text block of their own. Tell
+  the person.
 - **`process`** is the slug of the process when the project holds several (a version 2
   repository). With one process it is implicit; with several and no `process`, the tool fails
   with a message that lists the slugs. `process` with a `.bpmn` is an error, not ignored.
