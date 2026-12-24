@@ -2263,12 +2263,25 @@ export const es: Strings = {
     avisoTexto: 'Está limitada: solo muestra los procesos. Usa Lila Modeler desde una computadora para el sistema completo.',
     avisoOk: 'Entendido',
   },
+  partes: {
+    titulo: { suppliers: 'Proveedores', customers: 'Clientes' },
+    anadir: { suppliers: 'Añadir proveedor', customers: 'Añadir cliente' },
+    quitar: { suppliers: (nombre: string, tipo: string): string => `Quitar el proveedor ${nombre}${tipo === '' ? '' : ` (${tipo})`}`, customers: (nombre: string, tipo: string): string => `Quitar el cliente ${nombre}${tipo === '' ? '' : ` (${tipo})`}` },
+    pista: 'Añade un rol o una unidad',
+    noEnCatalogo: 'No está en el catálogo',
+    yaEsta: (nombre: string): string => `«${nombre}» ya está en la lista`,
+    tipoDesconocido: 'Su tipo no es ni un rol ni una unidad',
+    enElPool: 'Algunos están en el pool. El siguiente cambio de esta lista los mueve a su proceso.',
+  },
+
   catalogo: {
     pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala', kpi: 'Elige un KPI', product: 'Elige un producto', 'data-entity': 'Elige una entidad de datos' },
     noEnCatalogo: (id: string): string => `${id} — no está en el catálogo`,
     opciones: (campo: string): string => `${campo}: catálogo`,
     sinResultados: 'Sin coincidencias',
     crear: (nombre: string): string => `Crear «${nombre}»`,
+    crearDe: (tipo: string, nombre: string): string => `Crear ${tipo.toLowerCase()} «${nombre}»`,
+    masFilas: (sobran: number): string => `${sobran.toLocaleString('es')} más: escribe para acotar la lista`,
     adoptar: 'Adoptar',
     escalaPorDefecto: {
       likelihoodLevels: ['Rara', 'Improbable', 'Posible', 'Probable', 'Casi segura'],

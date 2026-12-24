@@ -2333,6 +2333,18 @@ export const en = {
     avisoOk: 'Got it',
   },
   /** #93: the catalog pickers of the properties panel, the version 3 confirmation and «Undo last catalog change». */
+  /** #1013: the suppliers and customers of a process, in the properties panel (RM-06 § 2). */
+  partes: {
+    titulo: { suppliers: 'Suppliers', customers: 'Customers' },
+    anadir: { suppliers: 'Add supplier', customers: 'Add customer' },
+    quitar: { suppliers: (nombre: string, tipo: string): string => `Remove supplier ${nombre}${tipo === '' ? '' : ` (${tipo})`}`, customers: (nombre: string, tipo: string): string => `Remove customer ${nombre}${tipo === '' ? '' : ` (${tipo})`}` },
+    pista: 'Add a role or a unit',
+    noEnCatalogo: 'Not in catalog',
+    yaEsta: (nombre: string): string => `«${nombre}» is already in the list`,
+    tipoDesconocido: 'Its type is neither a role nor a unit',
+    enElPool: 'Some are on the pool. The next change to this list moves them to its process.',
+  },
+
   catalogo: {
     /** What an empty picker field invites, by the catalog type it expects: short, it shares a row in a narrow panel. */
     pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', risk: 'Pick a risk', 'risk-scale': 'Pick a scale', kpi: 'Pick a KPI', product: 'Pick a product', 'data-entity': 'Pick a data entity' },
@@ -2342,6 +2354,10 @@ export const en = {
     opciones: (campo: string): string => `${campo}: catalog`,
     sinResultados: 'No matches',
     crear: (nombre: string): string => `Create «${nombre}»`,
+    /** #1013: a field of several types says which one it would create. */
+    crearDe: (tipo: string, nombre: string): string => `Create ${tipo.toLowerCase()} «${nombre}»`,
+    /** #1013: rows left out of a long list. */
+    masFilas: (sobran: number): string => `${sobran.toLocaleString('en')} more: type to narrow the list`,
     adoptar: 'Adopt',
     /** #773: the 5 × 5 of RM-03 § 4.4, the levels of a new risk scale; afterwards they are data. */
     escalaPorDefecto: {
