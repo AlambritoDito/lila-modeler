@@ -9,12 +9,16 @@
  * `<map name> › <node shown name>`): they become placeholders in the same change (RM-02 § 7.4).
  */
 import { useEffect, useRef, useState } from 'react';
+import { MAP_KINDS } from '@lila-modeler/engine/project';
 import { AvisoConfirmacion, cerrarDialogo, mismoContenido, sinDobleClic, type Aviso } from './confirmacion';
-import { useStrings } from './i18n';
+import { useLocale, useStrings } from './i18n';
+import { nombreDeClase } from './mapa/objetos';
 
 export interface MapaListado {
   readonly id: string;
   readonly name: string;
+  /** The map's kind token (RM-07 § 2); absent for a process map. */
+  readonly kind?: string | undefined;
 }
 
 type Objetivo = { proyecto: string | undefined; mapa: MapaListado };
@@ -34,7 +38,9 @@ export function MapsMenu(props: {
   /** A new value opens the list (File → Open map…). */
   pedirMapas?: number | undefined;
   /** #793: «New map…» with a name already trimmed and not empty; none without it. */
-  onNuevo?: ((nombre: string) => void) | undefined;
+  onNuevo?: ((nombre: string, tipo?: string) => void) | undefined;
+  /** #1165: the «New map» dialog asks the kind; only for an `onNuevo` that takes it. */
+  elegirTipo?: boolean | undefined;
   /** #793: «Rename…» of the map on the canvas, with a name already trimmed and not empty. */
   onRenombrar?: ((id: string, nombre: string) => void) | undefined;
   /** #793: «Delete…» of the map on the canvas, after the confirmation. */
@@ -73,6 +79,9 @@ export function MapsMenu(props: {
 
   const [peticion, setPeticion] = useState<Peticion | null>(null);
   const [nombre, setNombre] = useState('');
+  /** The kind picked for a new map; `''`, a process map. */
+  const [tipo, setTipo] = useState('');
+  const locale = useLocale();
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const dialogo = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -80,6 +89,7 @@ export function MapsMenu(props: {
   }, [peticion]);
   const pedir = (p: Peticion): void => {
     setNombre(p.tipo === 'renombrar' ? p.mapa.name : '');
+    setTipo('');
     setAviso(null);
     setPeticion(p);
   };
@@ -106,10 +116,14 @@ export function MapsMenu(props: {
       return;
     }
     cerrar();
-    if (peticion.tipo === 'nuevo') props.onNuevo?.(limpio);
-    else props.onRenombrar?.(peticion.mapa.id, limpio);
+    if (peticion.tipo !== 'nuevo') props.onRenombrar?.(peticion.mapa.id, limpio);
+    // A process map has no token, so none is passed.
+    else if (tipo === '') props.onNuevo?.(limpio);
+    else props.onNuevo?.(limpio, tipo);
   };
   const mapa = props.mapa;
+  // Kinds are said once some map has one: a repository of process maps only reads as before.
+  const conClases = props.mapas.some((m) => m.kind !== undefined);
 
   return (
     <>
@@ -128,7 +142,9 @@ export function MapsMenu(props: {
             {props.mapas.length === 0
               ? <button type="button" role="menuitem" tabIndex={-1} aria-disabled="true">{S.mapas.vacio}</button>
               : props.mapas.map((m) => (
-                <button key={m.id} type="button" role="menuitem" tabIndex={-1} onClick={() => { cerrarLista(true); props.onMapa?.(m.id); }}>{m.name}</button>
+                <button key={m.id} type="button" role="menuitem" tabIndex={-1} onClick={() => { cerrarLista(true); props.onMapa?.(m.id); }}>
+                  {m.name}{conClases && <> <small className="mapas-tipo">{nombreDeClase(S, locale, m.kind)}</small></>}
+                </button>
               ))}
             {props.onNuevo !== undefined && <>
               <hr role="separator" />
@@ -166,12 +182,21 @@ export function MapsMenu(props: {
                   <ul className="usos-mapa">{peticion.usos.map((u, i) => <li key={i}>{u}</li>)}</ul>
                 </>}
               </div>
-              : (
+              : (<>
                 <label className="campo-proceso">
                   {S.mapas.nombre}
                   <input type="text" value={nombre} autoFocus onChange={(e) => setNombre(e.target.value)} />
                 </label>
-              )}
+                {peticion.tipo === 'nuevo' && props.elegirTipo === true && (
+                  <label className="campo-proceso">
+                    {S.mapas.tipo}
+                    <select value={tipo} onChange={(e) => setTipo(e.target.value)}>
+                      <option value="">{S.mapas.tipoProcesos}</option>
+                      {Object.entries(MAP_KINDS).map(([token, fila]) => <option key={token} value={token}>{fila.names[locale]}</option>)}
+                    </select>
+                  </label>
+                )}
+              </>)}
             <div className="acciones">
               {aviso?.fin !== true && <button type="submit" className="boton primario" aria-disabled={props.deshabilitado || undefined} disabled={peticion.tipo !== 'borrar' && nombre.trim() === ''}>
                 {peticion.tipo === 'nuevo' ? S.mapas.crear : peticion.tipo === 'renombrar' ? S.mapas.renombrar : S.mapas.borrar}

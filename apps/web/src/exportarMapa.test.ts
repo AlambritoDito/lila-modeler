@@ -5,7 +5,9 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAP_LINKS, MAP_NODES, MAP_PALETTE, renderMapSvg, withMaps, type MapDocument, type MapLink, type MapNode } from '@lila-modeler/engine/project';
+import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { svgDelMapa } from './exportarMapa';
+import { setLocale } from './i18n';
 import { HOTEL_MAP_ID, hotelWithMapsDocument } from './maps.fixture';
 
 const TOKENS = { '--diagram-fill': '#1F1A36', '--diagram-stroke': '#EDE7FF', '--diagram-label': '#F5F1FF' } as const;
@@ -75,4 +77,12 @@ describe('svgDelMapa', () => {
       expect(svg.startsWith('<svg')).toBe(true);
     }
   });
+});
+
+it('the words the engine writes are in the language of the app, in every format (#1165)', () => {
+  const doc = mapKindsHotel();
+  setLocale('es');
+  for (const tipo of ['svg', 'png', 'pdf', 'imprimir'] as const) expect(svgDelMapa(doc, APPLICATIONS_MAP_ID, tipo, 'light'), tipo).toContain('>Sistema</tspan>');
+  setLocale('en');
+  expect(svgDelMapa(doc, APPLICATIONS_MAP_ID, 'png', 'light')).toContain('>System</tspan>');
 });
