@@ -56,6 +56,31 @@ guardado sobrescriba.
   como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran ninguno (la carpeta
   de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)), y las corridas guardadas de un
   escenario quitado se quedan en `runs/`.
+- **Una carpeta que otro programa convirtió en repositorio** (#1506). Un escenario que la sesión
+  puede borrar en la raíz de una carpeta versión 1 abierta, y que el proyecto ya no tiene, se borra
+  en el `processes/<slug>/` del proceso con ese `model.id`, y en ningún otro. Un guardado que no
+  sobrescribe lo nombra, porque la sesión nunca lo leyó allí; haya cambiado o no entretanto, se va al
+  sobrescribir. Si la carpeta se ha vuelto a leer, se queda.
+
+**Un proceso sustituido** (#1399). Una carpeta versión 1 guarda un solo proceso en su raíz. Cuando un
+guardado en el mismo sitio del mismo proyecto no escribe ninguno con el `model.id` de su manifiesto,
+lo que el proceso anterior deja allí y el nuevo no tiene se mueve a `processes/<slug>-old/` (luego
+`-old-2`, …), byte a byte y en el mismo commit de todo o nada: cada escenario que la sesión puede
+borrar (arriba) y cada corrida guardada que escribió, o que encontró la primera vez que leyó la carpeta;
+una lectura posterior no añade nada a eso. La carpeta aparte no se vuelve a leer, y «Guardar como» y las demás copias no la llevan.
+
+- **Lo que el proceso nuevo escribe con el mismo nombre se escribe encima**, igual que `model.bpmn`:
+  su `as-is.scenario.json` sustituye al anterior, que la persona borró con su proceso.
+- **Nada más se mueve.** Un diagrama vuelto a dibujar, tenga los ids que tenga, sigue teniendo sus
+  escenarios y corridas. Un archivo que la sesión nunca conoció (uno que añadió otro programa), un
+  archivo que no se puede leer, un enlace simbólico y un nombre demasiado largo para escribirlo se
+  quedan en la raíz, y el proceso nuevo los lee o los informa. También se queda todo cuando el
+  manifiesto falta o no se puede leer, cuando el proceso nuevo tiene el mismo `model.id`, y tras una
+  recuperación cuyo registro no dice nada de un archivo.
+- **No en un guardado que no sea en el mismo sitio:** «Guardar como», una copia, guardar un solo
+  `.bpmn`, un `.lila`.
+- Un guardado cortado por un proceso al que se mata puede dejar archivos anteriores en la raíz; sus
+  copias ya están en la carpeta aparte.
 
 **Una lectura que no llega a abrirse.** Una lectura rechazada no cambia nada de aquello con lo que
 compara el siguiente guardado ni de lo que puede borrar, y en la app de escritorio tampoco un «Abrir»
@@ -434,6 +459,15 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   eliges sobrescribir) y, en una carpeta que no cambia de forma, el guardado de una corrida con el id
   de una ilegible (`E-RUN-DUPLICADO`). Una copia en otra carpeta sigue reemplazando esa carpeta
   entera, incluido lo que no puede leer.
+- **Una copia no se lleva por delante nada que no se haya visto en una carpeta que la sesión
+  conoce** (#1401). En una carpeta cuyo proyecto esta sesión ha leído, o ha escrito con una copia o
+  con «Guardar como», una copia solo borra, o escribe encima de, los archivos que vio allí tal como
+  están ahora. Si otro programa añadió o cambió
+  uno después, la copia se rechaza (`E-CAMBIO-EXTERNO`, con su nombre) y no se escribe nada, salvo
+  que ya tenga lo que la copia escribiría o que el guardado sobrescriba. Vale para los archivos de la
+  estructura: los de proceso en la raíz y bajo `processes/`, `catalog/<tipo>/*.json` y las carpetas
+  reservadas. Cualquier otra carpeta se reemplaza entera, también una que la sesión solo conoce por un
+  diagrama suelto o por un registro de recuperación de una versión anterior.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
 - Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
   de su texto, ni en un `.lila` ni en una carpeta (#1070). Guardar una carpeta deja como está un
@@ -573,13 +607,19 @@ lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reas
 motor) y un mensaje que dice que el archivo no se modificó, que según él ocuparía tanto y que se
 puede descomprimir y abrir la carpeta como proyecto; el escritor se niega a escribir uno.
 
-Un archivo JSON de un proyecto (manifiesto, objeto del catálogo, escenario, corrida, archivo de
-mediciones, ficha de versión) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100
-niveles, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres (#1080): un archivo comprimido pequeño puede inflarse
-hasta un texto así, que costaría gigabytes. Un manifiesto se rechaza con `LILA-MANIFEST`
-(`E-MANIFEST`, también en una carpeta); cualquier otro archivo queda fuera, se explica en `problems`
-y se conserva byte a byte. Un mapa está acotado por sus 2 MiB ([mapas](MAPS_FORMAT.md) § 8.1). Las
-cotas son por archivo, no sobre el proyecto entero.
+Un objeto del catálogo, escenario, corrida, archivo de mediciones o ficha de versión que anida listas
+y objetos a más de 100 niveles no se analiza, por corto que sea (#1414): un guardado lo sangra, y un
+archivo corto y profundo crecería hasta que la siguiente apertura lo rechazara. Un escritor rechaza
+asimismo un escenario así de profundo (un borrador, por ejemplo) antes de escribir nada. Un archivo
+JSON de un proyecto de más de 1 000 000 de caracteres, el manifiesto incluido, no se analiza si es así
+de profundo, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres
+(#1080): un archivo comprimido pequeño puede inflarse hasta un texto así, que costaría gigabytes. Un
+manifiesto se rechaza con `LILA-MANIFEST` (`E-MANIFEST`, también en una carpeta); cualquier otro
+archivo queda fuera, se explica en `problems` y se conserva como todo archivo que no se pudo leer
+([arriba](#qué-se-tolera-y-qué-no)). Un manifiesto más corto se lee a cualquier profundidad: cuando un
+guardado lo sangraría más allá de estas cotas se escribe compacto, y cuando eso tampoco es posible, el
+guardado se rechaza antes de escribir nada. Un mapa está acotado por sus 2 MiB
+([mapas](MAPS_FORMAT.md) § 8.1). Las cotas son por archivo, no sobre el proyecto entero.
 
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla
@@ -668,6 +708,25 @@ sigue siéndolo; el temporal y el bloqueo quedan junto a ese archivo, los mismos
 Un enlace que no lleva a ningún archivo se rechaza con `E-ENLACE-ROTO`. Un archivo sin permiso de
 escritura (el atributo de solo lectura en Windows) se rechaza con `E-SOLO-LECTURA`, también si se
 pidió sobrescribir. Ninguno escribe nada.
+
+### Solo se leen archivos normales
+
+Un archivo de una carpeta, un `.lila`, un bloqueo y una ruta que nombra un escenario se leen solo
+cuando son archivos normales, directamente o a través de un enlace simbólico que por lo demás se
+acepte. Cualquier otra cosa (una tubería con nombre, un socket, una carpeta, un dispositivo) no se
+abre. La lectura que lo necesita se rechaza con `E-NO-REGULAR`, nombrándolo; un manifiesto que es un
+enlace a una de esas cosas se rechaza igual. Una tubería, un socket o un dispositivo donde los archivos
+de una carpeta solo se listan (un escenario, una corrida, `process.json`, un objeto del catálogo, un
+mapa, un archivo bajo `records/` o `attachments/`) se pasa por alto y se avisa en los problemas con
+`E-NO-REGULAR`; ningún guardado lo sustituye ni lo borra, y una copia no lo lleva. Una carpeta con uno
+de esos nombres se pasa por alto sin aviso, como antes.
+
+La única excepción es lo que el usuario escribe para `lila`: una ruta en su línea de órdenes, la
+contenga como la contenga el argumento (`ruta`, `--opcion=ruta`, `nombre=ruta`), y `/dev/stdin` o
+`/dev/fd/N` se escriban donde se escriban, `extends` incluido, pueden ser una tubería, para que
+`lila run model.bpmn <(…)` y `--ops /dev/stdin` sigan funcionando. Un `.lila`, los archivos de una
+carpeta que se abre, un adjunto y las hojas de un catálogo o de mediciones tienen que ser archivos
+normales.
 
 ### Varios programas escribiendo en una carpeta
 

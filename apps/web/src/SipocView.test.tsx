@@ -90,10 +90,10 @@ async function montar(documento: ProjectDocument, { enLienzo = 'check-in', inici
   previo.focus();
   const raiz = createRoot(contenedor);
   const actual: { documento: ProjectDocument | null; revision: object; apertura: number } = { documento, revision: {}, apertura: 0 };
-  const exportar = vi.fn<(tipo: 'csv' | 'xlsx', datos: string | Uint8Array, proceso: string) => Promise<string | null>>(async () => null);
+  const exportar = vi.fn<(tipo: 'csv' | 'xlsx', datos: string | Uint8Array, proceso: string) => Promise<string | false | null>>(async () => null);
   const ir = vi.fn<(destino: DestinoFicha) => void>();
   const ficha = vi.fn<(objeto: { type: string; id: string }) => void>();
-  const panel = vi.fn<(slug: string, bpmnProcess: string) => void>();
+  const panel = vi.fn<(slug: string, process: { bpmnProcess: string; name: string }, list: 'suppliers' | 'customers') => void>();
   const abierta = { poner: (_: boolean): void => {} };
   function Arnes(): React.JSX.Element | null {
     const [abierto, setAbierto] = useState(true);
@@ -190,6 +190,8 @@ describe('content', () => {
     const { formatVersion: _v, catalog: _c, maps: _m, ...sinCatalogo } = hotel;
     await montar(sinCatalogo as ProjectDocument);
     expect(texto(dialogo())).toContain(F.sinCatalogo);
+    // The panel of such a project has no list to add to: no empty column leads there.
+    expect([...dialogo().querySelectorAll('button')].filter((b) => texto(b) === F.alPanel)).toEqual([]);
     expect(columna('suppliers').querySelectorAll('button')).toHaveLength(0);
     // Only the unknown type is still marked: it is no role nor unit whatever the catalog says.
     expect([...dialogo().querySelectorAll('.ficha-marca')].map((m) => texto(m))).toEqual([F.tipoAjeno('person')]);
@@ -203,8 +205,11 @@ describe('content', () => {
     expect(dialogo().querySelector('.ficha-cuerpo > [role="alert"]')).toBeNull();
     // Only suppliers and customers lead to the process panel.
     expect(columna('inputs').querySelector('button')).toBeNull();
+    // Each of the two says which list it leads to, after the text it shows.
+    expect((['suppliers', 'customers'] as const).map((c) => boton(F.alPanel, columna(c)).getAttribute('aria-label')))
+      .toEqual([`${F.alPanelDe('Empty')}: ${F.columnas.suppliers}`, `${F.alPanelDe('Empty')}: ${F.columnas.customers}`]);
     await pulsar(boton(F.alPanel, columna('customers')));
-    expect(panel).toHaveBeenCalledWith('archive', 'Vacio');
+    expect(panel).toHaveBeenCalledWith('archive', { bpmnProcess: 'Vacio', name: 'Empty' }, 'customers');
     expect(dialogo()).toBeNull();
   });
 
@@ -279,6 +284,16 @@ describe('links', () => {
     await pulsar(boton(T.fichaProceso.cerrar, document.querySelector('dialog.ficha-de-objeto')!));
     expect([...document.querySelectorAll('dialog[open]')]).toEqual([dialogo()]);
     expect(document.activeElement).toBe(enlace);
+  });
+
+  it('a rename that re-sorts a column leaves the focus on the same entry', async () => {
+    const vista = await montar(hotel);
+    const fila = boton('Booking desk', columna('suppliers'));
+    fila.focus();
+    await vista.cambiar({ ...hotel, catalog: hotel.catalog!.map((o) => (o.name === 'Booking desk' ? { ...o, name: 'Reservations' } : o)) });
+    await vi.waitFor(() => expect(boton('Reservations', columna('suppliers'))).toBeDefined());
+    expect(document.activeElement).toBe(fila);
+    expect(fila.textContent).toBe('Reservations');
   });
 
   it('Esc closes and gives the focus back', async () => {

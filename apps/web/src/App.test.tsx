@@ -14,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps } from '@lila-modeler/engine/project';
+import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, processSipoc, type ProcessSipoc } from '@lila-modeler/engine/project';
 import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
@@ -28,6 +28,7 @@ import { hotelArchive, QUALITY_FILES, QUALITY_RECORDS } from '../../../packages/
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { insightsHotelRepository, SYSTEM_MISSING } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
+import { sipocHotelRepository } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
 import { applyTheme } from './theme/applyTheme';
 // The app boots in English (jsdom's `navigator.language` is `en-US`), so the texts this suite
 // clicks and reads come from the base catalog instead of being written by hand: a literal here
@@ -46,6 +47,7 @@ import { marcarBorrador } from './edicionEnCurso';
 import { setLocale } from './i18n';
 import { menuTemplate } from '../../desktop/src/menu';
 import { desktopStrings } from '../../desktop/src/strings';
+import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID, hotelWithMaps, hotelWithMapsDocument } from './maps.fixture';
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
@@ -9384,7 +9386,7 @@ it('a map row of the summary opens that map at its node; a loose diagram has the
 // ---------- the native menu's views (#994) ----------
 
 describe.each(['en', 'es'] as const)('native menu views (%s, #994)', (idioma) => {
-  it('lists every view of the window File menu, under the same condition, and opens each of the three', async () => {
+  it('lists every view of the window File menu, under the same condition, and opens each of the four', async () => {
     const W = idioma === 'en' ? T : ES;
     lienzoQueRecuerda();
     const setMenuState = vi.fn();
@@ -9407,6 +9409,7 @@ describe.each(['en', 'es'] as const)('native menu views (%s, #994)', (idioma) =>
       ['organigrama', W.organigrama.abrir, 'dialog[open]'],
       ['fichaProceso', W.fichaProceso.abrir, 'dialog.ficha[open]'],
       ['resumenRepositorio', W.resumenRepositorio.abrir, 'dialog.resumen-repositorio[open]'],
+      ['sipoc', W.sipoc.abrir, 'dialog.sipoc[open]'],
     ] as const) {
       expect(botones().map((b) => b.textContent)).toContain(rotulo);
       await act(async () => { menu(accion); });
@@ -10205,3 +10208,316 @@ it('the panel reads the canvas process live, the detail opens over it and over t
   await esperarTexto('3.1 min');
   expect(document.activeElement).toBe(nombre);
 }, 30000);
+
+// ---------- SIPOC view: entry points, the live canvas, rows and the way back (#1015) ----------
+
+const sipoc = () => container.querySelector<HTMLDialogElement>('dialog.sipoc');
+const botonSipoc = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.sipoc.abrir)!;
+const tablaSipoc = (): HTMLElement | null => sipoc()!.querySelector<HTMLElement>('.sipoc-tabla');
+const columnaSipoc = (nombre: string): HTMLElement => tablaSipoc()!.querySelector<HTMLElement>(`[data-seccion="${nombre}"]`)!;
+async function sipocListo(): Promise<void> {
+  await vi.waitFor(() => { expect(tablaSipoc()).not.toBeNull(); });
+  expect(sipoc()!.open).toBe(true);
+  expect(abiertos()).toBe(1);
+}
+async function abrirSipocDe(slug?: string): Promise<void> {
+  await act(async () => { botonSipoc().click(); });
+  await sipocListo();
+  if (slug === undefined) return;
+  const select = sipoc()!.querySelector('select')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, slug);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await sipocListo();
+}
+const nombreDelSipoc = (): string => sipoc()!.querySelector('select')!.selectedOptions[0]!.textContent!;
+
+it('the SIPOC view opens from the File menu and ⌘K on the canvas process; Esc returns the focus; not over a dialog, nor on a loose diagram (#1015)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await sipocHotelRepository());
+  await asentarReparse();
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  menu.open = true;
+  botonSipoc().focus();
+  await abrirSipocDe();
+  expect(menu.open).toBe(false);
+  expect(nombreDelSipoc()).toBe(pestanasProceso()[0]!.textContent);
+  await escapar(sipoc()!);
+  expect(sipoc()).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+
+  await abrirConTeclado();
+  await escribir(T.sipoc.titulo);
+  expect(opciones()).toEqual([T.sipoc.titulo]);
+  await teclaPaleta('Enter');
+  await sipocListo();
+  await escapar(sipoc()!);
+
+  await click(T.catalogo.panel.abrir);
+  await act(async () => { botonSipoc().click(); });
+  expect([sipoc(), abiertos()]).toEqual([null, 1]);
+  await escapar(panelCatalogo()!);
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p1015s', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect([botonSipoc().disabled, botonSipoc().title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await abrirConTeclado();
+  await escribir(T.sipoc.titulo);
+  expect(opciones()).toEqual([]);
+});
+
+it('the SIPOC view reads the canvas unsaved, its rows lead to the canvas and the export downloads what is shown (#1015)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = await sipocHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  const primera = (await processSipoc(doc, processesOf(doc)[0]!.id!)) as Extract<ProcessSipoc, { tables: unknown }>;
+  const tarea = primera.tables[0]!.tasks[0]!;
+  // Renamed on the canvas and not saved.
+  const sinGuardar = doc.model.xml.replace(`name="${tarea.name}"`, 'name="Renamed under it"');
+  expect(sinGuardar).not.toBe(doc.model.xml);
+  mocks.exportXml.mockImplementation(async () => sinGuardar);
+  await abrirSipocDe();
+  expect(columnaSipoc('tasks').textContent).toContain('Renamed under it');
+
+  mocks.descargar.mockClear();
+  await activar(botonDe(sipoc()!, T.sipoc.exportarCsv));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+  expect(mocks.descargar.mock.calls[0]![1]).toBe(`HotelCheck-in SIPOC ${nombreDelSipoc()}.csv`.replace('HotelCheck-in', doc.name));
+  await activar(botonDe(sipoc()!, T.fichaProceso.exportarXlsx));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledTimes(2));
+  expect(mocks.descargar.mock.calls[1]![1]).toBe(`${doc.name} SIPOC ${nombreDelSipoc()}.xlsx`);
+  mocks.exportXml.mockImplementation(async () => lienzo.xml());
+  await escapar(sipoc()!);
+  await abrirSipocDe();
+
+  mocks.seleccionar.mockClear();
+  await activar(botonDe(columnaSipoc('tasks'), tarea.name));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith(tarea.element, { centrar: true }); });
+  expect([sipoc(), abiertos(), pestanaActual()]).toEqual([null, 0, 0]);
+
+  // A row of another process switches to it.
+  const billing = processesOf(doc).findIndex((p) => p.slug === 'billing');
+  const otra = (await processSipoc(doc, processesOf(doc)[billing]!.id!)) as Extract<ProcessSipoc, { tables: unknown }>;
+  await abrirSipocDe('billing');
+  await activar(botonDe(columnaSipoc('tasks'), otra.tables[0]!.tasks[0]!.name));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith(otra.tables[0]!.tasks[0]!.element, { centrar: true }); });
+  expect([sipoc(), pestanaActual()]).toEqual([null, billing]);
+});
+
+it('an empty column of the SIPOC leads to the process panel of that process, with its pool selected if it has one (#1015)', async () => {
+  lienzoQueRecuerda();
+  const doc = await sipocHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  const billing = processesOf(doc).findIndex((p) => p.slug === 'billing');
+  // Simulate with the right panel hidden: both give way.
+  await click(T.app.modos.simular);
+  await abrirSipocDe('billing');
+  mocks.seleccionar.mockClear();
+  await activar(botonDe(columnaSipoc('suppliers'), T.sipoc.alPanel));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith([]); });
+  expect([sipoc(), abiertos(), pestanaActual(), modoActivo()]).toEqual([null, 0, billing, T.app.modos.modelar]);
+  expect(container.querySelector('.app')!.classList.contains('sin-panel')).toBe(false);
+  expect(container.querySelector('nav.pestanas .pestana.activa')!.textContent).toBe(T.app.pestanas.documentacion);
+
+  const tablas = (await processSipoc(doc, processesOf(doc)[billing]!.id!)) as Extract<ProcessSipoc, { tables: unknown }>;
+  const piscina = { id: 'Pool_1', type: 'bpmn:Participant', businessObject: { processRef: { id: tablas.tables[0]!.bpmnProcess } } };
+  ELEMENTOS.push(piscina as never);
+  try {
+    await abrirSipocDe('billing');
+    await activar(botonDe(columnaSipoc('suppliers'), T.sipoc.alPanel));
+    await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith('Pool_1', { centrar: true }); });
+  } finally {
+    ELEMENTOS.pop();
+  }
+});
+
+it('the SIPOC view over the process card and under the object card: one dialog, back to the row, and typed text kept (#1015)', async () => {
+  lienzoQueRecuerda();
+  const doc = await sipocHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  await abrirFichaDe('billing');
+  const boton = botonDe(ficha()!, T.sipoc.abrir);
+  await activar(boton);
+  await sipocListo();
+  expect(sipoc()!.querySelector('select')!.value).toBe('billing');
+  await escapar(sipoc()!);
+  expect([sipoc(), ficha()!.open, abiertos()]).toEqual([null, true, 1]);
+  expect(document.activeElement).toBe(boton);
+
+  // An object card over it, the catalog panel over that card, and back to the row.
+  await activar(boton);
+  await sipocListo();
+  const fila = columnaSipoc('customers').querySelector<HTMLButtonElement>('.sipoc-filas button')!;
+  const nombre = fila.textContent!;
+  await activar(fila);
+  await fichaObjetoLista(nombre);
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  expect(abiertos()).toBe(1);
+  await escapar(panelCatalogo()!);
+  await fichaObjetoLista(nombre);
+  await escapar(fichaObjeto()!);
+  expect([sipoc()!.open, abiertos()]).toEqual([true, 1]);
+  expect(document.activeElement).toBe(fila);
+
+  // A row to the canvas takes the card under the view with it.
+  await activar(columnaSipoc('tasks').querySelector<HTMLButtonElement>('.sipoc-filas button')!);
+  await vi.waitFor(() => { expect([ficha(), sipoc(), abiertos()]).toEqual([null, null, 0]); });
+
+  // Text typed in the catalog panel stays while the views open over it.
+  await click(T.catalogo.panel.abrir);
+  const nuevo = panelCatalogo()!.querySelector<HTMLInputElement>(`input[aria-label="${T.catalogo.panel.nuevoNombre}"]`)!;
+  teclear(nuevo, 'Half typed');
+  await act(async () => { [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].find((b) => b.textContent!.startsWith('Receptionist'))!.click(); });
+  await activar(botonDe(panelCatalogo()!, T.fichaObjeto.abrir));
+  await fichaObjetoLista('Receptionist');
+  await escapar(fichaObjeto()!);
+  expect(nuevo.value).toBe('Half typed');
+});
+
+describe('a catalog delete and its undo keep the maps consistent (#1164)', () => {
+  const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const caja = () => guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.nodes.find((n) => !('faulty' in n) && n.id === 'node-pay000000001');
+  const fila = () => [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-uso')].find((b) => b.textContent === 'Applications › Payment gateway')!;
+  async function abrirYBorrar(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    await abrirCatalogo();
+    await borrarEnCatalogo('Payment gateway');
+    await pulsarEnCatalogo(botonEnCatalogo(T.catalogo.panel.quitarYBorrar));
+    await escapeEnCatalogo();
+  }
+  const abrirMapaDesdeElPanel = async (): Promise<void> => {
+    await abrirCatalogo();
+    await elegirEnCatalogo('Property system');
+    await act(async () => { [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-uso')].find((b) => b.textContent === 'Applications › Property system')!.click(); });
+    expect(panelCatalogo()).toBeNull();
+  };
+
+  it('undo restores the node; «On maps» of the panel opens the map', async () => {
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => botonDeshacerCatalogo().click());
+    await click(T.app.guardar);
+    expect(caja()).toMatchObject({ target: { object: 'system-h0pay00000b2' } });
+    expect(caja()).not.toHaveProperty('name');
+    await abrirCatalogo();
+    await elegirEnCatalogo('Payment gateway');
+    expect(fila()).toBeDefined();
+  });
+
+  it('a map edited since refuses the undo, named, and nothing changes', async () => {
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => porEtiqueta(T.mapas.renombrarMapa('Applications')).click());
+    const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+    teclear(dialogo.querySelector('input')!, 'Apps');
+    await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(container.textContent).toContain(T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps'])));
+    await click(T.app.guardar);
+    expect(caja()).not.toHaveProperty('target');
+    expect(guardado().catalog!.map((o) => o.name)).not.toContain('Payment gateway');
+  });
+
+  it('the native menu undo writes the name being typed first, and is refused', async () => {
+    const menu = await remontarConMenu();
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => mocks.mapaCanvas!.onSeleccion!([]));
+    const nombre = () => [...container.querySelectorAll<HTMLLabelElement>('.panel-mapa label.campo')]
+      .find((l) => l.querySelector('span')?.textContent === T.mapas.panel.nombreMapa)!.querySelector('input')!;
+    await act(async () => nombre().focus());
+    teclear(nombre(), 'Apps typed');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).toContain(T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps typed'])));
+    await click(T.app.guardar);
+    expect(guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.name).toBe('Apps typed');
+    expect(caja()).not.toHaveProperty('target');
+  });
+
+  it('the undo that works takes the refusal back', async () => {
+    const menu = await remontarConMenu();
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    const renombrar = async (de: string, a: string): Promise<void> => {
+      await act(async () => porEtiqueta(T.mapas.renombrarMapa(de)).click());
+      const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+      teclear(dialogo.querySelector('input')!, a);
+      await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    };
+    const rechazo = T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps']));
+    await renombrar('Applications', 'Apps');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).toContain(rechazo);
+    await renombrar('Apps', 'Applications');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).not.toContain(rechazo);
+    await click(T.app.guardar);
+    expect(caja()).toHaveProperty('target');
+  });
+});
+
+describe('kinds of map and object boxes (#1165)', () => {
+  const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const mapa = () => guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  const campo = () => [...container.querySelectorAll<HTMLLabelElement>('.panel-mapa label.campo')].find((l) => l.querySelector('span')?.textContent === T.mapas.tipo)!.querySelector('select')!;
+  const elegir = async (select: HTMLSelectElement, valor: string): Promise<void> => {
+    await act(async () => { select.value = valor; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  };
+  async function abrirEl(nombre: string): Promise<void> {
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith(nombre))!.click());
+    await asentarReparse();
+  }
+  async function abrir(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+  }
+
+  it('a new map takes the kind picked; a process map has no field', async () => {
+    await abrir();
+    for (const [nombre, clase] of [['Docs', 'documents'], ['Plain', '']] as const) {
+      await click(T.mapas.boton);
+      await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === T.mapas.nuevo)!.click());
+      const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+      teclear(dialogo.querySelector('input')!, nombre);
+      await elegir(dialogo.querySelector('select')!, clase);
+      await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+      await asentarReparse();
+    }
+    await click(T.app.guardar);
+    const nuevos = guardado().maps!.filter((m) => m.name === 'Docs' || m.name === 'Plain');
+    expect(nuevos.map((m) => [m.name, m.kind, Object.hasOwn(m, 'kind')]).sort()).toEqual([['Docs', 'documents', true], ['Plain', undefined, false]]);
+  });
+
+  it('the kind changes from the panel: one revision, the nodes unchanged', async () => {
+    await abrir();
+    await abrirEl('Applications');
+    const antes = mapKindsHotel().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+    await elegir(campo(), '');
+    await elegir(campo(), 'data');
+    await click(T.app.guardar);
+    expect(mapa().kind).toBe('data');
+    expect(mapa().revision).toBe(antes.revision + 1);
+    expect(mapa().nodes).toEqual(antes.nodes);
+  });
+
+  it('an object box of the outline opens the card of its object', async () => {
+    await abrir();
+    await abrirEl('Applications');
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.mapa-indice-item')].find((b) => b.textContent!.startsWith('Payment gateway'))!.click());
+    await asentarReparse();
+    expect([...container.querySelectorAll('dialog')].some((d) => d.textContent!.includes('Payment gateway'))).toBe(true);
+  });
+});

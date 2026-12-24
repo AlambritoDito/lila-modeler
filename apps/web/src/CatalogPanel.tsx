@@ -1,7 +1,7 @@
 /**
  * The catalog panel (#674, RM-01 § 2.3, § 2.4, § 3.4, § 4): one place to list the roles, units,
  * systems, documents, positions and persons (#789, RM-03 § 4), controls, risk scales (#773),
- * risks (#774) and KPIs (#967) of the repository, see where each is used and go there, create and rename.
+ * risks (#774), KPIs (#967), products (#1253) and data entities (#1254) of the repository, see where each is used and go there, create and rename.
  * A modal `<dialog>` opened from the File menu and ⌘K (`App.tsx`), mounted only while open, as the
  * command palette: the browser traps the focus and closes on Esc, and closing puts the focus back
  * where it was.
@@ -19,9 +19,10 @@
  * cannot be an id gets a generated id and those references are rewritten in every process. Each of
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
-import { catalogKey, isEditableCatalogObject, isKnownCatalogType, isUnknownTyped, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
-import { Fragment, useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
+import { catalogKey, isEditableCatalogObject, isKnownCatalogType, isUnknownTyped, measurementsInOtherUnit, OBJECT_CARD_TYPES, mapIndex, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
+import { Fragment, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
+import { DataEntityFields } from './DataEntityFields';
 import { KpiFields } from './KpiFields';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice, type DeleteRefusal, type DeleteStatement } from './catalogDelete';
 import { externalText, groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
@@ -32,7 +33,10 @@ import { EvaluacionRiesgo, type PeticionEvaluacion } from './EvaluacionRiesgo';
 import { sinDobleClic } from './confirmacion';
 import { useStrings } from './i18n';
 import { useSinInforme } from './ProcessCard';
+import { etiquetasDeUsos } from './mapa/MapNodePanel';
 import { ListaCatalogo } from './ListaCatalogo';
+import { cicloAlReemplazar, ProductFields } from './ProductFields';
+import { SystemDependencies } from './SystemDependencies';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 
 interface Props {
@@ -77,6 +81,8 @@ interface Props {
    * process itself (RM-03 § 5.2). The panel has closed by then.
    */
   onIr: (uso: ProcessUse, proceso?: boolean) => void;
+  /** RM-07 § 15: opens a map with a node selected; the panel has closed. Without it no «On maps» is shown. */
+  onMapa?: ((uso: MapUse) => void) | undefined;
   /** Why the last change was refused, if it was. */
   error?: string | null | undefined;
   onCerrar: () => void;
@@ -90,7 +96,7 @@ interface Props {
 /** As the engine checks a `url` (RM-01 § 2.2): absolute `http`/`https`. The engine has the last word. */
 const ES_URL = /^https?:\/\/\S+$/i;
 
-export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onImpacto, onValoresKpi, puedeDeshacer, onDeshacer, onIr, error, onCerrar, salir }: Props): React.JSX.Element {
+export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onImpacto, onValoresKpi, puedeDeshacer, onDeshacer, onIr, onMapa, error, onCerrar, salir }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
   const sinInforme = useSinInforme();
@@ -208,6 +214,13 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   const grupos = groupCatalog(objetos, consulta);
   const elegido = objetos.find((o) => catalogKey(o) === seleccion);
   const nombreTipo = (tipo: string): string => (isKnownCatalogType(tipo) ? P.tipo[tipo] : tipo);
+  const indiceDeMapas = useMemo(() => (documento?.maps === undefined ? undefined : mapIndex(documento).objects), [documento]);
+  /** `<map name> › <node name>`; by id while there is no document to name them. */
+  const nombresDeNodos = (usos: readonly MapUse[]): string[] => (documento === undefined ? usos.map((u) => P.usoMapa(u.map, u.node)) : etiquetasDeUsos(documento, usos));
+  /** A node of a map: the panel closes and the map opens on it. */
+  const nodo = (uso: MapUse, texto: string): React.JSX.Element => (onMapa === undefined ? <>{texto}</> : (
+    <button type="button" className="catalogo-uso" title={P.irAUso(texto)} onClick={() => { void cerrar().then((cerrado) => { if (cerrado) onMapa(uso); }); }}>{texto}</button>
+  ));
   const nombreProceso = (slug: string): string => procesos.find((p) => p.slug === slug)?.name ?? slug;
   const nombreObjeto = (clave: string): string => objetos.find((o) => catalogKey(o) === clave)?.name ?? clave;
   const relacion = (r: string): string => (Object.hasOwn(P.relaciones, r) ? P.relaciones[r as keyof typeof P.relaciones] : r);
@@ -420,8 +433,11 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     };
     /** #967: its measurements, which go with it when it is deleted. */
     const dice = pedido !== null && catalogKey(pedido.dice) === catalogKey(objeto) ? pedido.dice : null;
+    const enMapas = onMapa === undefined ? [] : indiceDeMapas?.get(catalogKey(objeto)) ?? [];
+    const nodosEnUso = dice === null ? [] : nombresDeNodos(dice.uses.filter((u): u is MapUse => 'map' in u));
     /** One made from the picker is not in `objetos` yet when it is chosen. */
     let creado: CatalogObject | null = null;
+    const ciclo = objeto.type === 'product' && dice?.replacement != null ? cicloAlReemplazar(objetos, objeto.id, dice.replacement.id) : null;
     const reemplazar = (id: string): void => {
       const con = objetos.find((o) => o.type === objeto.type && o.id === id) ?? creado;
       setPedido((p) => p && { ...p, dice: { ...p.dice, replacement: id === '' || con === null ? null : { id, name: con.name } } });
@@ -517,6 +533,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
           descartar={cerrando}
           onCambiar={cambiar}
         />}
+        {objeto.type === 'product' && <ProductFields producto={objeto} editable={editable} catalogo={catalogoDetalle} onCambiar={cambiar} />}
+        {objeto.type === 'data-entity' && <DataEntityFields entidad={objeto} editable={editable} catalogo={catalogoDetalle} descartar={cerrando} salida={salida(objeto)} onCambiar={cambiar} />}
         {objeto.type === 'risk-scale' && (
           <EditorEscala
             escala={objeto}
@@ -543,6 +561,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
           {/* Shown as a link and never fetched (RM-01 § 2.2); the desktop app opens it in the browser. */}
           {ES_URL.test(url) && <a className="catalogo-enlace" href={url} target="_blank" rel="noopener noreferrer">{P.abrirEnlace}</a>}
         </>}
+        {objeto.type === 'system' && <SystemDependencies sistema={objeto} catalogo={catalogoDetalle} onCambiar={(ids) => cambiar({ dependsOnRefs: ids })} />}
         {editable && objeto.type === 'role' && catalogo.conCatalogo && documento !== undefined && (
           <EnlacesPool documento={documento} role={objeto} onCambiar={(poolLinks) => (cerrando.current ? Promise.resolve(null) : actualizar(objeto, { poolLinks }))} />
         )}
@@ -589,6 +608,12 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             </ul>}
           </>}
         </div>
+        {enMapas.length > 0 && <div className="campo">
+          <span id={`${base}-mapas`}>{S.arbolProcesos.enMapas}</span>
+          <ul className="catalogo-usos" aria-labelledby={`${base}-mapas`}>
+            {nombresDeNodos(enMapas).map((texto, i) => <li key={i}>{nodo(enMapas[i]!, texto)}</li>)}
+          </ul>
+        </div>}
         {responsables !== null && <div className="campo">
           <span id={`${base}-responsables`}>{P.responsables}</span>
           {quienes.length === 0
@@ -611,8 +636,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             {dice.measurements > 0 && <p className="catalogo-aviso">{S.kpi.seBorranConElla(dice.measurements)}</p>}
             <ul className="catalogo-usos" aria-label={P.enUsoLista}>
               {dice.uses.map((uso, i) => ('map' in uso
-                // Not a button: going to a node of a map, and naming both, is #1164.
-                ? <li key={i}>{P.usoMapa(uso.map, uso.node)}</li>
+                // The map uses come after the others (RM-07 § 10.3).
+                ? <li key={i}>{nodo(uso, nodosEnUso[i - (dice.uses.length - nodosEnUso.length)]!)}</li>
                 : <li key={i}><button type="button" className="catalogo-uso" title={P.irAUso(textoUso(uso))} onClick={() => irA(uso)}>{textoUso(uso)}</button></li>
               ))}
             </ul>
@@ -626,8 +651,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
                 onElegir={reemplazar}
               />
             </label>
+            {ciclo !== null && <p className="catalogo-aviso" role="alert">{P.cicloComponente(`product/${dice.replacement!.id}`, `product/${ciclo}`)}</p>}
             <div className="acciones">
-              <button type="button" className="boton" disabled={dice.replacement === null} onClick={() => borrar(objeto, { replaceWith: dice.replacement!.id })}>{P.reemplazarYBorrar}</button>
+              <button type="button" className="boton" disabled={dice.replacement === null || ciclo !== null} onClick={() => borrar(objeto, { replaceWith: dice.replacement!.id })}>{P.reemplazarYBorrar}</button>
               <button type="button" className="boton" onClick={() => borrar(objeto, { removeReferences: true })}>{P.quitarYBorrar}</button>
               <button type="button" className="boton" onClick={() => setPedido(null)}>{S.app.cancelar}</button>
             </div>

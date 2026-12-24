@@ -12,7 +12,7 @@
  */
 import {
   processesOf, processSipoc, processSipocCsv, processSipocWorkbook,
-  type ProcessSipoc, type ProjectDocument, type SipocDocument, type SipocParty, type SipocTable,
+  type ProcessSipoc, type ProjectDocument, type SipocDocument, type SipocParty, type SipocTable, type SipocTask,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useStrings } from './i18n';
@@ -30,14 +30,14 @@ interface Props {
   mostrarIds: boolean;
   /** The slug of the process to show first; the one on the canvas without it. */
   inicial?: string | undefined;
-  /** Saves the file of the table shown; resolves to why it was not saved, or `null`. */
-  onExportar: (tipo: 'csv' | 'xlsx', datos: string | Uint8Array, proceso: string) => Promise<string | null>;
+  /** Saves the file of the table shown; resolves to why it failed, `false` if the person cancelled, or `null` once saved. */
+  onExportar: (tipo: 'csv' | 'xlsx', datos: string | Uint8Array, proceso: string) => Promise<string | false | null>;
   /** An element of a process. The view has closed by then. */
   onIr: (destino: DestinoFicha) => void;
   /** The object card, over this one; the view stays and comes back when that closes. */
   onFicha: (objeto: { readonly type: string; readonly id: string }) => void;
-  /** The process panel of one `bpmn:process`, to add suppliers or customers. The view has closed by then. */
-  onPanelProceso: (slug: string, bpmnProcess: string) => void;
+  /** The process panel of one `bpmn:process`, on the list to add to. The view has closed by then. */
+  onPanelProceso: (slug: string, process: { readonly bpmnProcess: string; readonly name: string }, list: 'suppliers' | 'customers') => void;
   onCerrar: () => void;
 }
 
@@ -183,6 +183,8 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
         ? (({ text, report: r }) => ({ datos: text, report: r }))(processSipocCsv(s, opciones))
         : (({ bytes, report: r }) => ({ datos: bytes, report: r }))(processSipocWorkbook(s, opciones));
       const fallo = await onExportar(tipo, datos, s.name);
+      // Cancelled: no file, so nothing to say (the notice of the export before is already gone).
+      if (fallo === false) return;
       if (fallo !== null) { setAviso({ texto: F.errorExportar(fallo), fallo: true, de }); return; }
       const avisos: string[] = [];
       const perdidas = report.lossy.length + report.tooLong.length;
@@ -260,19 +262,28 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
     </>;
   }
 
+  /** The way to the list of the panel. Its name says which list and process: a table has two. */
+  function alPanel(tabla: SipocTable, lista: 'suppliers' | 'customers'): React.JSX.Element {
+    const name = tabla.name || tabla.bpmnProcess;
+    const rotulo = `${F.alPanelDe(name)}: ${F.columnas[lista]}`;
+    return <button type="button" className="catalogo-uso" title={rotulo} aria-label={rotulo}
+      onClick={() => { cerrar(); onPanelProceso(sipoc!.slug, { bpmnProcess: tabla.bpmnProcess, name }, lista); }}>{F.alPanel}</button>;
+  }
+
   /** One column: its heading, how many entries it has and the entries, or why there are none. */
-  function columna<T>(tabla: SipocTable, ti: number, nombre: Columna, filas: readonly T[], fila: (f: T, clave: string) => React.JSX.Element): React.JSX.Element {
+  function columna<T extends SipocParty | SipocDocument | SipocTask>(tabla: SipocTable, ti: number, nombre: Columna, filas: readonly T[], fila: (f: T, clave: string) => React.JSX.Element): React.JSX.Element {
     const clave = `${ti}-${nombre}`;
     const vistas = limites.get(clave) ?? FILAS_POR_TANDA;
-    const alPanel = nombre === 'suppliers' || nombre === 'customers';
     return (
       <section className="ficha-seccion" data-seccion={nombre} aria-labelledby={`${base}-${clave}`}>
         <h4 id={`${base}-${clave}`}>{F.columnas[nombre]}{filas.length > 0 && <span className="ficha-conteo">{filas.length}</span>}</h4>
         {filas.length === 0 ? <>
           <p className="catalogo-vacio">{F.vacias[nombre]}</p>
-          {alPanel && boton(F.alPanel, F.alPanelDe(tabla.name || tabla.bpmnProcess), () => { cerrar(); onPanelProceso(sipoc!.slug, tabla.bpmnProcess); })}
+          {/* A version 1 or 2 project has no such list in the panel: no link to it. */}
+          {sipoc !== null && 'tables' in sipoc && sipoc.checked && (nombre === 'suppliers' || nombre === 'customers') && alPanel(tabla, nombre)}
         </> : <ul className="sipoc-filas">
-          {filas.slice(0, vistas).map((f, i) => <li key={i}>{fila(f, `${clave}-${i}`)}</li>)}
+          {/* By what the row is, not where: a rename re-sorts a column, and the focus goes with its row. */}
+          {filas.slice(0, vistas).map((f, i) => <li key={'element' in f ? f.element : `${f.type} ${f.id}`}>{fila(f, `${clave}-${i}`)}</li>)}
         </ul>}
         <BotonMas vistos={vistas} total={filas.length} paso={FILAS_POR_TANDA} texto={S.fichaProceso.mas} onMas={(n) => setLimites(new Map(limites).set(clave, n))} />
       </section>

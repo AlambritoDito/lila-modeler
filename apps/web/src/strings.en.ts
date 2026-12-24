@@ -1852,7 +1852,7 @@ export const en = {
       'Each replaced file has its previous copy beside it (*.prev-*). Open it again and check, or use Save As to write yours whole elsewhere.',
     /** `E-CAMBIO-EXTERNO` from the disk (#539): `nombre` changed outside Lila since it was last read. */
     errorCambioExterno: (nombre: string): string =>
-      `E-CAMBIO-EXTERNO: ${nombre} changed or was removed outside Lila since Lila last read or saved it, so nothing was saved. ` +
+      `E-CAMBIO-EXTERNO: ${nombre} was added, changed or removed outside Lila since Lila last read or saved the project, so nothing was saved. ` +
       'Use Save As to keep yours in another file. If the other version is still there, open it again to get it.',
     /** `E-CARPETA-OCUPADA` from the disk (#517): `ruta` holds another project's files. */
     errorCarpetaOcupada: (ruta: string): string =>
@@ -2318,6 +2318,15 @@ export const en = {
     /** The end of the replay on the time bar: one word, with the whole sentence in its title. */
     finCorto: 'End',
   },
+  /** #1099: Studio's empty frame, the screen when it fails and the notices of a start that fell back to Classic. */
+  estudio: {
+    titulo: 'Studio (preview)',
+    volver: 'Go to the classic interface',
+    fallo: 'Studio could not go on. Your work is still here',
+    noArranco: 'Studio did not finish opening last time, so this is the classic interface.',
+    noCargo: 'Studio could not be loaded, so this is the classic interface.',
+    cerrar: 'Close',
+  },
   /** #704: the band over the beta build on Pages (`AvisoBeta.tsx`). */
   canal: {
     betaTexto: 'Beta: what comes after version 1.0, starting with the organization repository, built from the latest code on main. Projects here are kept apart from the stable app.',
@@ -2351,6 +2360,14 @@ export const en = {
     yaEsta: (nombre: string): string => `«${nombre}» is already in the list`,
     tipoDesconocido: 'Its type is neither a role nor a unit',
     enElPool: 'Some are on the pool. The next change to this list moves them to its process.',
+  },
+  /** #1255: what an element uses and makes, in the properties panel (RM-08 § 5). */
+  objetos: {
+    titulo: { uses: 'Uses', makes: 'Makes' },
+    anadir: { uses: 'Add what it uses', makes: 'Add what it makes' },
+    quitar: { uses: (nombre: string, tipo: string): string => `Remove ${nombre}${tipo === '' ? '' : ` (${tipo})`} from Uses`, makes: (nombre: string, tipo: string): string => `Remove ${nombre}${tipo === '' ? '' : ` (${tipo})`} from Makes` },
+    pista: 'Add a product or data entity',
+    tipoDesconocido: (tipo: string): string => `Its type${tipo === '' ? '' : ` «${tipo}»`} is neither a product nor a data entity`,
   },
 
   catalogo: {
@@ -2390,6 +2407,10 @@ export const en = {
     /** #675: the undo of a change that rewrote processes, one of them edited since and not on the canvas. */
     deshacerEditado: (procesos: string): string =>
       `${procesos} was edited after that catalog change. Open it and undo from there, so that edit is kept.`,
+    /** RM-07 § 10.4: the undo of a change that rewrote maps, one of them edited since. */
+    deshacerMapaEditado: (mapas: readonly string[]): string => (mapas.length === 1
+      ? `The map ${mapas[0]!} was edited after that catalog change: undoing it would lose that edit.`
+      : `The maps ${mapas.join(', ')} were edited after that catalog change: undoing it would lose those edits.`),
     /** #1050: a change refused by one process, and why its model cannot be read or written back. */
     procesoRechazado: (proceso: string, motivo: string): string => `${proceso} cannot be rewritten: ${motivo}`,
     xmlRoto: 'its BPMN is not valid XML',
@@ -2527,6 +2548,28 @@ export const en = {
       listaAnadirA: (campo: string): string => `Add to ${campo}`,
       listaQuitar: (campo: string, n: number): string => `Remove ${campo} ${n}`,
       listaRepetido: 'listed twice',
+      cicloComponente: (componente: string, producto: string): string => `${componente} is ${producto} or contains it: as its component it would close a loop of components.`,
+      entidad: {
+        campoNombre: (n: number | null): string => (n === null ? 'New data field name' : `Data field ${n} name`),
+        campoDescripcion: (n: number | null): string => (n === null ? 'New data field description' : `Data field ${n} description`),
+        campoSubir: (n: number): string => `Move data field ${n} up`,
+        campoBajar: (n: number): string => `Move data field ${n} down`,
+        campoQuitar: (n: number): string => `Remove data field ${n}`,
+        relacionEntidad: (n: number | null): string => (n === null ? 'New relation entity' : `Relation ${n} entity`),
+        relacionPalabras: (n: number | null): string => (n === null ? 'New relation words' : `Relation ${n} words`),
+        relacionQuitar: (n: number): string => `Remove relation ${n}`,
+        palabras: 'Words',
+        descartada: (casilla: string, texto: string): string => `Not saved: “${texto}”, typed in ${casilla}. That entry changed or is gone; type it again.`,
+        entrantes: 'Relations of other entities to this one',
+        notaCampos: 'Data fields describe the data. This is not a place for real records.',
+        nombreLargo: 'A name has at most 80 characters.',
+        descripcionLarga: 'A description has at most 240 characters.',
+        palabrasLargas: 'The words of a relation have at most 80 characters.',
+        unaLinea: 'Write one line of text, without control characters.',
+        entidadVacia: 'Pick an entity.',
+        demasiadosCampos: 'An entity has at most 100 data fields.',
+        demasiadasRelaciones: 'An entity has at most 100 relations.',
+      },
       /** #789: who is behind a role (`roleHolders`): its positions, then their persons. */
       responsables: 'Held by',
       sinResponsables: 'No position performs this role',
@@ -2989,6 +3032,7 @@ export const en = {
     ilegibles: (n: number): string => `${n === 1 ? '1 process' : `${n} processes`} could not be read, so some checks are partial or not made:`,
     abrirProceso: (nombre: string): string => `Open the card of the process ${nombre}`,
     abrirNodo: (nodo: string, mapa: string): string => `Open the map ${mapa} at ${nodo}`,
+    enMapas: (n: number): string => (n === 1 ? 'On 1 map' : `On ${n} maps`),
     falta: (tipo: string, id: string): string => `${tipo} not found: ${id}`,
     proceso: 'Process',
     mapa: 'Map',
@@ -3028,7 +3072,7 @@ export const en = {
       },
       unusedObjects: {
         titulo: 'Unused objects',
-        hacer: 'Roles, units, systems, documents, risks and controls that nothing uses: use them, or delete them in the catalog.',
+        hacer: 'Roles, units, systems, documents, risks, controls, products and data entities that nothing uses: use them, or delete them in the catalog.',
         huecos: (n: number, m: number): string => `${n} of ${m} ${m === 1 ? 'object' : 'objects'}`,
         sinHuecos: (m: number): string => (m === 0 ? 'No objects to check' : `No gaps in ${m} ${m === 1 ? 'object' : 'objects'}`),
       },
@@ -3073,8 +3117,10 @@ export const en = {
       poolLinks: 'Resource pools',
       processUses: 'Used in processes',
       objectUses: 'Used by other objects',
+      mapUses: 'On maps',
       unreadable: 'May be used there',
     },
+    grupo: (nombre: string): string => `Group: ${nombre}`,
     sinUso: 'This object is not used.',
     sinUsoLegible: 'No use found in the processes that could be read.',
     noLegible: 'process could not be read',
@@ -3257,6 +3303,7 @@ export const en = {
       noEsId: (tipo: string, columna: string): string => `Not an id: pick the ${tipo} by name in the ${columna} column.`,
       sinReferencia: (tipo: string, id: string): string => `No ${tipo} has the id ${id}.`,
       cicloComponentes: 'A component of this product is the product itself or contains it: it would close a loop of components.',
+      dependeDeSi: (sistema: string): string => `${sistema} cannot depend on itself.`,
       ciclo: (unidad: string, padre: string): string => `${padre} is ${unidad} or under it: as its parent it would close a cycle.`,
       sinOpcion: (texto: string): string => `Nothing matches «${texto}»: pick an option from the list.`,
       noExiste: 'This object is no longer in the catalog.',
@@ -3557,6 +3604,9 @@ export const en = {
     nuevo: 'New map…',
     tituloNuevo: 'New map',
     nombre: 'Map name',
+    /** #1165: the kind of a map (RM-07 § 2); the other names come from the engine's registry. */
+    tipo: 'Kind',
+    tipoProcesos: 'Process map',
     crear: 'Create',
     /** #793: the ✎ and ✕ of the map tab, and their dialogs. */
     tituloRenombrar: 'Rename map',
@@ -3623,6 +3673,13 @@ export const en = {
       mapaAusente: (id: string): string => `Missing map ${id}`,
       elegirOtro: 'Pick another',
       separar: 'Detach',
+      /** #1165: what an object box stands for. */
+      muestra: 'Shows',
+      abrirObjeto: 'Open',
+      elegir: 'Pick',
+      objeto: 'Object shown',
+      pistaObjeto: 'Search by name',
+      objetoAusente: (tipo: string, id: string): string => `Missing ${tipo} ${id}`,
       color: 'Colour',
       colorDesconocido: (token: string): string => `Unknown colour ${token}`,
       categoria: 'Category',
@@ -3635,6 +3692,7 @@ export const en = {
     destinoAusente: {
       proceso: (id: string): string => `This box opens the process ${id}, which is not in this repository.`,
       mapa: (id: string): string => `This box opens the map ${id}, which is not in this repository.`,
+      objeto: 'This box shows an object that is not in this repository.',
     },
     /** #796: the map as a list beside the canvas (RM-02 § 11). */
     indice: {

@@ -1,7 +1,7 @@
 /**
  * The process card (#928, epic #910): one read view of a process with its roles, systems,
- * documents, inputs, outputs, risks, controls, calls both ways and the figures of its last saved
- * run, each row opening its source. Read-only: nothing is written to the model or the catalog.
+ * documents, inputs, outputs, risks, controls, what it uses and makes, calls both ways and the figures
+ * of its last saved run, each row opening its source. Read-only: nothing is written to the model or the catalog.
  *
  * A modal `<dialog>` opened from the File menu and ⌘K, as `RaciView`. Nothing is computed here: the
  * content is the engine's `processCard` over the document `leer` gives (the canvas process read
@@ -206,11 +206,13 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
   }
 
   /** A section: its heading, how many rows it has and the rows, or «None». */
-  function seccion<T>(clave: keyof typeof F.secciones, filas: readonly T[], fila: (f: T, i: number) => React.JSX.Element): React.JSX.Element {
+  function seccion<T>(clave: keyof typeof F.secciones | 'uses' | 'makes', filas: readonly T[], fila: (f: T, i: number) => React.JSX.Element): React.JSX.Element {
+    // RM-08: the two headings are the words of the relations.
+    const titulo = clave === 'uses' || clave === 'makes' ? S.catalogo.panel.relaciones[`${clave}:product`] : F.secciones[clave];
     const vistas = limites.get(clave) ?? FILAS_POR_TANDA;
     return (
       <section key={clave} className="ficha-seccion" data-seccion={clave} aria-labelledby={`${base}-${clave}`}>
-        <h3 id={`${base}-${clave}`}>{F.secciones[clave]}{filas.length > 0 && <span className="ficha-conteo">{filas.length}</span>}</h3>
+        <h3 id={`${base}-${clave}`}>{titulo}{filas.length > 0 && <span className="ficha-conteo">{filas.length}</span>}</h3>
         {filas.length === 0 ? <p className="catalogo-vacio">{F.ninguno}</p> : <ul className="ficha-filas">{filas.slice(0, vistas).map(fila)}</ul>}
         {mas(clave, vistas, filas.length, FILAS_POR_TANDA, F.mas)}
       </section>
@@ -219,9 +221,13 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
 
   /** An object and where the process uses it. */
   function filaObjeto(f: Ficha, lista: string, type: string, entry: CardEntry): React.JSX.Element {
-    const clave = `${lista}/${entry.id}`;
+    // What is used or made has two types, so one id may be two rows, and each says its type.
+    const mixta = lista === 'uses' || lista === 'makes';
+    const fila = mixta ? JSON.stringify([type, entry.id]) : entry.id;
+    const clave = `${lista}/${fila}`;
     const vistos = limites.get(clave) ?? USOS_VISIBLES;
     const nombre = entry.name ?? entry.id;
+    const tipos = S.catalogo.panel.tipo;
     const unico: CardElementUse | undefined = entry.uses.length === 1 ? entry.uses[0] : undefined;
     let objeto: React.JSX.Element;
     if (entry.resolved) objeto = (
@@ -231,9 +237,10 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
     else if (unico !== undefined) objeto = enlace(entry.id, destinoDe(f, unico).titulo, destinoDe(f, unico).destino);
     else objeto = <span>{entry.id}</span>;
     return (
-      <li key={entry.id}>
+      <li key={fila}>
         <div className="ficha-objeto">
           {objeto}
+          {mixta && type !== '' && <span className="ficha-campo">{Object.hasOwn(tipos, type) ? tipos[type as keyof typeof tipos] : type}</span>}
           {!entry.resolved && f.checked && <span className="ficha-marca">{F.noEnCatalogo}</span>}
         </div>
         <div className="ficha-usos">
@@ -382,6 +389,11 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
             const entries = ficha[lista];
             // No list is not an empty one: the model was not read.
             return entries === undefined ? null : seccion(lista, entries, (entry) => filaObjeto(ficha, lista, type, entry));
+          })}
+          {(['uses', 'makes'] as const).map((lista) => {
+            const entries = ficha[lista];
+            // The engine gives these two only when they have an entry.
+            return entries === undefined ? null : seccion(lista, entries, (entry) => filaObjeto(ficha, lista, entry.type, entry));
           })}
           {seccion('calls', ficha.calls, (call, i) => {
             const d = destinoDe(ficha, call);

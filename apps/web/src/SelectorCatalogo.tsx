@@ -12,6 +12,7 @@
  * `FILAS_MAXIMAS` of them, and offers to create one of each type, unless an object with that exact
  * name is already listed. With `alSalir` the field is there only while it is used: it mounts focused
  * and open, and says when to take it away. The open list and its active row are scrolled into view.
+ * With `agrupado` (#1255) the objects come type by type under a heading each, not merged by name.
  *
  * A value no object has is kept and shown (RM-01 § 3.4): with its id, and in a repository that
  * has a catalog (version 3) as «id — not in catalog»; a version 1 or 2 project shows its typed ids
@@ -19,7 +20,7 @@
  * cannot be an id is handed to the catalog panel («Adopt…», #675), which rewrites it across processes.
  */
 import type { CatalogFields, CatalogObject, KnownCatalogType } from '@lila-modeler/engine/project';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { createName, isNamed, pickerOptionsOf, resolveReference } from './catalogPicker';
 import { externalText, type PanelType } from './catalogo';
 import { useStrings } from './i18n';
@@ -63,14 +64,20 @@ interface Props {
   descripcion?: string | undefined;
   /** #1013: the field is done with: `conFoco` when the focus was still in it and needs a new place. */
   alSalir?: ((conFoco: boolean) => void) | undefined;
+  /** #1255: the hint of a field of several types, when it is not that of a role or a unit. */
+  pista?: string | undefined;
+  /** #1255: the objects of several types under a heading per type, each with its share of the rows. */
+  agrupado?: boolean | undefined;
+  /** #1165: offers only objects that exist, no «Create». */
+  sinCrear?: boolean | undefined;
 }
 
 /** #1013: the rows of a list of several types drawn at once; typing narrows the rest. */
 export const FILAS_MAXIMAS = 200;
 
-type Fila = { readonly clave: string; readonly texto: string; readonly elegir: () => void };
+type Fila = { readonly clave: string; readonly texto: string; readonly elegir: () => void; readonly grupo?: KnownCatalogType };
 
-export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocultos, descripcion, alSalir }: Props): React.JSX.Element {
+export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocultos, descripcion, alSalir, pista, agrupado = false, sinCrear = false }: Props): React.JSX.Element {
   const S = useStrings();
   const base = useId();
   const entrada = useRef<HTMLInputElement>(null);
@@ -113,23 +120,28 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
   };
 
   const texto = consulta ?? '';
-  const opciones = abierto
-    ? pickerOptionsOf(catalogo.objetos, tipos, texto).filter((o) => ocultos?.has(varios ? `${o.object.type}:${o.object.id}` : o.object.id) !== true)
-    : [];
-  const sobran = varios ? Math.max(0, opciones.length - FILAS_MAXIMAS) : 0;
+  const ofrecidos = (de: readonly KnownCatalogType[]) => pickerOptionsOf(catalogo.objetos, de, texto)
+    .filter((o) => ocultos?.has(varios ? `${o.object.type}:${o.object.id}` : o.object.id) !== true);
+  // Grouped, one type cannot push the others off the list: each has an equal share of the rows, or more if the others leave it.
+  const porGrupo = abierto && agrupado ? tipos.map((de) => ofrecidos([de])) : [];
+  const todos = porGrupo.reduce((n, grupo) => n + grupo.length, 0);
+  const opciones = !abierto ? []
+    : !agrupado ? ofrecidos(tipos)
+      : porGrupo.flatMap((grupo) => grupo.slice(0, Math.max(Math.floor(FILAS_MAXIMAS / tipos.length), FILAS_MAXIMAS - (todos - grupo.length))));
+  const sobran = !varios ? 0 : agrupado ? todos - opciones.length : Math.max(0, opciones.length - FILAS_MAXIMAS);
   /** #1013: the name typed is that of an object already listed: creating it would repeat it. */
   const yaEsta = abierto && varios && texto.trim() !== '' && ocultos !== undefined
     && pickerOptionsOf(catalogo.objetos, tipos, texto).some((o) => ocultos.has(`${o.object.type}:${o.object.id}`) && isNamed(o.object.name, texto));
   const nombreDeTipo = (de: KnownCatalogType): string => S.catalogo.panel.tipo[de as PanelType];
   const filas: Fila[] = abierto
     ? [
-      ...opciones.slice(0, opciones.length - sobran).map((o): Fila => {
+      ...opciones.slice(0, agrupado ? opciones.length : opciones.length - sobran).map((o): Fila => {
         const de = o.object.type as KnownCatalogType;
         const mark = externalText(S.externas, catalogo.completo ?? catalogo.objetos, de, o.object.id);
         const texto = varios ? `${o.label} · ${nombreDeTipo(de)}` : o.label;
-        return { clave: `o:${de}:${o.object.id}`, texto: mark === undefined ? texto : `${texto} · ${mark}`, elegir: () => elegir(o.object.id, de) };
+        return { clave: `o:${de}:${o.object.id}`, texto: mark === undefined ? texto : `${texto} · ${mark}`, elegir: () => elegir(o.object.id, de), ...(agrupado && { grupo: de }) };
       }),
-      ...(yaEsta ? [] : tipos).flatMap((de): Fila[] => {
+      ...(yaEsta || sinCrear ? [] : tipos).flatMap((de): Fila[] => {
         const nombre = createName(catalogo.objetos, de, texto);
         return nombre === null ? [] : [{ clave: `crear:${de}`, texto: varios ? S.catalogo.crearDe(nombreDeTipo(de), nombre) : S.catalogo.crear(nombre), elegir: () => crear(de, nombre) }];
       }),
@@ -165,7 +177,7 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
           aria-activedescendant={abierto && indice >= 0 ? filaId(indice) : undefined}
           aria-describedby={[nota ? notaId : '', descripcion ?? ''].join(' ').trim() || undefined}
           className={resolucion.state === 'unresolved' && catalogo.conCatalogo ? 'no-resuelto' : undefined}
-          placeholder={varios ? S.partes.pista : S.catalogo.pista[unico as PanelType]}
+          placeholder={varios ? pista ?? S.partes.pista : S.catalogo.pista[unico as PanelType]}
           value={consulta ?? mostrado}
           onChange={(e) => {
             setConsulta(e.target.value);
@@ -214,15 +226,14 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
             {filas.length === 0 && !yaEsta && <li className="vacio" role="presentation">{S.catalogo.sinResultados}</li>}
             {yaEsta && <li className="selector-catalogo-aviso" role="presentation">{S.partes.yaEsta(texto.trim())}</li>}
             {filas.map((fila, i) => (
-              <li
-                key={fila.clave}
-                id={filaId(i)}
-                role="option"
-                aria-selected={i === indice}
-                onClick={fila.elegir}
-              >
-                {fila.texto}
-              </li>
+              <Fragment key={fila.clave}>
+                {fila.grupo !== undefined && fila.grupo !== filas[i - 1]?.grupo && (
+                  <li className="selector-catalogo-grupo" role="presentation">{S.catalogo.panel.tipos[fila.grupo as PanelType]}</li>
+                )}
+                <li id={filaId(i)} role="option" aria-selected={i === indice} onClick={fila.elegir}>
+                  {fila.texto}
+                </li>
+              </Fragment>
             ))}
             {sobran > 0 && <li className="selector-catalogo-aviso" role="presentation">{S.catalogo.masFilas(sobran)}</li>}
           </ul>

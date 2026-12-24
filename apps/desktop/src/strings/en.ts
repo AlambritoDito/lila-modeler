@@ -53,6 +53,7 @@ export const en = {
     arbolProcesos: 'Process tree…',
     organigrama: 'Organization chart…',
     fichaProceso: 'Process card…',
+    sipoc: 'SIPOC…',
     resumenRepositorio: 'Repository summary',
     deshacerCatalogo: 'Undo last catalog change',
     /** #797: shows the repository's first map (RM-02 § 1.1); same text as the web catalog's. */
@@ -125,6 +126,10 @@ export const en = {
     ilegible: 'The file could not be read.',
     noPreparado: 'The file could not be copied; nothing was attached.',
   },
+  /** #1099: the Help entry there while Studio is the stored interface. Its own group: `menu` is pinned to the letter. */
+  estudio: {
+    abrirClasica: 'Open in the classic interface',
+  },
   /** Close-with-unsaved-changes dialogs (`closeGuard.ts`, shown by `main.ts`). */
   cierre: {
     /** Buttons, in the order `closeDialogOptions` lays them out: `defaultId` 0, `cancelId` 2. */
@@ -164,6 +169,7 @@ export const en = {
   /** #977: a write to a folder on Windows refused for its names; `list` is quoted names. */
   nombresWindows: (list: string, more: number) =>
     `Nothing was written. Windows cannot use these names in a folder: ${list}${more > 0 ? ` and ${more} more` : ''} (reserved names such as CON or NUL, a final dot or space, or < > : " | ? *). Rename them, or save the project as a .lila file, which keeps them.`,
+  noEsArchivo: (file: string) => `${file} is not a regular file (it is a folder, a device, a pipe or a socket), so it was not opened.`,
   /** #1172: the folder was moved or deleted while it was being saved; `wrote`: files had been replaced. */
   carpetaDesaparecida: (folder: string, wrote: boolean) =>
     `The folder was moved or deleted while it was being saved, so the save did not finish: ${folder}. ${wrote ? 'If it is elsewhere now, it may hold both new and old files.' : 'Nothing was saved.'} Use Save as to keep your work.`,
