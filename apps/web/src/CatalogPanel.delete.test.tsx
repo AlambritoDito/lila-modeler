@@ -635,4 +635,26 @@ describe('catalog panel: quality records (#1308)', () => {
     await pulsar(porEtiqueta(dialogo(), P.borrarDe('Receptionist')));
     expect(avisos(dialogo())).toEqual([P.enUso('Receptionist', 3)]);
   });
+
+  it('a double click on «Delete» does not answer a question about records', async () => {
+    const { dialogo, doc, indexado } = montar(con());
+    await indexado();
+    await elegir(dialogo(), 'Temp');
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Temp')));
+    const confirmar = (): HTMLButtonElement => boton(rechazo(dialogo())!, P.borrarDe('Temp'));
+    await act(async () => { confirmar().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); });
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 0); }); });
+    expect(doc().catalog!.map((o) => o.id)).toContain(TEMP.id);
+    await pulsar(confirmar());
+    expect(doc().catalog!.map((o) => o.id)).not.toContain(TEMP.id);
+  });
+
+  it('a document that is only evidence: no process or catalog object uses it, and records name it', async () => {
+    const { dialogo, indexado } = montar(con());
+    await indexado();
+    await elegir(dialogo(), 'Photo');
+    expect(dialogo().textContent).toContain(P.sinUsos);
+    expect(P.sinUsos).toBe('No process or catalog object uses it');
+    expect(ES.catalogo.panel.sinUsos).toBe('Ningún proceso ni objeto del catálogo lo usa');
+  });
 });

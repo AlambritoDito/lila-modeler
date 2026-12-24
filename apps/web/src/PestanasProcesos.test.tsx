@@ -279,6 +279,15 @@ describe('PestanasProcesos: quality records in the delete confirmation (#1308)',
     expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0);
   });
 
+  // A real browser turns a repeat that is not prevented into a click of the button with the focus.
+  it('an Enter held since the button that opened it does not answer it; a new one does', async () => {
+    await pintar({});
+    await abrir();
+    const enter = (repeat: boolean): boolean => borrar().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true }));
+    expect(enter(true)).toBe(false);
+    expect(enter(false)).toBe(true);
+  });
+
   it('none without them', async () => {
     await pintar({ registrosDeProceso: () => [] });
     await abrir();

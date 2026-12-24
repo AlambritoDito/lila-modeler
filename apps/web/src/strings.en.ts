@@ -2596,7 +2596,7 @@ export const en = {
       atributoNuevoValor: 'New attribute value',
       atributoAnadir: 'Add attribute',
       dondeSeUsa: 'Where used',
-      sinUsos: 'Not used anywhere',
+      sinUsos: 'No process or catalog object uses it',
       /** RM-03 § 5.2: the element of a use by the process itself. */
       elProceso: 'the process',
       /** One use in a process: the process, the BPMN element and how it refers to the object. */

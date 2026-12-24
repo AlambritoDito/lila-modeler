@@ -141,7 +141,10 @@ export function PestanasProcesos(props: {
       <button ref={botonNuevo} type="button" className="boton icono" aria-label={S.procesos.nuevo} title={S.procesos.nuevo} disabled={props.deshabilitado} onClick={() => pedir({ tipo: 'nuevo' })}>+</button>
 
       {peticion !== null && (
-        <dialog ref={dialogo} className="confirmar-reemplazo dialogo-proceso" aria-labelledby="proceso-titulo" onClickCapture={aviso === null ? undefined : sinDobleClic} onCancel={(e) => { e.preventDefault(); cerrar(); }}>
+        <dialog ref={dialogo} className="confirmar-reemplazo dialogo-proceso" aria-labelledby="proceso-titulo" onClickCapture={aviso === null ? undefined : sinDobleClic}
+          // A key held since the button that opened this does not answer it: a deleted process has no undo.
+          onKeyDown={(e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); }}
+          onCancel={(e) => { e.preventDefault(); cerrar(); }}>
           <form method="dialog" onSubmit={(e) => { e.preventDefault(); aceptar(); }}>
             <h2 id="proceso-titulo">
               {peticion.tipo === 'nuevo' ? S.procesos.tituloNuevo : peticion.tipo === 'renombrar' ? S.procesos.tituloRenombrar : S.procesos.tituloBorrar}

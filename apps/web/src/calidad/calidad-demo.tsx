@@ -61,7 +61,7 @@ const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: 
     return (
       <PestanasProcesos
         procesos={all} activo={all.findIndex((p) => p.slug === slug)} archivo="hotel.lila" deshabilitado={false} origen={null} idRegion="tabs"
-        onVolver={() => {}} onCambiar={() => {}} onNuevo={() => {}} onRenombrar={() => {}} onBorrar={() => {}} onCerrarProyecto={() => {}}
+        onVolver={() => {}} onCambiar={() => {}} onNuevo={() => {}} onRenombrar={() => {}} onBorrar={(i) => console.log('delete process', i)} onCerrarProyecto={() => {}}
         registrosDeProceso={(i) => qualityDeleteLines(of, { process: all[i]!.id }, strings() === en ? 'en' : 'es')}
       />
     );
