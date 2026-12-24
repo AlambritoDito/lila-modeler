@@ -2,7 +2,7 @@
  * #1359: a save in place deletes the scenario files the project no longer has, when this session
  * read or wrote them. A doubt keeps the file.
  */
-import { link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -203,6 +203,135 @@ it('the move from version 1 to a repository takes the removed scenario from the 
   await writeProjectFolder(path, withProcesses(opened, [first, processDocument('two')], { repository: true }));
   expect(await files(path)).toEqual([]);
   expect(await files(join(path, 'processes', 'one'))).toEqual([A]);
+});
+
+describe('another program turns the open version 1 folder into a repository (#1506)', () => {
+  const C = 'added.scenario.json';
+
+  /** Another program saves over `path`, as a second process of this machine would: this one sees none of it. */
+  async function another(path: string, change: (document: ProjectDocument) => ProjectDocument | Promise<ProjectDocument>): Promise<void> {
+    const other = join(dir, `other-${++folders}`);
+    await cp(path, other, { recursive: true });
+    await writeProjectFolder(other, await change(await read(other)), { overwrite: true });
+    await rm(path, { recursive: true });
+    await cp(other, path, { recursive: true });
+  }
+  const adding = (...slugs: string[]) => (document: ProjectDocument): ProjectDocument =>
+    withProcesses(document, [...processesOf(document), ...slugs.map(processDocument)], { repository: true });
+  /** A version 1 folder this session has read. */
+  async function opened(): Promise<{ path: string; document: ProjectDocument }> {
+    const { path } = await theirs(single());
+    return { path, document: await read(path) };
+  }
+  const at = (path: string, slug = 'one'): Promise<string[]> => files(join(path, 'processes', slug));
+  const overwrite = { overwrite: true };
+
+  it('a deleted scenario stays deleted, only in its own process', async () => {
+    const { path, document } = await opened();
+    await another(path, adding('two', 'three'));
+    await expect(writeProjectFolder(path, edit(document, without(B)))).rejects.toThrow(new RegExp(`E-CAMBIO-EXTERNO|${B}`));
+    expect(await at(path)).toEqual([A, B]);
+    await writeProjectFolder(path, edit(document, without(B)), overwrite);
+    expect(await at(path)).toEqual([A]);
+    expect(await at(path, 'two')).toEqual([A, B]);
+    expect(await at(path, 'three')).toEqual([A, B]);
+    expect(namesOf(await read(path))).toEqual([A]);
+  });
+
+  it('also where the other program made it a version 3 project', async () => {
+    const { path, document } = await opened();
+    await another(path, (theirs_) => ({ ...adding('two')(theirs_), formatVersion: 3, catalog: [] }));
+    await writeProjectFolder(path, edit(document, without(B)), overwrite);
+    expect(await at(path)).toEqual([A]);
+    expect(await at(path, 'two')).toEqual([A, B]);
+  });
+
+  it('the refusal of a save that does not overwrite names it', async () => {
+    const { path, document } = await opened();
+    await another(path, adding('two'));
+    await expect(writeProjectFolder(path, edit(document, without(B)))).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO', message: expect.stringContaining(B) });
+  });
+
+  it('a renamed scenario leaves its old name, and no revision stays behind', async () => {
+    const { path } = await theirs({ ...single(), scenarioRevisions: { [A]: 3, [B]: 4 } });
+    const document = await read(path);
+    await another(path, adding('two'));
+    const renamed = { ...edit(document, ({ [A]: a, [B]: b }) => ({ [A]: a!, 'renamed.scenario.json': b! })), scenarioRevisions: { [A]: 3, 'renamed.scenario.json': 4 } };
+    await writeProjectFolder(path, renamed, overwrite);
+    expect(await at(path)).toEqual([A, 'renamed.scenario.json']);
+    const manifest = JSON.parse(await readFile(join(path, 'lila-project.json'), 'utf8')) as { processes: { slug: string; scenarioRevisions: object }[] };
+    expect(manifest.processes.find((p) => p.slug === 'one')!.scenarioRevisions).toEqual({ [A]: 3, 'renamed.scenario.json': 4 });
+  });
+
+  it('changed by the other program meanwhile, it goes only with overwrite, as when the layout stays', async () => {
+    const { path, document } = await opened();
+    await another(path, (theirs_) => adding('two')(edit(theirs_, (s) => ({ ...s, [B]: { name: 'changed' } }))));
+    await expect(writeProjectFolder(path, edit(document, without(B)))).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    expect(await at(path)).toEqual([A, B]);
+    await writeProjectFolder(path, edit(document, without(B)), overwrite);
+    expect(await at(path)).toEqual([A]);
+  });
+
+  it('where the other program gave the process another folder', async () => {
+    const { path, document } = await opened();
+    await another(path, (theirs_) => adding('two')(withProcesses(theirs_, processesOf(theirs_).map((p) => ({ ...p, slug: 'zeta', name: 'Zeta' })), { repository: true })));
+    await writeProjectFolder(path, edit(document, without(B)), overwrite);
+    expect(await at(path, 'zeta')).toEqual([A]);
+    expect(await at(path, 'two')).toEqual([A, B]);
+  });
+
+  it('when this session added a process of its own too', async () => {
+    const { path, document } = await opened();
+    await another(path, adding('two'));
+    await writeProjectFolder(path, adding('mine')(edit(document, without(B))), overwrite);
+    expect(await at(path)).toEqual([A]);
+    expect(await at(path, 'two')).toEqual([A, B]);
+    expect(await at(path, 'mine')).toEqual([A, B]);
+  });
+
+  it('after a restore from a recovery record', async () => {
+    const { path, document } = await opened();
+    const state = diskState(path);
+    await another(path, adding('two'));
+    await readQuietly(() => read(path));
+    adoptDiskState(path, state);
+    await writeProjectFolder(path, edit(document, without(B)), overwrite);
+    expect(await at(path)).toEqual([A]);
+  });
+
+  it('a scenario this session never read stays, and one deleted by both is no error', async () => {
+    const { path, document } = await opened();
+    await another(path, (theirs_) => adding('two')(edit(theirs_, ({ [B]: _gone, ...s }) => ({ ...s, [C]: { name: 'added' } }))));
+    await writeProjectFolder(path, edit(document, without(B)), overwrite);
+    expect(await at(path)).toEqual([C, A]);
+  });
+
+  it('a later read of the repository gives up what was read at the root', async () => {
+    const { path, document } = await opened();
+    await another(path, (theirs_) => adding('two')(edit(theirs_, without(B))));
+    await read(path);
+    await writeFile(join(path, 'processes', 'one', B), '{"name":"made again"}\n');
+    await writeProjectFolder(path, edit(document, without(B)), overwrite);
+    expect(await at(path)).toEqual([A, B]);
+  });
+
+  it('the files of another diagram at that folder stay', async () => {
+    const { path, document } = await opened();
+    await another(path, adding('two'));
+    const manifest = join(path, 'lila-project.json');
+    await writeFile(manifest, (await readFile(manifest, 'utf8')).replace('"m-one"', '"m-other"'));
+    await writeProjectFolder(path, edit(document, without(B)), overwrite).catch(() => {});
+    expect(await at(path)).toEqual([A, B]);
+  });
+
+  it('made again after that save, it is another program\u2019s and stays', async () => {
+    const { path, document } = await opened();
+    await another(path, adding('two'));
+    await writeProjectFolder(path, edit(document, without(B)), overwrite);
+    await writeFile(join(path, 'processes', 'one', B), '{"name":"made again"}\n');
+    await writeProjectFolder(path, edit(document, without(B)), overwrite);
+    expect(await at(path)).toEqual([A, B]);
+  });
 });
 
 it.each(LAYOUTS)('%s: one changed outside refuses the save, and goes only with overwrite', async (_layout, document) => {

@@ -633,8 +633,9 @@ describe('recoverVersion as the working draft', () => {
     expect((await recover(RELEASED, DISCARD, clash)).process).toBe(CHECK_IN);
   });
 
-  it('recovers a changed version, and says which of its scenarios no project can hold', async () => {
-    const source: ReadVersionFile = async (version, name) => (name === TO_BE ? strToU8('[1]') : name === 'model.bpmn' ? strToU8('<changed/>') : read(version, name));
+  // The second is an object, too deep for a project (#1414).
+  it.each(['[1]', `{"x":${'['.repeat(100)}${']'.repeat(100)}}`])('recovers a changed version, and says which of its scenarios no project can hold (%#)', async (text) => {
+    const source: ReadVersionFile = async (version, name) => (name === TO_BE ? strToU8(text) : name === 'model.bpmn' ? strToU8('<changed/>') : read(version, name));
     const out = await recover(RELEASED, DISCARD, HOTEL, source);
     const process = processById(out.document, CHECK_IN);
     expect(process.model.xml).toBe('<changed/>');

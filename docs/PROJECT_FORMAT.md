@@ -50,7 +50,15 @@ the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save over
   spelled otherwise (letter case, Unicode form) and one that a later read found changed or missing
   stay too. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete none (a
   deleted process's folder stays, [below](#version-2-the-repository)), and the stored runs of a
-  removed scenario stay in `runs/`.
+  removed scenario stay in `runs/`. After a recovery copy is restored, the first save onto the source
+  folder is a «Save as», so the file of a scenario removed before the crash stays and is read again at
+  the next opening (#1402). To delete it, close the app, open the folder, remove the scenario and save
+  in place.
+- **A folder that another program made a repository** (#1506). A scenario the session may delete at
+  the root of an open version 1 folder, and that the project no longer has, is deleted in the
+  `processes/<slug>/` of the process with that `model.id`, and in no other. A save that does not
+  overwrite names it, since the session never read it there; changed meanwhile or not, it goes with
+  overwrite. After the folder has been read again it stays.
 
 **A replaced process** (#1399). A version 1 folder holds one process at its root. When a save in
 place of the same project writes none with the `model.id` of its manifest, what the old process
@@ -426,6 +434,14 @@ Opening is tolerant where the format is loose and strict where it is not:
   the project was opened (one broken after that is replaced if you choose to overwrite), and, in a
   folder that stays as it is, a save of a run with the id of an unreadable one (`E-RUN-DUPLICADO`). A
   copy into another folder still replaces that folder whole, what it cannot read included.
+- **A copy takes nothing unseen from a folder the session knows** (#1401). In a folder whose project
+  this session has read, or written with a copy or «Save as», a copy removes, or writes over, only
+  the files it saw there as they are now.
+  One that another program added or changed since refuses the copy (`E-CAMBIO-EXTERNO`, naming it)
+  and nothing is written, unless it already holds what the copy writes, or the save overwrites. This
+  covers the files of the layout: the process files at the root and under `processes/`,
+  `catalog/<type>/*.json` and the reserved folders. Any other folder is replaced whole, one known
+  only through a loose diagram, or through a recovery record of an earlier build, included.
 - A missing `lila-project.json` or a missing `model.bpmn` is **fatal**: there is no project.
 - A **byte order mark** at the start of a file (one, and only there) is not part of its text, in a
   `.lila` and in a folder alike (#1070). A save of a folder leaves a marked file that already says
@@ -556,11 +572,17 @@ that says that the file was not changed, that it says it would take that much, a
 unzipped and the folder opened as a project;
 the writer refuses to write one.
 
-A JSON file of a project (manifest, catalog object, scenario, run, measurement file, version card) longer than
-1,000,000 characters is not parsed when it nests arrays and objects more than 100 levels deep, or
-holds both more than 2,000,000 values and more than one per 8 characters (#1080): a small archive can inflate to such a text, which would
-cost gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any
-other file is left out, reported in `problems` and kept byte for byte. A map is bounded by its own
+A catalog object, scenario, run, measurement file or version card that nests arrays and objects more
+than 100 levels deep is not parsed, however short it is (#1414): a save indents it, and a short deep
+file would grow until the next open refused it. A writer likewise refuses a scenario that deep (a
+draft, say) before writing anything. A JSON file of a project longer than 1,000,000 characters, the
+manifest included, is not parsed when it is that deep, or holds both more than 2,000,000 values and
+more than one per 8 characters (#1080): a small archive can inflate to such a text, which would cost
+gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any other
+file is left out, reported in `problems` and kept as every file that could not be read
+([above](#what-is-tolerated-and-what-is-not)). A shorter manifest is read at any depth: where a save
+would indent it past these bounds it is written compact, and where that is not possible either, the
+save is refused before anything is written. A map is bounded by its own
 2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
 
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
@@ -646,6 +668,23 @@ one; the temporary file and the lock are beside that file, the same for both nam
 to no file is refused with `E-ENLACE-ROTO`. A file with no write permission (the read-only attribute
 on Windows) is refused with `E-SOLO-LECTURA`, also when the caller asked to overwrite. Neither
 writes anything.
+
+### Only regular files are read
+
+A file of a folder, a `.lila`, a lock and a path a scenario names are read only when they are regular
+files, directly or through a symbolic link that is otherwise accepted. Anything else (a named pipe, a
+socket, a folder, a device) is not opened. A read that needs it is refused with `E-NO-REGULAR`, naming
+it; a manifest that is a link to one is refused the same way. A pipe, a socket or a device where a
+folder's files are only listed (a scenario, a run, `process.json`, a catalog object, a map, a file
+under `records/` or `attachments/`) is passed over and reported in the problems with `E-NO-REGULAR`; no
+save replaces or removes it, and a copy does not carry it. A folder under such a name is passed over in
+silence, as before.
+
+The one exception is what the user types for `lila`: a path on its command line, however the argument
+holds it (`path`, `--option=path`, `name=path`), and `/dev/stdin` or `/dev/fd/N` wherever it is
+written, `extends` included, may be a pipe, so that `lila run model.bpmn <(…)` and `--ops /dev/stdin`
+keep working. A `.lila`, the files of a folder that is opened, an attachment and the sheets of a
+catalog or of measurements must be regular files.
 
 ### More than one writer of a folder
 

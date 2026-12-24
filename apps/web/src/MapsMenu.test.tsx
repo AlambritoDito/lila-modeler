@@ -216,3 +216,40 @@ describe('MapsMenu: Rename… and Delete… on the map tab (#793)', () => {
     expect(boton(es.mapas.borrar)).toBeDefined();
   });
 });
+
+describe('MapsMenu: the kind of a map (#1165)', () => {
+  const CON_CLASES = [{ ...MAPAS[0]!, kind: 'documents' }, MAPAS[1]!, { id: 'map-x', name: 'Odd', kind: 'constructor' }];
+  const abrir = async (): Promise<void> => { await act(async () => boton(T.mapas.boton)!.click()); };
+  const clase = (): HTMLSelectElement | null => dialogo()!.querySelector('select');
+
+  it('lists the kind beside each name, an unknown one in quotes; in ES too', async () => {
+    await pintar({ mapas: CON_CLASES });
+    await abrir();
+    expect(items().slice(0, 3).map((b) => b.textContent)).toEqual(['Back office Document map', 'Hotel Process map', 'Odd «constructor»']);
+    await act(async () => setLocale('es'));
+    expect(items()[0]!.textContent).toBe('Back office Mapa de documentos');
+    expect(items()[1]!.textContent).toBe('Hotel Mapa de procesos');
+  });
+
+  it('«New map» asks the kind, a process map by default, only when the shell takes it', async () => {
+    await pintar();
+    await abrir();
+    await act(async () => boton(T.mapas.nuevo)!.click());
+    expect(clase()).toBeNull();
+    await act(async () => boton(T.app.cancelar)!.click());
+    await pintar({ elegirTipo: true });
+    await abrir();
+    await act(async () => boton(T.mapas.nuevo)!.click());
+    expect(clase()!.value).toBe('');
+    expect([...clase()!.options].map((o) => o.textContent)).toEqual(['Process map', 'Document map', 'Application map', 'Product map', 'Data map']);
+    teclear(entrada(), 'Rooms');
+    await enviar();
+    expect(llamadas.onNuevo).toHaveBeenLastCalledWith('Rooms');
+    await abrir();
+    await act(async () => boton(T.mapas.nuevo)!.click());
+    teclear(entrada(), 'Docs');
+    await act(async () => { clase()!.value = 'documents'; clase()!.dispatchEvent(new Event('change', { bubbles: true })); });
+    await enviar();
+    expect(llamadas.onNuevo).toHaveBeenLastCalledWith('Docs', 'documents');
+  });
+});

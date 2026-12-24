@@ -6,17 +6,29 @@
 import {
   adoptReference,
   createCatalogObject,
+  createQualityRecord,
   deleteCatalogObject,
+  deleteQualityRecord,
+  setQualityEnabled,
+  updateQualityRecord,
   formatVersionOf,
   processesOf,
   updateCatalogObject,
+  withMaps,
+  type MapDocument,
   withMeasurements,
   withProcesses,
   type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
 import { rewrittenProcesses } from './catalogDelete';
-import { editedSince, measurementUndo, nextCatalogUndo, recordCatalogChange, undoCatalogChange } from './catalogUndo';
+import { editedMapsSince, editedSince, measurementUndo, nextCatalogUndo, qualityEditedSince, qualityUndo, recordCatalogChange, undoCatalogChange, undoRefusal, withoutUndoRefusal } from './catalogUndo';
+import { marcarBorradorDeMapa } from './edicionEnCurso';
+import { en } from './strings.en';
+import { es } from './strings.es';
+import { qualityToken } from './project';
+import { AUDIT_DONE, FINDING, FINDING_KEYS, qualityHotel } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
+import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 
 const xml = (rol: string): string => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="D" targetNamespace="urn:t">
@@ -154,7 +166,7 @@ describe('catalog undo', () => {
       ['a', { revert: new Map([['T', [{ relation: 'responsibility:R', id: 'cajero' }]]]), revision: 3 }],
       ['b', { revert: new Map([['T', [{ relation: 'responsibility:R', id: 'cajero' }]]]), revision: 3 }],
     ]);
-    expect(recordCatalogChange(conCajero, { changed: false, change: borrado.change }, reescritos)).toBeNull();
+    expect(recordCatalogChange(conCajero, { changed: false, change: borrado.change, document: borrado.document }, reescritos)).toBeNull();
 
     // Nothing edited since: nothing stands in the way of the undo.
     expect(editedSince(borrado.document, entrada)).toEqual([]);
@@ -163,5 +175,168 @@ describe('catalog undo', () => {
     expect(editedSince(editado, entrada).map((p) => p.slug)).toEqual(['b']);
     // Unless it is the one on the canvas, which is put back in place.
     expect(editedSince(editado, entrada, 'b')).toEqual([]);
+  });
+});
+
+describe('undo of a change of quality records (#1300, RM-10 § 4.4)', () => {
+  const today = '2027-01-05';
+  const HOTEL = qualityHotel();
+  const finding = (id: string) => ({ type: 'quality-finding' as const, id });
+  const create = (doc: ProjectDocument, name: string) => createQualityRecord(doc, 'quality-finding', { name, kind: 'observation' }, { today });
+  const changes: Record<string, (doc: ProjectDocument) => ProjectDocument> = {
+    create: (doc) => create(doc, 'New').document,
+    update: (doc) => updateQualityRecord(doc, finding(FINDING_KEYS), { name: 'Renamed' }, { today }).document,
+    'delete of `constructor`': (doc) => deleteQualityRecord(doc, finding(FINDING_KEYS)).document,
+    'delete with removeReferences of an audit': (doc) => deleteQualityRecord(doc, { type: 'quality-audit', id: AUDIT_DONE }, { removeReferences: true }).document,
+    'delete with removeReferences of a finding': (doc) => deleteQualityRecord(doc, finding(FINDING), { removeReferences: true }).document,
+    'switch off': (doc) => setQualityEnabled(doc, false),
+  };
+
+  it.each(Object.entries(changes))('after a %s restores exactly what there was, token included', (_name, change) => {
+    const after = change(HOTEL);
+    const undone = undoCatalogChange(after, qualityUndo(HOTEL, after)!);
+    expect(undone).toStrictEqual(HOTEL);
+    expect(undone.qualityRecords!.every((r, i) => r === HOTEL.qualityRecords![i])).toBe(true);
+    expect(qualityToken(undone)).toBe(qualityToken(HOTEL));
+  });
+
+  it('keeps the catalog, the processes and the records written after it', () => {
+    const after = changes.update!(HOTEL);
+    const entry = qualityUndo(HOTEL, after)!;
+    const later = createCatalogObject(create(after, 'Later').document, { type: 'role', name: 'Valet' }).document;
+    const drawn = withProcesses(later, processesOf(later).map((p) => ({ ...p, model: { ...p.model, revision: 9 } })));
+    expect(qualityEditedSince(drawn, entry)).toEqual([]);
+    const undone = undoCatalogChange(drawn, entry);
+    expect(undone.catalog).toBe(drawn.catalog);
+    expect(processesOf(undone).map((p) => p.model.revision)).toEqual(processesOf(drawn).map(() => 9));
+    expect(undone.qualityRecords!.map((r) => r.name).sort()).toEqual([...HOTEL.qualityRecords!.map((r) => r.name), 'Later'].sort());
+  });
+
+  it('refuses, changing nothing, when one of its records or the switch was written again', () => {
+    const cases: [ProjectDocument, ProjectDocument, string][] = [
+      [changes.update!(HOTEL), updateQualityRecord(changes.update!(HOTEL), finding(FINDING_KEYS), { name: 'Again' }, { today }).document, 'Again'],
+      [changes.create!(HOTEL), (() => { const d = changes.create!(HOTEL); return deleteQualityRecord(d, finding(d.qualityRecords!.find((r) => r.name === 'New')!.id)).document; })(), 'New'],
+      [changes['switch off']!(HOTEL), setQualityEnabled(changes['switch off']!(HOTEL), true), 'records/quality.json'],
+    ];
+    for (const [after, edited, name] of cases) {
+      const entry = qualityUndo(HOTEL, after)!;
+      expect(qualityEditedSince(edited, entry)).toEqual([name]);
+      expect(undoCatalogChange(edited, entry)).toBe(edited);
+    }
+  });
+
+  it('a change that touched no record and no switch is no entry', () => {
+    expect(qualityUndo(HOTEL, HOTEL)).toBeNull();
+    expect(qualityUndo(HOTEL, setQualityEnabled(HOTEL, true))).toBeNull();
+  });
+
+  it('after the switch of a version 2 project takes the switch away and leaves it version 3', () => {
+    const on = setQualityEnabled(V2, true);
+    const undone = undoCatalogChange(on, qualityUndo(V2, on)!);
+    expect(undone).not.toHaveProperty('quality');
+    expect(undone).not.toHaveProperty('qualityRecords');
+    expect(undone.formatVersion).toBe(3);
+    expect(processesOf(undone)).toEqual(processesOf(on));
+  });
+
+  it('after the first record of a repository leaves no record list', () => {
+    const on = setQualityEnabled(V2, true);
+    const one = create(on, 'First').document;
+    expect(undoCatalogChange(one, qualityUndo(on, one)!)).toStrictEqual(on);
+  });
+
+  it('the undo of a catalog change keeps the records created after it, a version 3 upgrade included', () => {
+    const role = createCatalogObject(V2, { type: 'role', name: 'Temp' });
+    const later = create(setQualityEnabled(role.document, true), 'Later').document;
+    const undone = undoCatalogChange(later, recordCatalogChange(V2, role)!);
+    expect(undone.catalog).toEqual([]);
+    expect(undone.formatVersion).toBe(3);
+    expect(undone.quality).toBe(later.quality);
+    expect(undone.qualityRecords).toBe(later.qualityRecords);
+  });
+});
+
+describe('#1164: maps (RM-07 § 10.4)', () => {
+  const HOTEL = mapKindsHotel();
+  const mapa = (doc: ProjectDocument, id = APPLICATIONS_MAP_ID): MapDocument => doc.maps!.find((m) => m.id === id)!;
+  const nodo = (doc: ProjectDocument) => mapa(doc).nodes.find((n) => !('faulty' in n) && n.id === 'node-pay000000001');
+  const conMapa = (doc: ProjectDocument, id: string, cambio: (m: MapDocument) => MapDocument): ProjectDocument =>
+    withMaps(doc, doc.maps!.map((m) => (m.id === id ? cambio(m) : m)));
+  const movido = (m: MapDocument): MapDocument => ({ ...m, nodes: m.nodes.map((n, i) => (i === 0 ? { ...n, x: 999 } : n)) });
+  const borrar = async (como: { removeReferences: true } | { replaceWith: string } = { removeReferences: true }) => {
+    const borrado = await deleteCatalogObject(HOTEL, { id: PAYMENT_GATEWAY, ...como });
+    return { despues: borrado.document, entrada: recordCatalogChange(HOTEL, borrado)! };
+  };
+
+  it('puts back target and name, one revision up, and the dependency', async () => {
+    const { despues, entrada } = await borrar();
+    expect(nodo(despues)).toMatchObject({ name: 'Payment gateway' });
+    expect(nodo(despues)).not.toHaveProperty('target');
+    expect(editedMapsSince(despues, entrada)).toEqual([]);
+    const deshecho = undoCatalogChange(despues, entrada);
+    expect(mapa(deshecho).nodes).toEqual(mapa(HOTEL).nodes);
+    expect(mapa(deshecho).revision).toBe(mapa(despues).revision + 1);
+    expect(deshecho.catalog!.find((o) => o.id === PROPERTY_SYSTEM)).toMatchObject({ dependsOnRefs: [PAYMENT_GATEWAY] });
+    // The map the change did not rewrite is the very object.
+    expect(mapa(deshecho, DOCUMENTS_MAP_ID)).toBe(mapa(despues, DOCUMENTS_MAP_ID));
+  });
+
+  it('after «replace with», puts back the target', async () => {
+    const { despues, entrada } = await borrar({ replaceWith: PROPERTY_SYSTEM });
+    expect(nodo(despues)).toMatchObject({ target: { object: PROPERTY_SYSTEM } });
+    expect(mapa(undoCatalogChange(despues, entrada)).nodes).toEqual(mapa(HOTEL).nodes);
+  });
+
+  it('a map edited since is named, and never written over; an edit to another map stays', async () => {
+    const { despues, entrada } = await borrar();
+    // The canvas keeps the revision until a save.
+    const editado = conMapa(despues, APPLICATIONS_MAP_ID, movido);
+    expect(editedMapsSince(editado, entrada).map((m) => m.name)).toEqual(['Applications']);
+    expect(mapa(undoCatalogChange(editado, entrada))).toBe(mapa(editado));
+
+    const otro = conMapa(despues, DOCUMENTS_MAP_ID, movido);
+    expect(editedMapsSince(otro, entrada)).toEqual([]);
+    const deshecho = undoCatalogChange(otro, entrada);
+    expect(mapa(deshecho, DOCUMENTS_MAP_ID)).toBe(mapa(otro, DOCUMENTS_MAP_ID));
+    expect(mapa(deshecho).nodes).toEqual(mapa(HOTEL).nodes);
+  });
+
+  it('a revision alone, as a save gives, is not an edit; a copy with the same content neither', async () => {
+    const { despues, entrada } = await borrar();
+    const guardado = conMapa(despues, APPLICATIONS_MAP_ID, (m) => ({ ...m, revision: m.revision + 1, nodes: [...m.nodes] }));
+    expect(editedMapsSince(guardado, entrada)).toEqual([]);
+    expect(mapa(undoCatalogChange(guardado, entrada)).revision).toBe(mapa(guardado).revision + 1);
+  });
+
+  it('a map deleted since stays deleted', async () => {
+    const { despues, entrada } = await borrar();
+    const sinEl = withMaps(despues, despues.maps!.filter((m) => m.id !== APPLICATIONS_MAP_ID));
+    expect(undoCatalogChange(sinEl, entrada).maps!.map((m) => m.id)).toEqual([DOCUMENTS_MAP_ID]);
+  });
+
+  it('with text being typed on a map, no map is put back, so that it is not drawn over the text', async () => {
+    const { despues, entrada } = await borrar();
+    const campo = {};
+    marcarBorradorDeMapa(campo, true);
+    try {
+      const deshecho = undoCatalogChange(despues, entrada);
+      expect(mapa(deshecho)).toBe(mapa(despues));
+      expect(deshecho.catalog!.map((o) => o.id)).toContain(PAYMENT_GATEWAY);
+    } finally { marcarBorradorDeMapa(campo, false); }
+    expect(mapa(undoCatalogChange(despues, entrada)).nodes).toEqual(mapa(HOTEL).nodes);
+  });
+
+  it('takes back the refusal it was shown with, and no other message', () => {
+    const dicho = undoRefusal('refused');
+    expect(withoutUndoRefusal(dicho)).toBeNull();
+    expect(withoutUndoRefusal('the disk is full')).toBe('the disk is full');
+    expect(withoutUndoRefusal(null)).toBeNull();
+  });
+
+  it('the refusal says one map or several, in both languages', () => {
+    expect(en.catalogo.deshacerMapaEditado(['A'])).toMatch(/^The map A was /);
+    expect(en.catalogo.deshacerMapaEditado(['A', 'B'])).toMatch(/^The maps A, B were /);
+    expect(es.catalogo.deshacerMapaEditado(['A'])).toMatch(/^El mapa A se editó /);
+    expect(es.catalogo.deshacerMapaEditado(['A', 'B'])).toMatch(/^Los mapas A, B se editaron /);
   });
 });

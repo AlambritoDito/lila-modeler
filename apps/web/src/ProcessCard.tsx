@@ -83,6 +83,8 @@ interface Props {
   onFicha: (objeto: { readonly type: string; readonly id: string }) => void;
   /** #972: the KPI detail on the series of a row, over this card. */
   onKpi?: ((kpi: string, lugar: KpiPlace | null) => void) | undefined;
+  /** #1015: the SIPOC of the process shown, over this card; no button without it. */
+  onSipoc?: ((slug: string) => void) | undefined;
   /** Which opened document this is: the card of another one is never shown. */
   apertura?: number | undefined;
   onCerrar: () => void;
@@ -93,7 +95,7 @@ const LISTAS = [
   ['outputs', 'document'], ['risks', 'risk'], ['controls', 'control'],
 ] as const;
 
-export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onKpi, apertura = 0, onCerrar }: Props): React.JSX.Element {
+export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onKpi, onSipoc, apertura = 0, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaProceso;
   const locale = useLocale();
@@ -357,6 +359,7 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
           </select>
         </label>
         <div className="ficha-acciones">
+          {onSipoc !== undefined && <button type="button" className="boton" disabled={slug === null} onClick={() => { if (slug !== null) onSipoc(slug); }}>{S.sipoc.abrir}</button>}
           <button type="button" className="boton" disabled={ficha === null || vieja} onClick={() => { if (ficha !== null) void exportar(ficha); }}>{F.exportarXlsx}</button>
           <button type="button" className="boton" onClick={cerrar}>{F.cerrar}</button>
         </div>
