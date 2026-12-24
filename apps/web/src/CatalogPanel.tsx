@@ -24,7 +24,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
 import { KpiFields } from './KpiFields';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice, type DeleteRefusal, type DeleteStatement } from './catalogDelete';
-import { groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
+import { externalText, groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
 import type { Salida } from './borradorPanel';
 import { EditorEscala } from './EditorEscala';
 import { EnlacesPool } from './EnlacesPool';
@@ -333,7 +333,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
       return typeof valor === 'string' ? valor : undefined;
     };
     // #675: a value that cannot be an id is reviewed here: the panel is already open.
-    const catalogoDetalle: CatalogoPanel = { ...catalogo, revisarAdopcion: (type, id) => { elegir(null); setAdopcion({ type, id }); } };
+    const catalogoDetalle: CatalogoPanel = { ...catalogo, completo: objetos, revisarAdopcion: (type, id) => { elegir(null); setAdopcion({ type, id }); } };
     /** The ids a list field stores; a read-only object may hold anything, and shows no picker. */
     const ids = (campo: 'roleRefs' | 'positionRefs' | 'evidenceRefs' | 'controlRefs'): readonly string[] => (objeto[campo] ?? []) as readonly string[];
     const lista = (campo: 'roleRefs' | 'positionRefs' | 'evidenceRefs' | 'controlRefs', tipo: KnownCatalogType): React.JSX.Element => (
@@ -379,6 +379,27 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
               : (campo === 'kind' || campo === 'method' || campo === 'frequency') && typeof valor === 'string' ? etiquetaDe(campo, valor)
               : JSON.stringify(valor);
       return <div className="campo"><span>{P.campos[campo]}</span><output>{escrito}</output></div>;
+    };
+    /** #1014 (RM-06 § 3): the box writes `true` or removes the key; what it cannot show, it says. */
+    const casillaExterna = (unidad: CatalogObject): React.JSX.Element => {
+      const valor = unidad['external'];
+      const heredada = valor === true ? undefined : marca(unidad);
+      const invalida = valor !== undefined && typeof valor !== 'boolean';
+      return (
+        <div className="campo">
+          <label className="catalogo-casilla">
+            <input
+              type="checkbox"
+              checked={valor === true}
+              aria-describedby={[heredada === undefined ? '' : `${base}-heredada`, invalida ? `${base}-invalida` : ''].join(' ').trim() || undefined}
+              onChange={(e) => cambiar({ external: e.target.checked })}
+            />
+            <span>{S.externas.casilla}</span>
+          </label>
+          {heredada !== undefined && <small className="marca-externa" id={`${base}-heredada`}>{heredada}</small>}
+          {invalida && <small className="catalogo-aviso" id={`${base}-invalida`}>{S.externas.invalida}</small>}
+        </div>
+      );
     };
     const url = texto('url') ?? '';
     const usos = usesOf(indice, objeto);
@@ -438,6 +459,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         </label>
         {objeto.type === 'role' && referencia('unitRef', 'unit')}
         {objeto.type === 'unit' && referencia('parentRef', 'unit')}
+        {objeto.type === 'unit' && editable && casillaExterna(objeto)}
         {editable && objeto.type === 'position' && <>
           {referencia('unitRef', 'unit')}
           {lista('roleRefs', 'role')}
@@ -589,7 +611,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
                 campo={P.reemplazarPor}
                 tipo={objeto.type}
                 valor={dice.replacement?.id}
-                catalogo={{ ...catalogo, crear: async (tipo, nombre) => (creado = await catalogo.crear(tipo, nombre)), objetos: objetos.filter((o) => o !== objeto && !debajo.has(o.id)) }}
+                catalogo={{ ...catalogo, completo: objetos, crear: async (tipo, nombre) => (creado = await catalogo.crear(tipo, nombre)), objetos: objetos.filter((o) => o !== objeto && !debajo.has(o.id)) }}
                 onElegir={reemplazar}
               />
             </label>
@@ -616,6 +638,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     );
   }
 
+  /** #1014: the mark of a unit or a role outside the organization. */
+  const marca = (objeto: CatalogObject): string | undefined => externalText(S.externas, objetos, objeto.type, objeto.id);
+
   /** An object of the list: selecting it shows its details. */
   const botonObjeto = (objeto: CatalogObject, extra?: React.ReactNode, nota?: string): React.JSX.Element => (
     <button
@@ -625,7 +650,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
       aria-current={catalogKey(objeto) === seleccion ? 'true' : undefined}
       onClick={() => { elegir(catalogKey(objeto)); setAtributoNombre(''); setAtributoValor(''); }}
     >
-      <span className="nombre">{objeto.name}</span>
+      {marca(objeto) === undefined ? <span className="nombre">{objeto.name}</span> : (
+        <span className="con-marca"><span className="nombre">{objeto.name}</span>{' '}<span className="marca-externa">{marca(objeto)}</span></span>
+      )}
       {extra}
       {resumen(objeto) !== '' && <span className="resumen">{resumen(objeto)}</span>}
       <span className="conteo">{conteo(objeto)}</span>

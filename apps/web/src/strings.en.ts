@@ -2335,6 +2335,14 @@ export const en = {
     avisoOk: 'Got it',
   },
   /** #93: the catalog pickers of the properties panel, the version 3 confirmation and «Undo last catalog change». */
+  /** #1014 (RM-06 § 3): units outside the organization, and the roles of those units. */
+  externas: {
+    casilla: 'External: outside the organization',
+    invalida: 'The value in the file is not true or false, so it counts as not marked. Tick the box to replace it; tick it and clear it to remove it.',
+    unidad: 'External',
+    unidadPor: (unidad: string): string => `External (from ${unidad})`,
+    rolPor: (unidad: string): string => `External (from ${unidad})`,
+  },
   /** #1013: the suppliers and customers of a process, in the properties panel (RM-06 § 2). */
   partes: {
     titulo: { suppliers: 'Suppliers', customers: 'Customers' },

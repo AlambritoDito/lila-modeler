@@ -2264,6 +2264,14 @@ export const es: Strings = {
     avisoTexto: 'Está limitada: solo muestra los procesos. Usa Lila Modeler desde una computadora para el sistema completo.',
     avisoOk: 'Entendido',
   },
+  /** #1014 (RM-06 § 3): unidades fuera de la organización, y los roles de esas unidades. */
+  externas: {
+    casilla: 'Externa: fuera de la organización',
+    invalida: 'El valor del archivo no es true ni false, así que cuenta como no marcada. Marca la casilla para sustituirlo; márcala y desmárcala para quitarlo.',
+    unidad: 'Externa',
+    unidadPor: (unidad: string): string => `Externa (por ${unidad})`,
+    rolPor: (unidad: string): string => `Externo (por ${unidad})`,
+  },
   partes: {
     titulo: { suppliers: 'Proveedores', customers: 'Clientes' },
     anadir: { suppliers: 'Añadir proveedor', customers: 'Añadir cliente' },
