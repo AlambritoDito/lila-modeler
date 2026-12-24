@@ -46,7 +46,7 @@ import { buildRepositoryManual } from '../repository-manual.js';
 import { buildRiskReport } from '../risk-report.js';
 import { percentilesSheet, resourceNamesOf, scenarioSheets } from '../xlsx-report.js';
 import { workbook } from '../xlsx.js';
-import { lilaEncodingWarning, readBpmnFile } from './bpmn-file.js';
+import { lilaEncodingWarning, problemLine, readBpmnFile } from './bpmn-file.js';
 import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openExportSource, openLilaProject, openVersion, type LilaProcess, type LilaVersion } from './input.js';
 import { isLilaPath } from './paths.js';
 import { readFileSync } from './read-file.js';
@@ -492,7 +492,7 @@ export async function exportReport(request: ReportRequest): Promise<ReportExport
   const report = kind === 'manual'
     ? await buildRepositoryManual(project.document, { ...options, format, processes })
     : await buildRiskReport(project.document, options);
-  const notes = [...(project.document.problems ?? []).map((p) => `${p.file}: ${p.message}`), ...report.notes];
+  const notes = [...(project.document.problems ?? []).map((p) => problemLine(p, locale)), ...report.notes];
   return {
     data: format === 'docx' ? toDocx(report.doc) : toHtml(report.doc),
     file: project.file,
