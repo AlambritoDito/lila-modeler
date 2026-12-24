@@ -26,6 +26,7 @@ export {
   folderVersionReader,
   readProjectFolder,
   readQuietly,
+  rememberState,
   rememberSnapshot,
   isUnreadableScenario,
   writeProjectFolder,
