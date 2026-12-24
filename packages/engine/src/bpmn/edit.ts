@@ -1858,7 +1858,7 @@ export async function drawMissingDiagram(
   const editor = new Editor(moddle, definitions, process, messages(options.locale ?? 'en').cli, undefined, 'as-is.scenario.json');
   await relayout({ definitions, process, participant: editor.participant, pool: editor.pool, diagram: editor.diagram });
   try {
-    const out = await namespacesKept(moddle, iris.restore(await serialise(moddle, rootElement, { format: true })), rootElement);
+    const out = await namespacesKept(moddle, iris.restore(await serialise(moddle, rootElement, { format: true }, iris.xml)), rootElement);
     assertNamespacesKept(moddle, xml, out);
     return { xml: marcarExportador(out) };
   } catch (error) {

@@ -1355,6 +1355,31 @@ lila process: the edit was refused; nothing was changed:
   operations[1].id: cannot remove "Gateway_ANDFork": with 1 incoming and 2 outgoing flows it is not clear how to reconnect them. Remove or reconnect its flows first.
 ```
 
+## What a write of a model keeps
+
+This holds for the commands and MCP tools that write a BPMN model. The output is written anew from
+what the reader took from the file, not edited as text.
+
+- A tab or carriage return written as a reference (`&#9;`, `&#13;`, `&#xD;`) in an attribute or in
+  the text of an element stays a reference, also when the change moves or copies the value. A value
+  the change sets anew is written with the characters, unless the file has that same text with
+  references. Where a file has one text both ways, each is told by its place, and a copy of it to
+  another place is written with the characters. White space around an id is not part of the id and goes.
+- A write is refused, naming the element, when a BPMN element has twice a child of which only one is
+  read (two conditions on a flow, two `targetRef` in a data association) and the one that would be
+  left out has an attribute or content. Two `conversationAssociation` are the exception: the format
+  allows them, one is read, and the other is lost without a refusal.
+
+These are not kept, and nothing warns of it:
+
+- XML comments (one inside another tool's element may survive) and processing instructions.
+- The order of mixed text in another tool's element: in `<a>one<b/>two</a>`, `one` and `two` come out
+  together, before `<b/>`.
+- Text that is only white space, references included, also next to a CDATA section:
+  `<documentation>&#9;</documentation>` comes out empty.
+- The layout: indentation, the order of attributes and declarations, and CDATA sections, which may
+  come out as escaped text.
+
 ## General options
 
 Apply to every subcommand, in any position on the command line:

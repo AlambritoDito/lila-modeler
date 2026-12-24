@@ -1086,6 +1086,12 @@ export const es: Catalog = {
       `"${entry}" de ${file} no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Convierte ese modelo a UTF-8 e impórtalo de nuevo con «lila process import --replace», o abre el proyecto en la aplicación, corrige los nombres y guarda.`,
     lilaReadOnly: (file) =>
       `${file} es de solo lectura; no se escribió nada. Permite escribir en él, o guarda en otro archivo.`,
+    lilaLeftover: (file, path, kind, reason) =>
+      `no se escribió nada en ${file}: un guardado anterior se interrumpió y ` +
+      (kind === 'folder'
+        ? `no se puede listar la carpeta ${path} (${reason}) para buscar sus restos. Date permiso de lectura en ella, o guarda en otra, `
+        : `no se puede borrar el temporal que dejó: ${path} (${reason}). Cierra el programa que lo tenga abierto o bórralo a mano `) +
+      'y vuelve a intentarlo pasados 10 segundos.',
     lilaBrokenLink: (file) =>
       `${file} es un enlace simbólico que no lleva a ningún archivo; no se escribió nada. Apúntalo a un archivo que exista, o quita el enlace.`,
     lilaChangedOnDisk: (file) =>
@@ -1462,6 +1468,8 @@ export const es: Catalog = {
       'el patch no cambia nada, así que no se escribió nada: el escenario conserva su revisión y sus corridas siguen vigentes.',
     patchSameTarget: (target) =>
       `${target} ya tiene este escenario, así que no se escribió nada: conserva su revisión y sus corridas siguen vigentes.`,
+    patchTargetFileUnreadable: (target) =>
+      `${target} no se pudo leer; se conserva tal cual, así que saveTo no lo reemplaza. Elige otro nombre, o arregla o quita el archivo a mano.`,
     patchTargetUnreadable: (target) =>
       `${target} es una entrada del archivo que no se pudo leer (mira los problemas del proyecto); se conserva tal cual, así que saveTo no la reemplaza. Elige otro nombre, o arregla o quita la entrada a mano.`,
   },

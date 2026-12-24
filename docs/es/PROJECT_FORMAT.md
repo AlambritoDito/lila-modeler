@@ -385,6 +385,19 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   Se mueve con su proceso cuando el proyecto pasa a ser un repositorio o vuelve a tener un solo
   proceso. Borrar el proceso que la contiene se rechaza hasta que la arregles o la quites a mano, y
   también cualquier guardado que la pondría donde el proyecto ya escribe una entrada.
+- **Ningún guardado escribe encima de un archivo que no se pudo leer ni lo borra** (#1441). Un
+  escenario o una corrida cuyo nombre necesita el guardado (también con otras mayúsculas) queda como
+  `<nombre>.unreadable.scenario.json` o `<nombre>.unreadable.result.json` (`.unreadable-2`, … si
+  está ocupado), con sus bytes, y la siguiente apertura lo informa ahí; el que se guarda se queda con
+  el nombre. Cuando una carpeta de versión 1 pasa a ser un repositorio, todos los escenarios y
+  corridas ilegibles de su raíz se mueven a `processes/<slug>/` del primer proceso; un enlace
+  simbólico entre ellos, incluida la carpeta `runs`, hace que se rechace ese guardado y se nombra.
+  Una herramienta que nombra su destino lo rechaza: `patch_scenario` con `saveTo` y `lila scenario
+  patch`. También se rechaza el guardado que escribiría un objeto del catálogo o un mapa sobre un
+  archivo que ya no se podía leer al abrir el proyecto (uno que se rompe después se reemplaza si
+  eliges sobrescribir) y, en una carpeta que no cambia de forma, el guardado de una corrida con el id
+  de una ilegible (`E-RUN-DUPLICADO`). Una copia en otra carpeta sigue reemplazando esa carpeta
+  entera, incluido lo que no puede leer.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
 - Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
   de su texto, ni en un `.lila` ni en una carpeta (#1070). Guardar una carpeta deja como está un
@@ -590,6 +603,15 @@ procesos distintos (el escritorio, la CLI, servidores MCP) se turnen; quien no c
 3 segundos rechaza con `E-ARCHIVO-OCUPADO` (no se escribe nada). Quien lo tiene lo toca cada 2
 segundos, así que un bloqueo sin tocar durante 10 segundos se borra como restos de un cierre
 inesperado; nadie borra un bloqueo cuyo token (un id aleatorio escrito dentro) no haya comprobado.
+
+Antes de borrar un bloqueo así de un `.lila`, quien escribe borra los temporales de ese archivo
+(`<archivo>.lila.tmp-<id aleatorio>`, y ningún otro). Así, un programa que estuvo suspendido más de
+10 segundos (un equipo que se duerme) no puede reemplazar un guardado más nuevo al despertar: su
+guardado se rechaza con `E-ARCHIVO-OCUPADO`. Si no se pueden borrar (o no se puede listar la carpeta),
+no se escribe nada y la respuesta es `E-DESTINO-INVALIDO`, que nombra el archivo o la carpeta que lo
+impide. El bloqueo se queda: los guardados se rechazan hasta que vuelva a cumplir 10 segundos, y
+entonces se intenta borrarlos otra vez. Un temporal borrado así es de un guardado que
+nunca terminó: el `.lila` conserva el último que sí.
 
 Guardar un `.lila` que es un enlace simbólico escribe el archivo al que apunta, así que el enlace
 sigue siéndolo; el temporal y el bloqueo quedan junto a ese archivo, los mismos para los dos nombres.

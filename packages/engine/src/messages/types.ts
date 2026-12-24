@@ -550,6 +550,7 @@ export interface CliMessages {
   /** Another writer held the file's lock for too long (the busy code of `project-fs/lilaFile.ts`). */
   lilaBusy: (file: string) => string;
   lilaReadOnly: (file: string) => string;
+  lilaLeftover: (file: string, path: string, kind: 'folder' | 'file', reason: string) => string;
   lilaBrokenLink: (file: string) => string;
 
   /* --- app-free exports (#538): `lila export` and the MCP export tools -- */
@@ -887,6 +888,8 @@ export interface McpMessages {
   patchSameTarget: (target: string) => string;
   /** `patch_scenario` with `saveTo` naming an entry the file holds but could not read (#725). */
   patchTargetUnreadable: (target: string) => string;
+  /** `patch_scenario` with `saveTo` naming a file on disk that cannot be read (#1441). */
+  patchTargetFileUnreadable: (target: string) => string;
 }
 
 /** The texts of versions (RM-09, `docs/VERSIONS.md`), for the CLI, the documents and the app. */
