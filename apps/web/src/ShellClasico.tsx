@@ -321,6 +321,15 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
     savedToken,
   } = nucleo;
+  // #1098: a question up, or asked while no shell was drawn, is shown by the shell that comes: the
+  // hook that asks shows it only when the question changes, and unshown it would never be answered.
+  useEffect(() => {
+    for (const dialogo of [replaceDialog, avisoDialog, exportDialog, mejoraDialog, faltantesDialog]) {
+      if (dialogo.current !== null && !dialogo.current.open) dialogo.current.showModal();
+    }
+    faltantesCancelar.current?.focus(); // #819: Cancel is the default.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** Whether an align entry would move anything: only in Model, the one mode that edits the layout. */
   const puedeAlinear = (id: AtajoAlinear): boolean => modo === 'modelar' && alineable[id.startsWith('distribuir') ? 'distribuir' : 'alinear'];
   /** #94: the RACI view, a dialog mounted while open. */

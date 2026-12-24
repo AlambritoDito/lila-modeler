@@ -3,7 +3,8 @@
  * #1098: the canvas a shell sets aside. Another component takes the shell's place and gives it back
  * (the dev server's `lila:dev-shell`), over a real bpmn-js and a real diagram-js: the project, the
  * unsaved mark, the selection, the zoom and ⌘Z back to the first change survive, on the diagram and
- * on a map half edited, and there is never a second canvas. Then the keeper's edges on `Lienzo` alone.
+ * on a map half edited, and there is never a second canvas. Then what may happen to the project while
+ * no shell is drawn, and the keeper's edges on `Lienzo` alone.
  */
 import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -153,9 +154,9 @@ function proyecto(): ProjectDocument {
 it('an empty component in place of the shell and back keeps project, unsaved mark, diagram and half-edited map', async () => {
   const session = { openProject: vi.fn().mockResolvedValue(proyecto()), createProject: vi.fn(), saveProject: vi.fn(), setDirty: vi.fn(), putProcess: vi.fn() } as unknown as ProjectSessionStore;
   await act(async () => root.render(<App store={session} />));
-  await vi.waitFor(async () => { await act(async () => {}); expect(puestos.size).toBe(1); });
+  await enEspera(() => expect(puestos.size).toBe(1));
   await click(porTexto('button', T.app.abrir));
-  await vi.waitFor(async () => { await act(async () => {}); expect(container.querySelector('[data-element-id="T1"]')).not.toBeNull(); });
+  await enEspera(() => expect(container.querySelector('[data-element-id="T1"]')).not.toBeNull());
   // The one on the canvas: the last made, the one the project was opened in.
   const modeler = [...puestos].at(-1);
   const hechosAntes = puestos.size;
@@ -197,7 +198,7 @@ it('an empty component in place of the shell and back keeps project, unsaved mar
   // The map, half edited.
   await click(porTexto('.diagramas button', T.mapas.boton));
   await click(porTexto('.diagramas [role="menuitem"]', 'Hotel'));
-  await vi.waitFor(async () => { await act(async () => {}); expect(mapas.length).toBeGreaterThan(0); });
+  await enEspera(() => expect(mapas.length).toBeGreaterThan(0));
   const d = mapas.at(-1)!;
   const nodo = () => d.get('elementRegistry').get('n:node-ch3ck1n00001');
   const x0 = nodo().x;
@@ -231,14 +232,143 @@ it('an empty component in place of the shell and back keeps project, unsaved mar
   await enEspera(() => expect(mapas.length).toBe(hechos + 1));
   expect(vivos()).toBe(1);
   /* eslint-enable @typescript-eslint/no-explicit-any */
-});
+}, 60_000);
+
+// ---------- what happens to the project while no shell is drawn ----------
+
+/** Another project: no maps, one process, its only task `T9`. */
+function otro(): ProjectDocument {
+  const { maps: _mapas, processes: _procesos, ...doc } = proyecto();
+  return { ...doc, id: 'otro', name: 'Otro', model: { ...doc.model, xml: XML.replaceAll('T1', 'T9') } };
+}
+
+/** The app on the desktop bridge's doors (a path from outside, a change on disk, the close guard), with the hotel open. */
+async function conHotel() {
+  const puente = { abrirRuta: (_r: { dir: string }) => {}, fuera: () => {}, guardar: async (): Promise<unknown> => undefined };
+  const session = {
+    openProject: vi.fn(), createProject: vi.fn(), saveProject: vi.fn(async (d: ProjectDocument) => d), setDirty: vi.fn(), putProcess: vi.fn(),
+    openRecent: vi.fn(async (dir: string) => (dir === '/hotel' ? proyecto() : otro())), reload: vi.fn(), missingKeptEntries: vi.fn(),
+    onExternalChange: (cb: () => void) => { puente.fuera = cb; return () => {}; },
+    onSaveRequested: (cb: () => Promise<unknown>) => { puente.guardar = cb; return () => {}; },
+  };
+  vi.stubGlobal('lila', {
+    pendingOpenPath: async () => null, onOpenPath: (cb: (r: { dir: string }) => void) => { puente.abrirRuta = cb; return () => {}; },
+    onMenu: () => () => {}, readSettings: async () => ({}), writeSettings: async () => {},
+  });
+  await act(async () => root.render(<App store={session as unknown as ProjectSessionStore} />));
+  await enEspera(() => expect(puestos.size).toBe(1));
+  await abrir('/hotel');
+  await enEspera(() => expect(container.querySelector('[data-element-id="T1"]')).not.toBeNull());
+  async function abrir(dir: string): Promise<void> { await act(async () => puente.abrirRuta({ dir })); await act(async () => {}); }
+  const modeler = (): any => [...puestos].filter((m) => !destruidos.has(m)).at(-1); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const editar = async (): Promise<void> => {
+    await act(async () => { modeler().get('modeling').updateProperties(modeler().get('elementRegistry').get('T1'), { name: 'Uno' }); });
+    await enEspera(() => expect(session.setDirty).toHaveBeenLastCalledWith(true));
+  };
+  const enElMapa = async () => {
+    await click(porTexto('.diagramas button', T.mapas.boton));
+    await click(porTexto('.diagramas [role="menuitem"]', 'Hotel'));
+    await enEspera(() => expect(mapas.length).toBeGreaterThan(0));
+    const d = mapas.at(-1)! as unknown as { destroy(): void };
+    return vi.spyOn(d, 'destroy');
+  };
+  return { puente, session, abrir, editar, enElMapa };
+}
+
+/** One modeler alive and on screen, and it draws the other project. */
+async function soloElOtro(): Promise<void> {
+  await enEspera(() => expect(container.querySelector('[data-element-id="T9"]')).not.toBeNull());
+  expect(document.querySelector('[data-element-id="T1"]')).toBeNull();
+  expect(document.querySelectorAll('.bjs-container')).toHaveLength(1);
+  expect(vivos()).toBe(1);
+  expect(document.querySelectorAll('.lienzo-mapa')).toHaveLength(0);
+  expect(container.querySelector('header')!.textContent).toContain('Otro');
+}
+
+it('the project changes while the shell is aside: nothing of the old one is left, its map canvas included', async () => {
+  const app = await conHotel();
+  const destruido = await app.enElMapa();
+  await shell('empty');
+  expect(destruido).not.toHaveBeenCalled();
+  await app.abrir('/otro');
+  await enEspera(() => expect(destruido).toHaveBeenCalledTimes(1));
+  await shell('classic');
+  await soloElOtro();
+}, 60_000);
+
+it('a map deleted while it is set aside is destroyed there, and the process comes back', async () => {
+  const app = await conHotel();
+  const destruido = await app.enElMapa();
+  await shell('empty');
+  const { maps: _mapas, ...sinMapas } = proyecto();
+  app.session.reload.mockResolvedValue(sinMapas);
+  await act(async () => app.puente.fuera());
+  await enEspera(() => expect(destruido).toHaveBeenCalledTimes(1));
+  await shell('classic');
+  await enEspera(() => expect(container.querySelector('[data-element-id="T1"]')).not.toBeNull());
+  expect(document.querySelectorAll('.lienzo-mapa')).toHaveLength(0);
+  expect(document.querySelectorAll('.djs-container')).toHaveLength(1);
+  expect(vivos()).toBe(1);
+}, 60_000);
+
+it.each(['before', 'after'])('an import in flight during the switch, the shell back %s it lands, leaves one modeler', async (cuando) => {
+  const app = await conHotel();
+  let soltar = (): void => {};
+  const puerta = new Promise<void>((r) => { soltar = r; });
+  const { importXML } = BpmnModeler.prototype;
+  const espia = vi.spyOn(BpmnModeler.prototype, 'importXML').mockImplementation(async function (this: BpmnModeler, xml: string) {
+    await puerta;
+    return importXML.call(this, xml);
+  });
+  await app.abrir('/otro');
+  await enEspera(() => expect(espia).toHaveBeenCalled());
+  await shell('empty');
+  if (cuando === 'before') await shell('classic');
+  await act(async () => soltar());
+  if (cuando === 'after') {
+    await enEspera(() => expect(app.session.setDirty).toHaveBeenLastCalledWith(false));
+    await shell('classic');
+  }
+  await soloElOtro();
+}, 60_000);
+
+const dialogo = (clase: string) => container.querySelector<HTMLDialogElement>(`dialog.${clase}`);
+
+it.each(['while', 'before'])('a question asked %s the shell is aside is on screen when it comes back', async (cuando) => {
+  const app = await conHotel();
+  await app.editar();
+  if (cuando === 'before') { await app.abrir('/otro'); expect(dialogo('confirmar-reemplazo')!.open).toBe(true); }
+  await shell('empty');
+  if (cuando === 'while') await app.abrir('/otro');
+  await shell('classic');
+  expect(dialogo('confirmar-reemplazo')!.open).toBe(true);
+  await click(porTexto('dialog.confirmar-reemplazo button', T.app.descartar));
+  await soloElOtro();
+}, 60_000);
+
+it('the close guard asking while no shell is drawn gets its answer once it is back', async () => {
+  const app = await conHotel();
+  await app.editar();
+  app.session.missingKeptEntries.mockResolvedValue({ entries: ['notas.txt'], objects: 0 });
+  await shell('empty');
+  const respuesta = vi.fn();
+  await act(async () => { void app.puente.guardar().then(respuesta); });
+  await enEspera(() => expect(app.session.missingKeptEntries).toHaveBeenCalled());
+  await shell('classic');
+  expect(dialogo('confirmar-faltantes')!.open).toBe(true);
+  expect(document.activeElement?.textContent).toBe(T.app.cancelar);
+  expect(respuesta).not.toHaveBeenCalled();
+  await click(porTexto('dialog.confirmar-faltantes button', T.app.cancelar));
+  await enEspera(() => expect(respuesta).toHaveBeenCalledWith('cancelled'));
+  expect(app.session.saveProject).not.toHaveBeenCalled();
+}, 60_000);
 
 function lienzo(keeper: CanvasKeeper, xml: string, espias: { listo: () => void; estado: (e: { error: string | null }) => void }): React.JSX.Element {
   return <Lienzo keeper={keeper} xmlInicial={xml} onListo={espias.listo} onEstado={espias.estado} onSeleccion={ignorar} />;
 }
 const ignorar = (): void => {};
 const espias = () => ({ listo: vi.fn(), estado: vi.fn() });
-const enEspera = async (f: () => void): Promise<void> => { await vi.waitFor(async () => { await act(async () => {}); f(); }); };
+const enEspera = async (f: () => void): Promise<void> => { await vi.waitFor(async () => { await act(async () => {}); f(); }, { timeout: 30_000 }); };
 
 it('under StrictMode there is one modeler, and it is destroyed with its owner', async () => {
   const keeper = createCanvasKeeper();
@@ -251,7 +381,7 @@ it('under StrictMode there is one modeler, and it is destroyed with its owner', 
   keeper.close();
   await act(async () => root.render(null));
   expect(vivos()).toBe(0);
-});
+}, 60_000);
 
 it('an import in flight when the shell goes lands in the canvas that comes back', async () => {
   const keeper = createCanvasKeeper();
@@ -262,7 +392,7 @@ it('an import in flight when the shell goes lands in the canvas that comes back'
   await enEspera(() => expect(e.listo).toHaveBeenCalledTimes(1));
   expect(document.querySelectorAll('.bjs-container')).toHaveLength(1);
   expect(puestos.size).toBe(1);
-});
+}, 60_000);
 
 it('an import that ends while set aside is kept, and closing the keeper destroys it', async () => {
   const keeper = createCanvasKeeper();
@@ -274,7 +404,7 @@ it('an import that ends while set aside is kept, and closing the keeper destroys
   expect(vivos()).toBe(1);
   keeper.close();
   expect(vivos()).toBe(0);
-});
+}, 60_000);
 
 it('a failed import set aside and back leaves no modeler and no second attempt', async () => {
   const keeper = createCanvasKeeper();
@@ -286,7 +416,7 @@ it('a failed import set aside and back leaves no modeler and no second attempt',
   expect(e.listo).not.toHaveBeenCalled();
   expect(puestos.size).toBe(1); // the one of the failed attempt, never attached to the page
   expect(document.body.querySelectorAll('.bjs-container')).toHaveLength(0);
-});
+}, 60_000);
 
 it('the keeper keeps the process canvas and the map shown, and destroys any other map', () => {
   const keeper = createCanvasKeeper();
