@@ -168,7 +168,9 @@ describe('a scenario file a save in place keeps', () => {
     await mkdir(root);
     await writeProjectFolder(root, single());
     await writeProjectFolder(root, { ...single(), model: { ...single().model, id: 'm-other' }, scenarios: {} });
-    expect(await files(root)).toEqual([A, B]);
+    // #1399: none is deleted, and none is left for the new process to read.
+    expect(await files(root)).toEqual([]);
+    expect(await files(join(root, 'processes', 'one-old'))).toEqual([A, B]);
   });
 
   it('every one, on a loose diagram or a copy to another folder', async () => {

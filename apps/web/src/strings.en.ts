@@ -2529,6 +2529,7 @@ export const en = {
       listaAnadirA: (campo: string): string => `Add to ${campo}`,
       listaQuitar: (campo: string, n: number): string => `Remove ${campo} ${n}`,
       listaRepetido: 'listed twice',
+      cicloComponente: (componente: string, producto: string): string => `${componente} is ${producto} or contains it: as its component it would close a loop of components.`,
       /** #789: who is behind a role (`roleHolders`): its positions, then their persons. */
       responsables: 'Held by',
       sinResponsables: 'No position performs this role',
