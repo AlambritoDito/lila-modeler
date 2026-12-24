@@ -19,11 +19,13 @@ interface Props {
   tipo: KnownCatalogType;
   /** The stored ids, in their order. */
   ids: readonly string[];
+  /** The id of the object that holds the list, when it names its own type: never offered (RM-07 § 5). */
+  propio?: string | undefined;
   catalogo: CatalogoPanel;
   onCambiar: (ids: readonly string[] | null) => void;
 }
 
-export function ListaCatalogo({ campo, tipo, ids, catalogo, onCambiar }: Props): React.JSX.Element {
+export function ListaCatalogo({ campo, tipo, ids, propio, catalogo, onCambiar }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
   const base = useId();
@@ -55,6 +57,7 @@ export function ListaCatalogo({ campo, tipo, ids, catalogo, onCambiar }: Props):
       {filas.map((id, i) => {
         // Ids already in the list are not offered; the row's own stays, so it reads by its name.
         const ocultos = new Set(ids.filter((otro) => otro !== id));
+        if (propio !== undefined && propio !== id) ocultos.add(propio);
         const repetido = id !== undefined && ids.indexOf(id) < i ? `${base}-repetido-${i}` : undefined;
         return (
           <div className="catalogo-fila" key={`${tanda}-${i}`}>

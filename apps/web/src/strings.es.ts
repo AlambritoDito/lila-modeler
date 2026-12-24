@@ -2878,7 +2878,7 @@ export const es: Strings = {
       },
       unusedObjects: {
         titulo: 'Objetos sin uso',
-        hacer: 'Roles, unidades, sistemas, documentos, riesgos y controles que nada usa: úsalos, o elimínalos en el catálogo.',
+        hacer: 'Roles, unidades, sistemas, documentos, riesgos, controles, productos y entidades de datos que nada usa: úsalos, o elimínalos en el catálogo.',
         huecos: (n: number, m: number): string => `${n} de ${m} ${m === 1 ? 'objeto' : 'objetos'}`,
         sinHuecos: (m: number): string => (m === 0 ? 'No hay objetos que revisar' : `Sin huecos en ${m} ${m === 1 ? 'objeto' : 'objetos'}`),
       },
@@ -3093,6 +3093,7 @@ export const es: Strings = {
       noEsId: (tipo: string, columna: string): string => `No es un id: elige el objeto de tipo ${tipo} por su nombre en la columna ${columna}.`,
       sinReferencia: (tipo: string, id: string): string => `Ningún objeto de tipo ${tipo} tiene el id ${id}.`,
       cicloComponentes: 'Un componente de este producto es el propio producto o lo contiene: cerraría un ciclo de componentes.',
+      dependeDeSi: (sistema: string): string => `${sistema} no puede depender de sí mismo.`,
       ciclo: (unidad: string, padre: string): string => `${padre} es ${unidad} o está debajo de ella: como su padre cerraría un ciclo.`,
       sinOpcion: (texto: string): string => `Nada coincide con «${texto}»: elige una opción de la lista.`,
       noExiste: 'Este objeto ya no está en el catálogo.',
