@@ -155,10 +155,12 @@ describe('staging a picked file (§ 6.1)', () => {
     expect(await refuse('a.pdf', 20_971_521)).toEqual({ reason: 'too-large', limit: 20_971_520 });
     expect(arrayBuffer).not.toHaveBeenCalled();
     expect(await refuse('a.pdf', 20_971_520)).toEqual({ reason: 'unreadable' });
-    // The limit is that of the open repository, as last read.
+    // The limit is that of the open repository, as last read or saved.
     const doc = { ...withDocument(), limits: { attachmentBytes: 21 } };
     await store.openHandle(handle('N.lila', encodeLila(doc)));
     expect(await refuse('a.pdf', 22)).toEqual({ reason: 'too-large', limit: 21 });
+    await save(store, { ...doc, limits: { attachmentBytes: 22 } });
+    expect(await refuse('a.pdf', 23)).toEqual({ reason: 'too-large', limit: 22 });
   });
 });
 
@@ -217,6 +219,12 @@ describe('a reload (§ 5.3)', () => {
     const again = await reloaded(broken());
     expect(await again.missingKeptEntries('nuevo')).toEqual({ entries: [PDF_ENTRY], objects: 0 });
     expect((await save(again, again.restoreSession()!)).attachmentsNotIncluded).toEqual([PDF_ENTRY]);
+    // What the app already said when it opened a file, its save does not repeat.
+    const opening = new BrowserStore(undefined, broken());
+    const doc = await opening.openHandle(handle('Hotel.lila', HOTEL));
+    await save(opening, doc);
+    // A database that opens and then refuses the write: the open could not know.
+    expect(await opening.recoveryNotice(doc.id)).toEqual(available ? expect.stringContaining('attachments/') : null);
   });
 });
 
@@ -274,6 +282,16 @@ describe('what a save writes and removes (§ 4.3, § 9.1)', () => {
     expect(report.attachmentsRemoved).toEqual([]);
     expect(other.entries()[ENTRY.pdf]).toBeDefined();
     original.createWritable = createWritable;
+  });
+
+  it('a file changed by another program while the save was prepared is not written over', async () => {
+    const { original, store, doc } = await opened();
+    // The first look finds it as it was read; the second, just before the write, does not.
+    const { getFile } = original;
+    let looks = 0;
+    original.getFile = async () => { if (++looks === 2) original.mtime += 1; return getFile(); };
+    await expect(store.saveProject(doc)).rejects.toThrow('Hotel.lila');
+    expect([looks, original.writes]).toEqual([2, 0]);
   });
 
   it('a broken catalog file whose text holds the hash keeps the entry; so does one that is damaged', async () => {
@@ -402,6 +420,60 @@ describe('which project the bytes belong to', () => {
     expect((await save(store, doc)).attachmentsNotIncluded).toContain(added);
   });
 
+  it('a gallery example opened again is a new project: nothing attached to the one before it', async () => {
+    const kept = new MemoryKeptStore();
+    let store = new BrowserStore(undefined, kept);
+    // What the app does with an example, whose id is fixed: show it, then `forget`.
+    const example = withDocument('form', 'example');
+    store.forget();
+    const doc = await attach(store, example, 'form', file(PDF, 'a.pdf'));
+    await save(store, doc);
+    const fresh = async (): Promise<void> => {
+      store.forget();
+      expect(store.presentEntries()).toEqual([]);
+      await expect(store.export('form', sha(PDF))).rejects.toMatchObject({ problem: { reason: 'missing' } });
+      await save(store, example);
+      expect(Object.keys(await downloaded()).filter((name) => name.startsWith('attachments/'))).toEqual([]);
+    };
+    await fresh();
+    await save(store, await attach(store, example, 'form', file(PDF, 'a.pdf')));
+    await store.recoveryNotice('example');
+    store = await reloaded(kept);
+    await fresh();
+  });
+
+  it('the same project read again and not undone: a save lets go only of what the one before it knew', async () => {
+    vi.stubGlobal('showSaveFilePicker', vi.fn());
+    const { [ENTRY.pdf]: _pdf, ...entries } = FILES;
+    for (const id of PDF_USERS) entries[`catalog/document/${id}.json`] = strToU8(JSON.stringify({ type: 'document', id, name: 'D', revision: 1 }));
+    const store = new BrowserStore(undefined, new MemoryKeptStore());
+    const before = await store.openHandle(handle('Before.lila', zipSync(entries)));
+    // This one did not open, and nobody said so: the project saved is still the one before it.
+    const newer = handle('Newer.lila', HOTEL);
+    await store.openHandle(newer);
+    expect((await save(store, detach(before, 'document-txt'))).attachmentsRemoved).toEqual([ENTRY.txt]);
+    expect(sha(newer.entries()[ENTRY.pdf]!)).toBe(sha(PDF));
+  });
+
+  it('a project read over itself waits for what a reload is still bringing back', async () => {
+    const kept = new MemoryKeptStore();
+    let store = new BrowserStore(undefined, kept);
+    await save(store, await attach(store, withDocument(), 'form', file(PDF, 'a.pdf')));
+    await store.recoveryNotice('nuevo');
+    store = await reloaded(kept);
+    const load = kept.load.bind(kept);
+    let answer = (): void => {};
+    const asked = new Promise<void>((resolve) => { kept.load = async (id, token) => { resolve(); await new Promise<void>((r) => { answer = r; }); return load(id, token); }; });
+    const missing = store.missingKeptEntries('nuevo');
+    await asked;
+    const opening = store.openHandle(handle('N.lila', encodeLila(withDocument())));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    answer();
+    await Promise.all([missing, opening]);
+    store.undoOpen();
+    expect(store.presentEntries()).toEqual([{ file: PDF_ENTRY, size: 22 }]);
+  });
+
   it('a New that was cancelled leaves the bytes of the project on screen', async () => {
     const store = new BrowserStore(undefined, new MemoryKeptStore());
     const doc = await attach(store, withDocument(), 'form', file(PDF, 'a.pdf'));
@@ -503,9 +575,28 @@ describe('handing a file over (§ 6.3, § 16)', () => {
     const staging = big.stage('nuevo', 'form');
     pick(file(new Uint8Array(20_971_521), 'plan.png'));
     const ref = (await staging)!;
-    await expect(big.read('form', ref.sha256)).rejects.toMatchObject({ problem: { reason: 'too-large', limit: 20_971_520 } });
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    // Not `rejects`: without the limit it would print the 20 MiB.
+    expect(await big.read('form', ref.sha256).then(() => 'read', (error: { problem: unknown }) => error.problem)).toEqual({ reason: 'too-large', limit: 20_971_520 });
+    expect(digest).not.toHaveBeenCalled();
     await big.export('form', ref.sha256);
     expect(downloads.at(-1)!.blob.size).toBe(20_971_521);
+  });
+
+  it('refuses a preview in the order of the desktop: missing, too large by its real length, not those bytes, not an image', async () => {
+    const png = 'document-png';
+    const read = async (entries: Entries, id: string, hash: string): Promise<unknown> => {
+      const store = new BrowserStore(undefined, new MemoryKeptStore());
+      await store.openHandle(handle('Hotel.lila', zipSync(entries, { level: 0 })));
+      return store.read(id, hash).then(() => 'read', (error: { problem: { reason: string } }) => error.problem.reason);
+    };
+    const { [ENTRY.svg]: _svg, ...less } = FILES;
+    expect(await read(less, 'document-svg', sha(FILES[ENTRY.svg]!))).toBe('missing');
+    // The document says a few bytes; the entry has more than a preview may.
+    expect(await read({ ...FILES, [ENTRY.png]: new Uint8Array(20_971_521) }, png, sha(FILES[ENTRY.png]!))).toBe('too-large');
+    expect(await read({ ...FILES, [ENTRY.svg]: strToU8('other') }, 'document-svg', sha(FILES[ENTRY.svg]!))).toBe('hash-mismatch');
+    expect(await read({ ...FILES, [ENTRY.txt]: new Uint8Array(20_971_521) }, 'document-txt', sha(TXT))).toBe('hash-mismatch');
+    expect(await read(FILES, 'document-svg', sha(FILES[ENTRY.svg]!))).toBe('not-openable');
   });
 
   it('presentEntries lists what is under attachments/, names outside the grammar too', async () => {

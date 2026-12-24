@@ -277,9 +277,9 @@ interface Destino {
 /** What `escribir` did: `rechazado` is a picker the browser refused (no user activation, policy). */
 type Escritura = 'escrito' | 'cancelado' | 'sin-api' | 'rechazado';
 
-/** `doc` with only what `settleAttachments` reads of a baseline, and a copy of it. */
-const lineaBase = (doc: ProjectDocument): ProjectDocument =>
-  ({ version: 1, id: doc.id, name: doc.name, model: { id: '', name: '', xml: '', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [], catalog: structuredClone((doc.catalog ?? []).filter((o) => o.type === 'document')) });
+/** `doc` with only what `settleAttachments` reads of a baseline, and a copy of it; of its attachments, those in `conocidos`. */
+const lineaBase = (doc: ProjectDocument, conocidos: ReadonlySet<string> | null = null): ProjectDocument =>
+  ({ version: 1, id: doc.id, name: doc.name, model: { id: '', name: '', xml: '', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [], catalog: structuredClone((doc.catalog ?? []).filter((o) => o.type === 'document' && (conocidos === null || conocidos.has(attachmentOf(o)?.file ?? '')))) });
 
 /** The attachments of `doc`, by `clave`. */
 const adjuntosDe = (doc: ProjectDocument): Map<string, AttachmentRef> =>
@@ -474,7 +474,10 @@ export class BrowserStore implements ProjectSessionStore {
     const previa = this.dejar();
     const doc = await leerProyecto(file);
     this.entrar(sesionNueva(doc.id, doc), previa);
-    this.destino = handle === null ? null : { handle, projectId: doc.id, modificado: file.lastModified, base: lineaBase(doc) };
+    // Over the same project, a save cannot tell whether this open took or the one before it is still on
+    // screen (`undoOpen` says so): only a file that one knew too is let go; in doubt it stays (§ 4.3).
+    const conocidos = previa.sesion?.id === doc.id ? new Set([...previa.sesion.guardados.values(), ...previa.sesion.otros.values()].map((ref) => ref.file)) : null;
+    this.destino = handle === null ? null : { handle, projectId: doc.id, modificado: file.lastModified, base: lineaBase(doc, conocidos) };
     return this.abierto(doc);
   }
 
@@ -620,10 +623,14 @@ export class BrowserStore implements ProjectSessionStore {
     if (mismo) previa.reponer();
   }
 
-  /** A project with no file behind it (a gallery example, an import) is about to be shown. */
+  /**
+   * A project with no file behind it (a gallery example, an import) is shown. Nothing of the one
+   * before it stays: an example has a fixed id, and opened again it is a new project.
+   */
   forget(): void {
-    if (this.sesion !== null) this.entrar(null, this.dejar());
+    this.entrar(null, null);
     this.destino = null;
+    this.restaurado = null;
   }
 
   /** What `conservadas` holds under `attachments/`: read, or saved since. */
@@ -658,19 +665,20 @@ export class BrowserStore implements ProjectSessionStore {
     return ref;
   }
 
-  /** The bytes of the file of the document `id` and what it is, verified (§ 6.3, § 8). `check` runs before they are looked for. */
-  private async verificado(id: string, sha256: string, check?: (ref: AttachmentRef) => void): Promise<{ ref: AttachmentRef; bytes: Uint8Array }> {
+  /** The bytes of the file of the document `id` and what it is, verified (§ 6.3, § 8). Over `limite` of its extension they are not hashed. */
+  private async verificado(id: string, sha256: string, limite: (extension: string) => number = () => Infinity): Promise<{ ref: AttachmentRef; bytes: Uint8Array }> {
     const { sesion } = this;
     if (sesion === null) throw new AttachmentError({ reason: 'missing' });
     // After a reload, what the file kept is still in IndexedDB.
     await this.missingKeptEntries(sesion.id);
     const ref = sesion.guardados.get(clave(id, sha256)) ?? sesion.otros.get(clave(id, sha256));
     if (ref === undefined) throw new AttachmentError({ reason: 'missing' });
-    check?.(ref);
+    const limit = limite(attachmentExtension(ref.file) ?? '');
     let falla = new AttachmentError({ reason: 'missing' });
     for (const bytes of [sesion.bytes.get(ref.file), keptBytes(conservadasDe(sesion.id), ref.file)]) {
       if (bytes === undefined) continue;
       try {
+        if (bytes.length > limit) throw new AttachmentError({ reason: 'too-large', limit });
         await verifyAttachment(ref, bytes);
         return { ref, bytes };
       } catch (error) {
@@ -693,10 +701,8 @@ export class BrowserStore implements ProjectSessionStore {
 
   /** A copy, of a raster image up to `PREVIEW_BYTES` only: the extension of the entry decides. */
   async read(id: string, sha256: string): Promise<Uint8Array> {
-    const { bytes } = await this.verificado(id, sha256, ({ file, size }) => {
-      if (!PREVIEWABLE.has(attachmentExtension(file) ?? '')) throw new AttachmentError({ reason: 'not-openable' });
-      if (size > PREVIEW_BYTES) throw new AttachmentError({ reason: 'too-large', limit: PREVIEW_BYTES });
-    });
+    const { ref, bytes } = await this.verificado(id, sha256, (extension) => (PREVIEWABLE.has(extension) ? PREVIEW_BYTES : Infinity));
+    if (!PREVIEWABLE.has(attachmentExtension(ref.file) ?? '')) throw new AttachmentError({ reason: 'not-openable' });
     return bytes.slice();
   }
 

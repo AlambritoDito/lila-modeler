@@ -18,8 +18,8 @@
 import type { ImportedBpmn, Recent, SaveOutcome } from '../../../desktop/src/bridge.js';
 import type { RunResult } from '@lila-modeler/engine';
 import type { Scenario } from '@lila-modeler/engine/schema';
-import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { AttachmentEntry, AttachmentRef, ProjectDocument } from '@lila-modeler/engine/project';
+import type { WriteReport } from '@lila-modeler/engine/project-fs';
 
 /** Lo mínimo para listar un proceso sin cargar su XML. */
 export interface ProcessSummary {
@@ -75,9 +75,14 @@ export interface ProjectSessionStore extends ProjectStore {
    * un `.lila` (ADR-027), que es lo que «Guardar como» elige por defecto. Como `fileOnly`, solo lo
    * usa `DesktopStore` —son dos diálogos nativos distintos— y `BrowserStore` lo ignora, porque en
    * el navegador guardar es siempre descargar un `.lila`.
-   * `options.onReport` is called once after a save that wrote, with what it did with the attachments.
+   *
+   * `options.onReport` (RM-04 § 14.2; #948): called once after a save that wrote, before the promise
+   * resolves, with what it did with the attachments. Never on a cancel or a refusal.
    */
-  saveProject(document: ProjectDocument, options?: { saveAs?: boolean; asFolder?: boolean; onReport?: (report: WriteReport) => void }): Promise<ProjectDocument | null>;
+  saveProject(
+    document: ProjectDocument,
+    options?: { saveAs?: boolean; asFolder?: boolean; onReport?: (report: WriteReport) => void },
+  ): Promise<ProjectDocument | null>;
   /** Browser-only: last explicitly saved project, restored on startup without a file picker. */
   restoreSession?(): ProjectDocument | null;
   setDirty?(dirty: boolean): void;
@@ -147,7 +152,7 @@ export interface ProjectSessionStore extends ProjectStore {
    */
   stage?(project: string, id: string): Promise<AttachmentRef | null>;
   /**
-   * The entries under `attachments/` of the open container as last read, names and sizes; not the
+   * The entries under `attachments/` of the open container as last read or saved, names and sizes; not the
    * staged ones, which are those `stage` answered with. In the browser, after a reload they are there
    * once `missingKeptEntries` resolved.
    */
