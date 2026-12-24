@@ -10799,3 +10799,59 @@ it('another project opened under the view, a copy with the same id included, dro
   const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
   expect([guardado.quality?.enabled, guardado.qualityRecords]).toEqual([true, QUALITY_RECORDS]);
 });
+
+it('the list of quality records goes to what a record is about, and the menu opens its first view again (#1303)', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-05T12:00:00') });
+  try {
+    lienzoQueRecuerda();
+    await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+    await asentarReparse();
+    const tabla = () => hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+    await abrirVistaCalidad();
+    await tabla();
+    expect(ventanaCalidad()!.textContent).toContain('Overdue: 2');
+    const filas = () => ventanaCalidad()!.querySelectorAll('tr[data-record]').length;
+    expect(filas()).toBe(5);
+    // No form yet: a name is text.
+    expect(ventanaCalidad()!.querySelector('button.calidad-nombre')).toBeNull();
+    const goal = [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')].find((b) => b.textContent === 'Billing')!;
+    mocks.seleccionar.mockClear();
+    await act(async () => { goal.click(); });
+    expect(ventanaCalidad()).toBeNull();
+    await hayEspera(() => { expect(pestanasProceso()[1]!.getAttribute('aria-current')).toBe('true'); });
+    expect(mocks.seleccionar).toHaveBeenLastCalledWith([]);
+    await abrirVistaCalidad();
+    await tabla();
+    expect(filas()).toBe(5);
+    // Nothing about overdue items outside the view.
+    await cerrarCalidad();
+    expect(container.textContent).not.toMatch(/overdue/i);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('a risk or a control in the list of quality records opens its card (#1303)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+  const goal = [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')].find((b) => b.textContent!.startsWith('Control: '))!;
+  const name = goal.textContent!.slice('Control: '.length);
+  await act(async () => { goal.click(); });
+  expect(ventanaCalidad()).toBeNull();
+  await hayEspera(() => { expect([...container.querySelectorAll('dialog')].some((d) => d.open && d.textContent!.includes(name))).toBe(true); });
+});
+
+it('the warnings of the quality records are among the problems of the app only while they are on (#1303)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  const avisos = () => Number(/(\d+) warning/.exec(container.textContent!)![1]);
+  await hayEspera(() => { expect(avisos()).toBeGreaterThan(0); });
+  const antes = avisos();
+  await abrirVistaCalidad();
+  await act(async () => { interruptor().click(); });
+  await pulsarEnCalidad(T.calidad.vista.apagar);
+  await cerrarCalidad();
+  await hayEspera(() => { expect(avisos()).toBeLessThan(antes); });
+});

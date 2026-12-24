@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { conservadasDe, conservadasListas, projectStore } from './project';
 import { processSlug, versionFileReader, withProcesses, type ProcessDocument } from '@lila-modeler/engine/project';
 import { useQualityHost } from './calidad/appHost';
+import { useQualityProblems } from './calidad/problems';
 import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
 import type { PestanaDock } from './DockSimular';
 import type { ProjectDocument } from './store/ProjectStore';
@@ -301,7 +302,8 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     serviciosDe,
   });
 
-  const { tareasIr, nombresModelo, problemasModelo, validacion } = useProblemas(simulacion, { modo, locale, estado, projectProblems });
+  const problemasCalidad = useQualityProblems(qualityHost);
+  const { tareasIr, nombresModelo, problemasModelo, validacion } = useProblemas(simulacion, { modo, locale, estado, projectProblems, problemasCalidad });
   useCanvasLayers({
     modelador, modo, locale, corrida, verCuellos, tareasIr, rutasActivas, ir, escenarios, escenarioId, seleccion,
     pasoVisible, escenarioResuelto, cambiarEscenario,

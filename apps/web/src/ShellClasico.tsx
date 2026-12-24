@@ -26,6 +26,7 @@ import { devolverFoco, ProcessCard, type DestinoFicha } from './ProcessCard';
 import { RiskRegister } from './RiskRegister';
 import { qualityTexts } from './calidad/comun';
 import { QualityRecordsWindow } from './calidad/QualityRecords';
+import type { QualityFilters, QualityTarget } from '@lila-modeler/engine/project';
 import { KpiBoard } from './KpiBoard';
 import { KpiDetail } from './KpiDetail';
 import { KpiImport } from './KpiImport';
@@ -341,6 +342,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const [registroAbierto, setRegistroAbierto] = useState(false);
   /** #1302: the quality records view, a dialog mounted while open. */
   const [calidadAbierta, setCalidadAbierta] = useState(false);
+  /** #1303: the filters the list opens with. They are read when it mounts, so `vez` is in its key: another `vez`, another list. */
+  const [filtroCalidad, setFiltroCalidad] = useState<{ readonly filtros?: QualityFilters; readonly vez: number }>({ vez: 0 });
   /** #968: the KPI board. */
   const [kpisAbierto, setKpisAbierto] = useState(false);
   /** #969: the KPI shown, over the board or the catalog panel. */
@@ -452,7 +455,14 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     // What the notice says is in the view, and turning the records on makes it untrue.
     setRegistrosOcultos(0);
+    // The menu opens the first view, whatever the list was last opened with.
+    setFiltroCalidad(({ vez }) => ({ vez }));
     setCalidadAbierta(true);
+  }
+  /** #1303: what a record is about, from its row. The window has closed itself by now; a target in a version is not offered. */
+  function irACalidad(target: QualityTarget): void {
+    if ('object' in target) setFichaObjeto({ type: target.object.type as 'risk' | 'control', id: target.object.id });
+    else void irAUso({ slug: target.process.slug!, element: target.element?.id ?? '' }, target.element === undefined);
   }
   /** #968: the KPI board, under the same conditions as the catalog panel. */
   function abrirKpis(): void {
@@ -1464,7 +1474,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onAbrirRiesgo={(id) => { if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'risk', id })); }}
         onCerrar={() => setRegistroAbierto(false)}
       />}
-      {calidadAbierta && <QualityRecordsWindow key={apertura} host={qualityHost} loose={suelto} onClose={() => setCalidadAbierta(false)} />}
+      {calidadAbierta && <QualityRecordsWindow key={`${apertura}:${filtroCalidad.vez}`} host={qualityHost} loose={suelto} initialFilter={filtroCalidad.filtros} onGoTo={irACalidad} onClose={() => setCalidadAbierta(false)} />}
       {kpisAbierto && <KpiBoard
         leer={leerParaRaci}
         revision={revisionDeKpis}
