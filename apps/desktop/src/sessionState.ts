@@ -76,6 +76,9 @@ function isRecentEntry(value: unknown): value is RecentEntry {
 export function parseAjustes(value: unknown): Ajustes {
   if (!isPlainObject(value)) return {};
   const ajustes: {
+    interfaz?: 'clasica' | 'estudio';
+    estudioArrancando?: boolean;
+    espacio?: Record<string, unknown>;
     tema?: string;
     densidad?: string;
     idioma?: string;
@@ -93,6 +96,10 @@ export function parseAjustes(value: unknown): Ajustes {
     ventanaEscenario?: WindowBounds;
     ventanaResultados?: WindowBounds;
   } = {};
+  // #1099: a closed list of two, a flag and an object bounded in bytes.
+  if (value.interfaz === 'clasica' || value.interfaz === 'estudio') ajustes.interfaz = value.interfaz;
+  if (typeof value.estudioArrancando === 'boolean') ajustes.estudioArrancando = value.estudioArrancando;
+  if (isPlainObject(value.espacio) && Buffer.byteLength(JSON.stringify(value.espacio)) <= MAX_ESPACIO) ajustes.espacio = value.espacio;
   if (typeof value.tema === 'string') ajustes.tema = value.tema;
   if (typeof value.densidad === 'string') ajustes.densidad = value.densidad;
   // El idioma (LILA-210) es la PREFERENCIA (`auto`/`en`/`es`), no el idioma resuelto; qué valores
@@ -123,6 +130,9 @@ export function parseAjustes(value: unknown): Ajustes {
   if (isWindowBounds(value.ventanaResultados, 420, 360)) ajustes.ventanaResultados = value.ventanaResultados;
   return ajustes;
 }
+
+/** #1099: what `espacio` may weigh. The web store has the same limit (`usePreferencias.ts`). */
+export const MAX_ESPACIO = 64 * 1024;
 
 /** Region names of `VisibilidadPaneles` (#412); anything else in a mode's entry is dropped. */
 const REGIONES = ['izquierda', 'derecha', 'diagramas', 'estado', 'dock'] as const;
