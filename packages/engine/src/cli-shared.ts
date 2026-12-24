@@ -506,10 +506,52 @@ export function stageFile(target: string, locale: Locale = 'en'): StagedFile {
   };
 }
 
-export function assertReplaceableFile(target: string, locale: Locale = 'en'): void {
-  if (existsSync(target) && lstatSync(target).isDirectory()) {
-    throw new Error(messages(locale).cli.cannotWrite(target));
+/** Refuses to write into `folder` when it, or the nearest of its parents that is there, is not a folder (#1362). */
+export function assertFolder(folder: string, locale: Locale = 'en'): void {
+  let path = folder;
+  // `lstat`, so that a symlink to nothing is found too; it throws below a file.
+  while (dirname(path) !== path) {
+    try {
+      lstatSync(path);
+      break;
+    } catch {
+      path = dirname(path);
+    }
   }
+  try {
+    if (statSync(path).isDirectory()) return;
+  } catch (error) {
+    // A symlink that leads nowhere, below a file or in a circle is no folder; anything else is the write's to report.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'ELOOP') return;
+  }
+  throw new Error(messages(locale).cli.exportNotDirectory(path));
+}
+
+/**
+ * Refuses `target` as a destination, without opening it: a parent that is not a folder, or
+ * something there that a `rename` must not replace (a folder, a device, a pipe, a socket, or a
+ * symlink that leads to one of the last three). Any other symlink passes, as the `rename` replaces
+ * the link and never writes through it; not one directly in `/dev`, such as `/dev/stdout`
+ * redirected to a file, which is the system's.
+ */
+export function assertReplaceableFile(target: string, locale: Locale = 'en'): void {
+  assertFolder(dirname(target), locale);
+  let there;
+  try {
+    there = lstatSync(target);
+  } catch {
+    // Nothing there, or a path the system will not take: the write says so, as it did before.
+    return;
+  }
+  if (there.isFile()) return;
+  if (there.isSymbolicLink()) {
+    // Followed with `stat`, never opened; `undefined` when the link leads nowhere.
+    const end = existsSync(target) ? statSync(target) : undefined;
+    if ((end === undefined || end.isFile() || end.isDirectory()) && dirname(target) !== '/dev') return;
+  }
+  const C = messages(locale).cli;
+  throw new Error(there.isDirectory() ? C.cannotWrite(target) : C.exportNotRegular(target));
 }
 
 /**
@@ -519,8 +561,8 @@ export function assertReplaceableFile(target: string, locale: Locale = 'en'): vo
  */
 export function writeJsonAtomic(file: string, data: unknown, locale: Locale = 'en'): string {
   const target = absolutePath(file);
-  mkdirSync(dirname(target), { recursive: true });
   assertReplaceableFile(target, locale);
+  mkdirSync(dirname(target), { recursive: true });
   const staged = stageFile(target, locale);
   try {
     staged.write(`${JSON.stringify(data, null, 2)}\n`);
@@ -603,7 +645,7 @@ export function openEventLogSink(file: string, startMs: number, locale: Locale =
  */
 export function stageTarget(file: string, locale: Locale = 'en'): StagedFile {
   const target = absolutePath(file);
-  mkdirSync(dirname(target), { recursive: true });
   assertReplaceableFile(target, locale);
+  mkdirSync(dirname(target), { recursive: true });
   return stageFile(target, locale);
 }

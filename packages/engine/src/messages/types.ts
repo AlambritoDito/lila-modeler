@@ -585,6 +585,8 @@ export interface CliMessages {
   exportWriteFailed: (target: string, code: string) => string;
   exportAlreadyWritten: (files: string) => string;
   exportNotDirectory: (path: string) => string;
+  /** An export whose destination is a device, a pipe or a socket (#1362). */
+  exportNotRegular: (target: string) => string;
   exportUnknownKind: (kind: string) => string;
   exportPaths: () => string;
   /** `accepted` arrives already joined (`docx, html`). */

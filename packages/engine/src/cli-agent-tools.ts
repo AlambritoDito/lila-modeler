@@ -716,7 +716,8 @@ async function projectCreateCommand(argv: readonly string[], locale: Locale): Pr
   if (values.bpmn === undefined) return usageError('project create', T.bpmnRequired(), locale);
   // The engine's refusal names MCP's `overwrite`; here the switch is --force. The engine checks again under the lock.
   const target = resolve(positionals[0]!).replaceAll('\\', '/');
-  if (values.force !== true && isLilaPath(target) && existsSync(target) && !lstatSync(target).isDirectory()) {
+  const there = existsSync(target) ? lstatSync(target) : undefined;
+  if (values.force !== true && isLilaPath(target) && (there?.isFile() || there?.isSymbolicLink())) {
     return usageError('project create', C.exportTargetExists(target), locale);
   }
   const scenarios = (values.scenario ?? []).map((value) => {
