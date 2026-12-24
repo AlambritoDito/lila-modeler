@@ -77,3 +77,14 @@
 .versiones-destino label { align-items: baseline; display: flex; gap: 8px; overflow-wrap: anywhere; padding: 3px 0; }
 .campos .versiones-destino input[type='radio'] { flex: none; height: auto; margin: 0; width: auto; }
 .versiones-recuperar .boton { max-width: 100%; white-space: normal; }
+/* DeleteVersion, DeleteProcessVersions and ObjectVersions */
+.versiones-borrar h3 { font-size: 14px; margin: 0; overflow-wrap: anywhere; }
+.versiones-borrar p { margin: 8px 0; overflow-wrap: anywhere; }
+.versiones-borrar .boton { max-width: 100%; white-space: normal; }
+/* The engine's refusals start in lower case, to follow a code. */
+.versiones-mayuscula::first-letter { text-transform: uppercase; }
+.versiones-filas > li:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
+.versiones-proceso label { align-items: baseline; display: flex; gap: 8px; }
+.versiones-proceso input { flex: none; margin: 0; width: auto; }
+.versiones-proceso p { overflow-wrap: anywhere; }
+.versiones-en-versiones p { overflow-wrap: anywhere; }

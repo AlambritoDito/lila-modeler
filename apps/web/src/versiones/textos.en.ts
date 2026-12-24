@@ -127,4 +127,31 @@ export const versionesEn = {
     draftSaved: (name: string) => `The draft it replaced is in the version "${name}".`,
     close: 'Close',
   },
+  deleteVersion: {
+    title: 'Delete a version',
+    heading: (version: string, process: string) => `Delete "${version}" of ${process}?`,
+    reading: 'Reading the version…',
+    remove: 'Delete',
+    cancel: 'Cancel',
+    changed: 'The project changed while this was open. Nothing was deleted. Check it and choose again.',
+    waiting: 'Deleting…',
+  },
+  deleteProcess: {
+    has: (n: number) => (n === 1 ? 'This process has 1 version.' : `This process has ${n} versions.`),
+    too: (n: number) => (n === 1 ? 'Delete its version too' : `Delete its ${n} versions too`),
+    kept: (n: number) => (n === 1 ? 'It stays in the file, under "Versions of deleted processes".' : 'They stay in the file, under "Versions of deleted processes".'),
+    released: 'Released versions are deleted too.',
+  },
+  deleteObject: {
+    reading: 'Reading the saved versions…',
+    appears: (name: string, n: number) => `"${name}" appears in ${n === 1 ? '1 version' : `${n} versions`}. It will show there as unresolved.`,
+    unreadable: (n: number) => (n === 1 ? '1 version could not be read; it may be used there too.' : `${n} versions could not be read; it may be used there too.`),
+    deleted: (name: string, n: number, unreadable: number) => [
+      `"${name}" deleted.`,
+      ...(n === 0 ? [] : [`It appears in ${n === 1 ? '1 version' : `${n} versions`}, where it shows as unresolved.`]),
+      ...(unreadable === 0 ? [] : [`${unreadable === 1 ? '1 version' : `${unreadable} versions`} could not be read.`]),
+    ].join(' '),
+    changed: 'The versions changed while this was open. Nothing was deleted. Check it and choose again.',
+    failed: (why: string) => `The versions could not be read, and nothing was deleted. ${why}`,
+  },
 } as const;

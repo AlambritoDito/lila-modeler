@@ -126,4 +126,31 @@ export const versionesEs: Widen<typeof versionesEn> = {
     draftSaved: (name: string) => `El borrador que reemplazó está en la versión "${name}".`,
     close: 'Cerrar',
   },
+  deleteVersion: {
+    title: 'Eliminar una versión',
+    heading: (version: string, process: string) => `¿Eliminar «${version}» de ${process}?`,
+    reading: 'Leyendo la versión…',
+    remove: 'Eliminar',
+    cancel: 'Cancelar',
+    changed: 'El proyecto cambió mientras esto estaba abierto. No se eliminó nada. Revísalo y elige de nuevo.',
+    waiting: 'Eliminando…',
+  },
+  deleteProcess: {
+    has: (n: number) => (n === 1 ? 'Este proceso tiene 1 versión.' : `Este proceso tiene ${n} versiones.`),
+    too: (n: number) => (n === 1 ? 'Eliminar también su versión' : `Eliminar también sus ${n} versiones`),
+    kept: (n: number) => (n === 1 ? 'Se queda en el archivo, en «Versiones de procesos eliminados».' : 'Se quedan en el archivo, en «Versiones de procesos eliminados».'),
+    released: 'Las versiones liberadas también se eliminan.',
+  },
+  deleteObject: {
+    reading: 'Leyendo las versiones guardadas…',
+    appears: (name: string, n: number) => `«${name}» aparece en ${n === 1 ? '1 versión' : `${n} versiones`}. Ahí se verá sin resolver.`,
+    unreadable: (n: number) => (n === 1 ? 'No se pudo leer 1 versión; puede que también se use ahí.' : `No se pudieron leer ${n} versiones; puede que también se use ahí.`),
+    deleted: (name: string, n: number, unreadable: number) => [
+      `Se eliminó «${name}».`,
+      ...(n === 0 ? [] : [`Aparece en ${n === 1 ? '1 versión' : `${n} versiones`}, donde se ve sin resolver.`]),
+      ...(unreadable === 0 ? [] : [unreadable === 1 ? 'No se pudo leer 1 versión.' : `No se pudieron leer ${unreadable} versiones.`]),
+    ].join(' '),
+    changed: 'Las versiones cambiaron mientras esto estaba abierto. No se eliminó nada. Revísalo y elige de nuevo.',
+    failed: (why: string) => `No se pudieron leer las versiones y no se eliminó nada. ${why}`,
+  },
 };

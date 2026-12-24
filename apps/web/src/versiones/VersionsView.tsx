@@ -9,7 +9,7 @@ import { flushSync } from 'react-dom';
 import { useLocale, useStrings } from '../i18n';
 import { texto } from '../KpiList';
 import { BotonMas } from '../ProcessCard';
-import { bytes, reason, versionTexts } from './comun';
+import { bytes, reason, swallowRestOfClick, versionTexts } from './comun';
 import { releasedWarning, sizeOf, versionsOfProcess } from './comunVersiones';
 import { CreateVersion } from './CreateVersion';
 import { EditVersion } from './EditVersion';
@@ -51,6 +51,7 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
   const [integrity, setIntegrity] = useState<ReadonlyMap<VersionCard['files'], VersionIntegrity>>(new Map());
   const dirty = useRef(false);
   const writing = useRef(false);
+  /** Stops the last `swallowRestOfClick`. */
   const clicks = useRef<(() => void) | null>(null);
   useEffect(() => () => clicks.current?.(), []);
   const view = useRef<HTMLDivElement>(null);
@@ -106,20 +107,6 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
   const setDirty = (value: boolean): void => { dirty.current = value; if (!value) setBlocked((why) => (why === 'typed' ? null : why)); };
   const setWriting = (value: boolean): void => { writing.current = value; if (!value) setBlocked((why) => (why === 'writing' ? null : why)); };
 
-  /**
-   * The form goes once it is done: the rest of a double click on its button would press whatever is
-   * there now, or take the focus off what says the result.
-   */
-  function swallowRestOfClick(): void {
-    clicks.current?.();
-    const drop = (e: MouseEvent): void => {
-      if (e.detail > 1) { e.preventDefault(); e.stopPropagation(); } else if (e.type === 'mousedown') end();
-    };
-    const end = (): void => { for (const type of ['mousedown', 'click'] as const) window.document.removeEventListener(type, drop, true); };
-    for (const type of ['mousedown', 'click'] as const) window.document.addEventListener(type, drop, true);
-    clicks.current = end;
-  }
-
   if (read === null) return <div className="versiones-lista" ref={view}><p role="status">{failed ?? V.reading}</p></div>;
 
   const { document } = read;
@@ -147,7 +134,8 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
     const checked = integrity.get(card.files);
     const released = card.state === 'released';
     return (
-      <li key={card.id} data-version={card.id}>
+      // Takes the focus when the row beside it is deleted.
+      <li key={card.id} data-version={card.id} tabIndex={-1}>
         <p className="versiones-titulo">
           <strong>{texto(card.name)}</strong>
           <span className="versiones-estado" data-estado={card.state}>{texts.states[card.state]}</span>
@@ -173,8 +161,10 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
           </>}
           {action(V.rename, card, (button) => show({ kind: 'name', id: card.id }, button))}
           {action(V.state, card, (button) => show({ kind: 'state', id: card.id }, button))}
-          {onDelete !== undefined && action(V.remove, card, () => onDelete(card.id))}
+          {onDelete !== undefined && !released && action(V.remove, card, () => onDelete(card.id))}
         </div>
+        {/* § 3.3: the engine's refusal, said before it is asked. */}
+        {onDelete !== undefined && released && <p className="versiones-nota versiones-mayuscula">{reason(new VersionError('released'), locale)}</p>}
       </li>
     );
   }
@@ -198,12 +188,12 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
             key={`${open.kind} ${open.id}`} host={host} document={document} card={edited} kind={open.kind}
             onIntegrity={(c, value) => setIntegrity((before) => new Map(before).set(c.files, value))}
             onDirty={setDirty} onBusy={setWriting} onCancel={cancel}
-            onDone={(text) => { swallowRestOfClick(); cancel(); setStatus(text); }}
+            onDone={(text) => { clicks.current = swallowRestOfClick(); cancel(); setStatus(text); }}
           />)}
       {open?.kind === 'create'
         ? <CreateVersion key={`${open.slug} ${open.id ?? ''}`} host={host} process={open.slug} processId={open.id}
             onDirty={setDirty} onBusy={setWriting} onCancel={cancel}
-            onDone={(text) => { swallowRestOfClick(); leave(); flushSync(() => setStatus(text)); said.current?.focus(); }} />
+            onDone={(text) => { clicks.current = swallowRestOfClick(); leave(); flushSync(() => setStatus(text)); said.current?.focus(); }} />
         : process !== undefined && <button ref={createButton} type="button" className="boton primario"
             onClick={(e) => show({ kind: 'create', slug: process.slug, id: process.id }, e.currentTarget)}>{V.create}</button>}
       {process !== undefined && <>
