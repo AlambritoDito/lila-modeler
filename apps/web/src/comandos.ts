@@ -79,6 +79,7 @@ export interface Manos {
   readonly abrirMatrizRiesgos: () => void;
   readonly abrirKpis: () => void;
   readonly abrirFicha: () => void;
+  readonly abrirVersiones: () => void;
   readonly abrirResumen: () => void;
   readonly deshacerCambioCatalogo: () => unknown;
   readonly abrirListaMapas: () => void;
@@ -156,6 +157,8 @@ export const COMANDOS: Readonly<Record<ComandoId, Definicion>> = {
   matrizRiesgosControles: { nombre: (S) => S.matrizRiesgos.abrir, activo: enRepositorio, repositorio: true, hacer: (m) => m.abrirMatrizRiesgos() },
   kpis: { nombre: (S) => S.tableroKpi.abrir, activo: enRepositorio, repositorio: true, hacer: (m) => m.abrirKpis() },
   fichaProceso: { nombre: (S) => S.fichaProceso.abrir, activo: enRepositorio, repositorio: true, hacer: (m) => m.abrirFicha() },
+  // #1235: the versions of the process on the canvas, also while a map covers it.
+  versiones: { nombre: (S) => S.versiones.versionsView.abrir, activo: enRepositorio, repositorio: true, hacer: (m) => m.abrirVersiones() },
   resumenRepositorio: { nombre: (S) => S.resumenRepositorio.abrir, activo: enRepositorio, repositorio: true, hacer: (m) => m.abrirResumen() },
   // #93: only while there is a catalog change to undo, as the menu entry is enabled.
   deshacerCatalogo: { nombre: (S) => S.catalogo.deshacer, activo: (e) => e.hayDeshacerCatalogo, hacer: (m) => void m.deshacerCambioCatalogo() },
@@ -184,7 +187,7 @@ export const COMANDOS: Readonly<Record<ComandoId, Definicion>> = {
 /** The repository's entries of the File menu, the same in both bars. */
 const DEL_REPOSITORIO = [
   'catalogo', 'raci', 'tablas', 'texto', 'arbolProcesos', 'organigrama', 'registroRiesgos', 'mapaRiesgos', 'matrizRiesgosControles',
-  'kpis', 'fichaProceso', 'resumenRepositorio', 'deshacerCatalogo', 'mapas', 'abrirMapa',
+  'kpis', 'fichaProceso', 'versiones', 'resumenRepositorio', 'deshacerCatalogo', 'mapas', 'abrirMapa',
 ] as const;
 
 /** The File menu of each bar, in order. `---` is a rule; `recientes` is the «Open recent» submenu. */
@@ -245,7 +248,7 @@ const PALETA: readonly (ComandoId | AtajoPropio | 'objetos' | 'mapas')[] = [
   'izquierda', 'derecha', 'diagramas', 'estado', 'dock',
   'validarRutas',
   'ajustes',
-  'fichaProceso', 'kpis',
+  'fichaProceso', 'versiones', 'kpis',
   // #929: one card per catalog object that has one; listed only when searched for.
   'objetos',
   'exportarSvg', 'exportarPng', 'exportarPdf', 'exportarDocx', 'exportarHtml',

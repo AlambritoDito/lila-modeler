@@ -8,6 +8,7 @@ export const versionesEn = {
     cerrar: 'Close',
   },
   versionsView: {
+    abrir: 'Versions…',
     title: 'Versions',
     of: (process: string) => `Versions of ${process}`,
     deleted: 'Versions of deleted processes',

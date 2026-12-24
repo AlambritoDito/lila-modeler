@@ -7,6 +7,7 @@ export const versionesEs: Widen<typeof versionesEn> = {
     cerrar: 'Cerrar',
   },
   versionsView: {
+    abrir: 'Versiones…',
     title: 'Versiones',
     of: (process: string) => `Versiones de ${process}`,
     deleted: 'Versiones de procesos eliminados',

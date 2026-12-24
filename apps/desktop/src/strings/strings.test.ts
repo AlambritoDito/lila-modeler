@@ -105,6 +105,7 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       // #994: the views the native menu lacked.
       organigrama: 'Organigrama…',
       fichaProceso: 'Ficha del proceso…',
+      versiones: 'Versiones…',
       resumenRepositorio: 'Resumen del repositorio',
       mapas: 'Abrir mapa…',
       // #782: the risk register is new.
