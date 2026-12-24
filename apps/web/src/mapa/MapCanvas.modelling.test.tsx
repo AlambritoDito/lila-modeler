@@ -24,7 +24,8 @@ import { hayBorradorPendiente } from '../edicionEnCurso';
 import { setLocale } from '../i18n';
 import { HOTEL_MAP, HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture';
 import { CONSTRUCTOR_MAP } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
-import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
+import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
+import type { CatalogoPanel } from '../SelectorCatalogo';
 import { MapCanvas, type MapCanvasHandle } from './MapCanvas';
 import type { MapContextPad } from './MapContextPad';
 import type { MapPalette } from './MapPalette';
@@ -118,11 +119,11 @@ interface Montado {
   readonly actual: () => MapDocument;
 }
 
-async function montar(doc: ProjectDocument, id: string, onActivar?: (nodo: MapNode) => void): Promise<Montado> {
+async function montar(doc: ProjectDocument, id: string, onActivar?: (nodo: MapNode) => void, catalogo?: CatalogoPanel): Promise<Montado> {
   const ref = createRef<MapCanvasHandle>();
   const cambios: MapDocument[] = [];
   const leido = mapaDe(doc, id);
-  await act(async () => root.render(<MapCanvas ref={ref} documento={doc} mapa={leido} canvas="light" tema={1} onCambio={(m) => cambios.push(m)} onActivar={onActivar} />));
+  await act(async () => root.render(<MapCanvas ref={ref} documento={doc} mapa={leido} canvas="light" tema={1} onCambio={(m) => cambios.push(m)} onActivar={onActivar} catalogo={catalogo} />));
   const d = ref.current!.diagrama()!;
   const registro = d.get<ElementRegistry>('elementRegistry');
   return {
@@ -1070,5 +1071,91 @@ describe('object boxes are modelled as process boxes, without links (#1165)', ()
     await tecla(sin, 'Enter');
     await escribir('Till');
     expect(nodoDe(sin.actual(), PAY)).toMatchObject({ name: 'Till', target: { object: PAYMENT_GATEWAY } });
+  });
+});
+
+describe('the object tools and their placement (#1166)', () => {
+  const catalogoDe = (doc: ProjectDocument): CatalogoPanel => ({ objetos: doc.catalog ?? [], conCatalogo: true, crear: async () => null, adoptar: async () => null });
+  const herramientas = (): string[] => [...container.querySelectorAll('.djs-palette [class*="lila-mapa-objeto-"]')].map((b) => b.textContent!);
+  const conClase = (doc: ProjectDocument, kind: string | undefined): MapDocument => {
+    const { kind: _clase, ...mapa } = mapaDe(doc, APPLICATIONS_MAP_ID);
+    return kind === undefined ? mapa as MapDocument : { ...mapa, kind } as MapDocument;
+  };
+  const abrir = (doc = mapKindsHotel()) => montar(doc, APPLICATIONS_MAP_ID, undefined, catalogoDe(doc));
+  const nuevas = (m: Montado, antes: number): MapNode[] => sinFallos(m.actual()).slice(antes);
+  const pisa = (a: MapNode, b: MapNode): boolean => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+  const colocar = async (m: Montado, type: string, lista: readonly string[]): Promise<string | null> => {
+    let dicho: string | null = null;
+    await un(() => { dicho = m.paleta.colocar(type, lista); });
+    return dicho;
+  };
+
+  it('has one tool per type of the kind, follows a change of kind, and none without a kind or a catalog', async () => {
+    const doc = mapKindsHotel();
+    const catalogo = catalogoDe(doc);
+    for (const [kind, esperadas] of [['applications', ['System']], ['documents', ['Document']], ['products', ['Product']], ['data', ['Data entity']], [undefined, []], ['constructor', []], ['applications', ['System']]] as const) {
+      await act(async () => root.render(<MapCanvas documento={doc} mapa={conClase(doc, kind)} canvas="light" tema={1} onCambio={() => {}} catalogo={catalogo} />));
+      expect(herramientas(), String(kind)).toEqual(esperadas);
+    }
+    await act(async () => root.render(<MapCanvas documento={doc} mapa={conClase(doc, 'applications')} canvas="light" tema={1} onCambio={() => {}} />));
+    expect(herramientas()).toEqual([]);
+  });
+
+  it('a document map offers the Document tool, and its picker marks the object on the map', async () => {
+    const doc = mapKindsHotel();
+    await montar(doc, DOCUMENTS_MAP_ID, undefined, catalogoDe(doc));
+    expect(herramientas()).toEqual(['Document']);
+    await act(async () => container.querySelector<HTMLButtonElement>('.lila-mapa-objeto-document')!.click());
+    expect([...container.querySelectorAll('.selector-varios [role="option"]')].map((o) => o.textContent)).toEqual(['Registration card · on the map']);
+    await act(async () => container.querySelector('.selector-varios input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(container.querySelector('.selector-varios')).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector('.lila-mapa-objeto-document'));
+  });
+
+  it('places both systems as 180 × 72 boxes that cover nothing, in one command', async () => {
+    const m = await abrir();
+    const antes = sinFallos(m.actual());
+    expect(await colocar(m, 'system', [PAYMENT_GATEWAY, PROPERTY_SYSTEM])).toBeNull();
+    const puestas = nuevas(m, antes.length);
+    expect(puestas.map((n) => [n.kind, n.width, n.height, n.target, n.parent])).toEqual([PAYMENT_GATEWAY, PROPERTY_SYSTEM].map((object) => ['object', 180, 72, { type: 'system', object }, undefined]));
+    for (const a of puestas) for (const b of [...antes, ...puestas]) if (a !== b) expect(pisa(a, b), `${a.id} over ${b.id}`).toBe(false);
+    expect(m.seleccion.get()).toHaveLength(2);
+    concuerda(m, mapKindsHotel());
+    const con = serializeMap(m.actual());
+    await deshacer(m);
+    expect(sinFallos(m.actual())).toHaveLength(antes.length);
+    expect(m.pila.canUndo()).toBe(false);
+    await rehacer(m);
+    expect(serializeMap(m.actual())).toBe(con);
+  });
+
+  it('a second grid goes below the first, never on it', async () => {
+    const m = await abrir();
+    await colocar(m, 'system', [PAYMENT_GATEWAY, PROPERTY_SYSTEM]);
+    await colocar(m, 'system', [PAYMENT_GATEWAY, PROPERTY_SYSTEM]);
+    const todas = sinFallos(m.actual()).filter((n) => n.kind === 'object');
+    for (const a of todas) for (const b of todas) if (a !== b) expect(pisa(a, b)).toBe(false);
+  });
+
+  it('places 200 objects in one command, `constructor` among them', async () => {
+    const m = await abrir();
+    const antes = sinFallos(m.actual()).length;
+    const lista = ['constructor', ...Array.from({ length: 199 }, (_, i) => `document-${String(i).padStart(12, '0')}`)];
+    expect(await colocar(m, 'document', lista)).toBeNull();
+    expect(nuevas(m, antes).map((n) => (n.target as { object: string }).object)).toEqual(lista);
+    await deshacer(m);
+    expect(sinFallos(m.actual())).toHaveLength(antes);
+    expect(m.pila.canUndo()).toBe(false);
+  });
+
+  it('over 2,000 nodes places nothing and says why', async () => {
+    const doc = mapKindsHotel();
+    const base = mapaDe(doc, APPLICATIONS_MAP_ID);
+    const lleno = { ...base, nodes: [...base.nodes, ...Array.from({ length: 1999 - base.nodes.length }, (_, i) => ({ ...nodoNuevo('process'), x: i * 200, y: 2000 }))] };
+    const m = await montar(conMapa(doc, lleno), APPLICATIONS_MAP_ID, undefined, catalogoDe(doc));
+    expect(await colocar(m, 'system', [PAYMENT_GATEWAY, PROPERTY_SYSTEM])).toBe('A map holds at most 2,000 nodes and this one has 1,999: nothing was placed.');
+    expect(m.cambios).toEqual([]);
+    expect(m.pila.canUndo()).toBe(false);
+    expect(await colocar(m, 'system', [PAYMENT_GATEWAY])).toBeNull();
   });
 });

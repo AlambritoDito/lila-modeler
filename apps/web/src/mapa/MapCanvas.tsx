@@ -34,7 +34,8 @@
  * - **Rounding** (§ 2.2): a command that leaves a fraction anywhere rounds the whole map in the
  *   same command.
  */
-import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import { flushSync } from 'react-dom';
 import Diagram from 'diagram-js';
 import CommandInterceptor from 'diagram-js/lib/command/CommandInterceptor';
 import type CommandStack from 'diagram-js/lib/command/CommandStack';
@@ -69,7 +70,7 @@ import DirectEditingModule from 'diagram-js-direct-editing';
 import {
   linkPath, mapGeometry, newMapItemId, processesOf, serializeMap, shownName,
   type MapDocument, type MapFaultyItem, type MapGeometry, type MapLink, type MapNode, type MapPoint, type ProjectDocument,
-  MAP_COORDINATE, MAP_OBJECT_TYPES,
+  type KnownCatalogType, MAP_COORDINATE, MAP_KINDS, MAP_OBJECT_TYPES,
 } from '@lila-modeler/engine/project';
 import { marcarBorrador } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
@@ -79,7 +80,9 @@ import { exportMap, reconciliar, type ElementosDelLienzo, type GeometriaDelLienz
 import { idDeEnlace, idDeNodo, idDelMapa, importarMapa, trazado, type Rectangulo } from './importMap';
 import { moduloMenuContextual } from './MapContextPad';
 import type { DestinoObjeto } from './objetos';
-import { esEtiquetaNueva, moduloPaleta, type ConfigDelModelado, type TextosDelModelado } from './MapPalette';
+import type { CatalogoPanel } from '../SelectorCatalogo';
+import { SelectorVarios } from './SelectorVarios';
+import { esEtiquetaNueva, moduloPaleta, type ConfigDelModelado, type MapPalette, type TextosDelModelado } from './MapPalette';
 import { esConexionMapa, esFiguraMapa, MapRenderer, type ConexionMapa, type ContextoDelMapa, type FiguraMapa } from './MapRenderer';
 import { moduloReglas, movimientoDentro, puntoDentro } from './MapRules';
 
@@ -614,6 +617,8 @@ export interface MapCanvasProps {
   onActivar?: ((nodo: MapNode) => void) | undefined;
   /** #1165: an object box with a target activated the same way. Without it, Enter and double-click edit its name. */
   onObjeto?: ((destino: DestinoObjeto) => void) | undefined;
+  /** #1166: what the object tools pick from and create in. Without it the palette offers none. */
+  catalogo?: CatalogoPanel | undefined;
   /**
    * #796: what the shell asks of this canvas once it has drawn the map: select the node `nodo`
    * («On maps»), give the canvas the keyboard focus (a keyboard navigation landed here). Applied
@@ -659,7 +664,7 @@ interface Estado {
 const ZOOM_MIN = 0.2;
 const ZOOM_MAX = 4;
 
-export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, onObjeto, pedido, ref }: MapCanvasProps): React.JSX.Element {
+export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, onObjeto, catalogo, pedido, ref }: MapCanvasProps): React.JSX.Element {
   const S = useStrings();
   const locale = useLocale();
   const contenedor = useRef<HTMLDivElement>(null);
@@ -670,8 +675,26 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
   contexto.current.locale = locale;
   const textos = useRef<TextosDelModelado>(S.mapas.modelado);
   textos.current = S.mapas.modelado;
+  // #1166: the types the map's kind offers, and the one whose picker is open.
+  const tipos = catalogo !== undefined && mapa.kind !== undefined && Object.hasOwn(MAP_KINDS, mapa.kind)
+    ? MAP_KINDS[mapa.kind]!.objectTypes.filter((t) => Object.hasOwn(MAP_OBJECT_TYPES, t)) : [];
+  const herramientas = useRef<readonly { type: string; nombre: string }[]>([]);
+  herramientas.current = tipos.map((type) => ({ type, nombre: MAP_OBJECT_TYPES[type]!.names[locale] }));
+  const rechazos = useRef(S.mapas);
+  rechazos.current = S.mapas;
+  const [eligiendo, setEligiendo] = useState<{ tipo: string; enElMapa: ReadonlySet<string> } | null>(null);
   const config = useRef<ConfigDelMapa | null>(null);
   config.current ??= {
+    herramientas: () => herramientas.current,
+    rechazos: () => rechazos.current,
+    elegirObjetos: (tipo) => {
+      const enElMapa = new Set<string>();
+      for (const n of diagrama.current?.get<ModeloDelMapa>('mapaModelo').nodes ?? []) {
+        const destino = (n as { faulty?: unknown }).faulty ? undefined : (n as MapNode).target;
+        if (destino !== undefined && 'object' in destino && destino.type === tipo) enElMapa.add(destino.object);
+      }
+      setEligiendo({ tipo, enElMapa });
+    },
     contexto: contexto.current,
     textos: () => textos.current,
     activar: (nodo) => alActivar.current?.(nodo),
@@ -819,7 +842,15 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
     rotularMinimapa(minimapa?.querySelector('.toggle'), minimapa?.classList.contains('open') === true);
     // The palette writes its entries again in the new language (the context pad does on each open).
     diagrama.current?.get<EventBus>('eventBus').fire('i18n.changed');
-  }, [locale]);
+    // And when the map's kind changes its tools.
+  }, [locale, tipos.join()]);
+
+  /** #1166: closes the picker; the focus goes back to its tool, or to the canvas once it placed. */
+  const cerrarSelector = (tipo: string, colocado: boolean): void => {
+    flushSync(() => setEligiendo(null));
+    if (colocado) diagrama.current?.get<Canvas>('canvas').focus();
+    else contenedor.current?.querySelector<HTMLElement>(`.lila-mapa-objeto-${tipo}`)?.focus();
+  };
 
   const zoom = (factor: number | 'ajustar'): void => {
     const lienzo = diagrama.current?.get<Canvas>('canvas');
@@ -840,6 +871,15 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
         </button>
       </div>
+      {eligiendo !== null && catalogo !== undefined && tipos.includes(eligiendo.tipo) && (
+        <SelectorVarios tipo={eligiendo.tipo as KnownCatalogType} catalogo={catalogo} enElMapa={eligiendo.enElMapa}
+          onColocar={(ids) => {
+            const rechazo = diagrama.current?.get<MapPalette>('mapPalette').colocar(eligiendo.tipo, ids) ?? null;
+            if (rechazo === null) cerrarSelector(eligiendo.tipo, true);
+            return rechazo;
+          }}
+          onCerrar={() => cerrarSelector(eligiendo.tipo, false)} />
+      )}
     </section>
   );
 }

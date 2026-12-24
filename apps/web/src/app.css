@@ -2938,6 +2938,22 @@ button.gcal-uso-fila:hover {
 /* #793: the map nodes a delete turns into placeholders; a long list scrolls inside the dialog. */
 .usos-mapa { margin: 0 0 16px; max-height: 12rem; overflow: auto; padding-left: 1.25rem; }
 .mapas-lista hr { border: none; border-top: 1px solid var(--border); margin: 0; }
+/* #1166: the picker of several objects. The list scrolls; the rest stays in view. */
+.selector-varios { background: var(--bg-elevated); border: 1px solid var(--border-strong); box-shadow: 0 6px 20px var(--shadow); box-sizing: border-box; color: var(--fg-primary); max-height: 90vh; max-width: calc(100vw - 16px); padding: 16px; width: 30rem; }
+.selector-varios[open] { display: flex; flex-direction: column; gap: 8px; }
+.selector-varios::backdrop { background: rgb(0 0 0 / 50%); }
+.selector-varios h2, .selector-varios p { margin: 0; overflow-wrap: anywhere; }
+.selector-varios input { background: var(--bg-surface); border: 1px solid var(--border-strong); color: var(--fg-primary); font: inherit; padding: calc(5px * var(--espacio, 1)) 8px; }
+.selector-varios [role='listbox'] { border: 1px solid var(--border); flex: 1 1 auto; list-style: none; margin: 0; min-height: 6rem; overflow-y: auto; padding: 2px 0; }
+.selector-varios [role='option'] { cursor: pointer; overflow-wrap: anywhere; padding: calc(5px * var(--espacio, 1)) 8px; }
+.selector-varios [role='option']::before { border: 1px solid var(--fg-primary); content: ''; display: inline-block; height: 9px; margin-right: 8px; width: 9px; }
+.selector-varios [role='option'][aria-selected='true']::before { background: var(--accent-primary); box-shadow: inset 0 0 0 2px var(--bg-elevated); }
+.selector-varios [role='listbox']:focus-visible { outline: 2px solid var(--fg-primary); }
+.selector-varios [role='option'].activa { background: var(--bg-hover); }
+.selector-varios small { color: var(--fg-muted); }
+.selector-varios .crear { align-self: flex-start; overflow-wrap: anywhere; }
+.selector-varios .fila { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+
 /* ---------- paleta de figuras (LILA-207) ---------- */
 
 /* Medidas del artboard 01 (`docs/design/Lila Modeler.dc.html`): raíl de 236 px, filtro y botón

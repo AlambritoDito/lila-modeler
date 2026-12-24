@@ -3440,6 +3440,17 @@ export const es: Strings = {
       otraCategoria: (valor: string): string => `Otra (${valor})`,
       noCabe: 'El mapa pasaría de 2 MiB: no se hizo el cambio.',
     },
+    varios: {
+      titulo: (tipo: string): string => `Añadir al mapa: ${tipo}`,
+      buscar: 'Busca por nombre',
+      enElMapa: 'en el mapa',
+      elegidos: (n: number, maximo: number): string => `${n} de ${maximo} elegidos`,
+      limite: (maximo: number): string => `No puedes añadir más de ${maximo} objetos a la vez.`,
+      sinSitio: (maximo: number, hay: number): string =>
+        `Un mapa admite como máximo ${maximo.toLocaleString('es')} nodos y este tiene ${hay.toLocaleString('es')}: no se ha colocado nada.`,
+      fuera: 'No queda sitio dentro de las coordenadas del mapa: no se ha colocado nada.',
+      anadir: 'Añadir al mapa',
+    },
     destinoAusente: {
       proceso: (id: string): string => `Esta caja abre el proceso ${id}, que no está en este repositorio.`,
       mapa: (id: string): string => `Esta caja abre el mapa ${id}, que no está en este repositorio.`,
