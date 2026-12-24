@@ -59,8 +59,8 @@ import it again (`lila process import --replace`).
 
 The app does not keep them for the diagram it has open: it writes that diagram again, so a save, even
 with no edit, replaces the bytes with UTF-8 holding the replacement characters. Only the processes
-that were not opened keep them. «Save as» to a project folder writes the replacement characters too;
-the `.lila` it came from is not touched.
+that were not opened keep them. «Save as» to a project folder writes the replacement characters of the
+open diagram too; the `.lila` it came from is not touched.
 
 A `*.scenario.json` is UTF-8 too. One that is not, in a `.lila` or in a project folder, is warned about
 in the same way, naming the file. A save that does not change what the scenario says (the JSON value,
@@ -82,6 +82,27 @@ The CLI and MCP tools refuse a change that would leave U+FFFD in such a scenario
 (`E-ESCENARIO-NO-UTF8`): replace every unreadable character in that change, or convert the file to UTF-8
 (in a `.lila`, unzip it, convert the file and zip it again). A scenario with no U+FFFD written over it,
 and deleting it, are accepted. The app writes a scenario you edit as UTF-8, with the U+FFFD still in it.
+
+A `*.scenario.json` given to a command by its path (`lila run`, `lila project create --scenario`,
+`patch_scenario`) that is not UTF-8 is warned about too; what is written from it (a new project, a
+stored run) holds U+FFFD.
+
+The other text files of a project follow the same rules: `lila-project.json`, the stored runs, the
+catalog objects, the maps and the `model.bpmn` of a project folder. One that is not UTF-8 is warned
+about by name, and a save that does not change what it says writes back its bytes, taken from its own
+place only: in place, in a copy between a `.lila` and a folder, and when the layout moves it.
+
+- For the manifest, what it says is its project, processes, limits and revisions: formatting, `engine`
+  and fields this version does not know do not count. A change that would write it with U+FFFD is
+  refused (`E-ARCHIVO-NO-UTF8`; `E-ESCENARIO-NO-UTF8` is what a scenario gives). Most edits raise a
+  revision there, so a damaged manifest usually has to be converted to UTF-8 first. A write that only
+  adds a stored run leaves it as it is.
+- A change to a damaged catalog object or map that would leave U+FFFD in it is refused too
+  (`E-ARCHIVO-NO-UTF8`).
+- The app, which warns on opening, writes what you edit as UTF-8, with the U+FFFD still in it.
+- A `model.bpmn` of a folder that is read as Windows-1252 keeps its bytes on a save in place; a copy to a
+  `.lila`, which is UTF-8, holds the same characters converted.
+- A measurement, version card or quality file that is not UTF-8 is not loaded, and is kept as it is.
 
 ### When a run was saved
 

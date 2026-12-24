@@ -63,7 +63,8 @@ escribir los bytes que tenía. Las herramientas de la CLI y de MCP que editaría
 La aplicación no los conserva para el diagrama que tiene abierto: vuelve a escribirlo, así que al
 guardar, aunque no hayas editado nada, los bytes se sustituyen por UTF-8 con los caracteres de
 sustitución. Solo los conservan los procesos que no se abrieron. «Guardar como» en una carpeta de
-proyecto también escribe los caracteres de sustitución; el `.lila` de origen no se toca.
+proyecto también escribe los caracteres de sustitución del diagrama abierto; el `.lila` de origen no se
+toca.
 
 Un `*.scenario.json` también es UTF-8. De uno que no lo es, en un `.lila` o en una carpeta de
 proyecto, se avisa igual, nombrando el archivo. Un guardado que no cambia lo que dice el escenario (el
@@ -87,6 +88,29 @@ Las herramientas de la CLI y de MCP rechazan un cambio que dejaría U+FFFD en un
 UTF-8 (en un `.lila`, descomprímelo, convierte el archivo y comprímelo de nuevo). Se aceptan escribir
 sobre él un escenario sin U+FFFD y borrarlo. La aplicación escribe en UTF-8 un escenario que edites, con
 los U+FFFD que tenga.
+
+De un `*.scenario.json` que se le da a un comando por su ruta (`lila run`, `lila project create
+--scenario`, `patch_scenario`) y que no es UTF-8 también se avisa; lo que se escribe a partir de él (un
+proyecto nuevo, una corrida guardada) lleva U+FFFD.
+
+Los demás archivos de texto de un proyecto siguen las mismas reglas: `lila-project.json`, las corridas
+guardadas, los objetos del catálogo, los mapas y el `model.bpmn` de una carpeta de proyecto. De uno que
+no es UTF-8 se avisa nombrándolo, y un guardado que no cambia lo que dice vuelve a escribir sus bytes,
+tomados solo de su propio lugar: en el mismo sitio, en una copia entre un `.lila` y una carpeta, y
+cuando la disposición lo mueve.
+
+- En el manifiesto, lo que dice es su proyecto, sus procesos, sus límites y sus revisiones: el formato,
+  `engine` y los campos que esta versión no conoce no cuentan. Un cambio que lo escribiría con U+FFFD se
+  rechaza (`E-ARCHIVO-NO-UTF8`; `E-ESCENARIO-NO-UTF8` es el de un escenario). La mayoría de las
+  ediciones suben ahí una revisión, así que un manifiesto dañado normalmente hay que convertirlo antes a
+  UTF-8. Una escritura que solo añade una corrida guardada lo deja como está.
+- También se rechaza un cambio en un objeto del catálogo o un mapa dañado que dejaría U+FFFD en él
+  (`E-ARCHIVO-NO-UTF8`).
+- La aplicación, que avisa al abrir, escribe en UTF-8 lo que edites, con los U+FFFD que tenga.
+- Un `model.bpmn` de una carpeta que se lee como Windows-1252 conserva sus bytes al guardar en el mismo
+  sitio; una copia a un `.lila`, que es UTF-8, lleva los mismos caracteres convertidos.
+- Un archivo de mediciones, ficha de versión o registro de calidad que no es UTF-8 no se carga y se
+  conserva tal cual.
 
 ### Cuándo se guardó una corrida
 

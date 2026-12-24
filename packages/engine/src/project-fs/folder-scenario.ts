@@ -185,14 +185,38 @@ async function sameSources(sources: ScenarioSources): Promise<boolean> {
  */
 export async function assertScenarioBytesKept(file: string, scenario: unknown, locale: Locale): Promise<void> {
   const bytes = await readFile(file).catch(() => null);
-  if (bytes === null || isUtf8(bytes) || !JSON.stringify(scenario).includes('\uFFFD')) return;
   let before: unknown;
   try {
-    before = parseProjectJson(textOf(bytes));
+    if (bytes !== null) before = parseProjectJson(textOf(bytes));
   } catch {
-    return; // not a scenario: it is written over, as before
+    // not a scenario: it is written over, as before
   }
-  if (!sameValue(before, scenario)) throw new Error(messages(locale).cli.scenarioNotUtf8(file));
+  if (before !== undefined && sameValue(before, scenario)) return;
+  if (before !== undefined && !isUtf8(bytes!) && JSON.stringify(scenario).includes('\uFFFD')) {
+    throw new Error(messages(locale).cli.scenarioNotUtf8(file));
+  }
+  await assertManifestBytesKept(resolve(file), locale);
+}
+
+/**
+ * #1421: a write of a scenario of a project folder raises its revision in `lila-project.json`: refused
+ * when that file is not UTF-8 and would be written with replacement characters.
+ */
+async function assertManifestBytesKept(file: string, locale: Locale): Promise<void> {
+  if (!file.endsWith('.scenario.json')) return;
+  const target = (await onDisk(file)) ?? file;
+  const dir = await projectFolderOf(target);
+  if (dir === undefined) return;
+  const manifest = join(dir, MANIFEST_FILE);
+  const bytes = await readFile(manifest).catch(() => null);
+  if (bytes === null || isUtf8(bytes)) return;
+  let written: string;
+  try {
+    written = JSON.stringify(parseProjectJson(textOf(bytes)));
+  } catch {
+    return; // not a manifest: the write refuses it in its own words
+  }
+  if (written.includes('\uFFFD')) throw new Error(messages(locale).cli.scenarioNotUtf8(manifest));
 }
 
 /** What `writeProjectFolderScenario` did: `written` is false when the file belongs to no project. */

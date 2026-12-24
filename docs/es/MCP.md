@@ -18,7 +18,9 @@ Un `.lila` es UTF-8: un modelo suyo que no lo es se anota en los problemas del p
 bytes mientras no se edite, y ninguna herramienta lo edita (`E-MODELO-NO-UTF8`,
 [PROJECT_FORMAT.md](PROJECT_FORMAT.md#disposición)). Lo mismo vale para un escenario que no es UTF-8,
 también en una carpeta de proyecto o escrito por su ruta (`E-ESCENARIO-NO-UTF8`), salvo que se acepta
-un cambio que no deje U+FFFD en él.
+un cambio que no deje U+FFFD en él. El manifiesto, las corridas, los objetos del catálogo, los mapas y el
+modelo de una carpeta que no son UTF-8 siguen las mismas reglas (`E-ARCHIVO-NO-UTF8`), y de un
+escenario leído por su ruta se avisa.
 
 Toda tool que abre un proceso de un `.lila` o de una carpeta de proyecto nombra cada uno de esos
 archivos que no es UTF-8, una vez por respuesta y en el idioma de la llamada: en `encodingWarning` de
