@@ -294,7 +294,7 @@ export function useDisposicion() {
 /** The arrangement of the classic interface: bar, columns, dialogs, dock and windows, over what `App` holds. */
 export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const {
-    modo, alineable, dockAlto, suelto, extras, documentoDelCatalogo, cambiarCatalogo, ioBusy, karaoke, modelador,
+    keeper, modo, alineable, dockAlto, suelto, extras, documentoDelCatalogo, cambiarCatalogo, ioBusy, karaoke, modelador,
     setErrorCatalogo, setCatalogoAbierto, catalogoAbierto, irDesdeFicha, setTablasAbierto, bpmnEnLienzo, setIoError, S,
     procesos, escenarios, projectName, revision, runs, activo, carga, cargaRef, idSinLista, projectProblems, procesoId,
     archivo, revisionRef, scenarioRevisions, snapshotConRevision, projectId, projectAction, guardar, exportar,
@@ -1838,7 +1838,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       <div className={mapaEnLienzo === undefined ? 'zona-modelo' : 'zona-modelo con-mapa'} inert={ioBusy} style={{ visibility: comparando ? 'hidden' : 'visible' }}>
       {/* #791: a map hides everything else here (`app.css`); the BPMN canvas stays mounted behind it. */}
       {mapaEnLienzo !== undefined && documentoDeMapas !== undefined && (LienzoMapa !== null
-        ? <LienzoMapa key={mapaEnLienzo.id} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa}
+        ? <LienzoMapa key={mapaEnLienzo.id} keeper={keeper} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa}
           onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)}
           pedido={pedidoMapa?.mapa === mapaEnLienzo.id ? pedidoMapa : undefined} />
         : <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} />
@@ -1861,6 +1861,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
           onListo={setModelador}
           onEstado={setEstado}
           onSeleccion={setSeleccion}
+          keeper={keeper}
         />
       )}
 

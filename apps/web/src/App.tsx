@@ -46,7 +46,7 @@ export type Nucleo = ReturnType<typeof useNucleo>;
 function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bpmnFilesEnabled?: boolean }) {
   const S = useStrings();
   const {
-    modelador, setModelador, lienzoMapa, confirmarEdicion, alineable, datosPerdidos, setDatosPerdidos, hayCarriles, estado, setEstado,
+    keeper, modelador, setModelador, lienzoMapa, confirmarEdicion, alineable, datosPerdidos, setDatosPerdidos, hayCarriles, estado, setEstado,
   } = useLienzos();
   const [procesoId, setProcesoId] = useState(PROCESO_INICIAL);
   const {
@@ -160,7 +160,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   });
   useEnfocarBpmn(navegacion, { ioBusy, modelador });
   const hayMapa = mapaEnLienzo !== undefined;
-  const { LienzoMapa, conLienzoMapa } = useMapCanvas({ modelador, hayMapa, bpmnEnLienzo });
+  const { LienzoMapa, conLienzoMapa } = useMapCanvas({ modelador, hayMapa, bpmnEnLienzo, keeper, mapa: mapaEnLienzo?.id });
   usePedidoMapa(navegacion);
   /** #791: what `renderMapSvg` reads — the maps, and the processes with the names their tabs show. */
   const documentoDeMapas = useMemo((): ProjectDocument | undefined => {
@@ -284,6 +284,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   });
   return {
     ...disposicion,
+    keeper, confirmarEdicion,
     modo, alineable, suelto, extras, documentoDelCatalogo, cambiarCatalogo, ioBusy, karaoke, modelador, setErrorCatalogo,
     setCatalogoAbierto, catalogoAbierto, irDesdeFicha, setTablasAbierto, bpmnEnLienzo, setIoError, S, procesos, escenarios,
     projectName, revision, runs, activo, carga, cargaRef, idSinLista, projectProblems, procesoId, archivo, revisionRef,
@@ -313,5 +314,15 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
 
 export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bpmnFilesEnabled?: boolean }): React.JSX.Element {
   const nucleo = useNucleo({ store, bpmnFilesEnabled });
+  const [vacio, setVacio] = useState(false);
+  // #1098, dev server only: `lila:dev-shell` with `'empty'` puts an empty component where the shell
+  // is, and anything else puts the shell back. It is how to see that nothing is lost on the way.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return undefined;
+    const cambiar = (e: Event): void => { nucleo.confirmarEdicion(); setVacio((e as CustomEvent).detail === 'empty'); };
+    window.addEventListener('lila:dev-shell', cambiar);
+    return () => window.removeEventListener('lila:dev-shell', cambiar);
+  });
+  if (import.meta.env.DEV && vacio) return <div data-shell="empty" />;
   return <ShellClasico {...nucleo} />;
 }
