@@ -135,10 +135,15 @@ export interface ProjectSessionStore extends ProjectStore {
   missingKeptEntries?(id: string): Promise<{ readonly entries: readonly string[]; readonly objects: number }>;
   /** #819: the user chose to save `id` without them. Only `BrowserStore`. */
   acceptMissingKeptEntries?(id: string): void;
+  /**
+   * #1233 (RM-09 § 2.5): the bytes of the frozen file `name` of the saved version `version` of
+   * project `id`, or `null` when this store does not have it. A version not saved yet has its
+   * texts in the document (`versionContents`), not here. `DesktopStore` reads them with #1234.
+   */
+  readVersionFile?(id: string, version: string, name: string): Promise<Uint8Array | null>;
 
   // Attachments (RM-04 § 5, § 14; #938). All optional: a store has only what it can really do.
-  // `DesktopStore` has `stage` and `presentEntries`; `open`, `export` and `read` arrive with #939,
-  // and the browser's with #940.
+  // `DesktopStore` has them all (#939); the browser's arrive with #940.
   /**
    * Asks for a file and stages it for the document `id` of the repository `project`. Resolves to the
    * `attachment` field to set, or `null` if cancelled; a refusal rejects with an `AttachmentError`.
@@ -148,10 +153,14 @@ export interface ProjectSessionStore extends ProjectStore {
   presentEntries?(): readonly AttachmentEntry[];
   /** A recovery copy is on screen: the entries its source and the staging folder hold (#948). Only `DesktopStore`. */
   restored?(attachments: readonly AttachmentEntry[]): void;
-  /** Hands the file of the document `id` to the operating system (§ 6.3). */
-  open?(id: string, sha256: string): Promise<void>;
+  /**
+   * Hands the file of the document `id` to the operating system (§ 6.3). `project`, here and below:
+   * the repository on screen, as for `stage`. A refusal of the three rejects with an
+   * `AttachmentError`; any other failure, with the text to show.
+   */
+  open?(id: string, sha256: string, project: string): Promise<void>;
   /** Saves a copy of it where the user says; `null` if cancelled. `marked`: as downloaded (§ 16). */
-  export?(id: string, sha256: string): Promise<{ readonly marked: boolean } | null>;
+  export?(id: string, sha256: string, project: string): Promise<{ readonly marked: boolean } | null>;
   /** The verified bytes of a raster image, for its preview. */
-  read?(id: string, sha256: string): Promise<Uint8Array>;
+  read?(id: string, sha256: string, project: string): Promise<Uint8Array>;
 }

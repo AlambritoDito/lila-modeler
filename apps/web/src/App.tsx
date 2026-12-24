@@ -28,6 +28,7 @@ import type { Ajustes } from '../../desktop/src/bridge.js';
 import { AlAparecer, AvisoEstudio, LimiteEstudio } from './LimiteEstudio';
 // Only the type: what it draws comes by `import()`.
 import type { ShellStudio } from './studio/ShellStudio';
+import { useVersiones } from './useVersiones';
 import { useAbrirDesdeFuera, useArchivo, useFaltantes, useGuardadoPendiente, useGuardarYAbrir } from './useArchivo';
 import { extrasDe, marcaDeMapas, useOperacionesDeProyecto, usePreguntaMejora, useProyecto, useSinGuardar, type ExtrasRepositorio } from './useProyecto';
 import { accionesDeSimulacion, escenarioResuelto, useAbortarAlSalir, useCorridas, useProblemas, useSembrado, useSimulacion, useSimular, type Escenarios } from './useSimulacion';
@@ -291,6 +292,15 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     modo, elegirModo, setModo, setPestanaDock, latest, cancelarCorrida,
   });
 
+  /** #1233: what the screens of versions take from the app. */
+  const versiones = useVersiones({
+    S, adapter, modelador, projectId, projectName, suelto, procesos, activo, currentToken, marcaCatalogo, marcaMapas, carga, apertura,
+    avanzado, temaId, pendingAction, aperturaActual, revisionRef, cargaRef, tokenRef, reparseandoRef, ioLock, respuestaPerdida,
+    respuestaFaltantes, respuestaMejora, extrasDelRepositorio, idSinLista, slugsBorrados, tomarIoLock, confirmarEdicion,
+    snapshotConRevision, aceptaPerdida, preguntarMejora, cargarProceso, volverAlProceso, cancelarCorrida, setProcesos, setRastro,
+    setDeshacerCatalogo, fijarExtras,
+  });
+
   function elegirModo(m: ModoId): void {
     if (!bpmnEnLienzo && m !== 'modelar') return; // #791: Simulate and Results are a process's.
     setModo(m);
@@ -318,7 +328,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     seleccion, avanzado, setPasoVisible, pasoVisible, setPestana, setSeleccion, densidad, decoratedTheme, pendingAction,
     replaceDialog, setPendingAction, avisoSistema, avisoDialog, setAvisoSistema, temas, cambiarSeguir, confirmarPerdida,
     exportDialog, responderPerdida, preguntaMejora, mejoraDialog, responderMejora, faltantes, faltantesDialog,
-    responderFaltantes, faltantesCancelar, cambiarCatalogoEnProcesos, indiceCatalogo, procesosDelCatalogo, irAUso,
+    responderFaltantes, faltantesCancelar, cambiarCatalogoEnProcesos, indiceCatalogo, procesosDelCatalogo, irAUso, procesoEnLienzo,
     errorCatalogo, exportarRaci, exportarInformeRol, apertura, abrirMapaEnNodo, irAUsoDeRiesgo, borrarMedicionesSinKpi,
     documentoDeMediciones, escribirMediciones, aperturaActual, tablasAbierto, extrasDelRepositorio, editarCeldaCatalogo,
     abrirProcesoDelArbol, bienvenida, recientes, dirty, recientesMenu, conLienzoMapa, idioma, cambiarIdioma, setDensidad,
@@ -328,7 +338,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken,
+    savedToken, versiones,
   };
 }
 

@@ -50,7 +50,10 @@ the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save over
   spelled otherwise (letter case, Unicode form) and one that a later read found changed or missing
   stay too. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete none (a
   deleted process's folder stays, [below](#version-2-the-repository)), and the stored runs of a
-  removed scenario stay in `runs/`.
+  removed scenario stay in `runs/`. After a recovery copy is restored, the first save onto the source
+  folder is a «Save as», so the file of a scenario removed before the crash stays and is read again at
+  the next opening (#1402). To delete it, close the app, open the folder, remove the scenario and save
+  in place.
 - **A folder that another program made a repository** (#1506). A scenario the session may delete at
   the root of an open version 1 folder, and that the project no longer has, is deleted in the
   `processes/<slug>/` of the process with that `model.id`, and in no other. A save that does not
