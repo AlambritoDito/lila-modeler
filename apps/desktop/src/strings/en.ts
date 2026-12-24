@@ -79,6 +79,8 @@ export const en = {
     ayuda: 'Help',
     documentacion: 'Documentation',
     reportarProblema: 'Report a problem…',
+    /** #1099: in Help only while Studio is the stored interface. */
+    abrirClasica: 'Open in the classic interface',
     /**
      * Windows and Linux only (#566): the items macOS builds from a role and localises itself, and
      * that Electron would otherwise label in English there. Same words as Electron's, sentence case.

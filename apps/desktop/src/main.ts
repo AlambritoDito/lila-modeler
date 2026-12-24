@@ -509,9 +509,69 @@ function refreshMenu(): void {
       win.webContents.send('lila:menu', action);
     },
     strings(),
-    { dev: !app.isPackaged, abrirDocs: () => void shell.openExternal(DOCS_URL), estado: menuState },
+    {
+      dev: !app.isPackaged,
+      abrirDocs: () => void shell.openExternal(DOCS_URL),
+      estado: menuState,
+      ...(sessionState.ajustes.interfaz === 'estudio' && win !== null ? { abrirClasica: () => void openInClassic(win) } : {}),
+    },
   );
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+// -- Back to the classic interface without Studio's help (#1099) ---------------------------------
+/** The launch argument, and what a second launch with it does to a window that hangs. */
+const CLASSIC_ARG = '--interfaz=clasica';
+/** How long the window has to answer before it counts as hung. */
+const ANSWER_TIMEOUT_MS = 5_000;
+let goingClassic = false;
+
+/** Stores Classic as the interface and drops the start mark. */
+async function storeClassic(): Promise<void> {
+  sessionState = withAjustes(sessionState, { interfaz: 'clasica', estudioArrancando: false });
+  await persistSessionState().catch(() => {});
+}
+
+/** `false` if the page does not run one trivial line in time: a loop, or a dead renderer. */
+function windowAnswers(win: BrowserWindow): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ANSWER_TIMEOUT_MS);
+    void win.webContents.executeJavaScript('0').then(() => true, () => false).then((answered) => {
+      clearTimeout(timer);
+      resolve(answered);
+    });
+  });
+}
+
+/**
+ * Stores `clasica` and opens the window again: through the question of closing when it answers, and
+ * with the recovery copy offered when it does not. Nothing unsaved goes without being asked: a hung
+ * window with no copy to offer gets the close question too, where «Save» cannot succeed.
+ */
+async function openInClassic(win: BrowserWindow): Promise<void> {
+  if (goingClassic || win.isDestroyed()) return;
+  goingClassic = true;
+  try {
+    await storeClassic();
+    refreshMenu();
+    if (await windowAnswers(win)) {
+      if (dirty && !(await confirmClose(win))) return;
+    } else {
+      await recoveryQueue; // A copy still being written.
+      const copy = await readRecoveryFile(recoveryPath).catch(() => null);
+      if (dirty && copy === null && !(await confirmClose(win))) return;
+      win.webContents.forcefullyCrashRenderer();
+      // Read again: «Discard» above deletes it. Offered to the new page, as at a launch.
+      recoveryAtLaunch = await readRecoveryFile(recoveryPath).catch(() => null);
+      recoveryOffered = false;
+    }
+    if (win.isDestroyed()) return;
+    dirty = false;
+    unwatchProject(win);
+    win.webContents.reload();
+  } finally {
+    goingClassic = false;
+  }
 }
 
 /** Tamaño usado cuando no hay bounds recordados, o los recordados ya no caben en ninguna pantalla. */
@@ -834,12 +894,14 @@ function registerIpcHandlers(win: BrowserWindow): void {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       throw new Error('E-ARGUMENTO: "ajustes" debe ser un objeto.');
     }
+    const interfaz = sessionState.ajustes.interfaz;
     sessionState = withAjustes(sessionState, parseAjustes(value));
     // Language (LILA-213): the native menu is painted by THIS process, so it does not repaint on
     // its own when the renderer changes language. If the preference just saved resolves to a
     // language other than the one on screen, the whole menu is rebuilt with the new catalog.
     const siguiente = resolveLocaleFromSettings();
-    if (siguiente !== desktopLocale) {
+    // #1099: the Help entry comes and goes with the stored interface.
+    if (siguiente !== desktopLocale || sessionState.ajustes.interfaz !== interfaz) {
       desktopLocale = siguiente;
       refreshMenu();
     }
@@ -1085,6 +1147,8 @@ if (!gotSingleInstanceLock) {
   app.on('second-instance', (_event, argv) => {
     const bpmnArg = findBpmnArg(argv, 1); // `argv` de `second-instance` no incluye el propio ejecutable... salvo que sí (varía por SO); 1 cubre el caso común sin falsos negativos graves si no hay match.
     if (bpmnArg !== null) void acceptOpenPath(bpmnArg);
+    // #1099: the way out of a window that hangs, without its menu.
+    if (argv.includes(CLASSIC_ARG) && sessionState.ajustes.interfaz === 'estudio' && mainWindow !== null) void openInClassic(mainWindow);
     if (mainWindow !== null) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
@@ -1411,6 +1475,8 @@ app.whenReady().then(async () => {
   // when it says `auto` (or there is none), the system language decides. `app.getLocale()` can
   // only be read with the app ready, which is exactly where we are.
   desktopLocale = resolveLocaleFromSettings();
+  // #1099: stored before the window exists, so the renderer only ever reads `clasica`.
+  if (gotSingleInstanceLock && process.argv.includes(CLASSIC_ARG) && sessionState.ajustes.interfaz === 'estudio') await storeClassic();
   // Restaurar bounds guardados solo si caben en alguna pantalla conectada ahora mismo — un
   // portátil que se desconectó de un monitor externo, por ejemplo, no debe abrir la ventana fuera
   // de la pantalla visible.

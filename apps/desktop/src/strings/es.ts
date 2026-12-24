@@ -57,6 +57,7 @@ export const es: Strings = {
     ayuda: 'Ayuda',
     documentacion: 'Documentación',
     reportarProblema: 'Informar de un problema…',
+    abrirClasica: 'Abrir en la interfaz clásica',
     editar: 'Edición',
     deshacer: 'Deshacer',
     rehacer: 'Rehacer',
