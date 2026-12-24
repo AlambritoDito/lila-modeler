@@ -729,6 +729,39 @@ describe('a restored recovery copy and the files added after the crash (#1002)',
     expect(after).toEqual(expect.arrayContaining(Object.keys(await added())));
   });
 
+  // #1400: the first save after the restore ends what the crashed session knew of them.
+  it.each([
+    ['folder', 'there'],
+    ['folder', 'away'],
+    ['lila', 'there'],
+    ['lila', 'away'],
+  ] as const)('what was deleted before the crash and another program adds again later is kept (%s, %s at the restore)', async (kind, where) => {
+    const source = kind === 'folder' ? folder : lila;
+    const list = async (): Promise<Record<string, string>> => (kind === 'folder' ? folderHashes(folder) : archiveHashes(lila));
+    const before = await list();
+    const bytes = kind === 'folder' ? {} : unzipSync(await readFile(lila));
+    if (kind === 'folder') for (const name of Object.keys(before)) bytes[name] = await readFile(join(folder, name));
+    await crash(source, without);
+    if (where === 'away') {
+      await rename(source, `${source}.away`);
+      adoptDiskState(source, []); // the next launch knows nothing of it
+      expect((await restoreSource(sources, (await readRecoveryFile(recovery))!.bytes, await readRecoverySource(recovery))).kind).toBe('gone');
+      await rename(`${source}.away`, source);
+    } else await restore();
+    const document = (await readLilaFile(recovery)).document;
+    await writeProjectKeeping(sources, source, document, { saveAs: true });
+    const saved = await list();
+    const gone = Object.keys(before).filter((name) => !(name in saved));
+    expect(gone.map((name) => name.split('/')[0]).sort()).toEqual(['catalog', 'maps', 'records']);
+    const again = Object.fromEntries(gone.map((name) => [name, bytes[name]!]));
+    if (kind === 'folder') await writeFolder(folder, again);
+    else await writeFile(lila, zipSync({ ...unzipSync(await readFile(lila)), ...again }));
+    for (const options of [{ overwrite: true }, {}]) {
+      await writeProjectKeeping(sources, source, document, options);
+      expect(pick(await list(), gone)).toEqual(pick(before, gone));
+    }
+  });
+
   it.each([
     ['a changed measurement file', TIME_ENTRY, async (path: string) => writeFile(path, TIME.replace('5.2', '5.25'))],
     ['a removed map', HOTEL_MAP_ENTRY, async (path: string) => rm(path)],

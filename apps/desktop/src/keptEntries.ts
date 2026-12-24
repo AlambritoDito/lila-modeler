@@ -42,6 +42,7 @@ import {
   readQuietly,
   rememberLilaCards,
   rememberState,
+  seenLilaCards,
   writeLilaFile,
   writeProjectFolder,
   type FolderKept,
@@ -339,7 +340,7 @@ export async function restoreSource(
       const { document, preserved, problems } = await readQuietly(() => readLilaFile(path));
       if (document.id !== id) return { kind: 'gone', path: record.source };
       adoptDiskState(path, files ?? []);
-      rememberLilaCards(path, held);
+      rememberLilaCards(path, new Set([...seenLilaCards(path), ...held]));
       registry.set(id, { kind: 'lila', path, preserved: keepUnseenVersions(preserved, held) });
       return { kind: 'registered', path, container: 'lila', problems: ofRecords(problems) };
     }
