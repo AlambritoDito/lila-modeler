@@ -196,7 +196,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
         {read.enabled && (
           <div className="calidad-nuevos" ref={creating}>
             {NEW.map((type, i) => <button type="button" key={type} className={i === 0 ? 'boton primario' : 'boton'} onClick={() => open({ type })}>{F.nuevos[type]}</button>)}
-            <span role="status" className="calidad-nota">{saved}</span>
+            <span className="calidad-nota calidad-guardado">{saved}</span>
           </div>
         )}
         {read.enabled
@@ -231,6 +231,8 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
         {read.broken && <p className="catalogo-error" role="status">{reason(new RecordError({ reason: 'settings-unreadable' }), locale)}</p>}
         {error !== null && <p className="catalogo-error" role="alert">{error}</p>}
       </div>
+      {/* Never hidden and there before its text, so that what was written is announced. */}
+      <span className="calidad-oculto" role="status">{saved}</span>
     </div>
   );
 }

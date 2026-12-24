@@ -17,7 +17,11 @@ import type { FormTarget } from './QualityForm';
 import { NEXT, REQUIRED, STATE_FIELDS, type Values } from './registro';
 
 /** Writes a change of one record through the host; `false` when nothing was written (a refusal is shown by the form). */
-export type Write = (operation: (now: ProjectDocument) => ProjectDocument, sent?: Values) => Promise<boolean>;
+export type Write = (
+  /** `merged` is `sent` with the lists that keep what somebody else added to them meanwhile. */
+  operation: (now: ProjectDocument, merged: Values) => ProjectDocument,
+  sent?: Values,
+) => Promise<boolean>;
 
 const findingsOf = (record: Values): readonly string[] => (record['findingRefs'] as readonly string[] | undefined) ?? [];
 const findingOf = (document: ProjectDocument, id: string): QualityRecord | undefined =>
@@ -138,13 +142,16 @@ export function Estado({ type, id, document, record, values, changed, today, bus
   const removed = asked === null ? [] : STATE_FIELDS.filter((f) => record[f] !== undefined && !(REQUIRED[type][asked.to] ?? []).includes(f));
   const others = Object.keys(changed).filter((f) => !STATE_FIELDS.includes(f));
 
+  /** Some action is marked done: with today as its `doneOn`, which the panel shows. */
+  const marksDone = openActions.some((a) => choices.get(a.id) === 'done');
+
   async function confirm(): Promise<void> {
     if (busy || asked === null) return;
     const { to, typed } = asked;
     const day = today();
     if (day !== asked.today) {
       // What is shown is what is written: other proposals are shown first.
-      const newDay = JSON.stringify(datesAfter(type, state, to, values, typed, day)) !== JSON.stringify(dates);
+      const newDay = marksDone || JSON.stringify(datesAfter(type, state, to, values, typed, day)) !== JSON.stringify(dates);
       onAsk({ ...asked, today: day, newDay });
       if (newDay) return;
     }
@@ -163,17 +170,18 @@ export function Estado({ type, id, document, record, values, changed, today, bus
     if (needsAnswer && typed['effective'] !== undefined) sent['effective'] = typed['effective'];
     sent['state'] = to;
     // One function, one change: the actions and then the finding, all or nothing, taken back by one undo.
-    const done = await write((now) => {
+    const done = await write((now, merged) => {
       let next = now;
       if (type === 'quality-finding' && to !== 'open') {
-        for (const action of actionsOf(now, id).filter((a) => a.state === 'open')) {
+        // One chosen to be unlinked is unlinked, whatever somebody else did to its state meanwhile.
+        for (const action of actionsOf(now, id).filter((a) => a.state === 'open' || choices.get(a.id) === 'unlink')) {
           const choice = choices.get(action.id);
           if (choice === undefined) throw new RecordError({ reason: 'open-actions', id, state: to, actions: [action.id] });
-          const change = choice === 'done' ? { state: 'done' } : { findingRefs: findingsOf(action).filter((f) => f !== id) };
+          const change = choice === 'done' ? { state: 'done', doneOn: day } : { findingRefs: findingsOf(action).filter((f) => f !== id) };
           next = updateQualityRecord(next, { type: 'quality-action', id: action.id }, change, { today: day }).document;
         }
       }
-      return updateQualityRecord(next, { type, id }, sent as QualityFields, { today: day }).document;
+      return updateQualityRecord(next, { type, id }, merged as QualityFields, { today: day }).document;
     }, sent);
     if (!done) return;
     onAsk(null);
@@ -255,6 +263,7 @@ export function Estado({ type, id, document, record, values, changed, today, bus
               )}
               <ul className="calidad-salidas">{openActions.slice(0, rows).map(actionRow)}</ul>
               <BotonMas vistos={rows} total={openActions.length} paso={FILAS_POR_TANDA} texto={F.mostrarMas} onMas={setRows} />
+              {marksDone && <p className="calidad-nota">{C.hechasEl(asked.today)}</p>}
             </>}
             {unverified > 0 && <p className="calidad-atencion">{C.sinVerificar(unverified)}</p>}
             {asked.newDay === true && <p className="calidad-atencion" role="alert">{C.otroDia}</p>}
