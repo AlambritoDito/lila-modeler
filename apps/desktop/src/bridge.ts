@@ -370,6 +370,8 @@ export type MenuAction =
   // #994: the organization chart, the process card and the repository summary, enabled as «RACI matrix…».
   | 'organigrama'
   | 'fichaProceso'
+  // #1015: the SIPOC view, enabled as «RACI matrix…».
+  | 'sipoc'
   | 'resumenRepositorio'
   // #994: the Maps list, enabled as «RACI matrix…».
   | 'mapas'
