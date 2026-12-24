@@ -11,7 +11,7 @@
  * mounted and closed, and reads the repository again when it comes back.
  */
 import {
-  catalogFieldProblems, OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, readableField,
+  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, readableField,
   type CardReference, type ObjectCard as Ficha, type ProjectDocument, type RiskAssessment,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -271,13 +271,14 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
 
   /**
    * RM-08 § 3.2: the data fields of the object as stored, one line each, in the author's order. A
-   * value the engine cannot read makes the object read-only: its problem is said, none of it shown.
+   * value the engine cannot read makes the object read-only: the card says so, as the panel does,
+   * and shows none of it.
    */
   function datos(object: Ficha['object']): React.JSX.Element | null {
     if (object.type !== 'data-entity' || !Object.hasOwn(object, 'dataFields')) return null;
     const legibles = readableField(object, 'dataFields') as readonly { readonly name: string; readonly description?: string }[] | undefined;
     if (legibles === undefined) {
-      return seccion('dataFields', null, <p className="ficha-aviso">{catalogFieldProblems(object).find((p) => p.startsWith('"dataFields" '))}</p>);
+      return seccion('dataFields', null, <p className="ficha-aviso">{P.soloLecturaCampo(object.type, object.id)}</p>);
     }
     const filas = legibles.map(({ name, description }) => (description === undefined ? name : `${name}: ${description}`));
     return filas.length === 0 ? null : lista('dataFields', filas, (linea, i) => <li key={i}><div className="ficha-dato">{linea}</div></li>);

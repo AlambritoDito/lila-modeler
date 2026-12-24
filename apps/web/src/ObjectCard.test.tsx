@@ -6,7 +6,7 @@
  * panel, process card, ⌘K, navigation) is `App.test.tsx`.
  */
 import {
-  catalogFieldProblems, OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, withProcesses,
+  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, withProcesses,
   type CatalogObject, type ObjectCard as Ficha, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { readWorkbook } from '../../../packages/engine/src/xlsx-read.js';
@@ -304,14 +304,17 @@ describe('products and data (#1256)', () => {
     ['a blank name', [{ name: 'Arrival' }, { name: ' ' }]],
     ['a name that is not text', [{ name: 'Arrival' }, { name: 7 }]],
     ['a description that is not text', [{ name: 'Arrival', description: 7 }]],
-  ])('data fields the engine cannot read (%s): its problem, and no line', async (_caso, dataFields) => {
+  ])('data fields the engine cannot read (%s): the card says it is read-only, and shows no line', async (_caso, dataFields) => {
     const odd = entity('data-entity-h0odd00000e5', 'Odd', dataFields);
-    await montar(productsHotel(odd), 'Odd');
-    const [problema] = catalogFieldProblems(odd);
-    expect(problema).toMatch(/^"dataFields" /);
-    expect(texto(seccion('dataFields').querySelector('h3'))).toBe('Data fields');
-    expect(texto(seccion('dataFields').querySelector('.ficha-aviso'))).toBe(problema);
-    expect(lineas()).toEqual([]);
+    for (const [idioma, textos, titulo] of [['en', T, 'Data fields'], ['es', ES, 'Campos de datos']] as const) {
+      setLocale(idioma);
+      await montar(productsHotel(odd), 'Odd');
+      expect(texto(seccion('dataFields').querySelector('h3'))).toBe(titulo);
+      expect(texto(seccion('dataFields').querySelector('.ficha-aviso'))).toBe(textos.catalogo.panel.soloLecturaCampo('data-entity', odd.id));
+      expect(lineas()).toEqual([]);
+      for (const d of desmontar.splice(0)) d();
+      document.body.replaceChildren();
+    }
   });
 
   it('reads in Spanish', async () => {
