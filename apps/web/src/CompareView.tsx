@@ -82,6 +82,8 @@ export interface CompareViewProps {
   seriesSlots?: readonly number[];
   /** The first column is not the base of a comparison: nothing calls it so (#1241, a side on its own). */
   noBase?: boolean;
+  /** Name of the workbook, without `.xlsx`. Without it, the names of the columns. */
+  workbookName?: string;
 }
 
 /* ------------------------------------------------------------------ *
@@ -546,6 +548,7 @@ export function CompareView({
   entries,
   seriesSlots,
   noBase = false,
+  workbookName,
 }: CompareViewProps): ReactNode {
   const S = useStrings();
   const resourceNames = nombresDados ?? nombresDeRecursos(entries ?? []);
@@ -618,7 +621,7 @@ export function CompareView({
             style={exportButtonStyle}
             onClick={() =>
               downloadXlsx(
-                `${scenarioNames.join(' vs ')}.xlsx`,
+                `${workbookName ?? scenarioNames.join(' vs ')}.xlsx`,
                 compareWorkbook(ir, entries, comparison, getLocale()),
               )
             }

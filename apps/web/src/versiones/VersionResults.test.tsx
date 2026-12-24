@@ -413,20 +413,23 @@ it('says so when the comparison itself cannot be made again', async () => {
   expect(shown.textContent).toContain(STOPPED);
 });
 
-it('names the sides in the workbook, with the version and whether it is saved', async () => {
+it('names the scenario and the sides in the workbook, with the version and whether it is saved', async () => {
+  const files: string[] = [];
   globalThis.URL.createObjectURL = () => 'blob:x';
   globalThis.URL.revokeObjectURL = () => {};
-  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { files.push(this.download); });
   await mount();
   press(buttonOf(scenario('AS-IS'), 'Export XLSX'));
-  expect(workbook.entries).toEqual(['Before (1.0)', 'After (Working draft)']);
+  expect(workbook.entries).toEqual(['Before (1.0) · AS-IS', 'After (Working draft) · AS-IS']);
   workbook.entries.length = 0;
   press(buttonOf(side('TO-BE', 0), 'Simulate this version'));
   await until(() => side('TO-BE', 0).textContent!.includes('Not saved'));
   press(buttonOf(side('TO-BE', 1), 'Simulate this version'));
   await until(() => side('TO-BE', 1).textContent!.includes('Not saved'));
   press(buttonOf(scenario('TO-BE'), 'Export XLSX'));
-  expect(workbook.entries).toEqual(['Before, not saved (1.0)', 'After, not saved (Working draft)']);
+  expect(workbook.entries).toEqual(['Before, not saved (1.0) · TO-BE', 'After, not saved (Working draft) · TO-BE']);
+  expect(files[0]).toMatch(/^AS-IS\b.*\.xlsx$/);
+  expect(files[1]).toMatch(/^TO-BE\b.*\.xlsx$/);
   click.mockRestore();
 });
 

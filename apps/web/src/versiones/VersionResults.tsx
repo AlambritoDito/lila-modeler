@@ -74,14 +74,16 @@ interface Column {
 interface FiguresProps {
   readonly ir: ProcessIR;
   readonly entry: string;
+  /** The name of the scenario on the screen. */
+  readonly title: string;
   readonly columns: readonly Column[];
   readonly locale: Locale;
 }
 
 /** Not drawn again for each step of a simulation: its tables can have thousands of rows. */
-const Figures = memo(function Figures({ ir, entry, columns, locale }: FiguresProps): React.JSX.Element {
-  // The workbook names its tabs and columns by the scenario's name: here, by the side.
-  const entries = columns.map((c) => ({ file: entry, scenario: { ...c.scenario, name: c.sheet }, result: c.result }));
+const Figures = memo(function Figures({ ir, entry, title, columns, locale }: FiguresProps): React.JSX.Element {
+  // The workbook names its tabs and columns by the scenario's name: here, by the side, and the scenario after it.
+  const entries = columns.map((c) => ({ file: entry, scenario: { ...c.scenario, name: `${c.sheet} · ${title}` }, result: c.result }));
   return (
     <CompareView
       ir={ir}
@@ -91,12 +93,13 @@ const Figures = memo(function Figures({ ir, entry, columns, locale }: FiguresPro
       runs={columns.map((c) => runMetaFrom(c.name, c.scenario, c.result))}
       seriesSlots={columns.map((c) => c.side)}
       noBase={columns[0]!.side !== 0}
+      workbookName={`${title} - ${columns.map((c) => c.name).join(' vs ')}`}
       resourceNames={nombresDeRecursos(entries)}
       // The workbook of the view is of a comparison: it needs both sides.
       {...(entries.length < 2 ? {} : { entries })}
     />
   );
-}, (a, b) => a.ir === b.ir && a.locale === b.locale && a.columns.length === b.columns.length &&
+}, (a, b) => a.ir === b.ir && a.locale === b.locale && a.title === b.title && a.columns.length === b.columns.length &&
   a.columns.every((c, i) => c.result === b.columns[i]!.result && c.name === b.columns[i]!.name));
 
 export function VersionResults({ comparison, document: project, host, session, load = resultsInWorker, onRunning }: VersionResultsProps): React.JSX.Element {
@@ -278,7 +281,7 @@ export function VersionResults({ comparison, document: project, host, session, l
         </div>
         {shown.length > 0 && answer!.ir !== undefined && (
           // Other columns: what was hidden was hidden of the ones before.
-          <Figures key={shown.map((c) => c.side).join()} ir={answer!.ir} entry={entry} columns={shown} locale={locale} />
+          <Figures key={shown.map((c) => c.side).join()} ir={answer!.ir} entry={entry} title={title} columns={shown} locale={locale} />
         )}
       </section>
     );
