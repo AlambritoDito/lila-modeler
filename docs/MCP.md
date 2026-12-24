@@ -23,7 +23,8 @@ stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the proj
 its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UTF8`,
 [PROJECT_FORMAT.md](PROJECT_FORMAT.md#layout)). The same holds for a scenario that is not UTF-8, also
 one in a project folder or written by path (`E-ESCENARIO-NO-UTF8`), except that a change leaving no
-U+FFFD in it is accepted.
+U+FFFD in it is accepted. The manifest, runs, catalog objects, maps and a folder's model that are not
+UTF-8 follow the same rules (`E-ARCHIVO-NO-UTF8`), and a scenario read from a path is warned about.
 
 Every tool that opens a process of a `.lila` or a project folder names each of those files that is not
 UTF-8, once per answer and in the language of the call: in `encodingWarning` of the JSON answer (one
@@ -158,9 +159,11 @@ export a saved version, opens none. With `dryRun`, a change the real call would 
 - **`delete_scenario({ project, process?, scenario, dryRun?, locale? })`** deletes a scenario with
   its saved runs. Returns `{ file, dryRun, written, process, entry, removedRuns, summary, notes }`.
 - **`list_catalog({ project, type?, locale? })`** lists the catalog objects of a `.lila`, writing
-  nothing. Returns `{ file, formatVersion, objects }`.
+  nothing. Returns `{ file, formatVersion, objects }`, plus `filesNotLoaded` when catalog files could
+  not be loaded: how many are not listed (`get_project` says which and why).
 - **`get_catalog_object({ project, id, type?, locale? })`** reads one catalog object, writing
   nothing. Returns `{ file, object }`, plus `attachmentState` for a document with an attached file.
+  Asking for an object whose file could not be loaded is an error that says so and names the file.
 - **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, attachment?, dryRun?, locale? })`**
   creates a role, unit, system, document, position, person, risk scale, risk, control, KPI, product or data entity. Returns `{ file, dryRun, changed, written, object,
   created, updated, deleted, processes, wouldUpgrade, note? }`.

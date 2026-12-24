@@ -26,7 +26,11 @@ import {
   processSlug,
   ProjectFormatError,
   runProblem,
+  catalogObjectPath,
   lilaRecordPaths,
+  manifestValue,
+  scenarioOriginal,
+  writtenManifest,
   compareVersionCards,
   readVersion,
   VersionError,
@@ -75,6 +79,8 @@ export interface LilaProcess {
   readonly snapshot: LilaSnapshot;
   /** The frozen files of the saved versions, which stay beside the document (RM-09 § 2.5). */
   readonly readVersionFile: ReadVersionFile;
+  /** #1421: the bytes of a `lila-project.json` that is not UTF-8. */
+  readonly manifest?: Uint8Array | undefined;
 }
 
 /** Identity of a file on disk for the "did it change?" check. */
@@ -127,7 +133,7 @@ export function lilaWritten(input: LilaProcess, written: ProjectDocument): { rea
 }
 
 /** A whole project as read, before one of its processes is selected. */
-type ReadProject = Pick<LilaProcess, 'document' | 'snapshot' | 'readVersionFile'> & { readonly path: string };
+type ReadProject = Pick<LilaProcess, 'document' | 'snapshot' | 'readVersionFile' | 'manifest'> & { readonly path: string };
 
 /** `file` read and decoded, with the snapshot taken before the bytes (see `openLilaProcess`). */
 async function readLila(
@@ -150,7 +156,7 @@ async function readLila(
     const { document, preserved } = decodeLilaArchive(bytes);
     // Its records are those this session read: only their absence is a deletion (#1338, RM-09 § 3.3).
     rememberLilaCards(path, lilaRecordPaths(document));
-    return { path, document, preserved, bytes, snapshot, readVersionFile: versionFileReader(preserved) };
+    return { path, document, preserved, bytes, snapshot, readVersionFile: versionFileReader(preserved), manifest: preserved.objects[MANIFEST_FILE] };
   } catch (error) {
     throw unreadableLila(error, path, locale);
   }
@@ -173,9 +179,9 @@ function lilaProcessOf(
   slugs: readonly string[],
   locale: Locale | undefined,
 ): LilaProcess {
-  const { path, document, snapshot, readVersionFile } = read;
+  const { path, document, snapshot, readVersionFile, manifest } = read;
   const root = isVersion2(document) ? `${path}/processes/${process.slug}/` : `${path}/`;
-  const lila = { file: path, document, process, slugs, root, modelPath: `${root}${MODEL_FILE}`, snapshot, readVersionFile };
+  const lila = { file: path, document, process, slugs, root, modelPath: `${root}${MODEL_FILE}`, snapshot, readVersionFile, manifest };
   opened?.(lila, locale);
   return lila;
 }
@@ -507,7 +513,7 @@ async function exclusive<T>(file: string, work: () => Promise<T>): Promise<T> {
  * tell «changed on disk» (`E-CAMBIO-EXTERNO`) and «busy» (`E-ARCHIVO-OCUPADO`) apart without
  * reading the text.
  */
-function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-ESCENARIO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO' | 'E-DESTINO-INVALIDO'): Error & { code: string } {
+function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-ESCENARIO-NO-UTF8' | 'E-ARCHIVO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO' | 'E-DESTINO-INVALIDO'): Error & { code: string } {
   return Object.assign(new Error(message), { code });
 }
 
@@ -554,12 +560,42 @@ function editedUnreadableScenario(before: ProjectDocument, after: ProjectDocumen
   })?.file;
 }
 
-/** The refusal of `writeLilaProject` over `editedUnreadableModel` or `editedUnreadableScenario`, so a dry run can say it too. */
+/**
+ * #1421: as `editedUnreadableScenario`, for the manifest (what a `.lila` of `after` would hold), a
+ * catalog object and a map.
+ */
+function editedUnreadableFile(input: LilaProcess, after: ProjectDocument): string | undefined {
+  if (input.manifest !== undefined) {
+    const manifest = writtenManifest(after);
+    if (JSON.stringify(manifest).includes('\uFFFD') && scenarioOriginal(input.manifest, manifest, manifestValue) === undefined) return MANIFEST_FILE;
+  }
+  const records = (document: ProjectDocument): Map<string, unknown> =>
+    new Map<string, unknown>([
+      ...(document.catalog ?? []).map((o) => [catalogObjectPath(o), o] as const),
+      ...(document.maps ?? []).map((m) => [`maps/${m.id}.json`, m] as const),
+    ]);
+  const unreadable = input.document.problems?.filter((p) => p.encoding !== undefined && /^(catalog|maps)\//.test(p.file)) ?? [];
+  if (unreadable.length === 0) return undefined;
+  const before = records(input.document);
+  const next = records(after);
+  return unreadable.find(({ file }) => {
+    const is = next.get(file);
+    return is !== undefined && !sameValue(is, before.get(file)) && JSON.stringify(is).includes('\uFFFD');
+  })?.file;
+}
+
+/** The refusal of `writeLilaProject` over `editedUnreadableModel`, `…Scenario` or `…File`, so a dry run can say it too. */
 export function assertModelBytesKept(input: LilaProcess, after: ProjectDocument, locale: Locale = 'en'): void {
   const entry = editedUnreadableModel(input.document, after);
   if (entry !== undefined) throw codedError(messages(locale).cli.lilaModelNotUtf8(input.file, entry), 'E-MODELO-NO-UTF8');
   const scenario = editedUnreadableScenario(input.document, after);
   if (scenario !== undefined) throw codedError(messages(locale).cli.lilaScenarioNotUtf8(input.file, scenario), 'E-ESCENARIO-NO-UTF8');
+  const file = editedUnreadableFile(input, after);
+  if (file !== undefined) {
+    const { cli } = messages(locale);
+    // Nothing renames a project from the CLI or MCP: a damaged manifest is only converted.
+    throw codedError(file === MANIFEST_FILE ? cli.lilaManifestNotUtf8(input.file) : cli.lilaScenarioNotUtf8(input.file, file), 'E-ARCHIVO-NO-UTF8');
+  }
 }
 
 export async function writeLilaProject(

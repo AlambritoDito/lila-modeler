@@ -1080,6 +1080,10 @@ export const es: Catalog = {
       `"${entry}" de ${file} no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Sustituye todos los caracteres ilegibles en el mismo cambio, o descomprime el .lila, convierte ese archivo a UTF-8 y comprímelo de nuevo.`,
     scenarioNotUtf8: (file) =>
       `"${file}" no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Convierte ese archivo a UTF-8, o sustituye todos los caracteres ilegibles en el mismo cambio.`,
+    manifestNotUtf8: (file) =>
+      `"${file}" no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Convierte ese archivo a UTF-8.`,
+    lilaManifestNotUtf8: (file) =>
+      `"lila-project.json" de ${file} no es UTF-8, así que este cambio sustituiría sus caracteres originales por otros ilegibles; no se escribió nada. Descomprime el .lila, convierte ese archivo a UTF-8 y comprímelo de nuevo.`,
     scenarioHoldsUnreadable: (file) =>
       `"${file}" tiene caracteres ilegibles (U+FFFD): aquello de lo que se hizo los tiene en lugar de los originales, que no están en este archivo. Corrígelos a mano.`,
     lilaModelNotUtf8: (file, entry) =>

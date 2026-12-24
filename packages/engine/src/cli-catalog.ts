@@ -259,8 +259,9 @@ async function listCommand(argv: readonly string[], locale: Locale): Promise<num
   const { values, positionals, locale: lang } = parse(argv, COMMON, locale);
   if (positionals.length !== 1) return usageError('list', messages(lang).cli.expectedPositionals('<project.lila>'), lang);
   const list = await lilaCatalogList({ file: positionals[0]!, type: text(values.type), locale: lang });
+  const T = agentToolMessages(lang);
+  if (list.filesNotLoaded !== undefined) console.error(`${messages(lang).cli.warningLabel()} ${T.catalogFilesNotLoaded(list.filesNotLoaded)}`);
   return output(values.json === true, list, () => {
-    const T = agentToolMessages(lang);
     console.log(T.catalogListHeader(list.file, list.objects.length, list.formatVersion));
     for (const object of list.objects) console.log(`  ${T.catalogObjectLine(`${object.type}/${object.id}`, object.name, object.revision)}`);
   });
