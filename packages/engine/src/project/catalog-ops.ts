@@ -14,6 +14,7 @@
  * `LILA-REVISION` to the public codes of ADR-032.
  */
 import { rewriteCatalogReferences, type CatalogReference } from '../bpmn/annotate.js';
+import { trimSpace } from '../bpmn/ids.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import {
   canonicalCatalogObject,
@@ -1160,7 +1161,8 @@ export async function adoptReference(
   let fields: { catalog: CatalogObject[]; updated: string[] } = { catalog: [...catalog], updated: [] };
   if (!adopted) {
     ({ document: rewritten, touched } = await rewriteProcesses(document, (reference) =>
-      expectedTypeOf(reference) === type && reference.ref === ref ? id : undefined,
+      // A BPMN reference is read without the white space around it (#1426): so is the one asked for.
+      expectedTypeOf(reference) === type && reference.ref === trimSpace(ref) ? id : undefined,
     ));
     fields = rewriteObjectFields(catalog, type, ref, id);
     assertRewritable(catalog, fields.updated);
