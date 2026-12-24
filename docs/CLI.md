@@ -1377,8 +1377,6 @@ These are not kept, and nothing warns of it:
   together, before `<b/>`.
 - Text that is only white space, references included, also next to a CDATA section:
   `<documentation>&#9;</documentation>` comes out empty.
-- A character above U+FFFF written as a reference (`&#x1F600;`): it comes out as another character, and
-  a tab or carriage return written as a reference in the same value comes out as the character.
 - The layout: indentation, the order of attributes and declarations, and CDATA sections, which may
   come out as escaped text.
 

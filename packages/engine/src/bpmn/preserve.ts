@@ -719,14 +719,22 @@ export async function serialise(moddle: Moddle, root: ModdleElement, options?: {
     if (String(args[0]).startsWith('missing namespace information')) dropped = true;
     else warn(...args);
   };
+  // Random, as the stand-in of an IRI is.
+  const standIn = `lilaReturn${Math.random().toString(36).slice(2)}-`;
+  const restore = CONTROL_REFERENCE.test(source) && RETURN_AFTER_LINE_FEED.test(source) ? hideReturns(root, standIn) : undefined;
   try {
     pending = moddle.toXML(root, options);
   } finally {
     console.warn = warn;
+    restore?.();
   }
   try {
     const { xml } = await pending;
-    if (!dropped) return referencesKept(source, xml);
+    if (!dropped) {
+      const out = referencesKept(source, xml, options?.format === true, standIn);
+      // What is left was no reference: gone from an attribute, as the writer has it, and a return in a text.
+      return restore === undefined ? out : out.replaceAll(`&#10;${standIn}`, '&#10;').replaceAll(standIn, '\r');
+    }
   } catch (error) {
     if (!(error instanceof Error && error.message.startsWith('no namespace uri given'))) throw error;
   }
@@ -739,6 +747,8 @@ export async function serialise(moddle: Moddle, root: ModdleElement, options?: {
 
 /** A tab or a carriage return written as a reference. */
 const CONTROL_REFERENCE = /&#(?:x0*[9dD]|0*(?:9|13));/;
+/** A line feed and a return, each as itself or as a reference. */
+const RETURN_AFTER_LINE_FEED = /(?:\n|&#(?:x0*[aA]|0*10);)(?:\r|&#(?:x0*[dD]|0*13);)/;
 const SPACE_CHARACTER = /&#(?:x[\da-fA-F]+|\d+);|[\t\r\n]/g;
 /** What the text of an element is made of between two tags. */
 const TEXT_PART = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|([^<]+)/g;
@@ -747,6 +757,8 @@ const TEXT_PART = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|([^
 interface Value {
   /** As written, with CDATA escaped. */
   readonly raw: string;
+  /** What it says; the text of an element that has others in it, without the spaces at the end, where the writer indents. */
+  readonly says: string;
   readonly from: number;
   readonly to: number;
   /**
@@ -759,12 +771,15 @@ interface Value {
 
 /**
  * The values of `xml` with a tab, a return, a line feed or a numeric reference. `paths` numbers the
- * paths, so that a deep tree has no long ones: the same map for two texts to be compared.
+ * paths, so that a deep tree has no long ones: the same map for two texts to be compared. In what the
+ * writer `formatted`, a text after an element starts with the line feed that ends the element, and
+ * `standIn` is a return (`hideReturns`).
  */
-function* spacedValues(xml: string, paths: Map<string, number>): Generator<Value> {
+function* spacedValues(xml: string, paths: Map<string, number>, formatted = false, standIn = ''): Generator<Value> {
+  const read = (raw: string): string => (standIn === '' ? unescapeXml(raw) : unescapeXml(raw).replaceAll(standIn, '\r'));
   const path = (from: string): number => paths.get(from) ?? (paths.set(from, paths.size), paths.size - 1);
   const spaced = (raw: string): boolean => /[\t\r\n]|&#/.test(raw);
-  const open: { at: number; owner: string; kind: string; extension: boolean; from: number; to: number; text: string }[] = [];
+  const open: { at: number; owner: number; kind: number; extension: boolean; nested: boolean; from: number; to: number; text: string }[] = [];
   let last = 0;
   for (const tag of tags(xml)) {
     const parent = open.at(-1);
@@ -773,59 +788,79 @@ function* spacedValues(xml: string, paths: Map<string, number>): Generator<Value
         // As the reader does: white space alone between two pieces of markup is nothing.
         const text = part[1]?.replaceAll('&', '&amp;') ?? (part[2] !== undefined && unescapeXml(part[2]).trim() !== '' ? part[2] : '');
         if (text === '') continue;
-        if (parent.text === '') parent.from = last + part.index;
+        const added = formatted && parent.nested && text.startsWith('\n') ? 1 : 0;
+        if (parent.text === '') parent.from = last + part.index + added;
         parent.to = last + part.index + part[0].length;
-        parent.text += text;
+        parent.text += text.slice(added);
       }
     }
     last = tag.end;
     if (tag.kind === 'close') {
       const element = open.pop();
       if (element === undefined || !spaced(element.text)) continue;
-      yield { raw: element.text, from: element.from, to: element.to, places: [`${element.at}#`, element.owner, `${element.kind}#`, ''] };
+      const said = read(element.text);
+      // The look-behind tries a run of spaces once: without it a long one is quadratic.
+      const says = element.nested ? said.replace(/(?<! ) +$/, '') : said;
+      const places = [`${element.at}#`, `${element.owner}`, `${element.kind}#`, ''];
+      yield { raw: element.text, says, from: element.from, to: element.to, places };
       continue;
     }
-    const attribute = (name: string): string => tag.attrs.find(([other]) => other === name)?.[1] ?? '';
-    const id = collapseSpace(unescapeXml(attribute('id')));
+    if (parent !== undefined) parent.nested = true;
+    const attribute = (name: string): string => read(tag.attrs.find(([other]) => other === name)?.[1] ?? '');
+    const id = collapseSpace(attribute('id'));
     const extension = parent?.extension === true || local(tag.name) === 'extensionElements';
-    const kind = `/${local(tag.name)} ${id || attribute('ref')}`;
+    const named = `/${local(tag.name)} ${id || attribute('ref')}`;
+    const kind = path(named);
     const root = id !== '' && !extension;
-    const owner = root ? `#${id}` : (parent?.owner ?? '#');
-    const at = path(root ? owner : `${parent?.at ?? ''}${kind}`);
+    const at = path(root ? `#${id}` : `${parent?.at ?? '#'}${named}`);
+    const owner = root ? at : (parent?.owner ?? at);
     if (tag.attrs.some(([, raw]) => spaced(raw))) {
       for (const match of xml.slice(tag.start, tag.end).matchAll(ATTRIBUTE)) {
         const [whole, name, double, single] = match;
         const raw = double ?? single ?? '';
         if (!spaced(raw) || name === 'xmlns' || name!.startsWith('xmlns:')) continue;
         const to = tag.start + match.index + whole.length - 1;
-        yield { raw, from: to - raw.length, to, places: [`${at}@${name}`, owner, `${kind}@${name}`, ''] };
+        yield { raw, says: read(raw), from: to - raw.length, to, places: [`${at}@${name}`, `${owner}`, `${kind}@${name}`, ''] };
       }
     }
-    if (tag.kind === 'open') open.push({ at, owner, kind, extension, from: 0, to: 0, text: '' });
+    if (tag.kind === 'open') open.push({ at, owner, kind, extension, nested: false, from: 0, to: 0, text: '' });
   }
 }
 
 /**
- * What a value is known by in the file and in what bpmn-moddle writes of it: read, a line feed and
- * return as the one line feed the writer makes of them in an attribute, and no spaces at the end,
- * where it indents a child after a text.
+ * The writer drops, from an attribute, a return right after a line feed. Puts `standIn` for each in the
+ * strings of `root`, and returns how to take them out again: it is there only while the writer runs.
  */
-const valueRead = (raw: string): string => unescapeXml(raw).replaceAll('\n\r', '\n').replace(/(?<! ) +$/, '');
-
-/** For each tab, return and line feed of `valueRead(raw)`, the reference that writes the tab or return, or `''`. */
-function referencesIn(raw: string): string[] {
-  const references: string[] = [];
-  let lineFeedTo = -1;
-  for (const { 0: written, index } of raw.matchAll(SPACE_CHARACTER)) {
-    const character = unescapeXml(written);
-    if (!/^[\t\r\n]$/.test(character)) continue;
-    const reference = written.length > 1 && character !== '\n' ? written : '';
-    if (character === '\r' && index === lineFeedTo) references[references.length - 1] = reference && `\n${reference}`;
-    else references.push(reference);
-    lineFeedTo = character === '\n' ? index + written.length : -1;
+function hideReturns(root: ModdleElement, standIn: string): () => void {
+  const undo: (() => void)[] = [];
+  const seen = new Set<unknown>();
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const holder = stack.pop();
+    if (typeof holder !== 'object' || holder === null || seen.has(holder)) continue;
+    seen.add(holder);
+    const values = holder as Record<string, unknown>;
+    // `$attrs`, where the attributes bpmn-moddle does not know are, is not enumerable.
+    for (const key of [...Object.keys(values), '$attrs']) {
+      const value = values[key];
+      if (typeof value !== 'string') {
+        if (key !== '$parent') stack.push(value);
+      } else if (value.includes('\n\r')) {
+        values[key] = value.replaceAll('\n\r', `\n${standIn}`);
+        undo.push(() => (values[key] = value));
+      }
+    }
   }
-  return references;
+  return () => undo.forEach((step) => step());
 }
+
+/** For each tab, return and line feed of `raw`, the reference that writes the tab or return, or `''`. */
+const referencesIn = (raw: string): string[] =>
+  [...raw.matchAll(SPACE_CHARACTER)].flatMap(([written]) => {
+    const character = unescapeXml(written);
+    if (!/^[\t\r\n]$/.test(character)) return [];
+    return written.length > 1 && character !== '\n' ? [written] : [''];
+  });
 
 /** A value of the file in one place. */
 interface Group {
@@ -843,12 +878,12 @@ interface Group {
  * `source` writes as references written so again. moddle-xml writes the character, which XML reads
  * back as a space (a return in text, as a line feed). A value is found by what it says, wherever the
  * change left or copied it. One that `source` has both with references and with the characters is
- * told by its place; where that does not tell, it stays as bpmn-moddle wrote it.
+ * told by its place; where that does not tell, it stays as bpmn-moddle wrote it. `standIn`: `hideReturns`.
  */
-function referencesKept(source: string, out: string): string {
+function referencesKept(source: string, out: string, formatted: boolean, standIn: string): string {
   if (!CONTROL_REFERENCE.test(source)) return out;
   const paths = new Map<string, number>();
-  const held = [...spacedValues(source, paths)].map(({ raw, places }) => ({ value: valueRead(raw), references: referencesIn(raw), places }));
+  const held = [...spacedValues(source, paths)].map(({ raw, says, places }) => ({ value: says, references: referencesIn(raw), places }));
   const written = new Set(held.filter(({ references }) => references.some((reference) => reference !== '')).map(({ value }) => value));
   if (written.size === 0) return out;
   const found = new Map<string, Group>();
@@ -864,26 +899,21 @@ function referencesKept(source: string, out: string): string {
     }
   }
   const candidates: { value: Value; groups: Group[] }[] = [];
-  for (const value of spacedValues(out, paths)) {
-    const read = valueRead(value.raw);
-    if (!written.has(read)) continue;
-    const [nearest, ...wider] = value.places.map((place) => found.get(`${place} ${read}`));
+  for (const value of spacedValues(out, paths, formatted, standIn)) {
+    if (!written.has(value.says)) continue;
+    const [nearest, ...wider] = value.places.map((place) => found.get(`${place} ${value.says}`));
     if (nearest !== undefined) nearest.now += 1;
     candidates.push({ value, groups: [nearest, ...wider].filter((group) => group !== undefined) });
   }
   const edits: TextEdit[] = [];
+  const spaces = new RegExp(`&#10;|[\\t\\r\\n]|${standIn}`, 'g');
   for (const { value, groups } of candidates) {
     // As often in its nearest place as before: the same ones, in the same order.
     const same = groups.find((group) => group.now === group.each.length);
-    // The line feed of a line feed and return says nothing of the return elsewhere.
-    const alike = groups.find((group) => group.agree && !group.each[0]!.some((reference) => reference.startsWith('\n')));
-    const references = same?.each[same.done++] ?? alike?.each[0];
+    const references = same?.each[same.done++] ?? groups.find((group) => group.agree)?.each[0];
     if (references === undefined) continue;
     let n = 0;
-    const text = value.raw.replace(/&#10;|\n\r|[\t\r\n]/g, (character) => {
-      const reference = references[n++] ?? '';
-      return reference.startsWith('\n') ? `${character.replace('\r', '')}${reference.slice(1)}` : reference || character;
-    });
+    const text = value.raw.replace(spaces, (character) => references[n++] || character);
     edits.push({ from: value.from, to: value.to, text });
   }
   return applyEdits(out, edits);

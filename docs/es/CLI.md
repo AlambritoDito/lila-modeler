@@ -1398,8 +1398,6 @@ Esto no se conserva y nada lo avisa:
   `dos` salen juntos, antes de `<b/>`.
 - El texto que es solo espacio en blanco, referencias incluidas, también junto a una sección CDATA:
   `<documentation>&#9;</documentation>` sale vacío.
-- Un carácter por encima de U+FFFF escrito como referencia (`&#x1F600;`): sale como otro carácter, y
-  una tabulación o un retorno escritos como referencia en el mismo valor salen como el carácter.
 - La forma: la sangría, el orden de atributos y declaraciones y las secciones CDATA, que pueden salir
   como texto escapado.
 

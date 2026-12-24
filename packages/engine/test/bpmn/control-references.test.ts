@@ -188,10 +188,41 @@ describe('references', () => {
     expect(xml).toContain('id="T" name="c\td"');
   });
 
-  it('of a line feed and a return, which the writer makes one line feed, are both kept', async () => {
-    await expect(annotateElement(file('name="a&#10;&#13;b"', '<bpmn:documentation>a&#10;&#13;b</bpmn:documentation>'), 'W', { documentation: 'd' })).resolves.toMatch(
-      /name="a&#10;&#13;b">\s*<bpmn:documentation>a\n&#13;b</,
-    );
+  it('of a return after a line feed, which the writer drops in an attribute, are kept', async () => {
+    const xml = file('name="a&#10;&#13;b" o:k="p&#13;&#10;&#13;&#10;q"', '<bpmn:documentation>a&#10;&#13;b</bpmn:documentation>');
+    for (const [, write] of WRITES) await expect(write(xml)).resolves.toMatch(/name="a&#10;&#13;b" o:k="p&#13;&#10;&#13;&#10;q">\s*<bpmn:documentation>a\n&#13;b</);
+  });
+
+  it.each([
+    ['a&#10;&#13;b', 'a\nb'],
+    ['p&#13;&#10;&#13;&#10;q', 'p\r\n\nq'],
+    ['a&#9;b', 'a\tb '],
+  ])('of %j do not undo an edit that takes a little away', async (written, set) => {
+    const plain = (text: string): string => file(`name="${text}"`, `<bpmn:documentation>${text}</bpmn:documentation>`);
+    const change = async (xml: string): Promise<string> => annotateElement((await editBpmn(xml, [{ op: 'rename', id: 'T', name: set }])).xml, 'T', { documentation: set });
+    expect(await change(plain(written))).toBe(await change(plain('other')));
+  });
+
+  it.each(['<bpmn:documentation>d</bpmn:documentation>x&#13;y', '\n<bpmn:documentation>d</bpmn:documentation>\n  x&#13;y&#9;\n  ', '<bpmn:documentation>d</bpmn:documentation>&#13;x '])(
+    'are kept in a text beside an element: %j',
+    async (inner) => {
+      const flow = (text: string): string => file('').replace('targetRef="T"/>', `targetRef="T"><bpmn:conditionExpression>${text}</bpmn:conditionExpression></bpmn:sequenceFlow>`);
+      const letters = inner.replaceAll('&#13;', '\u{e0001}').replaceAll('&#9;', '\u{e0002}');
+      for (const [, write] of WRITES) {
+        expect(await write(flow(inner))).toBe((await write(flow(letters))).replaceAll('\u{e0001}', '&#13;').replaceAll('\u{e0002}', '&#9;'));
+      }
+    },
+  );
+
+  it('are kept beside a character above U+FFFF written as a reference', async () => {
+    const xml = file('name="&#x1F600;a&#9;b"', '<bpmn:documentation>&#128512;a&#13;b</bpmn:documentation>');
+    for (const [, write] of WRITES) await expect(write(xml)).resolves.toMatch(/name="\u{1F600}a&#9;b">\s*<bpmn:documentation>\u{1F600}a&#13;b</u);
+  });
+
+  it('are told by a `ref` however it is written', async () => {
+    const xml = file('', `<bpmn:extensionElements><o:q ref="Tom's"><o:v k="1&#9;"/></o:q><o:q ref="B"><o:v k="1\t"/></o:q><o:t ref="x&#9;y"/><lila:riskRef ref="x\ty"/></bpmn:extensionElements>`);
+    const out = await annotateElement(xml, 'W', { documentation: 'd' });
+    expect(out).toMatch(/<o:v k="1&#9;" \/>[^]*<o:v k="1\t" \/>[^]*<o:t ref="x&#9;y" \/>\s*<lila:riskRef ref="x\ty" \/>/);
   });
 });
 
