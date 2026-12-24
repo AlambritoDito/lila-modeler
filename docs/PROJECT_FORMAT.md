@@ -366,6 +366,12 @@ Opening is tolerant where the format is loose and strict where it is not:
   process when the project becomes a repository or goes back to one process. Deleting the process
   that holds it is refused until you fix or remove it by hand, and so is any save that would put it
   where the project already writes an entry.
+- Two exceptions (#1441). **A scenario saved with the name of one that could not be read replaces
+  it**, at the root or in `processes/<slug>/`: in a folder, on a save of the app and on
+  `patch_scenario` with `saveTo`; in a `.lila`, on a save of the app that does not move the entry
+  (`patch_scenario` and `lila scenario patch` refuse that name). And when a save turns a version 1
+  **folder** into a repository, an unreadable scenario or run of any other name stays at the root
+  with its bytes, and is no longer reported.
 - A missing `lila-project.json` or a missing `model.bpmn` is **fatal**: there is no project.
 - A **byte order mark** at the start of a file (one, and only there) is not part of its text, in a
   `.lila` and in a folder alike (#1070). A save of a folder leaves a marked file that already says
@@ -490,7 +496,8 @@ draft, say) before writing anything. A JSON file of a project longer than 1,000,
 manifest included, is not parsed when it is that deep, or holds both more than 2,000,000 values and
 more than one per 8 characters (#1080): a small archive can inflate to such a text, which would cost
 gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any other
-file is left out, reported in `problems` and kept byte for byte. A shorter manifest is read at any
+file is left out, reported in `problems` and kept byte for byte, with the exceptions
+[above](#what-is-tolerated-and-what-is-not) for scenarios and runs. A shorter manifest is read at any
 depth. A save writes some of its members back as found (`limits`; `scenarioRevisions` of a version 1
 folder; in a folder, a scenario patch writes back every member), so where the indented manifest would
 be over these bounds it is written compact, and where even that would be, the write is refused before

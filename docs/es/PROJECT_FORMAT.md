@@ -385,6 +385,12 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   Se mueve con su proceso cuando el proyecto pasa a ser un repositorio o vuelve a tener un solo
   proceso. Borrar el proceso que la contiene se rechaza hasta que la arregles o la quites a mano, y
   también cualquier guardado que la pondría donde el proyecto ya escribe una entrada.
+- Dos excepciones (#1441). **Un escenario guardado con el nombre de uno que no se pudo leer lo
+  reemplaza**, en la raíz o en `processes/<slug>/`: en una carpeta, al guardar desde la app y con
+  `patch_scenario` y `saveTo`; en un `.lila`, al guardar desde la app sin que la entrada se mueva
+  (`patch_scenario` y `lila scenario patch` rechazan ese nombre). Y cuando un guardado convierte una
+  **carpeta** de versión 1 en repositorio, un escenario o corrida ilegible de cualquier otro nombre
+  se queda en la raíz con sus bytes, y ya no se informa.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
 - Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
   de su texto, ni en un `.lila` ni en una carpeta (#1070). Guardar una carpeta deja como está un
@@ -518,8 +524,9 @@ JSON de un proyecto de más de 1 000 000 de caracteres, el manifiesto incluido, 
 de profundo, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres
 (#1080): un archivo comprimido pequeño puede inflarse hasta un texto así, que costaría gigabytes. Un
 manifiesto se rechaza con `LILA-MANIFEST` (`E-MANIFEST`, también en una carpeta); cualquier otro
-archivo queda fuera, se explica en `problems` y se conserva byte a byte. Un manifiesto más corto se
-lee a cualquier profundidad. Un guardado vuelve a escribir algunos de sus miembros tal como estaban
+archivo queda fuera, se explica en `problems` y se conserva byte a byte, con las excepciones de
+[arriba](#qué-se-tolera-y-qué-no) para escenarios y corridas. Un manifiesto más corto se lee a
+cualquier profundidad. Un guardado vuelve a escribir algunos de sus miembros tal como estaban
 (`limits`; `scenarioRevisions` de una carpeta de versión 1; en una carpeta, un parche de escenario
 escribe todos), así que cuando el manifiesto sangrado superaría estas cotas se escribe compacto, y si
 aun así las superara, la escritura se rechaza antes de escribir nada. Un mapa está acotado por sus
