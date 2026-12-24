@@ -149,6 +149,53 @@ describe('data entities in the catalog panel (#1254)', () => {
     expect([...detalle(d).querySelectorAll('.entradas-texto')].map((o) => o.textContent)).toEqual(['"x"', 'Guest: made by']);
   });
 
+  /** A press as the browser makes it on these buttons: the box with the focus keeps it. */
+  const presionar = async (d: HTMLElement, nombre: string): Promise<void> => {
+    await pulsar(control(detalle(d), nombre));
+  };
+
+  it.each([
+    ['Description', P.campos.dataFields], [P.nombre, P.campos.dataFields], [E.campoNombre(1), P.campos.dataFields],
+    ['Description', P.campos.relatesTo], [E.campoNombre(1), P.campos.relatesTo],
+  ])('«Add» writes what was typed in %s too (%s)', async (caja, lista) => {
+    const d = await abrir();
+    if (lista === P.campos.relatesTo) {
+      const entidadNueva = control(detalle(d), E.relacionEntidad(null));
+      await teclear(entidadNueva, 'Guest');
+      await tecla(entidadNueva, 'Enter');
+    } else await teclear(control(detalle(d), E.campoNombre(null)), 'Departure');
+    const escrita = caja === 'Description'
+      ? detalle(d).querySelector<HTMLTextAreaElement>('textarea')!
+      : control(detalle(d), caja);
+    await act(async () => {
+      escrita.focus();
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(escrita), 'value')!.set!.call(escrita, 'Typed');
+      escrita.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await presionar(d, P.listaAnadirA(lista));
+    expect(d.querySelector('.catalogo-error')).toBeNull();
+    const booking = objeto(BOOKING);
+    const primero = (booking['dataFields'] as { name: string }[])[0]!.name;
+    expect(caja === 'Description' ? booking.description : caja === P.nombre ? booking.name : primero).toBe('Typed');
+    expect((booking[lista === P.campos.relatesTo ? 'relatesTo' : 'dataFields'] as unknown[]).length).toBe(lista === P.campos.relatesTo ? 1 : 3);
+    // A box of the same editor goes in the one change; any other is a change of its own.
+    expect(booking.revision).toBe(caja === E.campoNombre(1) && lista === P.campos.dataFields ? 2 : 3);
+  });
+
+  it.each([[1], [2]])('emptying the entity of relation %i and going to the words of relation 2 removes that one only, and takes no focus from there', async (vaciada) => {
+    const d = await abrir({ ...RELATED_BOOKING, relatesTo: [{ ref: GUEST, label: 'made by' }, { ref: BOOKING, label: 'follows' }] });
+    const picker = control(detalle(d), E.relacionEntidad(vaciada));
+    await teclear(picker, '');
+    const palabras = control(detalle(d), E.relacionPalabras(2));
+    await act(async () => { palabras.focus(); });
+    await esperar();
+    expect(objeto(BOOKING)['relatesTo']).toEqual([vaciada === 1 ? { ref: BOOKING, label: 'follows' } : { ref: GUEST, label: 'made by' }]);
+    expect(objeto(BOOKING).revision).toBe(2);
+    // Its own words went with relation 2: then the focus goes on to the row that is left.
+    expect(document.activeElement).toBe(vaciada === 1 ? palabras : control(detalle(d), E.relacionQuitar(1)));
+    if (vaciada === 1) expect(palabras.getAttribute('aria-label')).toBe(E.relacionPalabras(1));
+  });
+
   it('says under Data fields, in the language of the app, that they hold no real records', async () => {
     setLocale('es');
     const d = await abrir();

@@ -36,6 +36,7 @@ export function EditorRelaciones({ catalogo, entrantes, ...props }: Props): Reac
         <SelectorCatalogo campo={entidad(n)} tipo="data-entity" valor={valor === '' ? undefined : valor} catalogo={catalogo} onElegir={onElegir} />
       )}
       problemaLista={(lista) => (lista.length > 100 ? E.demasiadasRelaciones : repetida(lista) ? S.tabla.motivo.relacionRepetida : null)}
+      descartada={E.descartada}
       textos={{ anadir: P.listaAnadir, anadirA: P.listaAnadirA(P.campos.relatesTo), quitar: E.relacionQuitar }}
     />
     {entrantes.length > 0 && <div className="campo">

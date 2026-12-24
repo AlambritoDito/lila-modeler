@@ -41,15 +41,45 @@ interface Props extends PropsEditor {
   elegir?: ((n: number | null, valor: string, onElegir: (valor: string) => void) => React.ReactNode) | undefined;
   /** Why a list may not be written (too long, a repeat), or `null`. */
   problemaLista: (entradas: readonly Entrada[]) => string | null;
+  descartada: (casilla: string) => string;
   textos: { readonly anadir: string; readonly anadirA: string; readonly quitar: (n: number) => string; readonly subir?: (n: number) => string; readonly bajar?: (n: number) => string };
 }
 
-interface Borrador { fila: number; miembro: string; texto: string; base: string }
-type Foco = { readonly fila: number; readonly accion: 'subir' | 'bajar' | 'quitar' };
+/** A box typed in: of the row with the key `clave`, which stays with its entry. */
+interface Borrador { clave: number; miembro: string; texto: string }
+type Foco = { readonly fila: number; readonly accion: 'subir' | 'bajar' | 'quitar' | 'anadir' };
 
 const de = (e: Entrada, miembro: string): string => (Object.hasOwn(e, miembro) ? String(e[miembro]) : '');
 
-export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, problemaLista, textos, entradas, onCambiar, descartar, borrador }: Props): React.JSX.Element {
+/**
+ * Which entry of `antes` each entry of `ahora` is after a change from outside, `-1` for a new one:
+ * the same one; else one with the same first member; else the one changed in its place, between
+ * two that are recognised.
+ */
+export function emparejar(antes: readonly Entrada[], ahora: readonly Entrada[], primero: string): number[] {
+  const origen = ahora.map(() => -1);
+  const libres = new Set(antes.map((_, i) => i));
+  for (const igual of [(e: Entrada) => JSON.stringify(e), (e: Entrada) => de(e, primero)]) {
+    ahora.forEach((e, j) => {
+      if (origen[j] !== -1) return;
+      const i = [...libres].find((k) => igual(antes[k]!) === igual(e));
+      if (i !== undefined) { origen[j] = i; libres.delete(i); }
+    });
+  }
+  let previo = -1;
+  ahora.forEach((_, j) => {
+    if (origen[j] === -1) {
+      // Not past the next recognised entry: what was there is what was changed.
+      const siguiente = origen.slice(j + 1).find((i) => i > previo) ?? antes.length;
+      const i = [...libres].find((k) => k > previo && k < siguiente);
+      if (i !== undefined) { origen[j] = i; libres.delete(i); }
+    }
+    previo = Math.max(previo, origen[j]!);
+  });
+  return origen;
+}
+
+export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, problemaLista, descartada, textos, entradas, onCambiar, descartar, borrador }: Props): React.JSX.Element {
   const [uno, dos] = miembros;
   const base = useId();
   const grupo = useRef<HTMLDivElement>(null);
@@ -62,26 +92,37 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
   /** Where the focus goes, and where each row went, once the list asked for is the one stored. */
   const foco = useRef<Foco | null>(null);
   const movidas = useRef<{ readonly firma: string; readonly a: (fila: number) => number } | null>(null);
-  /** Bumped on a removal: the pickers start afresh, so a typed query never moves to another entry. */
-  const [quitadas, setQuitadas] = useState(0);
+  /** The key of each row, which follows its entry: its boxes, their text and the focus go with it. */
+  const claves = useRef<number[]>([]);
+  const ultima = useRef(0);
+  const siguiente = (): number => (ultima.current += 1);
 
   const firma = JSON.stringify(entradas);
-  const vista = useRef(firma);
-  if (vista.current !== firma) {
-    vista.current = firma;
+  const vista = useRef<{ readonly firma: string; readonly entradas: readonly Entrada[] }>({ firma: '', entradas: [] });
+  if (vista.current.firma !== firma) {
     const plan = movidas.current?.firma === firma ? movidas.current : null;
     movidas.current = null;
-    // A box follows its entry: where this editor moved it, or wherever the same entry is now.
-    borradores.current = borradores.current.flatMap((b) => {
-      const igual = (e: Entrada | undefined): boolean => e !== undefined && JSON.stringify(e) === b.base;
-      const fila = plan !== null ? plan.a(b.fila) : igual(entradas[b.fila]) ? b.fila : entradas.findIndex(igual);
-      const entrada = entradas[fila];
-      return entrada === undefined ? [] : [{ ...b, fila, base: JSON.stringify(entrada) }];
+    let nuevas: (number | undefined)[];
+    if (plan === null) {
+      nuevas = emparejar(vista.current.entradas, entradas, uno).map((i) => claves.current[i]);
+    } else {
+      nuevas = [];
+      claves.current.forEach((clave, i) => { const j = plan.a(i); if (j >= 0) nuevas[j] = clave; });
+    }
+    claves.current = entradas.map((_, j) => nuevas[j] ?? siguiente());
+    vista.current = { firma, entradas };
+    // A box keeps its text over a change from outside; one whose entry is gone says so.
+    const idas: string[] = [];
+    borradores.current = borradores.current.filter((b) => {
+      const fila = claves.current.indexOf(b.clave);
+      if (fila < 0) idas.push(b.miembro);
+      return fila >= 0 && b.texto !== de(entradas[fila]!, b.miembro);
     });
+    if (idas.length > 0) setRechazo({ texto: descartada(idas.map((m) => (m === uno ? cabeza : resto).nombre(null)).join(', ')), firma });
   }
 
   const casilla = (miembro: string): Casilla => (miembro === uno ? cabeza : resto);
-  const escrito = (fila: number, miembro: string): Borrador | undefined => borradores.current.find((b) => b.fila === fila && b.miembro === miembro);
+  const escrito = (fila: number, miembro: string): Borrador | undefined => borradores.current.find((b) => b.clave === claves.current[fila] && b.miembro === miembro);
   /** `e` with `miembro` as typed: the known members first, then the others, as the engine writes them. */
   const con = (e: Entrada, miembro: string, texto: string): Entrada => {
     const nuevo = (m: string): string => (m === miembro ? texto.trim() : de(e, m));
@@ -94,10 +135,11 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
   const confirmadas = (): { readonly lista: Entrada[]; readonly quedan: Borrador[] } => {
     const lista = [...entradas];
     const quedan = borradores.current.filter((b) => {
-      const e = lista[b.fila]!;
+      const fila = claves.current.indexOf(b.clave);
+      const e = lista[fila]!;
       if (b.texto.trim() === de(e, b.miembro)) return false;
       if (casilla(b.miembro).problema(b.texto.trim()) !== null) return true;
-      lista[b.fila] = con(e, b.miembro, b.texto);
+      lista[fila] = con(e, b.miembro, b.texto);
       return false;
     });
     return { lista, quedan };
@@ -112,10 +154,15 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
     const problema = cambia ? problemaLista(lista) : null;
     setRechazo(problema === null ? null : { texto: problema, firma });
     if (problema !== null) return false;
-    borradores.current = cambia ? quedan : quedan.flatMap((b) => (a(b.fila) < 0 ? [] : [{ ...b, fila: a(b.fila) }]));
+    borradores.current = quedan;
     if (cambia) {
       movidas.current = { firma: nuevaFirma, a };
       onCambiar(lista.length > 0 ? lista : null);
+    } else {
+      // Two equal entries changed places: the list is the same, their rows are not.
+      const nuevas: number[] = [];
+      claves.current.forEach((clave, i) => { if (a(i) >= 0) nuevas[a(i)] = clave; });
+      claves.current = nuevas;
     }
     pintar();
     return cambia;
@@ -127,16 +174,16 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
     if (quedan.length !== borradores.current.length || JSON.stringify(lista) !== firma) escribir(lista, quedan);
   };
   const teclear = (fila: number, miembro: string, texto: string): void => {
-    const otros = borradores.current.filter((b) => b.fila !== fila || b.miembro !== miembro);
-    const e = entradas[fila]!;
-    borradores.current = texto === de(e, miembro) ? otros : [...otros, { fila, miembro, texto, base: JSON.stringify(e) }];
+    const clave = claves.current[fila]!;
+    const otros = borradores.current.filter((b) => b.clave !== clave || b.miembro !== miembro);
+    borradores.current = texto === de(entradas[fila]!, miembro) ? otros : [...otros, { clave, miembro, texto }];
     setRechazo(null);
     pintar();
   };
 
   const enfocar = (selector: string): void => { grupo.current?.querySelector<HTMLElement>(selector)?.focus(); };
   const aFila = ({ fila, accion }: Foco, total: number): void => {
-    if (total === 0) return enfocar('[data-nueva] input');
+    if (total === 0 || accion === 'anadir') return enfocar('[data-nueva] input');
     const i = Math.min(fila, total - 1);
     // At either end the button pressed is disabled: the other one of the same row takes the focus.
     const otra = accion === 'subir' && i === 0 ? 'bajar' : accion === 'bajar' && i === total - 1 ? 'subir' : accion;
@@ -162,11 +209,24 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
     const a = (fila: number): number => (fila === i ? j : fila === j ? i : fila);
     actuar(lista, quedan, a, { fila: j, accion: paso < 0 ? 'subir' : 'bajar' });
   };
-  const quitar = (i: number): void => {
+  /** `saliendo`: an emptied choice was left, so the focus stays wherever it was taken. */
+  const quitar = (i: number, saliendo = false): void => {
     const { lista, quedan } = confirmadas();
     lista.splice(i, 1);
-    setQuitadas((n) => n + 1);
-    actuar(lista, quedan.filter((b) => b.fila !== i), (fila) => (fila === i ? -1 : fila > i ? fila - 1 : fila), { fila: i, accion: 'quitar' });
+    const clave = claves.current[i];
+    const resto = quedan.filter((b) => b.clave !== clave);
+    const a = (fila: number): number => (fila === i ? -1 : fila > i ? fila - 1 : fila);
+    const destino: Foco = { fila: i, accion: 'quitar' };
+    if (!saliendo) return actuar(lista, resto, a, destino);
+    escribir(lista, resto, a);
+    // Once the browser has moved the focus: only one that went with the row is put somewhere.
+    setTimeout(() => { if (document.activeElement === document.body) aFila(destino, lista.length); });
+  };
+  const elegido = (i: number, valor: string): void => {
+    if (valor === '') return quitar(i, grupo.current?.querySelector(`[data-fila="${i}"]`)?.contains(document.activeElement) !== true);
+    const { lista, quedan } = confirmadas();
+    lista[i] = con(lista[i]!, uno, valor);
+    escribir(lista, quedan);
   };
 
   const valorNuevo = (miembro: string): string => nueva.current[miembro] ?? '';
@@ -185,13 +245,15 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
     const problemaNueva = problemaLista(lista);
     if (problemaNueva !== null) return setRechazo({ texto: problemaNueva, firma });
     nueva.current = {};
+    // Not in this tick: a box elsewhere still has the focus (the button does not take it), and leaving
+    // it before the new list is drawn would write it over the revision this change is replacing.
+    foco.current = { fila: lista.length - 1, accion: 'anadir' };
     escribir(lista, quedan);
-    enfocar('[data-nueva] input');
   };
 
   const sinEscribir = (): string | null => {
     const cajas = [
-      ...borradores.current.map((b) => casilla(b.miembro).nombre(b.fila + 1)),
+      ...borradores.current.map((b) => casilla(b.miembro).nombre(claves.current.indexOf(b.clave) + 1)),
       ...miembros.filter((m) => valorNuevo(m).trim() !== '').map((m) => casilla(m).nombre(null)),
     ];
     return cajas.length === 0 ? null : cajas.join(', ');
@@ -204,7 +266,7 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
   });
   // A box typed in and not written makes the project unsaved, wherever this is mounted.
   const marca = useRef({}).current;
-  useEffect(() => marcarBorrador(marca, borradores.current.length > 0));
+  useEffect(() => marcarBorrador(marca, sinEscribir() !== null));
   useEffect(() => () => marcarBorrador(marca, false), [marca]);
 
   const alEnter = (hacer: () => void) => (e: React.KeyboardEvent): void => {
@@ -254,24 +316,20 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
   return (
     <div ref={grupo} className="campo entradas" role="group" aria-labelledby={`${base}-titulo`}>
       <span id={`${base}-titulo`}>{titulo}</span>
-      {entradas.map((entrada, i) => (
-        <div className="entradas-fila" data-fila={i} key={i}>
+      {entradas.map((entrada, i) => {
+        const clave = claves.current[i]!;
+        return <div className="entradas-fila" data-fila={i} key={clave}>
           {elegir === undefined
             ? caja(i, uno)
-            : <div className="entradas-cabeza" key={quitadas}>{elegir(i + 1, de(entrada, uno), (valor) => {
-              if (valor === '') return quitar(i);
-              const { lista, quedan } = confirmadas();
-              lista[i] = con(lista[i]!, uno, valor);
-              escribir(lista, quedan);
-            })}</div>}
+            : <div className="entradas-cabeza">{elegir(i + 1, de(entrada, uno), (valor) => elegido(i, valor))}</div>}
           {caja(i, dos)}
           <span className="entradas-botones">
             {textos.subir !== undefined && boton('subir', textos.subir(i + 1), '↑', () => mover(i, -1), i === 0)}
             {textos.bajar !== undefined && boton('bajar', textos.bajar(i + 1), '↓', () => mover(i, 1), i === entradas.length - 1)}
             {boton('quitar', textos.quitar(i + 1), '×', () => quitar(i))}
           </span>
-        </div>
-      ))}
+        </div>;
+      })}
       <div className="entradas-fila" data-nueva="">
         {elegir === undefined ? cajaNueva(uno) : <div className="entradas-cabeza">{elegir(null, valorNuevo(uno), (valor) => teclearNuevo(uno, valor))}</div>}
         {cajaNueva(dos)}
