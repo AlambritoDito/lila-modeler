@@ -213,6 +213,15 @@ describe('EditorCampos (#1254)', () => {
     expect(cambios).toEqual([]);
   });
 
+  it('a second change from outside adds its text to the message, the first one still shown', async () => {
+    const [a] = await montar(DOS);
+    await teclear(control(a, E.campoNombre(2)), 'Guests');
+    await act(async () => { fijar([DOS[0]!]); });
+    await teclear(control(a, E.campoNombre(1)), 'Landing');
+    await act(async () => { fijar([]); });
+    expect(a.querySelector('[role="alert"]')!.textContent).toBe(`${E.descartada(E.campoNombre(2), 'Guests')} ${E.descartada(E.campoNombre(1), 'Landing')}`);
+  });
+
   it('an entry goes past two equal ones by «Move down», the focus going with it', async () => {
     const [a] = await montar([Addr, Addr, x('Q')]);
     await pulsar(control(a, E.campoBajar(1)));
