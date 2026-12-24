@@ -142,6 +142,8 @@ export function menuTemplate(
         deCatalogo(S.registroRiesgos, 'registroRiesgos'),
         deCatalogo(S.mapaRiesgos, 'mapaRiesgos'),
         deCatalogo(S.matrizRiesgos, 'matrizRiesgosControles'),
+        // #1302: not there on a loose diagram (RM-10 § 3.2), as in the window.
+        estado.loose ? { label: S.registrosCalidad, enabled: false, visible: false } : deCatalogo(S.registrosCalidad, 'registrosCalidad'),
         deCatalogo(S.kpis, 'kpis'),
         deCatalogo(S.fichaProceso, 'fichaProceso'),
         deCatalogo(S.resumenRepositorio, 'resumenRepositorio'),

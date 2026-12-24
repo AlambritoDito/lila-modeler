@@ -208,6 +208,8 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setDeshacerCatalogo, setRastro, fijarExtras, tomarIoLock, aceptaPerdida, preguntarMejora, alCambiarModelo,
     cargarProceso, volverAlProceso, abrirMapa, sembrar, sinRastro: SIN_RASTRO, confirmarEdicion,
   });
+  /** #1302: the records the opened project hides, for the notice of the status bar (RM-10 § 3.3); 0 says nothing. */
+  const [registrosOcultos, setRegistrosOcultos] = useState(0);
   /** #1300: what the screens of quality records take from the app (RM-10). A new `revision` when what they show may have changed. */
   const qualityHost = useQualityHost({
     revision: useMemo(() => ({}), [extras, procesos, projectName, revision]),
@@ -292,7 +294,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     escenarioId, baseId, modo, tokenRef, revisionRef, aperturaActual, extrasDelRepositorio, slugsEnDisco, slugsBorrados, procesoEnLienzo, idSinLista,
     respuestaMejora, origenDuplicado, nodosVistos, conocidos, sembrados, setIoError, ioBusy, ioLock, tomarIoLock, pendingAction, setPendingAction,
     setBienvenida, setCambioExterno, respuestaPerdida, aceptaPerdida, respuestaFaltantes, setFaltantes, setSuelto, setArchivo, setEscenarios,
-    setProcesos, setSavedToken, setCatalogoGuardado, setMapasGuardados, setTablasAbierto, setActivo, setRastro, setAvisoLlamada, setProjectProblems,
+    setProcesos, setSavedToken, setCatalogoGuardado, setMapasGuardados, setTablasAbierto, setActivo, setRastro, setAvisoLlamada, setRegistrosOcultos, setProjectProblems,
     setApertura, setDeshacerCatalogo, setProjectId, setProjectName, setProcesoId, setComparacion, setFallaComparar, setScenarioRevisions, setRuns,
     setEscenarioId, setBaseId, setSeleccion, setCorrida, setIr, setModo, snapshot, snapshotConRevision, partesDelToken, fijarExtras, extrasDe,
     marcaDeMapas, sinRastro: SIN_RASTRO, cargarProceso, volverAlProceso, anunciarCarga, cancelarCorrida, confirmarEdicion, responderMejora,
@@ -370,7 +372,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken, qualityHost,
+    savedToken, qualityHost, registrosOcultos, setRegistrosOcultos,
   };
 }
 

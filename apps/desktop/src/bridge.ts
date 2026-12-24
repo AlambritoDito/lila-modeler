@@ -360,6 +360,8 @@ export type MenuAction =
   | 'mapaRiesgos'
   // #787: the risk–control matrix, enabled as «RACI matrix…».
   | 'matrizRiesgosControles'
+  // #1302: the quality records view (RM-10), not offered for a loose diagram.
+  | 'registrosCalidad'
   // #968: the KPI board, enabled as «RACI matrix…».
   | 'kpis'
   // #824: the tables view, enabled as «RACI matrix…».

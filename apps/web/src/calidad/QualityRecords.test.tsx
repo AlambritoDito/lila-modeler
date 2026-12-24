@@ -14,7 +14,7 @@ import { hotelRepository } from '../RaciView.fixture';
 import { setLocale } from '../i18n';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
-import { hiddenNotice, qualityTexts, reason, recordCount } from './comun';
+import { hiddenCount, qualityTexts, reason, recordCount } from './comun';
 import { memoryQualityHost, type MemoryQualityHost } from './fixture';
 import type { QualityHost } from './host';
 import { QualityRecords, QualityRecordsWindow } from './QualityRecords';
@@ -116,10 +116,7 @@ describe('turning off', () => {
   it('<n> counts an excluded record file too, and the notice "hidden" is for a project that is off and has records', () => {
     const excluded: ProjectDocument = { ...off(), problems: [{ file: entryOf('quality-finding', 'broken'), message: 'x Not loaded; kept as is.' }] };
     expect([recordCount(qualityHotel()), recordCount(off()), recordCount(excluded)]).toEqual([7, 7, 8]);
-    expect(hiddenNotice(off(), 'en')).toBe(T.qualityHidden(7));
-    expect(hiddenNotice(excluded, 'es')).toBe(qualityTexts('es').qualityHidden(8));
-    expect(hiddenNotice(qualityHotel(), 'en')).toBeNull();
-    expect(hiddenNotice(hotelRepository(), 'en')).toBeNull();
+    expect([off(), excluded, qualityHotel(), hotelRepository()].map(hiddenCount)).toEqual([7, 8, 0, 0]);
   });
 });
 

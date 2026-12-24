@@ -25,8 +25,10 @@ import { MODELOS_ILEGIBLES } from './modelosIlegibles.fixture';
 import { ARCHIVE_LOST, DATA_LEAK, KEY_CARD_AUDIT, LOST_KEYS, NO_SHOW, OVERBOOKING, RECONCILIATION, RISK_CATALOG, riskHotelRepository, SCALE_5X5, TOKENISATION } from './RiskHotel.fixture';
 import { HOTEL_POOLS_CATALOG } from './catalogPools.fixture';
 import { useQualityHost } from './calidad/appHost';
+import { qualityTexts } from './calidad/comun';
 import { qualityUndo } from './catalogUndo';
 import type { QualityHost } from './calidad/host';
+import { hotelPoolsRepository } from '../../../packages/engine/test/project/fixtures/hotel-pools.js';
 import { hotelArchive, QUALITY_FILES, QUALITY_RECORDS } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
@@ -10480,4 +10482,148 @@ describe('the object tools of a map (#1166)', () => {
     await act(async () => botonDeshacerCatalogo().click());
     expect(catalogo().objetos.map((o) => o.name)).not.toContain('Booking portal');
   });
+});
+
+// ---------- quality records wired into the app (RM-10, #1302) ----------
+
+const ventanaCalidad = () => [...container.querySelectorAll<HTMLDialogElement>('dialog.versiones-ventana')]
+  .find((d) => d.open && d.querySelector('h2')?.textContent === T.calidad.ventana.titulo) ?? null;
+const botonCalidad = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.calidad.vista.abrir);
+const interruptor = () => ventanaCalidad()!.querySelector<HTMLInputElement>('input[role="switch"]')!;
+async function abrirVistaCalidad(): Promise<void> {
+  await act(async () => { botonCalidad()!.click(); });
+  await vi.waitFor(async () => { await act(async () => {}); expect(interruptor()).not.toBeNull(); });
+}
+const pulsarEnCalidad = (texto: string) => act(async () => { [...ventanaCalidad()!.querySelectorAll('button')].find((b) => b.textContent === texto)!.click(); });
+const cerrarCalidad = () => pulsarEnCalidad(T.versiones.ventana.cerrar);
+const hayEspera = (prueba: () => void) => vi.waitFor(async () => { await act(async () => {}); prueba(); });
+/** The window with a native menu, as `remontarConMenu`. */
+async function abrirConCambios(doc: ProjectDocument): Promise<void> {
+  vi.mocked(session.openProject).mockResolvedValueOnce(doc);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+}
+
+it('quality records open from the File menu, ⌘K and the native menu; a loose diagram has no entry (#1302)', async () => {
+  lienzoQueRecuerda();
+  const menu = await remontarConMenu();
+  await abrirDocumento(proyecto('p1302', 'Recepción') as ProjectDocument);
+  await abrirVistaCalidad();
+  expect(interruptor().checked).toBe(false);
+  await cerrarCalidad();
+  expect(ventanaCalidad()).toBeNull();
+  await abrirConTeclado();
+  await escribir(T.calidad.vista.abrir);
+  expect(opciones()).toEqual([T.calidad.vista.abrir]);
+  await teclaPaleta('Enter');
+  expect(ventanaCalidad()).not.toBeNull();
+  await cerrarCalidad();
+  await act(async () => { menu('registrosCalidad'); });
+  expect(ventanaCalidad()).not.toBeNull();
+  await cerrarCalidad();
+  await abrirConCambios({ ...proyecto('p1302s', 'Suelto'), loose: true } as ProjectDocument);
+  expect(botonCalidad()).toBeUndefined();
+  await act(async () => { menu('registrosCalidad'); });
+  expect(ventanaCalidad()).toBeNull();
+  await abrirConTeclado();
+  await escribir(T.calidad.vista.abrir);
+  expect(opciones()).toEqual([]);
+});
+
+it('a project without records shows the switch off and no other trace (#1302)', async () => {
+  for (const doc of [proyecto('p1302n', 'Nuevo') as ProjectDocument, hotelPoolsRepository()]) {
+    await abrirConCambios(readLila(encodeLila(doc)));
+    expect(container.textContent).not.toContain(qualityTexts('en').qualityHidden(1).slice(3));
+    await abrirVistaCalidad();
+    expect(interruptor().checked).toBe(false);
+    expect(ventanaCalidad()!.querySelector('table')).toBeNull();
+    await cerrarCalidad();
+  }
+});
+
+it('turning quality records on asks in a version 1 project, is unsaved until the save writes it, and the undo takes it back (#1302)', async () => {
+  await abrirDocumento(proyecto('p1302v', 'Recepción') as ProjectDocument);
+  await click(T.app.guardar);
+  await abrirVistaCalidad();
+  await act(async () => { interruptor().click(); });
+  await hayEspera(() => { expect(dialogoMejora()?.open).toBe(true); });
+  await responderMejora(T.app.cancelar);
+  await hayEspera(() => { expect(interruptor().checked).toBe(false); });
+  expect(botonDeshacerCatalogo().disabled).toBe(true);
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+  await act(async () => { interruptor().click(); });
+  await hayEspera(() => { expect(dialogoMejora()?.open).toBe(true); });
+  await responderMejora(T.catalogo.mejoraConfirmar);
+  await hayEspera(() => { expect(interruptor().checked).toBe(true); });
+  await cerrarCalidad();
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  await click(T.app.guardar);
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+  const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const entrada = lilaEntryNames(encodeLila(guardado));
+  expect(entrada).toContain('records/quality.json');
+  await abrirVistaCalidad();
+  await act(async () => { interruptor().click(); });
+  await hayEspera(() => { expect(interruptor().checked).toBe(false); });
+  await cerrarCalidad();
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  await abrirVistaCalidad();
+  expect(interruptor().checked).toBe(true);
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+});
+
+it('turned off, the 7 record files stay and the next opening says it once (#1302)', async () => {
+  const aviso = qualityTexts('en').qualityHidden(7);
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await act(async () => { interruptor().click(); });
+  await pulsarEnCalidad(T.calidad.vista.apagar);
+  await hayEspera(() => { expect(interruptor().checked).toBe(false); });
+  await cerrarCalidad();
+  expect(container.textContent).not.toContain(aviso);
+  await click(T.app.guardar);
+  const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  expect([guardado.quality?.enabled, guardado.qualityRecords]).toEqual([false, QUALITY_RECORDS]);
+  await abrirConCambios(readLila(encodeLila(guardado)));
+  expect(container.textContent).toContain(aviso);
+  await click(T.app.guardar);
+  await act(async () => pestanasProceso()[1]!.click());
+  expect(container.textContent!.split(aviso)).toHaveLength(2);
+  // Worded when drawn, so it follows the language.
+  const elegir = (idioma: string) => act(async () => { const s = selectIdioma(); s.value = idioma; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  await elegir('es');
+  expect(container.textContent).toContain(qualityTexts('es').qualityHidden(7));
+  await elegir('en');
+  const cerrar = container.querySelector<HTMLButtonElement>(`button[aria-label="${T.app.cerrarAvisoPool}: ${T.calidad.ventana.titulo}"]`)!;
+  await act(async () => { cerrar.click(); });
+  expect(container.textContent).not.toContain(aviso);
+  // Another project takes the notice away.
+  await abrirConCambios(readLila(encodeLila(guardado)));
+  expect(container.textContent).toContain(aviso);
+  await abrirConCambios(proyecto('p1302x', 'Otro') as ProjectDocument);
+  expect(container.textContent).not.toContain(aviso);
+  // An excluded record file is counted too.
+  const excluded = hotelArchive({ ...QUALITY_FILES, 'records/quality.json': '{"formatVersion":1,"enabled":false}\n', 'records/quality-finding/quality-finding-zz.json': '{' });
+  await abrirConCambios(readLila(excluded));
+  expect(container.textContent).toContain(qualityTexts('en').qualityHidden(8));
+});
+
+it('another project opened under the view, a copy with the same id included, drops the question and is not written (#1302)', async () => {
+  const menu = await remontarConMenu();
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  await abrirVistaCalidad();
+  await act(async () => { interruptor().click(); });
+  expect(ventanaCalidad()!.querySelector('.calidad-confirmar')).not.toBeNull();
+  vi.mocked(session.openProject).mockResolvedValueOnce(readLila(hotelArchive(QUALITY_FILES)));
+  await act(async () => { menu('abrir'); });
+  await asentarReparse();
+  await hayEspera(() => { expect(interruptor().checked).toBe(true); });
+  expect(ventanaCalidad()!.querySelector('.calidad-confirmar')).toBeNull();
+  await cerrarCalidad();
+  await click(T.app.guardar);
+  const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  expect([guardado.quality?.enabled, guardado.qualityRecords]).toEqual([true, QUALITY_RECORDS]);
 });
