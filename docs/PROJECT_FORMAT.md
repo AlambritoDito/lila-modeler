@@ -54,6 +54,11 @@ the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save over
   folder is a «Save as», so the file of a scenario removed before the crash stays and is read again at
   the next opening (#1402). To delete it, close the app, open the folder, remove the scenario and save
   in place.
+- **A folder that another program made a repository** (#1506). A scenario the session may delete at
+  the root of an open version 1 folder, and that the project no longer has, is deleted in the
+  `processes/<slug>/` of the process with that `model.id`, and in no other. A save that does not
+  overwrite names it, since the session never read it there; changed meanwhile or not, it goes with
+  overwrite. After the folder has been read again it stays.
 
 **A replaced process** (#1399). A version 1 folder holds one process at its root. When a save in
 place of the same project writes none with the `model.id` of its manifest, what the old process

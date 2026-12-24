@@ -59,6 +59,11 @@ guardado sobrescriba.
   en la carpeta de origen es un «Guardar como», así que el archivo de un escenario quitado antes del
   cierre se queda y se vuelve a leer en la siguiente apertura (#1402). Para borrarlo, cierra la
   aplicación, abre la carpeta, quita el escenario y guarda en el mismo sitio.
+- **Una carpeta que otro programa convirtió en repositorio** (#1506). Un escenario que la sesión
+  puede borrar en la raíz de una carpeta versión 1 abierta, y que el proyecto ya no tiene, se borra
+  en el `processes/<slug>/` del proceso con ese `model.id`, y en ningún otro. Un guardado que no
+  sobrescribe lo nombra, porque la sesión nunca lo leyó allí; haya cambiado o no entretanto, se va al
+  sobrescribir. Si la carpeta se ha vuelto a leer, se queda.
 
 **Un proceso sustituido** (#1399). Una carpeta versión 1 guarda un solo proceso en su raíz. Cuando un
 guardado en el mismo sitio del mismo proyecto no escribe ninguno con el `model.id` de su manifiesto,
