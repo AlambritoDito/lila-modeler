@@ -15,9 +15,11 @@ import { decodeLilaArchive, processesOf, versionFileReader, qualityEnabled } fro
 import { setLocale, strings } from '../i18n';
 import { en } from '../strings.en';
 import { temaDeLaDemo } from '../temaDemo';
+import { browserFiles } from './adjuntos';
 import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
 import type { QualityHost } from './host';
 import { Ventana } from '../versiones/Ventana';
+import { PreguntaEvidencia } from './PreguntaEvidencia';
 import { QualityRecordsWindow } from './QualityRecords';
 import { ObjectCard } from '../ObjectCard';
 import { ProcessCard } from '../ProcessCard';
@@ -75,6 +77,8 @@ const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: 
     );
   },
   Panel: (host, slug) => <Panel host={host} slug={slug} />,
+  // What Replace and Remove of a file (#941) are refused with, over a made-up document.
+  'Evidence question': (_host, _slug, close) => <PreguntaEvidencia problem={{ reason: 'is-evidence', id: 'document-h0ph0t000001', records: 2, files: [], attachment: true, off: true }} onConfirm={close} onCancel={close} />,
   Window: (_host, slug, close) => <Ventana title={strings().calidad.ventana.titulo} onClose={close}><p>{slug}</p></Ventana>,
 };
 
@@ -117,7 +121,16 @@ function Demo(): ReactNode {
   async function load(file: File): Promise<void> {
     const { document: project, preserved } = decodeLilaArchive(new Uint8Array(await file.arrayBuffer()));
     const first = processesOf(project)[0]!.slug;
-    const made = memoryQualityHost(project, versionFileReader(preserved), {
+    // The staged bytes go to a map and are lost with the page.
+    const staged = new Map<string, Uint8Array>();
+    const made: MemoryQualityHost = memoryQualityHost(project, versionFileReader(preserved), {
+      files: browserFiles({
+        // Nothing is saved here: the page stands for a store that would.
+        savesStaged: true,
+        limits: () => made.document,
+        open: () => (entry, bytes) => { staged.set(entry, bytes); },
+        entries: () => [...Object.entries(preserved.entries), ...staged].flatMap(([file, bytes]) => (file.startsWith('attachments/') ? [{ file, size: bytes.length }] : [])),
+      }),
       today: query.get('today') ?? TODAY, showIds: query.has('ids'), onChange: redraw,
     });
     window.quality = made;
