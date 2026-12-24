@@ -12,12 +12,13 @@
 .calidad-vista.encendida .calidad-pie { border-top: 1px solid var(--border-strong); padding-top: 12px; }
 .calidad-interruptor { align-items: center; cursor: pointer; display: flex; font-weight: 600; gap: 10px; }
 /* A switch drawn with the text colours, which every theme holds against the background. */
-.calidad-interruptor input { appearance: none; background: none; border: 2px solid var(--fg-muted); border-radius: 10px; box-sizing: border-box; cursor: pointer; flex: none; height: 20px; margin: 0; padding: 0; position: relative; width: 36px; }
-.calidad-interruptor input::before { background: var(--fg-muted); border-radius: 50%; content: ''; height: 10px; left: 3px; position: absolute; top: 3px; width: 10px; }
-.calidad-interruptor input:checked { background: var(--fg-primary); border-color: var(--fg-primary); }
-.calidad-interruptor input:checked::before { background: var(--bg-elevated); left: 19px; }
-.calidad-interruptor input[aria-disabled='true'] { cursor: not-allowed; opacity: 0.5; }
-.calidad-interruptor input:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: 2px; }
+.calidad-interruptor input[type='checkbox'][role='switch'] { appearance: none; background: none; border: 2px solid var(--fg-muted); border-radius: 10px; box-sizing: border-box; cursor: pointer; flex: none; height: 20px; margin: 0; padding: 0; position: relative; width: 36px; }
+.calidad-interruptor input[type='checkbox'][role='switch']::before { background: var(--fg-muted); border-radius: 50%; content: ''; height: 10px; left: 3px; position: absolute; top: 3px; width: 10px; }
+.calidad-interruptor input[type='checkbox'][role='switch']:checked { background: var(--fg-primary); border-color: var(--fg-primary); }
+.calidad-interruptor input[type='checkbox'][role='switch']:checked::before { background: var(--bg-elevated); left: 19px; }
+.calidad-interruptor input[type='checkbox'][role='switch'][aria-disabled='true'] { cursor: not-allowed; opacity: 0.5; }
+.calidad-interruptor input[type='checkbox'][role='switch']:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: 2px; }
+.calidad-interruptor input[type='checkbox'][role='switch']:checked::after { content: none; }
 .calidad-mando { position: relative; }
 .calidad-confirmar { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
 /* Only the question of the switch hangs over it; the one of a form is in its footer. */
