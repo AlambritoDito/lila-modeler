@@ -106,10 +106,10 @@ async function ask(document: ProjectDocument, read: ReadVersionFile, id: string,
   return { ...base, newName, twins, proposed, taken, size, leftOut, notUtf8: notUtf8Scenarios(document, target), replaced: target.model.xml.includes('\uFFFD') };
 }
 
-/** The name of a version that holds the draft, newest first: the engine's answer with that one beside the recovered one. */
+/** The name of a version that holds the draft, the recovered one first: with another beside it, the engine finds the draft in either. */
 async function holder(document: ProjectDocument, read: ReadVersionFile, card: VersionCard): Promise<string | null> {
-  for (const held of versionsOfProcess(document, card.process)) {
-    const versions = held.id === card.id ? [card] : [card, held];
+  for (const held of [card, ...versionsOfProcess(document, card.process).filter((other) => other.id !== card.id)]) {
+    const versions = held === card ? [card] : [card, held];
     try {
       await recoverVersion({ ...document, versions }, read, card.id, { as: 'draft', createdAt: new Date().toISOString() });
     } catch (e) {
@@ -180,7 +180,7 @@ function Recover({ host, version, onBusy, onClose }: RecoverVersionProps): React
       const next = await ask(document, host.read, version, locale);
       const before = shown.current;
       const turnedSaved = before !== null && next.saved && (!before.saved || before.heldBy !== null);
-      return turnedSaved ? { ...next, heldBy: await holder(document, host.read, next.card) } : next;
+      return turnedSaved ? { ...next, heldBy: await holder(document, once(host.read), next.card) } : next;
     }).then(
       (next) => {
         if (!current) return;

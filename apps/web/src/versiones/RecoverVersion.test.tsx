@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** #1237: recovering a version without losing the working draft, over the versions Hotel of the engine (#1222). */
 import {
-  createVersion, processesOf, versionsOf, withProcesses,
+  createVersion, processesOf, recoverVersion, versionsOf, withProcesses,
   type ProcessDocument, type ProjectDocument, type ReadVersionFile, type VersionCard,
 } from '@lila-modeler/engine/project';
 import { act } from 'react';
@@ -434,6 +434,16 @@ describe('what changed while it asked', () => {
     await says(heldText);
     expect(buttons()).toEqual(['Recover', 'Cancel']);
     expect(host.changes).toBe(0);
+  });
+
+  it('names the version being recovered when the draft became what it holds', async () => {
+    const { host, draw } = await show(ARCHIVED);
+    expect(buttons()).toEqual([SAVE, DISCARD, 'Cancel']);
+    const id = checkIn(host.document).id!;
+    host.document = (await recoverVersion(host.document, reader(), ARCHIVED, { as: 'draft', createdAt: '2026-12-20T10:00:00.000Z', discardDraft: true })).document;
+    expect(checkIn(host.document).id).toBe(id);
+    act(draw);
+    await says('The working draft is already in the version "Before the audit"');
   });
 
   it('says it too when one appeared without being drawn and the first button was pressed', async () => {
