@@ -43,10 +43,7 @@ by id — with a fixed timestamp, so saving the same project twice produces iden
 the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save overwrites.
 
 - **In a `.lila`**, what the last successful read or write of the file found is what may be deleted:
-  a scenario, a stored run or a whole process (which leaves with its scenarios and runs). A read that
-  is refused changes nothing. A read that never becomes the open project still counts: a save that
-  follows it deletes what it found and the project does not have
-  ([#1398](https://github.com/AlambritoDito/lila-modeler/issues/1398)).
+  a scenario, a stored run or a whole process (which leaves with its scenarios and runs).
 - **In a folder**, its `*.scenario.json` (#1359) is deleted when the session wrote it, or found it the
   first time it read the folder. A later read does not add to that, so a scenario another program adds
   stays until a save writes it. A symbolic link, a file that could not be read, one whose name is now
@@ -54,6 +51,13 @@ the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save over
   stay too. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete none (a
   deleted process's folder stays, [below](#version-2-the-repository)), and the stored runs of a
   removed scenario stay in `runs/`.
+
+**A read that does not open.** A read that is refused changes nothing of what the next save compares
+with or may delete, and in the desktop app neither does an Open that does not open (a BPMN that does
+not parse, for instance): a change another program made is still `E-CAMBIO-EXTERNO`. The reload after
+an outside change is not covered yet: one that does not open still counts, so a save that follows it
+writes over that change without asking
+([#1471](https://github.com/AlambritoDito/lila-modeler/issues/1471)).
 
 A `model.bpmn` is UTF-8. One that is not (an archive made by hand or by another tool) opens with
 U+FFFD in place of what cannot be read, and every `lila` command that opens its process says so on
