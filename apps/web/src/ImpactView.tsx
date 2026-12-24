@@ -45,8 +45,8 @@ interface Props {
   sujeto: SujetoImpacto;
   /** Settings → Advanced: objects and elements show their id too. */
   mostrarIds: boolean;
-  /** Saves the file of the report shown; resolves to why it was not saved, or `null`. */
-  onExportar: (tipo: 'csv' | 'xlsx', datos: string | Uint8Array, nombre: string) => Promise<string | null>;
+  /** Saves the file of the report shown; resolves to why it was not saved, `false` when the person cancelled, or `null`. */
+  onExportar: (tipo: 'csv' | 'xlsx', datos: string | Uint8Array, nombre: string) => Promise<string | false | null>;
   /** An element of a process. The view has closed by then. */
   onIr: (destino: DestinoFicha) => void;
   /** A map with a node selected. The view has closed by then. */
@@ -188,6 +188,8 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
         : (({ bytes, report: c }) => ({ datos: bytes, report: c }))(impactReportWorkbook(r, { locale }));
       const fallo = await onExportar(tipo, datos, r.subject.name);
       const perdidas = report.lossy.length + report.tooLong.length;
+      // Nothing was saved: nothing to say about the file.
+      if (fallo === false) return;
       if (fallo !== null) setAviso({ texto: F.errorExportar(fallo), fallo: true, de });
       else if (perdidas > 0) setAviso({ texto: F.incompleto(perdidas), fallo: true, de });
     } catch (e) {

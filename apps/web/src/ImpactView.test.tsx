@@ -67,7 +67,7 @@ const conProceso = (documento: ProjectDocument, slug: string, xml: (antes: strin
 const informeDe = async (d: ProjectDocument, s: SujetoImpacto): Promise<ImpactReport> =>
   impactWithoutPersons(await impactReport(d, s, { locale: 'en' }), d, 'en');
 
-type Exportar = (tipo: 'csv' | 'xlsx', datos: string | Uint8Array, nombre: string) => Promise<string | null>;
+type Exportar = (tipo: 'csv' | 'xlsx', datos: string | Uint8Array, nombre: string) => Promise<string | false | null>;
 
 async function montar(documento: ProjectDocument, sujeto: SujetoImpacto, { esperar = true, leer }: { esperar?: boolean; leer?: () => Promise<{ documento: ProjectDocument }> } = {}) {
   const previo = document.createElement('button');
@@ -273,6 +273,14 @@ describe('export (RM-06 § 6.8)', () => {
     await pulsar(boton(T.sipoc.exportarCsv));
     expect(m.exportar.mock.calls[0]).toEqual(['xlsx', impactReportWorkbook(r, { locale: 'en' }).bytes, 'Front office']);
     expect(m.exportar.mock.calls[1]).toEqual(['csv', impactReportCsv(r, { locale: 'en' }).text, 'Front office']);
+  });
+
+  it('says nothing when the person cancels the save dialog', async () => {
+    const m = await montar(hotel, { type: 'unit', id: FRONT_OFFICE });
+    m.exportar.mockResolvedValueOnce(false);
+    await pulsar(boton(T.sipoc.exportarCsv));
+    expect(m.exportar).toHaveBeenCalledTimes(1);
+    expect(texto(dialogo().querySelector('.impacto-aviso'))).toBe('');
   });
 
   it('says why a file was not saved, and is off until a changed repository is read again', async () => {
