@@ -39,7 +39,7 @@ import { assertReplaceableFile, comparablePath } from '../cli-shared.js';
 import { messages, type Locale } from '../messages/index.js';
 import { buildProcessDocument, draftOriginLines, toDocx, toHtml, versionOriginLines } from '../process-document.js';
 import { personScrubber } from '../project/insights-persons.js';
-import { parseProjectJson } from '../project/json-bounds.js';
+import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { formatVersionOf, isCurrentRun, lastSavedRun, type StoredRun } from '../project/index.js';
 import { parseScenario, resolveExtends, schemaIssueLines, type ResolvedScenario } from '../scenario.js';
 import { buildRepositoryManual } from '../repository-manual.js';
@@ -492,7 +492,7 @@ export async function exportReport(request: ReportRequest): Promise<ReportExport
   const report = kind === 'manual'
     ? await buildRepositoryManual(project.document, { ...options, format, processes })
     : await buildRiskReport(project.document, options);
-  const notes = [...(project.document.problems ?? []).map((p) => `${p.file}: ${p.message}`), ...report.notes];
+  const notes = [...(project.document.problems ?? []).map((p) => `${p.file}: ${localizedReason(p.message, locale)}`), ...report.notes];
   return {
     data: format === 'docx' ? toDocx(report.doc) : toHtml(report.doc),
     file: project.file,
