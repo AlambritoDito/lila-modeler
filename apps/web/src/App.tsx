@@ -342,7 +342,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   const { exportarRaci, exportarInformeRol, exportarImagen, exportarDocumento, exportar } = accionesDeExportacion({
     projectName, setIoError, modelador, mapaEnLienzo, confirmarEdicion, extrasDelRepositorio, documentoDeMapas, tema,
     ioLock, procesos, activo, procesoEnLienzo, S, tomarIoLock, corridaActual, documentoDelCatalogo, escenarios,
-    escenarioId, modelosDeEscenarios, locale, logs, aceptaPerdida, store, procesoId,
+    escenarioId, modelosDeEscenarios, locale, logs, aceptaPerdida, store, procesoId, idSinLista,
   });
   return {
     ...disposicion,

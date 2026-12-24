@@ -44,7 +44,8 @@ import { createHash } from 'node:crypto';
 import { storageKey } from './channel';
 import { strFromU8, unzipSync } from 'fflate';
 import { marcarBorrador } from './edicionEnCurso';
-import { setLocale } from './i18n';
+import { getLocale, setLocale } from './i18n';
+import { draftOriginLines } from '@lila-modeler/engine/process-document';
 import { menuTemplate } from '../../desktop/src/menu';
 import { desktopStrings } from '../../desktop/src/strings';
 import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
@@ -157,6 +158,14 @@ vi.mock('@lila-modeler/engine/project', async (real) => {
   return { ...engine, createMap: (doc: ProjectDocument, request: { name: string }) => { mapasPedidos.push(doc); return engine.createMap(doc, request); } };
 });
 vi.mock('./simulationGate', () => ({ prepareSimulation: mocks.gate }));
+// #1236: `VersionViewer.test.tsx` draws the real canvas; jsdom needs SVG stubs for it.
+vi.mock('./versiones/VersionCanvas', async () => {
+  const { useEffect } = await import('react');
+  return { VersionCanvas: ({ xml, onReady }: { xml: string; onReady: (ready: null) => () => void }) => {
+    useEffect(() => onReady(null), [xml]); // eslint-disable-line react-hooks/exhaustive-deps
+    return <div data-mock="version" />;
+  } };
+});
 vi.mock('./simulationClient', () => ({ runInWorker: mocks.worker }));
 vi.mock('./exportarDiagrama', async (real) => ({ ...(await real<object>()), imprimirSvg: mocks.imprimir, aPng: mocks.aPng, descargar: mocks.descargar }));
 // Mock parcial: `applyTheme` es un espía, pero `tokenToCssVar` sigue siendo el de verdad porque
@@ -10714,4 +10723,94 @@ it('a version created from the window is saved with the project, and the canvas 
   await click(T.app.guardar);
   await vi.waitFor(() => { expect(session.saveProject).toHaveBeenCalled(); });
   expect(vi.mocked(session.saveProject).mock.lastCall![0].versions!.map((v) => v.name)).toContain('Version 3');
+});
+
+// ---------- a saved version opened from the list (#1236) ----------
+
+const ventanaVersion = () => container.querySelector<HTMLElement>('.versiones-visor')?.closest('dialog') ?? null;
+const botonVer = () => ventanaVersiones()!.querySelector<HTMLButtonElement>('[data-version="version-4k9w2m7q1z8c"] button')!;
+async function verUnoPuntoCero(): Promise<void> {
+  const hotel = await (await cargarHotel!()).versionsHotel() as unknown as { files: Record<string, string> };
+  Object.assign(session, { readVersionFile: async (_project: string, id: string, name: string) => {
+    const text = hotel.files[`records/process-version/${id}/${name}`];
+    return text === undefined ? null : new TextEncoder().encode(text);
+  } });
+  // jsdom's click does not focus, as a browser's does.
+  await act(async () => { botonVer().focus(); botonVer().click(); });
+  await vi.waitFor(() => { expect(ventanaVersion()?.querySelector('[data-mock="version"]')).toBeTruthy(); });
+}
+
+it('View opens the version over the list; its export and Close leave the draft as it was, the focus on the row (#1236)', async () => {
+  await abrirHotel();
+  const cargas = mocks.abrir.mock.calls.length;
+  await act(async () => { botonVersiones().click(); });
+  await versionesListas();
+  expect(botonVer().textContent).toBe(T.versiones.versionsView.view);
+  await verUnoPuntoCero();
+  expect(ventanaVersion()!.querySelector('h3')!.textContent).toBe('1.0');
+  await act(async () => { [...ventanaVersion()!.querySelectorAll('button')].find((b) => b.textContent === T.versiones.visor.bpmn)!.click(); });
+  await vi.waitFor(() => { expect(mocks.descargar).toHaveBeenCalledOnce(); });
+  expect(mocks.descargar.mock.calls[0]![1]).toMatch(/1\.0\.bpmn$/);
+  await act(async () => { ventanaVersion()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  expect(ventanaVersion()).toBeNull();
+  expect(ventanaVersiones()!.open).toBe(true);
+  expect(document.activeElement).toBe(botonVer());
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+  expect(mocks.abrir.mock.calls).toHaveLength(cargas);
+});
+
+it('under an open version the native menu and the keys leave the draft alone; another document closes it (#1236)', async () => {
+  const otro = { ...proyecto('otro', 'Otro'), scenarios: {} };
+  (session as unknown as { openRecent: unknown }).openRecent = vi.fn().mockResolvedValue(otro);
+  const menu = await remontarConMenu();
+  await abrirHotel();
+  await act(async () => { menu('versiones'); });
+  await versionesListas();
+  await verUnoPuntoCero();
+  for (const accion of [{ atajo: 'ejecutar' }, { atajo: 'modo:simular' }, { atajo: 'paleta' }, { atajo: 'renombrar' }, 'deshacerCatalogo'] as const) {
+    await act(async () => { menu(accion); });
+  }
+  for (const key of ['Delete', 'k', 'v', 'z']) {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: key !== 'Delete', bubbles: true })); });
+  }
+  expect(document.querySelectorAll('dialog[open]')).toHaveLength(1);
+  expect(container.querySelector('.modo.activo')!.textContent).toBe(T.app.modos.modelar);
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+  expect(mocks.worker).not.toHaveBeenCalled();
+
+  await act(async () => { menu({ openRecent: '/otro' }); });
+  await vi.waitFor(() => { expect(ventanaVersion()).toBeNull(); });
+  expect(ventanaVersiones()).toBeNull();
+  // Nor does it come back with the list of the next project.
+  await abrirHotel();
+  await act(async () => { menu('versiones'); });
+  await versionesListas();
+  expect(ventanaVersion()).toBeNull();
+});
+
+it('the document of the draft carries the origin lines, and without versions is the same as before (#1236)', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T12:00:00') });
+  try {
+    lienzoQueRecuerda();
+    mocks.exportarSvg.mockResolvedValue('<svg id="papel"/>');
+    mocks.aPng.mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+    const hotel = await (await cargarHotel!()).versionsHotel();
+    const documento = async (versions: ProjectDocument['versions']): Promise<string> => {
+      await abrirRepositorio({ ...hotel.document, ...(versions === undefined ? {} : { versions }) });
+      await asentarReparse();
+      mocks.descargar.mockClear();
+      await act(async () => ejecutarArchivo(T.app.exportarHtml));
+      await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+      return (mocks.descargar.mock.calls[0]![0] as Blob).text();
+    };
+    const sin = await documento(undefined);
+    const con = await documento(hotel.cards);
+    const origen = draftOriginLines(hotel.cards, processesOf(hotel.document)[0]!.id, '2027-01-01', getLocale());
+    expect(origen).toHaveLength(3); // The working draft, the released 1.0 and its validity.
+    const parrafos = con.split('\n').filter((line) => !sin.split('\n').includes(line));
+    expect(parrafos.map((p) => new DOMParser().parseFromString(p, 'text/html').body.textContent)).toEqual(origen);
+    expect(con.split('\n').filter((line) => !parrafos.includes(line)).join('\n')).toBe(sin);
+  } finally {
+    vi.useRealTimers();
+  }
 });

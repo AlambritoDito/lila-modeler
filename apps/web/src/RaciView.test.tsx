@@ -359,6 +359,18 @@ describe('Role report (#737)', () => {
     return salida;
   }
 
+  it('with a saved version, says that it is made from the working drafts (#1236)', async () => {
+    const card = { id: 'version-4k9w2m7q1z8c', process: 'x', processName: 'x', name: '1.0', createdAt: '2026-12-02T09:30:00.000Z', state: 'draft', files: [] } as unknown as NonNullable<ProjectDocument['versions']>[number];
+    const line = 'Made from the working drafts, not from saved versions.';
+    const montado = await montar({ ...hotelRepository(), versions: [card] });
+    const con = await pedir('Receptionist', 'html', montado) as string;
+    expect(con.split('\n').filter((l) => l.includes(line))).toHaveLength(1);
+    desmontar.splice(0).forEach((d) => d());
+    const sin = await pedir('Receptionist', 'html', await montar(hotelRepository())) as string;
+    expect(sin).not.toContain(line);
+    expect(con.split('\n').filter((l) => !l.includes(line)).join('\n')).toBe(sin);
+  });
+
   it('Receptionist → HTML: Greet guest R, Verify booking R (Check-in), Close the stay R (Check-out), equal to its All processes column, from This process and with a unit filter', async () => {
     const doc = hotelRepository();
     const montado = await montar(doc);
