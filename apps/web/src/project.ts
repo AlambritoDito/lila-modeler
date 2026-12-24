@@ -318,16 +318,17 @@ function qualitySerial(value: object): number {
 /** By list: the token of 5,000 records is built once per change, not on every render. */
 const recordListTokens = new WeakMap<readonly QualityRecord[], string>();
 /**
- * The quality part of a document's change state (RM-10, #1300): the object of the switch and of each
- * record. A record has no revision (§ 2.2), so nothing is read: a change stores a new object, and an
- * undo the very object of before.
+ * The quality part of a document's change state (RM-10, #1300): the content of the switch, which is
+ * a few fields, so that off and on again is as saved; and the object of each record. A record has no
+ * revision (§ 2.2), so nothing of it is read: a change stores a new object, and an undo the very
+ * object of before.
  */
 export function qualityToken(doc: Pick<ProjectDocument, 'quality' | 'qualityRecords'>): string {
   const { quality, qualityRecords: records } = doc;
   if (quality === undefined && records === undefined) return '';
   let list = records === undefined ? '' : recordListTokens.get(records);
   if (list === undefined) recordListTokens.set(records!, list = records!.map(qualitySerial).join(','));
-  return `q${quality === undefined ? '' : qualitySerial(quality)}:${list}`;
+  return `q${quality === undefined ? '' : JSON.stringify(quality)}:${list}`;
 }
 
 /** The one model file of a project folder or `.lila`. */

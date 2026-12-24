@@ -175,6 +175,8 @@ it('the quality token moves with any record or the switch, and comes back with t
   const renamed = updateQualityRecord(hotel, { type: 'quality-finding', id: FINDING }, { name: 'Another' }, { today: '2027-01-05' }).document;
   expect(qualityToken(renamed)).not.toBe(token);
   expect(qualityToken(setQualityEnabled(hotel, false))).not.toBe(token);
+  // Off and on again writes what was there: saved.
+  expect(qualityToken(setQualityEnabled(setQualityEnabled(hotel, false), true))).toBe(token);
   expect(qualityToken({ ...hotel, qualityRecords: hotel.qualityRecords!.slice(1) })).not.toBe(token);
   const { quality: _quality, qualityRecords: _records, ...without } = hotel;
   expect(qualityToken(without as ProjectDocument)).toBe('');

@@ -9,10 +9,13 @@ import { upgradesToVersion3, type ProjectDocument, type ReadVersionFile } from '
 import type { UpgradeQuestion } from '../catalogUpgrade';
 import { qualityUndo, type CatalogUndoEntry } from '../catalogUndo';
 import { strings } from '../i18n';
-import type { QualityHost } from './host';
+import type { QualityHost, QualityOperation } from './host';
 
 /** How often a change looks whether the save or the opening it waits for has ended. */
 const WAIT_MS = 50;
+
+/** The last change of each app, settled or not: the next one starts after it. */
+const turns = new WeakMap<object, Promise<unknown>>();
 
 export interface QualityApp {
   /** A new value when the project changes. */
@@ -36,7 +39,7 @@ export interface QualityApp {
    */
   readonly document: () => ProjectDocument;
   /** The version 3 question (`preguntarMejora`). */
-  readonly ask: (question: UpgradeQuestion) => Promise<boolean>;
+  readonly ask: (question: UpgradeQuestion & { readonly quality: true }) => Promise<boolean>;
   /** Puts `document` in the app, with `entry` as what «Undo last catalog change» takes back. */
   readonly apply: (document: ProjectDocument, entry: CatalogUndoEntry) => void;
 }
@@ -54,6 +57,31 @@ export function appQualityHost(app: { readonly current: QualityApp }): QualityHo
     await idle();
     if (app.current.opening() !== opening) throw new Error(strings().calidad.host.projectChanged);
   };
+  const write = async <R extends { readonly document: ProjectDocument }>(operation: QualityOperation<R>, opening: number): Promise<R | null> => {
+    let accepted = false;
+    for (;;) {
+      await same(opening);
+      if (app.current.loose) throw new Error(strings().calidad.host.loose);
+      const before = app.current.document();
+      const read = app.current.extras();
+      const result = await operation(before);
+      if (result.document === before) return result;
+      // Something else wrote while the operation ran, or while the question was up: run it again
+      // on what there is now, so that neither write is lost.
+      if (app.current.busy() || app.current.extras() !== read) continue;
+      if (!accepted && upgradesToVersion3(before, result.document)) {
+        const yes = await app.current.ask({ appVersion: __LILA_VERSION__, quality: true });
+        // A project opened over the question cancels it: that is not the person saying no.
+        await same(opening);
+        if (!yes) return null;
+        accepted = true;
+        continue;
+      }
+      const entry = qualityUndo(before, result.document);
+      if (entry !== null) app.current.apply(result.document, entry);
+      return result;
+    }
+  };
   return {
     get revision() { return app.current.revision; },
     get showIds() { return app.current.showIds; },
@@ -63,31 +91,13 @@ export function appQualityHost(app: { readonly current: QualityApp }): QualityHo
       await idle();
       return app.current.snapshot();
     },
-    change: async (operation) => {
+    // One change at a time: a second version 3 question would cancel the first one. So an operation
+    // must not wait for another `change`. The opening is that of the call, not of its turn.
+    change: (operation) => {
       const opening = app.current.opening();
-      let accepted = false;
-      for (;;) {
-        await same(opening);
-        if (app.current.loose) throw new Error(strings().calidad.host.loose);
-        const before = app.current.document();
-        const read = app.current.extras();
-        const result = await operation(before);
-        if (result.document === before) return result;
-        // Something else wrote while the operation ran, or while the question was up: run it again
-        // on what there is now, so that neither write is lost.
-        if (app.current.busy() || app.current.extras() !== read) continue;
-        if (!accepted && upgradesToVersion3(before, result.document)) {
-          const yes = await app.current.ask({ appVersion: __LILA_VERSION__ });
-          // A project opened over the question cancels it: that is not the person saying no.
-          await same(opening);
-          if (!yes) return null;
-          accepted = true;
-          continue;
-        }
-        const entry = qualityUndo(before, result.document);
-        if (entry !== null) app.current.apply(result.document, entry);
-        return result;
-      }
+      const turn = (turns.get(app) ?? Promise.resolve()).then(() => write(operation, opening));
+      turns.set(app, turn.catch(() => {}));
+      return turn;
     },
   };
 }

@@ -6,7 +6,11 @@ export const calidadEn = {
   host: {
     loose: 'A single diagram has no quality records. Save it as a project first.',
     projectChanged: 'Another project is open now. Nothing was changed.',
-    undoEdited: (names: string): string => `${names} changed after that change, so it cannot be undone without losing the edit.`,
+    undoEdited: (names: readonly string[]): string => `${names.join(', ')} changed after that change, so it cannot be undone without losing the edit.`,
+    /** The version 3 question, asked when records are turned on. */
+    upgradeTitle: 'Upgrade this project for quality records?',
+    upgradeText: (version: string): string =>
+      `Turning quality records on saves this project as a version 3 repository. Lila versions earlier than ${version} cannot open it after that. You are asked only once for this project.`,
   },
   ventana: {
     titulo: 'Quality records',

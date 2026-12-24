@@ -104,6 +104,64 @@ describe('the quality host of the app (#1300)', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('a save that starts while the operation runs is waited for, and the operation run again', async () => {
+    vi.useFakeTimers();
+    try {
+      const { state, host } = app(qualityHotel());
+      let first = true;
+      const operation = vi.fn((d: ProjectDocument) => {
+        if (first) { first = false; state.busy = true; }
+        return create(d);
+      });
+      const change = host.change(operation);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(state.entries).toEqual([]);
+      state.busy = false;
+      await vi.advanceTimersByTimeAsync(100);
+      await change;
+      expect(operation).toHaveBeenCalledTimes(2);
+      expect(state.entries).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('`current` waits for a save or an opening under way', async () => {
+    vi.useFakeTimers();
+    try {
+      const { state, host } = app(qualityHotel());
+      state.busy = true;
+      const read = host.current();
+      await vi.advanceTimersByTimeAsync(500);
+      state.document = { ...state.document, name: 'Saved' };
+      state.busy = false;
+      await vi.advanceTimersByTimeAsync(100);
+      expect((await read).name).toBe('Saved');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('changes take turns: a second switch-on waits for the question of the first and is not a «no»', async () => {
+    const v1: ProjectDocument = { ...withoutQuality(hotelPoolsRepository()), catalog: [] };
+    delete (v1 as { formatVersion?: number }).formatVersion;
+    const { state, host } = app(v1);
+    let answer!: (yes: boolean) => void;
+    state.answer = () => new Promise((resolve) => { answer = resolve; });
+    const on = (d: ProjectDocument) => ({ document: setQualityEnabled(d, true) });
+    const both = Promise.all([host.change(on), host.change(on)]);
+    await vi.waitFor(() => expect(state.asked).toBe(1));
+    answer(true);
+    expect((await both).map((r) => r?.document.quality?.enabled)).toEqual([true, true]);
+    expect(state.asked).toBe(1);
+    expect(state.entries).toHaveLength(1);
+  });
+
+  it('a change that was refused does not stop the next one', async () => {
+    const { state, host } = app(qualityHotel());
+    const refused = host.change((d) => updateQualityRecord(d, { type: 'quality-finding', id: 'nobody' }, { name: 'x' }, { today }));
+    const next = host.change(create);
+    await expect(refused).rejects.toBeInstanceOf(RecordError);
+    await next;
+    expect(state.entries).toHaveLength(1);
+  });
+
   it('a write made while the operation ran is kept', async () => {
     const { state, host } = app(qualityHotel());
     let first = true;
