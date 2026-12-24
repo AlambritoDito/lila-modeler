@@ -57,6 +57,26 @@ guardado sobrescriba.
   de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)), y las corridas guardadas de un
   escenario quitado se quedan en `runs/`.
 
+**Un proceso sustituido** (#1399). Una carpeta versión 1 guarda un solo proceso en su raíz. Cuando el
+proyecto lo sustituye (se añade un segundo proceso y se borra el primero, por ejemplo), el siguiente
+guardado en el mismo sitio mueve antes a `processes/<slug>/` lo que la raíz tiene del anterior, byte
+a byte y en el mismo commit de todo o nada: `model.bpmn`, cada `*.scenario.json` (también uno que la
+sesión nunca leyó, o uno que no puede leer) y cada `runs/*.result.json`. El slug sale del `name` del
+manifiesto anterior y es uno que nada bajo `processes/` tiene (`pedido-2`); no se escribe encima de
+nada. Esa carpeta no se vuelve a leer, como la de un [proceso borrado](#versión-2-el-repositorio), y
+«Guardar como» y las demás copias del proyecto no la llevan. Vale igual cuando el guardado convierte
+la carpeta en un repositorio que ya no tiene el proceso anterior.
+
+El proceso cuenta como otro solo cuando el manifiesto versión 1 de este proyecto nombra otro
+`model.id`, y el modelo de la raíz no comparte ningún id de elemento con ningún modelo que el
+guardado escribe, ni esos procesos tienen una corrida guardada allí. Un id de proceso editado en el
+diagrama deja los elementos como estaban, así que nada se mueve. Ante la duda el guardado es como el
+de arriba: un manifiesto que falta o no se puede leer, un modelo que no se puede leer o un id
+compartido como `StartEvent_1` dejan los archivos de la raíz donde están, y el proceso nuevo los lee.
+Un enlace simbólico en la raíz se queda donde está (un guardado que convierte la carpeta en
+repositorio lo rechaza, `E-SYMLINK`). «Guardar como», una copia, guardar un solo `.bpmn` y un `.lila`
+no mueven nada.
+
 **Una lectura que no llega a abrirse.** Una lectura rechazada no cambia nada de aquello con lo que
 compara el siguiente guardado ni de lo que puede borrar, y en la app de escritorio tampoco un «Abrir»
 que no llega a abrir (por ejemplo, un BPMN que no se puede interpretar): un cambio hecho por otro

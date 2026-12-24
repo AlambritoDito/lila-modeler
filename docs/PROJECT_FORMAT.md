@@ -52,6 +52,25 @@ the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save over
   deleted process's folder stays, [below](#version-2-the-repository)), and the stored runs of a
   removed scenario stay in `runs/`.
 
+**A replaced process** (#1399). A version 1 folder holds one process at its root. When the project
+replaces it (a second process added and the first deleted, say), the next save in place first moves
+what the root holds of the old one to `processes/<slug>/`, byte for byte and in the same
+all-or-nothing commit: `model.bpmn`, every `*.scenario.json` (also one the session never read, or one
+it cannot read) and every `runs/*.result.json`. The slug comes from the old manifest's `name` and is
+one that nothing under `processes/` has (`pedido-2`); nothing is written over. That folder is never
+read back, like a [deleted process's](#version-2-the-repository), and «Save as» and other copies of
+the project do not carry it. The same applies when the save turns the folder into a repository that
+no longer has the old process.
+
+The process counts as another one only when the version 1 manifest of this project names another
+`model.id`, and the model at the root shares no element id with any model that the save writes, nor
+do those processes hold a run stored there. A process id edited in the diagram leaves the elements as
+they were, so nothing moves. In doubt the save is as above: a manifest that is missing or does not
+read, a model that does not read, or a shared id such as `StartEvent_1` leaves the root files where
+they are, and the new process reads them. A symbolic link at the root stays where it is (a save that
+makes the folder a repository refuses it, `E-SYMLINK`). «Save as», a copy, a save of a single `.bpmn`
+and a `.lila` move nothing.
+
 **A read that does not open.** A read that is refused changes nothing of what the next save compares
 with or may delete, and in the desktop app neither does an Open that does not open (a BPMN that does
 not parse, for instance): a change another program made is still `E-CAMBIO-EXTERNO`. The reload after

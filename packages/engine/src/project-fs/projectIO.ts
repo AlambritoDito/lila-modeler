@@ -73,6 +73,7 @@ import {
   newProcessId,
   placeKeptEntries,
   processesOf,
+  processSlug,
   ProjectFormatError,
   compareQualityRecords,
   qualityFileBytes,
@@ -116,6 +117,7 @@ import {
   version3ManifestOf,
   withProcesses,
 } from '../project/index.js';
+import { annotatableElements } from '../bpmn/annotate.js';
 import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest, VersionCard } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
 import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry, excludedVersionEntry, MAX_SEGMENT_BYTES, SEGMENT_BYTES, TEMP_SUFFIX_BYTES } from '../project/lila.js';
@@ -2912,6 +2914,67 @@ async function isRootProcess(dir: string, id: string): Promise<boolean> {
   }
 }
 
+/** The ids of the elements of a model, but that of its definitions; `null` when it cannot be read. */
+const elementIds = (xml: string): Promise<string[] | null> =>
+  annotatableElements(xml).then((found) => Object.keys(found).filter((id) => found[id]!.type !== 'bpmn:Definitions'), () => null);
+
+/**
+ * #1399: the root of the version 1 folder `dir` of the project `id` when its process is none of
+ * `processes`, the ones this save writes: the manifest names another model, and the model at the root
+ * shares no element id (a process id alone can be edited) and no stored run with them. Its files then
+ * move to a free `processes/<slug>/`, so none is read as another's: `writes` there, `removals` of those
+ * `writes` of the save does not replace. `repository`: the save leaves the root unread. `null` in doubt.
+ */
+async function replacedRoot(
+  dir: string,
+  id: string,
+  processes: readonly Pick<ProcessDocument, 'model' | 'runs'>[],
+  saved: readonly PendingWrite[],
+  repository: readonly string[] | null,
+): Promise<{ writes: PendingWrite[]; removals: PendingWrite[]; folders: string[] } | null> {
+  const manifestFile = join(dir, MANIFEST_FILE);
+  const modelPath = join(dir, MODEL_FILE);
+  let manifest: unknown;
+  let bytes: Buffer;
+  try {
+    manifest = parseProjectJson(await readFile(manifestFile, 'utf8'));
+    bytes = await readFile(modelPath);
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(manifest) || manifest.id !== id || typeof manifest.name !== 'string') return null;
+  const root = isPlainObject(manifest.model) ? manifest.model.id : undefined;
+  if (typeof root !== 'string' || processes.some((p) => p.model.id === root)) return null;
+  const old = await elementIds(withoutMark(decodeBpmnBytes(bytes).xml));
+  if (old === null) return null;
+  const were = new Set(old);
+  for (const p of processes) {
+    const now = await elementIds(p.model.xml);
+    if (now === null || now.some((element) => were.has(element))) return null;
+    for (const run of p.runs) if (await isRegularFile(join(dir, RUNS_DIR, `${run.id}${RUN_SUFFIX}`))) return null;
+  }
+
+  // A link stays where it is while the root is still read; keptAside refuses it when it is not.
+  const moves = (entry: Dirent, suffix: string): boolean =>
+    entry.name.endsWith(suffix) && (entry.isFile() || (repository !== null && entry.isSymbolicLink()));
+  const files = [MODEL_FILE, ...(await listDir(dir)).filter((e) => moves(e, SCENARIO_SUFFIX)).map((e) => e.name)];
+  const runsDir = join(dir, RUNS_DIR);
+  if (!(await isSymlink(runsDir))) files.push(...(await listDir(runsDir)).filter((e) => moves(e, RUN_SUFFIX)).map((e) => `${RUNS_DIR}/${e.name}`));
+  else if (repository !== null) files.push(RUNS_DIR);
+
+  const processesDir = join(dir, PROCESSES_DIR);
+  const taken = [...(await listDir(processesDir)).map((e) => folderNameKey(e.name)), ...(repository ?? [])];
+  const to = join(processesDir, processSlug(manifest.name, taken));
+  const { writes, removals } = await keptAside(dir, to, [], true, files);
+  // Not the file a write of the save replaces, under this name or one the disk takes for it.
+  const identity = (path: string): Promise<string> => lstat(path, { bigint: true }).then((info) => `${info.dev}:${info.ino}`, () => path);
+  const written = new Set(await Promise.all(saved.map(({ dest }) => identity(dest))));
+  const kept: PendingWrite[] = [];
+  for (const removal of removals) if (!written.has(await identity(removal.dest))) kept.push(removal);
+  const folders = [processesDir, to, ...(writes.some(({ dest }) => dirname(dest) !== to) ? [join(to, RUNS_DIR)] : [])];
+  return { writes, removals: kept, folders };
+}
+
 /**
  * Guardia de "Guardar como" (OP-14, revisión de A: "openProject no debe permitir guardar el
  * proyecto anterior en la carpeta nueva", issues #74/#70). Antes de escribir en una carpeta recién
@@ -3565,19 +3628,23 @@ async function writeFolder(
   ];
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, []);
   const removals = [...early, ...late];
+  // #1399. A copy replaces the folder whole, and «Save as» moves nothing.
+  const left = copy !== null || diagramOnly || options.saveAs === true ? null : await replacedRoot(dir, document.id, [document], trackedWrites, null);
   // #1359. «Save as» and «New» delete no scenario; a loose diagram writes none.
   const dropped = diagramOnly
     ? { gone: [], removals: [] }
     : await scenarioRemovals(dir, document.scenarios, async () => options.saveAs !== true && (await isRootProcess(dir, document.model.id)));
+  // Retired with the removed scenarios: none of these is at the root after the save, or owned there.
+  const retired = [...dropped.removals, ...(left?.removals ?? [])];
   if (copy === null && !diagramOnly) {
-    const revisions = await withKeptRevisions(dir, await rootRevisionsOf(dir, document.id), document, dropped.removals);
+    const revisions = await withKeptRevisions(dir, await rootRevisionsOf(dir, document.id), document, retired);
     manifestWrite.content = `${JSON.stringify({ ...manifest, scenarioRevisions: revisions }, null, 2)}\n`;
   }
-  await assertNoExternalChanges([...trackedWrites, ...removals, ...dropped.removals], options.overwrite === true);
+  await assertNoExternalChanges([...trackedWrites, ...removals, ...retired], options.overwrite === true);
   await keepReadBytes(dir, [...trackedWrites, ...runWrites], document, options.kept, diagramOnly ? modelFile : undefined);
   await keepMarked(trackedWrites);
   // #1441. A copy places what the source could not read itself (`placeKeptEntries`).
-  const aside = copy === null && !diagramOnly ? (await keptAside(dir, dir, trackedWrites, false)).writes : [];
+  const aside = left?.writes ?? (copy === null && !diagramOnly ? (await keptAside(dir, dir, trackedWrites, false)).writes : []);
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
   found?.refuse();
 
@@ -3588,9 +3655,9 @@ async function writeFolder(
   // copy does not have (so a crash before the manifest leaves the old one with every file it names).
   const writes: PendingWrite[] =
     copy === null
-      ? [...(attachments?.writes ?? []), ...aside, ...trackedWrites, ...runWrites, ...dropped.removals, ...(attachments?.removals ?? [])]
+      ? [...(attachments?.writes ?? []), ...aside, ...trackedWrites, ...runWrites, ...retired, ...(attachments?.removals ?? [])]
       : [...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...early, manifestWrite, ...late];
-  const folders = [...(copy?.folders() ?? []), ...((attachments?.writes.length ?? 0) > 0 ? [join(dir, 'attachments')] : [])];
+  const folders = [...(copy?.folders() ?? []), ...(left?.folders ?? []), ...((attachments?.writes.length ?? 0) > 0 ? [join(dir, 'attachments')] : [])];
   const creatable = new Set([runsDir, ...folders]);
   for (const folder of folders) await assertDirUsable(folder);
 
@@ -3620,7 +3687,7 @@ async function writeFolder(
   // Snapshot posterior a la escritura: para el próximo `writeProjectFolder` de este proceso, "lo
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
-  await rememberWritten([...(copy?.writes ?? []), ...aside, ...trackedWrites, ...removals, ...dropped.removals].map(({ dest }) => dest), held);
+  await rememberWritten([...(copy?.writes ?? []), ...aside, ...trackedWrites, ...removals, ...retired].map(({ dest }) => dest), held);
   if (!diagramOnly) {
     noteScenarioFiles(dir, document.scenarios, dropped.gone);
     noteProcesses(dir, document, false);
@@ -3966,9 +4033,16 @@ async function writeRepositoryFolder(
     // Only this process's writes: all of them, for each process, would be quadratic.
     if (copy === null) for (const write of (await keptAside(processDir, processDir, trackedWrites.slice(own), false)).writes) aside.push(write);
   }
+  // #1399: the root belongs to none of these processes: it moves whole, to its own folder.
+  const left = copy !== null || options.saveAs === true ? null : await replacedRoot(dir, document.id, processes, trackedWrites, processes.map((p) => p.slug));
+  // The first process's files are at the root only when the root is that of the folder's own.
+  const fromRoot = enDisco === null && left === null;
+  for (const folder of left?.folders ?? []) creatable.add(folder);
+  for (const write of left?.writes ?? []) aside.push(write);
+  for (const removal of left?.removals ?? []) removals.push(removal);
   // Versión 1 → repositorio: los archivos del primer proceso salen de la raíz (ver arriba). Solo si
   // la carpeta no era ya un repositorio, y solo los que son de ese proceso.
-  if (enDisco === null) {
+  if (fromRoot) {
     const first = processes[0]!;
     const candidates = [
       join(dir, MODEL_FILE),
@@ -4013,15 +4087,15 @@ async function writeRepositoryFolder(
   };
 
   // Only a folder that holds a version 1 project: «Save as» also takes one with files of another program.
-  if (copy === null && enDisco === null && (await isRegularFile(join(dir, MODEL_FILE)))) {
+  if (copy === null && fromRoot && (await isRegularFile(join(dir, MODEL_FILE)))) {
     const to = join(processesDir, processes[0]!.slug);
-    const left = await keptAside(dir, to, [...trackedWrites, ...runWrites], true);
-    for (const write of left.writes) {
+    const unread = await keptAside(dir, to, [...trackedWrites, ...runWrites], true);
+    for (const write of unread.writes) {
       aside.push(write);
       if (dirname(write.dest) !== to) creatable.add(dirname(write.dest));
     }
     const retired = new Set(removals.map(({ dest }) => dest));
-    for (const removal of left.removals) if (!retired.has(removal.dest)) removals.push(removal);
+    for (const removal of unread.removals) if (!retired.has(removal.dest)) removals.push(removal);
   }
 
   const objects = version3
@@ -4076,7 +4150,7 @@ async function writeRepositoryFolder(
   }
   // The version 1 → repository move also removes the root scenarios: one that appeared at the root
   // holds something else than what moves to the process folder (#1028).
-  const moved = (enDisco === null ? Object.entries(processes[0]!.scenarios) : []).map(
+  const moved = (fromRoot ? Object.entries(processes[0]!.scenarios) : []).map(
     ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` }),
   );
   await keepReadBytes(dir, [manifestWrite, ...trackedWrites, ...moved, ...runWrites], document, options.kept);
@@ -4539,12 +4613,14 @@ async function foreignFiles(processDir: string, process: Pick<ProcessDocument, '
  * where the next open reports them, under their own name when `writes` and the disk leave it free; a
  * link among them refuses the save. A name that already holds the same bytes is taken again, so a save
  * cut short can be tried again. The writes go before the save's own, so the bytes are never nowhere.
+ * `files` (#1399): those, readable or not, instead of those found unreadable.
  */
 async function keptAside(
   from: string,
   to: string,
   writes: readonly PendingWrite[],
   leaving: boolean,
+  files?: readonly string[],
 ): Promise<{ writes: PendingWrite[]; removals: PendingWrite[] }> {
   // In place, nothing to read where each scenario to write is not there, or still the file this process
   // loaded or wrote: reading them all again would be felt in a large repository.
@@ -4568,7 +4644,7 @@ async function keptAside(
   const removals: PendingWrite[] = [];
   // Those that keep their own name first, so that one moved aside takes none of theirs.
   const rank = (file: string): number => Number(over.has(folderNameKey(file)));
-  for (const file of problems.map((p) => p.file).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))) {
+  for (const file of [...(files ?? problems.map((p) => p.file))].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))) {
     const source = join(from, file);
     if (leaving && (await isSymlink(source))) {
       // Moving a link changes where a relative one points; left behind, no open would report it.
