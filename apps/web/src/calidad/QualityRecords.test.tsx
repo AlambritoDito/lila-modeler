@@ -237,7 +237,8 @@ describe('in the window of Classic', () => {
     await render(<QualityRecordsWindow host={memoryQualityHost(qualityHotel(), async () => null)} onClose={close} />);
     const dialog = document.querySelector('dialog')!;
     expect(dialog.querySelector('h2')!.textContent).toBe(en.calidad.ventana.titulo);
-    expect(dialog.className).toContain('ancha');
+    // Nothing above the switch, so it is the narrow window although the records are on.
+    expect(dialog.className).toContain('estrecha');
     expect(dialog.textContent).not.toContain(FINDING);
     await act(async () => { dialog.dispatchEvent(new Event('cancel', { cancelable: true })); });
     expect(close).toHaveBeenCalledTimes(1);

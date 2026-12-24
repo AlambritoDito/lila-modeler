@@ -147,8 +147,9 @@ export function QualityRecords({ host, loose, onEnabled, children }: QualityReco
 export function QualityRecordsWindow({ onClose, ...props }: Omit<QualityRecordsProps, 'onEnabled'> & { readonly onClose: () => void }): React.JSX.Element {
   const S = useStrings();
   const [enabled, setEnabled] = useState(false);
+  // Wide only when there is something to show above the switch.
   return (
-    <Ventana title={S.calidad.ventana.titulo} size={enabled ? 'ancha' : 'estrecha'} onClose={onClose}>
+    <Ventana title={S.calidad.ventana.titulo} size={enabled && props.children !== undefined ? 'ancha' : 'estrecha'} onClose={onClose}>
       <QualityRecords {...props} onEnabled={setEnabled} />
     </Ventana>
   );
