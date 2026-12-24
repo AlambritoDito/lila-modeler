@@ -11,7 +11,7 @@ import 'bpmn-js/dist/assets/bpmn-js.css';
 import 'bpmn-js/dist/assets/bpmn-font/css/bpmn.css';
 import '../theme/tokens.css';
 import '../app.css';
-import { decodeLilaArchive, processesOf, versionFileReader } from '@lila-modeler/engine/project';
+import { decodeLilaArchive, processesOf, versionFileReader, qualityEnabled } from '@lila-modeler/engine/project';
 import { setLocale, strings } from '../i18n';
 import { temaDeLaDemo } from '../temaDemo';
 import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
@@ -56,6 +56,7 @@ const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: 
 };
 
 const cards = (host: QualityHost): QualityCards => ({
+  on: qualityEnabled(window.quality!.document),
   host,
   onShowAll: (filters) => console.log('show all', filters),
   onGoTo: (target) => console.log('go to', target),
