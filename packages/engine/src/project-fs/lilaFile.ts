@@ -224,11 +224,10 @@ export async function readLilaFile(
   const { document, preserved } = decoded;
   // El `.lila` tal y como se leyó: ese es el punto de partida de `E-CAMBIO-EXTERNO` para el próximo
   // guardado (mismo mapa que la carpeta, ver `projectIO.ts`).
-  seen();
   // A link's target too (#1042): a save through either name sees what changed since this read.
   const target = await linkTarget(file);
-  seen(target);
   for (const name of [file, target]) {
+    seen(name);
     rememberLilaCards(name, lilaRecordPaths(document));
     if (!isQuiet()) noteProcesses(name, document, true);
   }

@@ -114,6 +114,8 @@ describe('a .lila saved by another program while it is opened (#1339)', () => {
     await utimes(target, 1_700_000_000, 1_700_000_000);
     if (by === 'link') await symlink(target, file);
     const { document } = await readLilaFile(file);
+    // What the watcher asks, by the name that was opened.
+    expect(await isOwnSnapshot(file)).toBe(true);
     // An antivirus or a sync tool that only touches the access time.
     await utimes(target, 1_800_000_000, 1_700_000_000);
     await writeLilaFile(file, document);
@@ -142,6 +144,8 @@ describe('a folder file saved by another program while the folder is opened (#13
     await put('model.bpmn', XML);
     await put('lila-project.json', MANIFEST);
     const path = await put(name, name === 'model.bpmn' ? XML : '{}');
+    await readProjectFolder(dir);
+    expect(await isOwnSnapshot(path)).toBe(true);
     duringReadOf(path, THEIRS);
     await readProjectFolder(dir);
     expect(await isOwnSnapshot(path)).toBe(false);
@@ -150,6 +154,8 @@ describe('a folder file saved by another program while the folder is opened (#13
   it('the manifest, when another `.bpmn` of the folder is opened', async () => {
     await put('other.bpmn', XML);
     const path = await put('lila-project.json', MANIFEST);
+    await readProjectFolder(dir, 'other.bpmn');
+    expect(await isOwnSnapshot(path)).toBe(true);
     duringReadOf(path, `${MANIFEST} `);
     await readProjectFolder(dir, 'other.bpmn');
     expect(await isOwnSnapshot(path)).toBe(false);
