@@ -20,8 +20,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, scree
 import type { IpcMainEvent, IpcMainInvokeEvent, WebFrameMain } from 'electron';
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { SaveOutcome, Ajustes, ImportedBpmn, MenuState, OpenPathRequest, Recent } from './bridge.js';
-import { createStaging, handleStage } from './attachments.js';
+import type { SaveOutcome, Ajustes, ImportedBpmn, LilaBridge, MenuState, OpenPathRequest, Recent } from './bridge.js';
+import { createStaging, handleStage, listNames, saveRefusal } from './attachments.js';
 import { closeDialogOptions, decideClose, readSaveOutcome, saveOutcomeDialogOptions, type CloseChoice } from './closeGuard.js';
 import { requireAuthorizedPath } from './authorizedPaths.js';
 import { e2eOverrides, type E2EOverrides } from './e2e.js';
@@ -36,6 +36,7 @@ import {
   undoLastRead,
   restoreSource,
   writeProjectKeeping,
+  type SaveReply,
   type SourceRegistry,
 } from './keptEntries.js';
 import { resolveDesktopLocale, type DesktopLocale } from './locale.js';
@@ -63,11 +64,12 @@ import { pickUpdate, RELEASES_URL, updateDialogOptions } from './updateCheck.js'
 import {
   clearRecoveryFile,
   keepRecoveryFile,
-  keptRecoveryProjects,
+  missingAttachments,
   readRecoveryFile,
   readRecoverySource,
   recoveryChoice,
   recoveryDialogOptions,
+  recoveryProjects,
   unreadableCopy,
   writeRecoveryCopy,
   type RecoverySource,
@@ -312,6 +314,9 @@ function requireWriteOptions(dir: string, value: unknown): WriteProjectOptions {
   if (opts.diagramOnly !== undefined && typeof opts.diagramOnly !== 'boolean') {
     throw new Error('E-ARGUMENTO: "options.diagramOnly" debe ser booleano.');
   }
+  if (opts.prune !== undefined && typeof opts.prune !== 'boolean') {
+    throw new Error('E-ARGUMENTO: "options.prune" debe ser booleano.');
+  }
   // Mismo filtro que el `file` de `openRecent`: nombre plano `.bpmn` dentro de la carpeta
   // autorizada (LILA-072). El renderer manda aquí el archivo con el que se abrió el proyecto.
   const modelFile = requireBpmnName(dir, opts.modelFile);
@@ -321,6 +326,7 @@ function requireWriteOptions(dir: string, value: unknown): WriteProjectOptions {
   if (typeof opts.saveAs === 'boolean') (result as { saveAs?: boolean }).saveAs = opts.saveAs;
   if (typeof opts.overwrite === 'boolean') (result as { overwrite?: boolean }).overwrite = opts.overwrite;
   if (typeof opts.diagramOnly === 'boolean') (result as { diagramOnly?: boolean }).diagramOnly = opts.diagramOnly;
+  if (typeof opts.prune === 'boolean') (result as { prune?: boolean }).prune = opts.prune;
   if (modelFile !== undefined) (result as { modelFile?: string }).modelFile = modelFile;
   return result;
 }
@@ -444,8 +450,9 @@ let recoveryHeld = false;
 /**
  * #1271: what Restore handed over, until something shows whether it opened: the hash of its project,
  * and whether the renderer has reported a dirty document since (a restored copy opens unsaved).
+ * `warning`: what the restored project lacks, not said yet.
  */
-let recoveryRestored: { readonly project: string; dirty: boolean } | null = null;
+let recoveryRestored: { readonly project: string; dirty: boolean; warning: string } | null = null;
 let recoveryQueue: Promise<void> = Promise.resolve();
 /** 256 MB: far above any real project, low enough that a bad renderer cannot fill the disk. */
 const MAX_RECOVERY = 256 * 1024 * 1024;
@@ -501,7 +508,7 @@ async function loadRecovery(): Promise<void> {
 
 /** Attachments added and not saved yet (#938, `attachments.ts`). */
 const staging = createStaging(path.join(app.getPath('userData'), 'attachments'), {
-  protectedProject: async () => [(await readRecoverySource(recoveryPath))?.project ?? null, ...(await keptRecoveryProjects(recoveryPath))],
+  protectedProject: () => recoveryProjects(recoveryPath),
 });
 
 const sessionWriter = createSessionStateWriter(sessionStatePath);
@@ -833,7 +840,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
   guardedHandle(
     win,
     'lila:writeProject',
-    async (_event, dirArg: unknown, documentArg: unknown, optionsArg: unknown): Promise<void> => {
+    async (_event, dirArg: unknown, documentArg: unknown, optionsArg: unknown): Promise<SaveReply> => {
       const dir = await requireAuthorizedDir(dirArg);
       const document = requireProjectDocument(documentArg);
       const options = requireWriteOptions(dir, optionsArg);
@@ -843,9 +850,9 @@ function registerIpcHandlers(win: BrowserWindow): void {
         // Mismas `options` que el escritor de carpeta: un `.lila` se guarda con las mismas
         // guardias (`E-CARPETA-OCUPADA`, `E-CAMBIO-EXTERNO`), no con menos (ADR-027). In place or
         // a copy is decided by the project's registered source, not by `saveAs` (#817).
-        const write = writeProjectKeeping(sources, dir, document, options);
+        const write = writeProjectKeeping(sources, dir, document, options, staging);
         projectWrite = write.catch(() => {});
-        await write;
+        const reply = await write;
         // A loose diagram's save writes no manifest: the limits of `dir` stay as they were.
         if (options.diagramOnly !== true) staging.containerRead(dir, document);
         // A normal save is of the repository on screen: the staging folders of the others go (#938).
@@ -859,7 +866,8 @@ function registerIpcHandlers(win: BrowserWindow): void {
         // Solo se anota lo que se puede reabrir desde recientes; guardar un diagrama suelto no
         // convierte `~/Descargas` en un proyecto (ver `recordRecentIfProject`).
         await recordRecentIfProject(dir, document.name);
-        await e2eLog('writeProject', { dir, ok: true });
+        await e2eLog('writeProject', { dir, ok: true, ...reply });
+        return reply;
       } catch (raw) {
         // The folder writer refuses a name clash or a limit with the engine's `ProjectFormatError`:
         // it reaches the renderer with its `E-…` code, like every other refusal (#817).
@@ -873,6 +881,12 @@ function registerIpcHandlers(win: BrowserWindow): void {
           asProjectIOError(raw);
         } catch (mapped) {
           error = mapped;
+        }
+        const refusal = saveRefusal(error, document, strings());
+        if (refusal !== null) {
+          // #948: a staged attachment that is gone, or a removed one that could not be kept.
+          await e2eLog('writeProject', { dir, ok: false, code: 'E-ADJUNTO', message: refusal.message });
+          throw refusal;
         }
         if (error instanceof CopySourceError) {
           // #817: the source folder of a copy refused it; said in the app's language.
@@ -1024,7 +1038,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
     await queueRecovery(() => writeRecoveryCopy(recoveryPath, bytes, record));
   });
 
-  guardedHandle(win, 'lila:takeRecovery', async (): Promise<{ bytes: Uint8Array; problems: readonly { file: string; message: string }[] } | null> => {
+  guardedHandle(win, 'lila:takeRecovery', async (): Promise<Awaited<ReturnType<NonNullable<LilaBridge['takeRecovery']>>>> => {
     if (recoveryOffered) return null;
     if (recoveryAtLaunch === null) {
       if (recoveryHeld) {
@@ -1051,18 +1065,28 @@ function registerIpcHandlers(win: BrowserWindow): void {
     // On «Restore» the copy stays on disk until the restored project is saved or discarded.
     if (choice === 'restore') {
       // #817, RM-04 § 11: the restored project finds its source again, or says it cannot.
-      const found = await restoreSource(sources, bytes, await readRecoverySource(recoveryPath));
+      const record = await readRecoverySource(recoveryPath);
+      const found = await restoreSource(sources, bytes, record);
       if (found.kind === 'registered') {
         authorizedFolders.add(found.path);
         restoredSource = { path: found.path, container: found.container };
       }
-      await e2eLog('recoverySource', found.kind === 'gone' ? { ...found, message: strings().recuperacionOrigen.perdido(found.path) } : found);
-      if (found.kind === 'gone' && e2e.recovery === undefined) {
-        void dialog.showMessageBox(win, { type: 'warning', message: strings().recuperacionOrigen.perdido(found.path) });
+      // #948: the attached files that are neither in the source nor staged are named.
+      const attachments = found.kind === 'registered' ? [...found.attachments] : [];
+      if (record !== null) {
+        const held = new Set(attachments.map(({ file }) => file));
+        for (const entry of await staging.present(record.project)) if (!held.has(entry.file)) attachments.push(entry);
       }
-      // A copy that decodes has an id.
-      recoveryRestored = { project: projectHash(readLilaPreserved(bytes).id), dirty: false };
-      return { bytes, problems: found.kind === 'registered' ? found.problems : [] };
+      const missing = missingAttachments(bytes, attachments);
+      const S = strings().recuperacionOrigen;
+      const message = [
+        ...(found.kind === 'gone' ? [S.perdido(found.path)] : []),
+        ...(missing.length > 0 ? [S.sinAdjuntos(listNames(missing, strings()))] : []),
+      ].join('\n\n');
+      await e2eLog('recoverySource', { ...found, ...(message === '' ? {} : { message }) });
+      // A copy that decodes has an id. #1271: what it lacks is said once it shows it opened.
+      recoveryRestored = { project: projectHash(readLilaPreserved(bytes).id), dirty: false, warning: e2e.recovery === undefined ? message : '' };
+      return { bytes, problems: found.kind === 'registered' ? found.problems : [], attachments };
     }
     await clearRecovery();
     return null;
@@ -1250,7 +1274,12 @@ let allowQuit = false;
 
 function setDirty(value: boolean): void {
   dirty = value;
-  if (value && recoveryRestored !== null) recoveryRestored.dirty = true;
+  if (value && recoveryRestored !== null) {
+    recoveryRestored.dirty = true;
+    const { warning } = recoveryRestored;
+    recoveryRestored.warning = '';
+    if (warning !== '' && mainWindow !== null) void dialog.showMessageBox(mainWindow, { type: 'warning', message: warning });
+  }
   if (!value) void clearRecovery();
 }
 

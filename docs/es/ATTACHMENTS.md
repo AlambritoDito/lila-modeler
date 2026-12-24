@@ -1187,7 +1187,11 @@ Lo que estos números dicen y lo que no:
   un documento limpio, o antes del primer autoguardado de otro proyecto. Lila nunca borra esas
   carpetas, ni las carpetas de preparación de sus proyectos. Una copia que no se puede mover, o que
   no se puede leer del disco al arrancar, se queda donde está y el autoguardado queda desactivado
-  hasta el siguiente arranque. Descartar borra la copia, como antes.
+  hasta el siguiente arranque. Descartar borra la copia, como antes. Lo que falte del origen o de
+  los adjuntos se dice solo cuando la copia restaurada muestra que se abrió (un documento con cambios
+  sin guardar). El barrido lee solo `project` de cada `recovery-source.json`, también de las
+  guardadas aparte, sea cual sea su versión; si hay un registro y no se puede leer de él ningún
+  proyecto, no se borra nada.
 - **Un `recovery.lila` escrito por una versión anterior** es un proyecto entero y se restaura como
   hoy.
 - **Navegador.** El espejo de `localStorage` restaura el documento; el almacén de bytes en
@@ -1558,6 +1562,8 @@ export interface WriteProjectOptions {
   readonly baseline?: ProjectDocument | null;
   /** § 4.3, explicit clean-up: also remove the V5 entries. */
   readonly prune?: boolean;
+  /** Runs in place before anything is written, with each entry the save may remove: the desktop copies them for undo (#948). Throwing refuses the save. */
+  readonly beforeRemove?: (entries: ReadonlyMap<string, Uint8Array | CheckedEntry>) => Promise<void>;
 }
 export interface WriteReport {
   readonly attachmentsWritten: readonly string[];
@@ -1621,7 +1627,7 @@ exportAttachment(target: AttachmentTarget): Promise<{ path: string; marked: bool
 readAttachment(target: AttachmentTarget): Promise<Uint8Array>;
 // lila:readProject / lila:openRecent — the answer gains
 readonly attachments?: readonly AttachmentEntry[];
-// lila:writeProject — resolves to a WriteReport instead of nothing
+// lila:writeProject — resolves to a WriteReport instead of nothing, with the same `attachments` after the save (#948)
 ```
 
 - `dir` es la ruta del proyecto que el renderer ya tiene y que el proceso principal ya autorizó

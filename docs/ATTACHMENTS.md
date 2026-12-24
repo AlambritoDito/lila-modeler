@@ -1109,7 +1109,10 @@ What these numbers do and do not say:
   window fails to open: when the window then reports a clean document, or before the first autosave
   of another project. Lila never deletes those folders, nor the staging folders of their projects.
   A copy that cannot be moved, or cannot be read from disk at launch, stays where it is, and
-  autosave is off until the next launch. Discard deletes the copy, as before.
+  autosave is off until the next launch. Discard deletes the copy, as before. What the source or the
+  attachments lack is said only once the restored copy shows that it opened (a document with unsaved
+  changes). The sweep reads only `project` from each `recovery-source.json`, the kept ones too,
+  whatever its version; if a record is there and no project can be read from it, nothing is swept.
 - **A `recovery.lila` written by an older build** is a whole project and restores as today.
 - **Browser.** The `localStorage` mirror restores the document; the IndexedDB byte store restores
   every kept entry (§ 5.3). An attachment entry that is not there is `missing`.
@@ -1469,6 +1472,8 @@ export interface WriteProjectOptions {
   readonly baseline?: ProjectDocument | null;
   /** § 4.3, explicit clean-up: also remove the V5 entries. */
   readonly prune?: boolean;
+  /** Runs in place before anything is written, with each entry the save may remove: the desktop copies them for undo (#948). Throwing refuses the save. */
+  readonly beforeRemove?: (entries: ReadonlyMap<string, Uint8Array | CheckedEntry>) => Promise<void>;
 }
 export interface WriteReport {
   readonly attachmentsWritten: readonly string[];
@@ -1527,7 +1532,7 @@ exportAttachment(target: AttachmentTarget): Promise<{ path: string; marked: bool
 readAttachment(target: AttachmentTarget): Promise<Uint8Array>;
 // lila:readProject / lila:openRecent — the answer gains
 readonly attachments?: readonly AttachmentEntry[];
-// lila:writeProject — resolves to a WriteReport instead of nothing
+// lila:writeProject — resolves to a WriteReport instead of nothing, with the same `attachments` after the save (#948)
 ```
 
 - `dir` is the project path the renderer already holds and the main process already authorized

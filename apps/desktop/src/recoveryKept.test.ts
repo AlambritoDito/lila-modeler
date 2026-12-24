@@ -6,8 +6,10 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { decodeLila } from '@lila-modeler/engine/project';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachmentsHotel } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
+import { createStaging } from './attachments.js';
 import { projectHash } from './keptEntries.js';
 import { writeRecoveryCopy } from './recovery.js';
 import { desktopStrings } from './strings/index.js';
@@ -99,7 +101,9 @@ async function launch(): Promise<void> {
   await vi.waitFor(() => expect(state.loaded).toBe(true));
 }
 
-const hotel = attachmentsHotel();
+/** The fixture refers to files nothing here holds; without its documents, a copy lacks nothing. */
+const lacking = attachmentsHotel();
+const hotel = zipSync(Object.fromEntries(Object.entries(unzipSync(lacking)).filter(([name]) => !name.startsWith('catalog/document/'))));
 /** Made once: a ZIP holds the time it was written. */
 const newer = ((): Uint8Array => {
   const entries = unzipSync(hotel);
@@ -154,6 +158,7 @@ beforeEach(async () => {
   file = join(state.userData, 'recovery.lila');
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   process.argv = argv;
   vi.useRealTimers();
   await rm(state.userData, { recursive: true, force: true });
@@ -212,6 +217,115 @@ describe('Restore of a copy that cannot be read (#1271)', () => {
     await rm(join(state.userData, 'recovery-source.json'), { force: true });
     await launch();
     expect(await exists(staged)).toBe(true);
+  });
+
+  /** A staged attachment of the project of `record`, and another of one no copy names. */
+  async function stagedFolders(): Promise<{ mine: string; other: string }> {
+    const mine = join(state.userData, 'attachments', record.project, 'attachments', 'staged.pdf');
+    const other = join(state.userData, 'attachments', projectHash('another'));
+    for (const dir of [join(mine, '..'), other]) await mkdir(dir, { recursive: true });
+    await writeFile(mine, 'staged');
+    return { mine, other };
+  }
+
+  it('the staged attachments of a kept copy survive a save of another project, a quit and two launches', async () => {
+    const { mine, other } = await stagedFolders();
+    await leave(newer);
+    const dir = join(state.userData, 'repo');
+    vi.stubEnv('LILA_E2E_FOLDER', dir);
+    await launch();
+    await restoreAndFail();
+    await invoke('lila:chooseFolder');
+    const { catalog: _c, ...document } = decodeLila(hotel);
+    // The project of the kept copy is saved, then another one: each save closes the other folders.
+    await invoke('lila:writeProject', dir, { ...document, id: 'the-project' }, {});
+    await vi.waitFor(async () => expect(await exists(other)).toBe(false));
+    await mkdir(other, { recursive: true });
+    await invoke('lila:writeProject', dir, { ...document, id: 'a-third' }, {});
+    await vi.waitFor(async () => expect(await exists(other)).toBe(false));
+    let held = false;
+    state.app.get('will-quit')!({ preventDefault: () => { held = true; } });
+    expect(held).toBe(true);
+    await new Promise((r) => setTimeout(r, 100));
+    await launch();
+    await launch();
+    expect(await readFile(mine, 'utf8')).toBe('staged');
+  });
+
+  it.each([
+    ['of a newer record version', JSON.stringify({ version: 2, project: record.project, files: 'another shape' }), false],
+    ['with no project in it', JSON.stringify({ version: 2 }), true],
+    ['that is not JSON', '{', true],
+  ])('a record %s does not lose the staged attachments at the next launch', async (_what, text, keepsAll) => {
+    const { mine, other } = await stagedFolders();
+    await writeFile(file, newer);
+    await writeFile(join(state.userData, 'recovery-source.json'), text);
+    await launch();
+    expect(await readFile(mine, 'utf8')).toBe('staged');
+    expect(await exists(other)).toBe(keepsAll);
+    await restoreAndFail();
+    await launch();
+    expect(await readFile(mine, 'utf8')).toBe('staged');
+  });
+
+  it('a sweep that cannot know what to keep forgets nothing and deletes nothing', async () => {
+    const root = join(state.userData, 'attachments');
+    await mkdir(join(root, record.project), { recursive: true });
+    await createStaging(root, { protectedProject: async () => { throw new Error('unreadable'); } }).sweep();
+    expect(await exists(join(root, record.project))).toBe(true);
+  });
+
+  it('a record that cannot be read from disk keeps every staging folder', async () => {
+    const { other } = await stagedFolders();
+    await symlink('recovery-source.json', join(state.userData, 'recovery-source.json'));
+    await launch();
+    expect(await exists(other)).toBe(true);
+  });
+
+  it('a sweep does not forget what was staged for any project it keeps', async () => {
+    const source = join(state.userData, 'a.pdf');
+    await writeFile(source, '%PDF-1.4 synthetic\n');
+    const root = join(state.userData, 'attachments');
+    const staging = createStaging(root, { protectedProject: async () => [projectHash('another'), projectHash('p')] });
+    await staging.stage({ project: 'p', dir: null, id: 'document-x9d2k7m4q1wa', source });
+    await staging.onScreen('q');
+    for (const name of ['attachments', 'index.json']) await rm(join(root, projectHash('p'), name), { recursive: true });
+    // Still known: a save that needs the file refuses rather than leaving it out.
+    expect(await staging.saving('p', async ({ staged }) => staged.size)).toBe(1);
+  });
+
+  /** A copy whose document refers to attachments that neither a source nor the staging folder holds. */
+  async function restoreLacking(): Promise<string> {
+    await writeRecoveryCopy(file, lacking, { version: 1, project: projectHash(decodeLila(lacking).id), source: join(state.userData, 'gone.lila') });
+    await launch();
+    state.answers = [0];
+    await invoke('lila:takeRecovery');
+    return desktopStrings('en').recuperacionOrigen.perdido(join(state.userData, 'gone.lila'));
+  }
+
+  it('what a restored copy lacks is said once it shows it opened', async () => {
+    const lost = await restoreLacking();
+    expect(state.boxes).toHaveLength(1);
+    await invoke('lila:setDirty', true);
+    await invoke('lila:setDirty', true);
+    expect(state.boxes).toHaveLength(2);
+    expect(state.boxes[1]!.message).toContain(lost);
+    expect(state.boxes[1]!.message).toContain('x.pdf');
+  });
+
+  it('a copy the window cannot open is not said to lack files', async () => {
+    await restoreLacking();
+    await invoke('lila:setDirty', false);
+    await vi.waitFor(() => expect(state.boxes).toHaveLength(2));
+    await invoke('lila:setDirty', true);
+    expect(state.boxes.map((b) => b.message)).toEqual([expect.any(String), desktopStrings('en').copiaGuardada.noAbierta]);
+  });
+
+  it('a copy that cannot be read is not said to lack files either', async () => {
+    await writeRecoveryCopy(file, newer, { version: 1, project: projectHash('the-project'), source: join(state.userData, 'gone.lila') });
+    await launch();
+    await restoreAndFail();
+    expect(state.boxes).toHaveLength(2);
   });
 
   it('Discard still deletes it', async () => {

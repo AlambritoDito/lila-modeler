@@ -19,6 +19,7 @@ import type { ImportedBpmn, Recent, SaveOutcome } from '../../../desktop/src/bri
 import type { RunResult } from '@lila-modeler/engine';
 import type { Scenario } from '@lila-modeler/engine/schema';
 import type { AttachmentEntry, AttachmentRef, ProjectDocument } from '@lila-modeler/engine/project';
+import type { WriteReport } from '@lila-modeler/engine/project-fs';
 
 /** Lo mínimo para listar un proceso sin cargar su XML. */
 export interface ProcessSummary {
@@ -74,8 +75,14 @@ export interface ProjectSessionStore extends ProjectStore {
    * un `.lila` (ADR-027), que es lo que «Guardar como» elige por defecto. Como `fileOnly`, solo lo
    * usa `DesktopStore` —son dos diálogos nativos distintos— y `BrowserStore` lo ignora, porque en
    * el navegador guardar es siempre descargar un `.lila`.
+   *
+   * `options.onReport` (RM-04 § 14.2; #948): called once after a save that wrote, before the promise
+   * resolves, with what it did with the attachments. Never on a cancel or a refusal.
    */
-  saveProject(document: ProjectDocument, options?: { saveAs?: boolean; asFolder?: boolean }): Promise<ProjectDocument | null>;
+  saveProject(
+    document: ProjectDocument,
+    options?: { saveAs?: boolean; asFolder?: boolean; onReport?: (report: WriteReport) => void },
+  ): Promise<ProjectDocument | null>;
   /** Browser-only: last explicitly saved project, restored on startup without a file picker. */
   restoreSession?(): ProjectDocument | null;
   setDirty?(dirty: boolean): void;
@@ -137,8 +144,10 @@ export interface ProjectSessionStore extends ProjectStore {
    * `attachment` field to set, or `null` if cancelled; a refusal rejects with an `AttachmentError`.
    */
   stage?(project: string, id: string): Promise<AttachmentRef | null>;
-  /** The entries under `attachments/` of the open container as last read, names and sizes. */
+  /** The entries under `attachments/` of the open container as last read or saved, names and sizes. */
   presentEntries?(): readonly AttachmentEntry[];
+  /** A recovery copy is on screen: the entries its source and the staging folder hold (#948). Only `DesktopStore`. */
+  restored?(attachments: readonly AttachmentEntry[]): void;
   /** Hands the file of the document `id` to the operating system (§ 6.3). */
   open?(id: string, sha256: string): Promise<void>;
   /** Saves a copy of it where the user says; `null` if cancelled. `marked`: as downloaded (§ 16). */
