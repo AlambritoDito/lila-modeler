@@ -46,6 +46,7 @@ import type { ProcessIR } from '@lila-modeler/engine';
 import { Lienzo, type Alineacion, type EventoLienzo } from './Modeler';
 import { Paleta } from './Paleta';
 import { PaletaComandos, type Comando } from './PaletaComandos';
+import { accionesPaleta, activoEnMenu, ALINEACIONES, ALINEAR_IDS, COMANDOS, menuArchivo, soloBpmn, type AtajoAlinear, type EstadoMenu, type EstadoPaleta, type Manos } from './comandos';
 import { nombreDeTipo, PanelPropiedades, procesosLlamables } from './PropertiesPanel';
 import { ScenarioPanel } from './ScenarioPanel';
 import { ordenarEscenarios, SelectorEscenario } from './SelectorEscenario';
@@ -219,14 +220,6 @@ function IconoRegion({ region }: { region: Region | null }): React.JSX.Element {
     </svg>
   );
 }
-/** The align and distribute entries of the shortcut map and what each asks bpmn-js (#453). */
-const ALINEACIONES = {
-  alinearIzquierda: 'left', alinearCentro: 'center', alinearDerecha: 'right',
-  alinearArriba: 'top', alinearMedio: 'middle', alinearAbajo: 'bottom',
-  distribuirHorizontal: 'horizontal', distribuirVertical: 'vertical',
-} as const satisfies Record<string, Alineacion>;
-type AtajoAlinear = keyof typeof ALINEACIONES;
-const ALINEAR_IDS = Object.keys(ALINEACIONES) as AtajoAlinear[];
 /** A guide line plus the shapes on it, per alignment (24×24). */
 const TRAZO_ALINEAR: Record<Alineacion, [string, ...[number, number, number, number][]]> = {
   left: ['M4 3v18', [4, 6, 14, 4], [4, 14, 9, 4]],
@@ -264,20 +257,6 @@ type EnLienzo = { readonly kind: 'process' } | { readonly kind: 'map'; readonly 
 const EN_PROCESO: EnLienzo = { kind: 'process' };
 /** #796: what a tab, a menu, New or another project leave of the trail (`trail.ts`): nothing. */
 const SIN_RASTRO = (): Rastro => [];
-
-/** #791: the shortcuts of `atajos.ts` that act on the BPMN canvas or its process. #797: Print prints the map too. */
-const ATAJOS_BPMN: ReadonlySet<string> = new Set(['modo:simular', 'modo:resultados', 'ejecutar', 'reproducir', 'dock',
-  'zoomMas', 'zoomMenos', 'ajustarVista', ...ALINEAR_IDS]);
-/**
- * #791: whether a menu action or a shortcut is BPMN-only — the process document, the textual view of
- * the canvas process and the shortcuts above. With a map on the canvas they are ignored with a
- * notice (`bloqueadaPorMapa`); #797 greys the same entries in the native menu (`map` of the menu
- * state) and lets the diagram exports and Print act on the map (`exportarImagen`).
- */
-function soloBpmn(accion: MenuAction): boolean {
-  if (typeof accion === 'string') return ['exportarDocx', 'exportarHtml', 'texto'].includes(accion);
-  return 'atajo' in accion && ATAJOS_BPMN.has(accion.atajo);
-}
 
 /** #92: defined in `useProyecto.ts`, re-exported here (#1093). */
 export type { ExtrasRepositorio };
@@ -1128,45 +1107,24 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     geomResultados.current = guardadas.ventanaResultados;
   });
 
+  /** #1097: what the commands of `comandos.ts` call. Built again on every render, like the handlers. */
+  const manos: Manos = {
+    projectAction, guardar, exportar, exportarImagen, exportarDocumento, abrirCatalogo, abrirRaci, abrirTablas, abrirTexto, abrirArbol,
+    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirKpis, abrirFicha, abrirResumen,
+    deshacerCambioCatalogo, abrirListaMapas, abrirElMapa, abrirAcerca, abrirReporte, elegirModo, setRutasActivas,
+    abrirAjustes: () => { if (!karaoke && !ajustesDialog.current?.open) ajustesDialog.current?.showModal(); },
+  };
+
   /**
    * Único despachador de acciones globales: los atajos del navegador y el menú nativo de Electron
    * (`window.lila.onMenu`) llaman a lo mismo que los botones de la barra.
    */
   function ejecutar(accion: MenuAction): void {
     if (bloqueadaPorMapa(accion)) return;
-    if (accion === 'ajustes') { if (!karaoke && !ajustesDialog.current?.open) ajustesDialog.current?.showModal(); }
-    else if (accion === 'acerca') abrirAcerca();
-    else if (accion === 'reportarProblema') abrirReporte();
-    else if (accion === 'nuevo') void projectAction('new');
-    else if (accion === 'abrir') void projectAction('open');
-    else if (accion === 'abrirArchivo') void projectAction('openFile');
-    else if (accion === 'importarBpmn') void projectAction('bpmn');
-    else if (accion === 'guardar') void guardar();
-    else if (accion === 'guardarComo') void guardar(true);
-    else if (accion === 'guardarComoCarpeta') void guardar(true, true);
-    else if (accion === 'exportarSvg') void exportarImagen('svg');
-    else if (accion === 'exportarPng') void exportarImagen('png');
-    else if (accion === 'exportarPdf') void exportarImagen('pdf');
-    else if (accion === 'exportarDocx') void exportarDocumento('docx');
-    else if (accion === 'exportarHtml') void exportarDocumento('html');
-    // #742: the catalog entries of the native File menu, through the same guards as the in-window ones.
-    else if (accion === 'catalogo') abrirCatalogo();
-    else if (accion === 'raci') abrirRaci();
-    else if (accion === 'registroRiesgos') abrirRegistroRiesgos();
-    else if (accion === 'mapaRiesgos') abrirMapaRiesgos();
-    else if (accion === 'matrizRiesgosControles') abrirMatrizRiesgos();
-    else if (accion === 'kpis') abrirKpis();
-    else if (accion === 'tablas') abrirTablas();
-    else if (accion === 'texto') abrirTexto();
-    else if (accion === 'arbolProcesos') abrirArbol();
-    else if (accion === 'organigrama') abrirOrganigrama();
-    else if (accion === 'fichaProceso') abrirFicha();
-    else if (accion === 'resumenRepositorio') abrirResumen();
-    else if (accion === 'mapas') abrirListaMapas();
-    // #1045: like the shortcuts below, not behind a dialog: what it changes could not be seen.
-    else if (accion === 'deshacerCatalogo') { if (!bloqueado()) void deshacerCambioCatalogo(); }
-    // #797: File → Open the map of the native menu, the in-window entry of #796.
-    else if (accion === 'abrirMapa') abrirElMapa();
+    if (typeof accion === 'string') {
+      // #1045: like the shortcuts below, not behind a dialog: what it changes could not be seen.
+      if (accion !== 'deshacerCatalogo' || !bloqueado()) COMANDOS[accion].hacer(manos);
+    }
     // A shortcut the native menu owns (#413): same handlers as the keyboard; unknown ids are ignored.
     else if ('atajo' in accion) { if (Object.hasOwn(atajosRef.current, accion.atajo) && !bloqueado()) atajosRef.current[accion.atajo as AtajoPropio](); }
     else void projectAction({ recent: accion.openRecent });
@@ -1210,10 +1168,14 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   }
   useEffect(() => window.lila?.onMenu((a) => ejecutarRef.current(a)), []);
   // #742: the native menu enables its catalog entries as the in-window File menu does.
-  const catalogoHabilitado = !suelto && !ioBusy && modelador !== null;
   const hayDeshacerCatalogo = deshacerCatalogo !== null;
   // #797: and whether a map is shown (its BPMN-only entries off) and the repository has maps («Open the map»).
   const hayMapas = (mapas?.length ?? 0) > 0;
+  const estadoMenu: EstadoMenu = {
+    escritorio: DESKTOP, ioBusy, hayModelador: modelador !== null, suelto, bpmnEnLienzo, hayDeshacerCatalogo,
+    hayListaDeMapas: mapas !== undefined, hayMapas, bpmnFilesEnabled,
+  };
+  const catalogoHabilitado = activoEnMenu('catalogo', estadoMenu);
   useEffect(() => {
     window.lila?.setMenuState?.({ catalog: catalogoHabilitado, loose: suelto, undoCatalog: hayDeshacerCatalogo, map: !bpmnEnLienzo, maps: hayMapas });
   }, [catalogoHabilitado, suelto, hayDeshacerCatalogo, bpmnEnLienzo, hayMapas]);
@@ -1295,9 +1257,6 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         },
       })) ?? [];
     const libre = !ioBusy && modelador !== null;
-    // Zoom, fit and rename act on the canvas, hidden while comparing (the keys skip it too).
-    const conLienzo = modelador !== null && !comparando;
-    const corriendo = sim.tipo === 'simulando';
     // The actions are the app's own entries of the shortcut map (#413), with the same labels the
     // Settings → Shortcuts table prints and the same handlers the keys run; modes are their own
     // group above, and the focus-moving keys make no sense from a palette.
@@ -1305,51 +1264,19 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       const a = atajoPorId(id);
       return a.soloDesktop && !DESKTOP ? undefined : etiqueta(a, MAC);
     };
-    const accion = (id: AtajoPropio, cuando = true): Comando | false =>
-      cuando && (bpmnEnLienzo || !soloBpmn({ atajo: id })) && { grupo: 'acciones', nombre: S.atajos[id], tecla: teclaDe(id), elegir: () => atajosRef.current[id]() };
-    const acciones: (Comando | false)[] = [
-      accion('nuevo', libre), accion('abrir', libre), accion('guardar', libre), accion('guardarComo', libre),
-      // #93: only while there is a catalog change to undo, as the menu entry is enabled.
-      deshacerCatalogo !== null && { grupo: 'acciones', nombre: S.catalogo.deshacer, elegir: () => void deshacerCambioCatalogo() },
-      // #674: the catalog panel; a loose diagram has no catalog.
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.catalogo.panel.abrir, elegir: abrirCatalogo },
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.raci.abrir, elegir: abrirRaci },
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.tablas.abrir, elegir: abrirTablas },
-      !suelto && modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.texto.abrir, elegir: abrirTexto },
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.arbolProcesos.abrir, elegir: abrirArbol },
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.organigrama.abrir, elegir: abrirOrganigrama },
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.registroRiesgos.abrir, elegir: abrirRegistroRiesgos },
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.mapaRiesgos.abrir, elegir: abrirMapaRiesgos },
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.matrizRiesgos.abrir, elegir: abrirMatrizRiesgos },
-      accion('imprimir', modelador !== null),
-      accion('ejecutar', libre && !corriendo), accion('cancelar', corriendo),
-      accion('zoomMas', conLienzo), accion('zoomMenos', conLienzo), accion('ajustarVista', conLienzo), accion('renombrar', conLienzo),
-      ...ALINEAR_IDS.map((id) => accion(id, puedeAlinear(id))),
-      accion('reproducir', modo === 'resultados' && !comparando && replay !== null),
-      accion('izquierda'), accion('derecha'), accion('diagramas'), accion('estado'), accion('dock', modo === 'resultados' && !comparando),
-      // Validate paths (LILA-065) lost its mode (Lote M): a Model tool, here and over the canvas.
-      modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.c5.validarRutas, elegir: () => { elegirModo('modelar'); setRutasActivas(true); } },
-      accion('ajustes'),
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.fichaProceso.abrir, elegir: abrirFicha },
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.tableroKpi.abrir, elegir: abrirKpis },
-      // #929: one card per catalog object that has one; listed only when searched for.
-      ...(suelto || modelador === null ? [] : (extras.catalog ?? []).filter((o) => OBJECT_CARD_TYPES.has(o.type)).map((o): Comando => ({
-        grupo: 'objetos', nombre: S.fichaObjeto.comando(o.name), id: o.id, tipo: S.catalogo.panel.tipo[o.type as keyof typeof S.catalogo.panel.tipo], elegir: () => abrirFichaObjeto(o),
-      }))),
-      // The exports have no key of their own (#451): the File menu's entries, reachable from here too.
-      // #797: with a map shown they export the map.
-      modelador !== null && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarSvg, elegir: () => ejecutar('exportarSvg') },
-      modelador !== null && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarPng, elegir: () => ejecutar('exportarPng') },
-      DESKTOP && modelador !== null && { grupo: 'acciones', nombre: S.app.menuEscritorio.exportarPdf, elegir: () => ejecutar('exportarPdf') },
-      modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarDocx, elegir: () => ejecutar('exportarDocx') },
-      modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarHtml, elegir: () => ejecutar('exportarHtml') },
-      libre && { grupo: 'acciones', nombre: S.app.importarBpmn, elegir: () => ejecutar('importarBpmn') },
-      { grupo: 'acciones', nombre: S.app.acercaDe, elegir: () => ejecutar('acerca') },
-      { grupo: 'acciones', nombre: S.app.reportarProblema, elegir: () => ejecutar('reportarProblema') },
-      libre && (mapas?.length ?? 0) > 0 && { grupo: 'acciones', nombre: S.mapas.abrirElMapa, elegir: abrirElMapa },
-      ...(libre ? mapas ?? [] : []).map((m): Comando => ({ grupo: 'acciones', nombre: S.mapas.abrir(m.name), elegir: () => abrirMapa(m.id) })),
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.resumenRepositorio.abrir, elegir: abrirResumen },
-    ];
+    const estadoPaleta: EstadoPaleta = {
+      ...estadoMenu, corriendo: sim.tipo === 'simulando', comparando, enResultados: modo === 'resultados', hayReplay: replay !== null, puedeAlinear,
+    };
+    const acciones = accionesPaleta(S, estadoPaleta).flatMap((fila): Comando[] => {
+      if (fila === 'objetos') {
+        return (suelto || modelador === null ? [] : (extras.catalog ?? []).filter((o) => OBJECT_CARD_TYPES.has(o.type))).map((o): Comando => ({
+          grupo: 'objetos', nombre: S.fichaObjeto.comando(o.name), id: o.id, tipo: S.catalogo.panel.tipo[o.type as keyof typeof S.catalogo.panel.tipo], elegir: () => abrirFichaObjeto(o),
+        }));
+      }
+      if (fila === 'mapas') return (libre ? mapas ?? [] : []).map((m): Comando => ({ grupo: 'acciones', nombre: S.mapas.abrir(m.name), elegir: () => abrirMapa(m.id) }));
+      if ('atajo' in fila) return [{ grupo: 'acciones', nombre: S.atajos[fila.atajo], tecla: teclaDe(fila.atajo), elegir: () => atajosRef.current[fila.atajo]() }];
+      return [{ grupo: 'acciones', nombre: fila.nombre, elegir: () => COMANDOS[fila.id].hacer(manos) }];
+    });
     return [
       ...elementos,
       ...Object.keys(bpmnEnLienzo ? escenarios : {}).map((id): Comando => ({
@@ -1358,7 +1285,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       // Compare (Lote M): from anywhere, straight to Results compared with that scenario.
       ...(bpmnEnLienzo ? opcionesComparar : []).map((o): Comando => ({ grupo: 'escenarios', nombre: S.c5.compararConEscenario(o.nombre), elegir: () => compararCon(o.id) })),
       ...MODO_IDS.filter((m) => bpmnEnLienzo || m === 'modelar').map((m): Comando => ({ grupo: 'modos', nombre: S.app.modos[m], tecla: teclaDe(`modo:${m}`), elegir: () => irAModo(m) })),
-      ...acciones.filter((a): a is Comando => a !== false),
+      ...acciones,
     ];
   }
 
@@ -1640,7 +1567,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     abrir: () => ejecutar('abrir'),
     guardar: () => ejecutar('guardar'),
     guardarComo: () => ejecutar('guardarComo'),
-    imprimir: () => void exportarImagen('imprimir'),
+    imprimir: () => COMANDOS.imprimir.hacer(manos),
     ajustes: () => ejecutar('ajustes'),
     paleta: () => abrirPaletaRef.current(desdeHija.current),
     ...Object.fromEntries(MODO_IDS.map((m) => [`modo:${m}`, () => elegirModo(m)])) as Record<`modo:${ModoId}`, () => void>,
@@ -2241,85 +2168,29 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
             if ((e.target as HTMLElement).closest('summary') !== null) return;
             (e.currentTarget.parentElement as HTMLDetailsElement).open = false;
           }}>
-            {DESKTOP ? <>
-              <button type="button" title={`${S.app.menuEscritorio.nuevoProyecto}${atajo('nuevo')}`} disabled={ioBusy || modelador === null} onClick={() => void projectAction('new')}>{S.app.menuEscritorio.nuevoProyecto}</button>
-              <button type="button" title={`${S.app.menuEscritorio.abrirProyecto}${atajo('abrir')}`} disabled={ioBusy || modelador === null} onClick={() => void projectAction('open')}>{S.app.menuEscritorio.abrirProyecto}</button>
-              <button type="button" disabled={ioBusy || modelador === null} onClick={() => void projectAction('openFile')}>{S.app.menuEscritorio.abrirProyectoArchivo}</button>
-              <button type="button" disabled={ioBusy || modelador === null} onClick={() => void projectAction('bpmn')}>{S.app.menuEscritorio.importarBpmn}</button>
-              <details className="menu-archivo-reciente">
-                <summary>{S.app.menuEscritorio.abrirReciente}</summary>
-                <div>
-                  {recientesMenu.length === 0
-                    ? <button type="button" disabled>{S.app.menuEscritorio.ninguno}</button>
-                    : recientesMenu.map((r) => (
-                      <button key={r.dir} type="button" title={r.dir} disabled={ioBusy || modelador === null} onClick={() => ejecutar({ openRecent: r.dir })}>
-                        {r.name} <small className="mono">{r.dir}</small>
-                      </button>
-                    ))}
-                </div>
-              </details>
-              <hr />
-              <button type="button" title={`${S.app.menuEscritorio.guardarProyecto}${atajo('guardar')}`} disabled={ioBusy || modelador === null} onClick={() => void guardar()}>{S.app.menuEscritorio.guardarProyecto}</button>
-              <button type="button" title={`${S.app.menuEscritorio.guardarComo}${atajo('guardarComo')}`} disabled={ioBusy || modelador === null} onClick={() => void guardar(true)}>{S.app.menuEscritorio.guardarComo}</button>
-              <button type="button" disabled={ioBusy || modelador === null} onClick={() => void guardar(true, true)}>{S.app.menuEscritorio.guardarComoCarpeta}</button>
-              <hr />
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirCatalogo}>{S.catalogo.panel.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRaci}>{S.raci.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirTablas}>{S.tablas.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null || !bpmnEnLienzo} onClick={abrirTexto}>{S.texto.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirOrganigrama}>{S.organigrama.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRegistroRiesgos}>{S.registroRiesgos.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirMapaRiesgos}>{S.mapaRiesgos.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirMatrizRiesgos}>{S.matrizRiesgos.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirKpis}>{S.tableroKpi.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirFicha}>{S.fichaProceso.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirResumen}>{S.resumenRepositorio.abrir}</button>
-              <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
-              {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
-              {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
-              <hr />
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarSvg')}>{S.app.menuEscritorio.exportarSvg}</button>
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarPng')}>{S.app.menuEscritorio.exportarPng}</button>
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarPdf')}>{S.app.menuEscritorio.exportarPdf}</button>
-              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarDocx')}>{S.app.menuEscritorio.exportarDocx}</button>
-              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarHtml')}>{S.app.menuEscritorio.exportarHtml}</button>
-              <button type="button" title={`${S.app.menuEscritorio.imprimir}${atajo('imprimir')}`} disabled={modelador === null} onClick={() => atajos.imprimir()}>{S.app.menuEscritorio.imprimir}</button>
-              <hr />
-              <button type="button" onClick={() => ejecutar('acerca')}>{S.app.acercaDe}</button>
-              <button type="button" onClick={() => ejecutar('reportarProblema')}>{S.app.reportarProblema}</button>
-            </> : <>
-              <button type="button" title={`${S.app.tituloNuevo}${atajo('nuevo')}`} disabled={ioBusy || modelador === null} onClick={() => void projectAction('new')}>{S.app.nuevo}</button>
-              <button type="button" title={`${S.app.tituloAbrir}${atajo('abrir')}`} disabled={ioBusy || modelador === null} onClick={() => void projectAction('open')}>{S.app.abrir}</button>
-              <button type="button" title={`${S.app.tituloGuardar}${atajo('guardar')}`} disabled={ioBusy || modelador === null} onClick={() => void guardar()}>{S.app.guardar}</button>
-              <button type="button" title={`${S.app.tituloGuardarComo}${atajo('guardarComo')}`} disabled={ioBusy || modelador === null} onClick={() => void guardar(true)}>{S.app.guardarComo}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirCatalogo}>{S.catalogo.panel.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRaci}>{S.raci.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirTablas}>{S.tablas.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null || !bpmnEnLienzo} onClick={abrirTexto}>{S.texto.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirOrganigrama}>{S.organigrama.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRegistroRiesgos}>{S.registroRiesgos.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirMapaRiesgos}>{S.mapaRiesgos.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirMatrizRiesgos}>{S.matrizRiesgos.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirKpis}>{S.tableroKpi.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirFicha}>{S.fichaProceso.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirResumen}>{S.resumenRepositorio.abrir}</button>
-              <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
-              {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
-              {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
-              {bpmnFilesEnabled && <>
-                <button type="button" disabled={ioBusy || modelador === null} onClick={() => void projectAction('bpmn')}>{S.app.importarBpmn}</button>
-                <button type="button" disabled={!bpmnEnLienzo} onClick={() => void exportar()}>{S.app.exportarBpmn}</button>
-              </>}
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarSvg')}>{S.app.exportarSvg}</button>
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarPng')}>{S.app.exportarPng}</button>
-              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarDocx')}>{S.app.exportarDocx}</button>
-              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarHtml')}>{S.app.exportarHtml}</button>
-              <button type="button" title={`${S.app.imprimirPdf}${atajo('imprimir')}`} disabled={modelador === null} onClick={() => atajos.imprimir()}>{S.app.imprimirPdf}</button>
-              <button type="button" onClick={() => ejecutar('acerca')}>{S.app.acercaDe}</button>
-              <button type="button" onClick={() => ejecutar('reportarProblema')}>{S.app.reportarProblema}</button>
-            </>}
+            {menuArchivo(S, estadoMenu).map((fila, i) => {
+              if (fila === '---') return <hr key={`${fila}${i}`} />;
+              if (fila === 'recientes') {
+                return (
+                  <details key={fila} className="menu-archivo-reciente">
+                    <summary>{S.app.menuEscritorio.abrirReciente}</summary>
+                    <div>
+                      {recientesMenu.length === 0
+                        ? <button type="button" disabled>{S.app.menuEscritorio.ninguno}</button>
+                        : recientesMenu.map((r) => (
+                          <button key={r.dir} type="button" title={r.dir} disabled={ioBusy || modelador === null} onClick={() => ejecutar({ openRecent: r.dir })}>
+                            {r.name} <small className="mono">{r.dir}</small>
+                          </button>
+                        ))}
+                    </div>
+                  </details>
+                );
+              }
+              return (
+                <button key={fila.id} type="button" title={fila.atajo === undefined ? fila.titulo : `${fila.titulo}${atajo(fila.atajo)}`}
+                  disabled={fila.apagado} onClick={() => COMANDOS[fila.id].hacer(manos)}>{fila.nombre}</button>
+              );
+            })}
           </div>
         </details>
         {/* The search box is a button that opens the command palette (#410); the artboard fixes
