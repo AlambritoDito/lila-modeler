@@ -6,7 +6,7 @@
  * panel, process card, ⌘K, navigation) is `App.test.tsx`.
  */
 import {
-  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, withProcesses,
+  catalogFieldProblems, OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, withProcesses,
   type CatalogObject, type ObjectCard as Ficha, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { readWorkbook } from '../../../packages/engine/src/xlsx-read.js';
@@ -289,12 +289,29 @@ describe('products and data (#1256)', () => {
     expect(pares('objectUses')).toEqual([['Hotel stay', 'Product · Components']]);
   });
 
-  it('several words to one entity, ids like constructor, and hand-written data fields', async () => {
-    const raro = entity('constructor', 'Odd', [{ name: '__proto__', description: 'constructor' }, null, 'x', { description: 'no name' }],
+  it('several words to one entity, and ids like constructor', async () => {
+    const raro = entity('constructor', 'Odd', [{ name: '__proto__', description: 'constructor' }],
       { relatesTo: [{ ref: GUEST, label: 'billed to' }, { ref: GUEST, label: 'sent to' }, { ref: '__proto__' }] });
     await montar(productsHotel(raro), 'Odd');
     expect(lineas()).toEqual(['__proto__: constructor']);
     expect(pares('references')).toEqual([['Relations', 'Guestbilled to; sent to'], ['Relations', `__proto__${T.fichaProceso.noEnCatalogo}`]]);
+  });
+
+  it.each<[string, unknown]>([
+    ['not a list', 'Arrival'],
+    ['over 100 entries', Array.from({ length: 101 }, (_, i) => ({ name: `Field ${i}` }))],
+    ['an entry without a name', [{ name: 'Arrival' }, { description: 'no name' }]],
+    ['a blank name', [{ name: 'Arrival' }, { name: ' ' }]],
+    ['a name that is not text', [{ name: 'Arrival' }, { name: 7 }]],
+    ['a description that is not text', [{ name: 'Arrival', description: 7 }]],
+  ])('data fields the engine cannot read (%s): its problem, and no line', async (_caso, dataFields) => {
+    const odd = entity('data-entity-h0odd00000e5', 'Odd', dataFields);
+    await montar(productsHotel(odd), 'Odd');
+    const [problema] = catalogFieldProblems(odd);
+    expect(problema).toMatch(/^"dataFields" /);
+    expect(texto(seccion('dataFields').querySelector('h3'))).toBe('Data fields');
+    expect(texto(seccion('dataFields').querySelector('.ficha-aviso'))).toBe(problema);
+    expect(lineas()).toEqual([]);
   });
 
   it('reads in Spanish', async () => {

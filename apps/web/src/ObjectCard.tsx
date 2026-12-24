@@ -11,7 +11,7 @@
  * mounted and closed, and reads the repository again when it comes back.
  */
 import {
-  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf,
+  catalogFieldProblems, OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, readableField,
   type CardReference, type ObjectCard as Ficha, type ProjectDocument, type RiskAssessment,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -269,14 +269,17 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
     </>);
   }
 
-  /** RM-08 § 3.2: the data fields of the object as stored, one line each, in the author's order. */
+  /**
+   * RM-08 § 3.2: the data fields of the object as stored, one line each, in the author's order. A
+   * value the engine cannot read makes the object read-only: its problem is said, none of it shown.
+   */
   function datos(object: Ficha['object']): React.JSX.Element | null {
-    const stored: unknown = object.type === 'data-entity' && Object.hasOwn(object, 'dataFields') ? object['dataFields'] : undefined;
-    // A file may hold anything: an entry without a name has no line.
-    const filas = (Array.isArray(stored) ? stored as readonly unknown[] : []).flatMap((e) => {
-      const { name, description } = (e ?? {}) as { name?: unknown; description?: unknown };
-      return typeof name !== 'string' ? [] : [typeof description === 'string' ? `${name}: ${description}` : name];
-    });
+    if (object.type !== 'data-entity' || !Object.hasOwn(object, 'dataFields')) return null;
+    const legibles = readableField(object, 'dataFields') as readonly { readonly name: string; readonly description?: string }[] | undefined;
+    if (legibles === undefined) {
+      return seccion('dataFields', null, <p className="ficha-aviso">{catalogFieldProblems(object).find((p) => p.startsWith('"dataFields" '))}</p>);
+    }
+    const filas = legibles.map(({ name, description }) => (description === undefined ? name : `${name}: ${description}`));
     return filas.length === 0 ? null : lista('dataFields', filas, (linea, i) => <li key={i}><div className="ficha-dato">{linea}</div></li>);
   }
 
