@@ -5964,6 +5964,31 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .importar-kpi-futuro { color: var(--status-warning); }
 .importar-kpi-pie { align-items: center; border-top: 1px solid var(--border); display: flex; flex: none; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding: calc(8px * var(--espacio, 1)) 16px; }
 .importar-kpi-pie p { flex: 1 1 12rem; }
+
+/* #1015: the SIPOC view. Five lists side by side, one below another on a narrow window. */
+.sipoc.catalogo { max-width: min(1200px, 96vw); width: 96vw; }
+.sipoc h2 { margin-right: 0; }
+.sipoc-aviso { margin: 0; overflow-wrap: anywhere; }
+/* Empty it is out of the flow, so it takes no gap. */
+.sipoc-aviso.vacio { position: absolute; }
+.sipoc-aviso.fallo { border-left: 3px solid var(--status-warning); padding-left: 8px; }
+.sipoc-nota { color: var(--fg-muted); margin: 0; overflow-wrap: anywhere; }
+.sipoc-tabla { display: flex; flex-direction: column; gap: calc(8px * var(--espacio, 1)); }
+.sipoc-tabla > h3 { font-size: 1.1em; margin: 0; overflow-wrap: anywhere; }
+.sipoc-columnas { align-items: start; display: grid; gap: calc(12px * var(--espacio, 1)); grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sipoc-columnas > section { min-width: 0; overflow-wrap: anywhere; }
+.sipoc-columnas h4 { align-items: baseline; border-bottom: 1px solid var(--border-strong); display: flex; font-size: 11px; font-weight: 600; gap: 8px; letter-spacing: 0.04em; margin: 0; padding-bottom: 4px; text-transform: uppercase; }
+.sipoc-filas, .sipoc-usos ul { list-style: none; margin: 0; padding: 0; }
+.sipoc-filas > li { border-bottom: 1px solid var(--border); padding: calc(5px * var(--espacio, 1)) 0; }
+.sipoc-detalle { color: var(--fg-muted); font-size: 11px; }
+.sipoc-usos { font-size: 12px; padding-left: 10px; }
+/* The arrow stays beside the start of the called name, however long. */
+.sipoc-llamada { align-items: baseline; display: flex; gap: 6px; }
+.sipoc-llamada > div { min-width: 0; }
+.sipoc-columnas section > .catalogo-vacio { margin-bottom: 4px; }
+.sipoc .sipoc-motivo { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 860px) { .sipoc-columnas { grid-template-columns: minmax(0, 1fr); } }
+
 /* #1165: the kind beside a map's name in the list, and what an object box shows. */
 .mapas-lista .mapas-tipo { color: var(--fg-muted); margin-left: 8px; }
 .panel-mapa .panel-mapa-objeto { margin: 0; overflow-wrap: anywhere; }

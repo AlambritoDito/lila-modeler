@@ -54,6 +54,7 @@ export const en = {
     organigrama: 'Organization chart…',
     fichaProceso: 'Process card…',
     versiones: 'Versions…',
+    sipoc: 'SIPOC…',
     resumenRepositorio: 'Repository summary',
     deshacerCatalogo: 'Undo last catalog change',
     /** #797: shows the repository's first map (RM-02 § 1.1); same text as the web catalog's. */

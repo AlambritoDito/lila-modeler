@@ -383,6 +383,8 @@ export type MenuAction =
   | 'fichaProceso'
   // #1235: the versions of a process.
   | 'versiones'
+  // #1015: the SIPOC view, enabled as «RACI matrix…».
+  | 'sipoc'
   | 'resumenRepositorio'
   // #994: the Maps list, enabled as «RACI matrix…».
   | 'mapas'
