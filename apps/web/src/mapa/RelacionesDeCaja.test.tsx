@@ -48,9 +48,10 @@ async function pintar(seleccion: string, extra: Partial<MapNodePanelProps> = {},
     <MapNodePanel documento={documento} mapa={mapa} seleccion={[seleccion]} onNodo={() => false} onSeleccionar={() => false} onMapa={() => {}} {...extra} relaciones={relaciones} />));
 }
 
-const lista = (titulo: string): string[] | undefined => [...container.querySelectorAll('.panel-mapa-lista')]
-  .find((s) => s.querySelector('h3')!.textContent === titulo)
-  ?.querySelectorAll('li').values().map((li) => li.textContent!).toArray();
+const lista = (titulo: string): string[] | undefined => {
+  const seccion = [...container.querySelectorAll('.panel-mapa-lista')].find((s) => s.querySelector('h3')!.textContent === titulo);
+  return seccion && [...seccion.querySelectorAll('li')].map((li) => li.textContent!);
+};
 const boton = (nombre: string): HTMLButtonElement | null => container.querySelector(`button[aria-label="${nombre}"]`);
 const pulsar = (nombre: string): Promise<void> => act(async () => boton(nombre)!.click());
 const sinNodo = (id: string): MapDocument => ({ ...aplicaciones, nodes: aplicaciones.nodes.filter((n) => (n as MapNode).id !== id) });
@@ -159,8 +160,7 @@ describe('what relates to an object box (#1168)', () => {
     if (r.estado !== 'listas') return;
     const filas = [doc.process?.slug ?? 'hotel', ...procesos.map((p) => p.slug)].map((slug) => ({ slug, relations: ['systemRef'] }));
     await pintar(PMS, { ...acciones(), relaciones: { ...r, relaciones: { ...r.relaciones, processes: new Map([[`system/${PROPERTY_SYSTEM}`, filas]]) } } }, grande);
-    const total = lista(P.procesos)!.length;
-    expect(total).toBe(100);
+    expect(lista(P.procesos)).toHaveLength(100);
     expect(container.textContent).toContain(P.mostradas(100, filas.length));
     await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === P.mas(100))!.click());
     expect(lista(P.procesos)).toHaveLength(200);
