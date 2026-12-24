@@ -4,7 +4,7 @@
  * the day; nothing is written until the next save. Refusals are those of § 9, the first that applies.
  */
 import { processesOf, processIds, processSlug, withProcesses } from './repository.js';
-import { JSON_DEPTH, JSON_SMALL, parseProjectJson } from './json-bounds.js';
+import { JSON_DEPTH, JSON_SMALL, parseProjectEntry } from './json-bounds.js';
 import { newProcessId } from './catalog.js';
 import { isRevision } from './document.js';
 import { archiveSize, folderNameKey, MAX_SEGMENT_BYTES, packedEntry } from './lila.js';
@@ -402,10 +402,10 @@ async function draftIsSaved(document: ProjectDocument, read: ReadVersionFile, pr
   return false;
 }
 
-/** The scenario a frozen text holds, or `undefined` when it is no longer a JSON object. */
+/** The scenario a frozen text holds, or `undefined` when a project could not hold it: not a JSON object, or too deep (#1414). */
 function scenarioOf(text: string): ScenarioDocument | undefined {
   try {
-    const value = parseProjectJson(text);
+    const value = parseProjectEntry(text);
     return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as ScenarioDocument) : undefined;
   } catch {
     return undefined;
@@ -419,8 +419,8 @@ const nextRevision = (current: number, runs: readonly number[]): number =>
 
 /**
  * Copies the model and scenarios of version `id` to a working draft (§ 5); the version does not
- * change, and a refusal changes nothing. `leftOut` lists the scenarios of a `changed` version that
- * are no longer a JSON object and so cannot be in a project: the caller says so.
+ * change, and a refusal changes nothing. `leftOut` lists the scenarios of the version that cannot be
+ * in a project (`scenarioOf`): the caller says so.
  *
  * `document.problems` must hold the scenarios that opening the project could not read, as a `.lila`
  * read has them; a folder read returns them apart (`readProjectFolder(…).problems`), and the caller
