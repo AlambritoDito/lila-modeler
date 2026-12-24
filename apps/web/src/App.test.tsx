@@ -5804,6 +5804,225 @@ it('Close is still the last button of the dialog and About sits in the header, f
   expect(container.querySelector('.ajustes-encabezado')?.textContent).toContain(T.app.acercaDe);
 });
 
+// ---------- Impact report: entry points, rows and what they leave behind (#1016) ----------
+
+const impacto = () => container.querySelector<HTMLDialogElement>('dialog.impacto');
+async function impactoListo(nombre: string): Promise<void> {
+  await vi.waitFor(() => { expect(impacto()?.querySelector('h2')?.textContent).toBe(T.impacto.tituloDe(nombre)); });
+  expect(impacto()!.open).toBe(true);
+  expect(abiertos()).toBe(1);
+}
+async function impactoDesdePaleta(nombre: string): Promise<void> {
+  await abrirConTeclado();
+  await escribir(T.impacto.tituloDe(nombre));
+  // «Impact of Billing» finds «Impact of Billing clerk» too: down to the exact one.
+  const at = opciones().indexOf(T.impacto.tituloDe(nombre));
+  expect(at).toBeGreaterThanOrEqual(0);
+  for (let i = 0; i < at; i += 1) await teclaPaleta('ArrowDown');
+  await teclaPaleta('Enter');
+  await impactoListo(nombre);
+}
+/** The row button of a list of the report: by its text (an id shown beside the name is left out). */
+const filaDeImpacto = (grupo: string, nombre: string): HTMLButtonElement =>
+  [...impacto()!.querySelectorAll<HTMLButtonElement>(`[data-seccion="${grupo}"] .impacto-filas > li button`)].find((b) => b.textContent === nombre)!;
+async function hotelDeImpacto(): Promise<ProjectDocument> {
+  lienzoQueRecuerda();
+  const doc = await sipocHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  return doc;
+}
+
+it('⌘K offers the impact report of every object but a person or a position, and of every process; not over a dialog, nor on a loose diagram (#1016)', async () => {
+  await hotelDeImpacto();
+  await abrirConTeclado();
+  await escribir(T.impacto.tituloDe('Ben Carter'));
+  expect(opciones()).toEqual([]);
+  await escribir(T.impacto.tituloDe('Receptionist (day)'));
+  expect(opciones()).toEqual([]);
+  await escapar(paleta()!);
+
+  await impactoDesdePaleta('Front office');
+  await escapar(impacto()!);
+  expect(impacto()).toBeNull();
+  await impactoDesdePaleta('Billing');
+  await escapar(impacto()!);
+
+  // A project of one process has no list of processes: it is offered all the same.
+  const uno = await insightsHotelRepository();
+  await abrirRepositorio(withProcesses(uno, processesOf(uno).slice(0, 1), { repository: true }));
+  await asentarReparse();
+  await impactoDesdePaleta(processesOf(uno)[0]!.name);
+  await escapar(impacto()!);
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p1016s', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  await abrirConTeclado();
+  await escribir(T.impacto.titulo);
+  expect(opciones()).toEqual([]);
+});
+
+it('the impact report opens from the process card, the object card and the catalog panel, and Esc gives the focus back to the button (#1016)', async () => {
+  await hotelDeImpacto();
+  await abrirFichaDe('billing');
+  const enProceso = botonDe(ficha()!, T.impacto.abrir);
+  await activar(enProceso);
+  await impactoListo('Billing');
+  await escapar(impacto()!);
+  expect([impacto(), ficha()!.open, abiertos()]).toEqual([null, true, 1]);
+  expect(document.activeElement).toBe(enProceso);
+
+  // The object card, over the process card.
+  const rol = ficha()!.querySelector<HTMLButtonElement>('[data-seccion="roles"] button')!;
+  const nombre = rol.textContent!;
+  await activar(rol);
+  await fichaObjetoLista(nombre);
+  const enObjeto = botonDe(fichaObjeto()!, T.impacto.abrir);
+  await activar(enObjeto);
+  await impactoListo(nombre);
+  await escapar(impacto()!);
+  expect([impacto(), fichaObjeto()!.open, abiertos()]).toEqual([null, true, 1]);
+  expect(document.activeElement).toBe(enObjeto);
+  await escapar(fichaObjeto()!);
+  await escapar(ficha()!);
+
+  await abrirCatalogo();
+  await elegirEnCatalogo('Front office');
+  const buscador = panelCatalogo()!.querySelector<HTMLInputElement>('input[type="search"]')!;
+  teclear(buscador, 'Front');
+  const enPanel = botonDe(panelCatalogo()!, T.impacto.abrir);
+  await activar(enPanel);
+  await impactoListo('Front office');
+  await escapar(impacto()!);
+  expect([impacto(), panelCatalogo()!.open, abiertos(), buscador.value]).toEqual([null, true, 1, 'Front']);
+  expect(document.activeElement).toBe(enPanel);
+});
+
+it('a row of the impact report leads to the canvas and to the map; the unsaved canvas is in the report (#1016)', async () => {
+  const doc = await hotelDeImpacto();
+  // Renamed on the canvas and not saved.
+  const sinGuardar = doc.model.xml.replace('name="Verify booking"', 'name="Renamed under it"');
+  expect(sinGuardar).not.toBe(doc.model.xml);
+  const lienzo = mocks.exportXml.getMockImplementation()!;
+  mocks.exportXml.mockImplementation(async () => sinGuardar);
+  await impactoDesdePaleta('Front office');
+  expect(filaDeImpacto('elements', 'Renamed under it')).toBeDefined();
+  mocks.exportXml.mockImplementation(lienzo);
+  await escapar(impacto()!);
+
+  await impactoDesdePaleta('Front office');
+  mocks.seleccionar.mockClear();
+  await activar(filaDeImpacto('elements', 'Greet guest'));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Greet', { centrar: true }); });
+  expect([impacto(), abiertos(), pestanaActual()]).toEqual([null, 0, 0]);
+
+  // A row of another process switches to it.
+  await impactoDesdePaleta('Front office');
+  await activar(filaDeImpacto('elements', 'Close the stay'));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Close', { centrar: true }); });
+  expect([impacto(), pestanaActual()]).toEqual([null, processesOf(doc).findIndex((p) => p.slug === 'check-out')]);
+
+  await impactoDesdePaleta('Billing');
+  await activar(impacto()!.querySelector<HTMLButtonElement>('[data-seccion="maps"] .impacto-filas > li button')!);
+  await vi.waitFor(() => { expect(mocks.mapaCanvas?.mapa.id).toBeDefined(); });
+  expect([impacto(), abiertos()]).toEqual([null, 0]);
+});
+
+it('from ⌘K a card opens over the report, without its own «Impact», and closing it returns to the row (#1016)', async () => {
+  await hotelDeImpacto();
+  await impactoDesdePaleta('Front office');
+  const fila = filaDeImpacto('objects', 'Receptionist');
+  await activar(fila);
+  await fichaObjetoLista('Receptionist');
+  expect(botonDe(fichaObjeto()!, T.impacto.abrir)).toBeUndefined();
+  await escapar(fichaObjeto()!);
+  expect([impacto()!.open, abiertos()]).toEqual([true, 1]);
+  expect(document.activeElement).toBe(fila);
+
+  const proceso = filaDeImpacto('processes', 'Check-out');
+  await activar(proceso);
+  await fichaLista();
+  expect(ficha()!.querySelector('select')!.value).toBe('check-out');
+  expect(botonDe(ficha()!, T.impacto.abrir)).toBeUndefined();
+  await escapar(ficha()!);
+  expect([impacto()!.open, abiertos()]).toEqual([true, 1]);
+  expect(document.activeElement).toBe(proceso);
+});
+
+it('a report opened from a card gives its place to what a row opens: that dialog alone (#1016)', async () => {
+  await hotelDeImpacto();
+  await abrirFichaDe('check-in');
+  await activar(botonDe(ficha()!.querySelector('[data-seccion="roles"]')!, 'Receptionist'));
+  await fichaObjetoLista('Receptionist');
+  await activar(botonDe(fichaObjeto()!, T.impacto.abrir));
+  await impactoListo('Receptionist');
+  await activar(impacto()!.querySelector<HTMLButtonElement>('[data-seccion="processes"] .impacto-filas > li button')!);
+  await fichaLista();
+  expect([impacto(), fichaObjeto(), abiertos()]).toEqual([null, null, 1]);
+  // The card alone offers its report again.
+  expect(botonDe(ficha()!, T.impacto.abrir)).toBeDefined();
+  await activar(botonDe(ficha()!, T.impacto.abrir));
+  await impactoListo(processesOf(await sipocHotelRepository()).find((p) => p.slug === ficha()!.querySelector('select')!.value)!.name);
+
+  // To an object's card, and to the catalog panel for an object without one.
+  await escapar(impacto()!);
+  await activar(botonDe(ficha()!, T.impacto.abrir));
+  await vi.waitFor(() => { expect(impacto()!.querySelector('[data-seccion="maps"]')).not.toBeNull(); });
+  await escapar(impacto()!);
+  await escapar(ficha()!);
+  expect(abiertos()).toBe(0);
+});
+
+it('a row followed from a report over the catalog panel says what is typed and not added before it goes (#1016)', async () => {
+  await hotelDeImpacto();
+  await abrirCatalogo();
+  await elegirEnCatalogo('5 × 5');
+  const nivel = campoCatalogo(T.catalogo.panel.escala.nuevoProbabilidad);
+  teclear(nivel, 'Half typed');
+  await activar(botonDe(panelCatalogo()!, T.impacto.abrir));
+  await impactoListo('5 × 5');
+
+  await activar(filaDeImpacto('elements', 'Verify booking'));
+  await vi.waitFor(() => { expect(panelCatalogo()!.open).toBe(true); });
+  expect([impacto(), abiertos(), nivel.value]).toEqual([null, 1, 'Half typed']);
+  expect(panelCatalogo()!.textContent).toContain(T.catalogo.panel.sinGuardar(T.catalogo.panel.escala.probabilidad, '5 × 5'));
+
+  // Asked again, it is discarded and the row is followed.
+  await activar(botonDe(panelCatalogo()!, T.impacto.abrir));
+  await impactoListo('5 × 5');
+  mocks.seleccionar.mockClear();
+  await activar(filaDeImpacto('elements', 'Verify booking'));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Verify', { centrar: true }); });
+  expect([impacto(), panelCatalogo(), abiertos()]).toEqual([null, null, 0]);
+});
+
+it('a row of a report over the SIPOC view takes every dialog with it (#1016)', async () => {
+  await hotelDeImpacto();
+  await abrirSipocDe('check-in');
+  const fila = columnaSipoc('tasks').closest('.sipoc-tabla')!.querySelector<HTMLButtonElement>('[data-seccion="suppliers"] .sipoc-filas button')!;
+  const nombre = fila.textContent!;
+  await activar(fila);
+  await fichaObjetoLista(nombre);
+  await activar(botonDe(fichaObjeto()!, T.impacto.abrir));
+  await impactoListo(nombre);
+  await activar(impacto()!.querySelector<HTMLButtonElement>('[data-seccion="processes"] .impacto-filas > li button')!);
+  await fichaLista();
+  expect([impacto(), sipoc(), fichaObjeto(), abiertos()]).toEqual([null, null, null, 1]);
+});
+
+it('the export of the impact report downloads what is shown, named after the subject (#1016)', async () => {
+  const doc = await hotelDeImpacto();
+  await impactoDesdePaleta('Front office');
+  mocks.descargar.mockClear();
+  await activar(botonDe(impacto()!, T.sipoc.exportarCsv));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+  expect(mocks.descargar.mock.calls[0]![1]).toBe(`${doc.name} ${T.impacto.titulo} Front office.csv`);
+  await activar(botonDe(impacto()!, T.fichaProceso.exportarXlsx));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledTimes(2));
+  expect(mocks.descargar.mock.calls[1]![1]).toBe(`${doc.name} ${T.impacto.titulo} Front office.xlsx`);
+});
+
 // ---------- Command palette, ⌘K (#410) ----------
 
 const paleta = () => container.querySelector<HTMLDialogElement>('dialog.paleta-comandos');
