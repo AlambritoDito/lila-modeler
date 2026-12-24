@@ -1,8 +1,8 @@
 /**
  * #1094: the modeler and its services out of `App.tsx` (step 4 of its split, design 4.8), and the
- * registry that holds the canvases outside what draws them. `Lienzo` and `MapCanvas` still create and
- * destroy their own canvas. Several hooks and not one so that every effect keeps the place it had
- * among the effects of `App.tsx`.
+ * registry that holds the canvases outside what draws them. `Lienzo` and `MapCanvas` still create
+ * their own canvas; the keeper says whether one that unmounts is destroyed or set aside (#1098).
+ * Several hooks and not one so that every effect keeps the place it had among the effects of `App.tsx`.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { validateBpmnModel, type ValidatedBpmnModel } from '@lila-modeler/engine/bpmn';
@@ -46,6 +46,56 @@ export function createCanvasRegistry(): CanvasRegistry {
   return { get: (kind) => held[kind], set: (kind, canvas) => { held[kind] = canvas; } };
 }
 
+/** A canvas the keeper can end. */
+export interface KeptCanvas { destroy(): void }
+export const PROCESS_KEY = 'process';
+export const mapKey = (id: string): string => `map:${id}`;
+/**
+ * #1098, design 4.8: what outlives the shell. A canvas is handed to the keeper when it is made; when
+ * the component that draws it unmounts, the keeper decides by what the project still shows, not by
+ * why it unmounted: the process canvas always stays (only the shell takes it away while `App` lives),
+ * a map's stays while that map is the one shown. So a change of shell, or an error boundary that drops
+ * one, keeps modeler, undo history, selection, zoom and scroll, and leaving a map destroys its canvas.
+ * Closed (`App` unmounting) it keeps nothing.
+ */
+export interface CanvasKeeper {
+  /** The canvas of `key`, on screen or set aside. */
+  find<T extends KeptCanvas>(key: string): T | undefined;
+  hold(key: string, canvas: KeptCanvas): void;
+  /** What drew `canvas` unmounts: set it aside, or destroy it. */
+  letGo(key: string, canvas: KeptCanvas): void;
+  /** The map the project shows, or none. */
+  showing(map: string | undefined): void;
+  /** Destroys what was set aside and is not shown any more. */
+  prune(): void;
+  open(): void;
+  close(): void;
+}
+export function createCanvasKeeper(): CanvasKeeper {
+  const held = new Map<string, { readonly canvas: KeptCanvas; readonly aside: boolean }>();
+  let closed = false;
+  let shown: string | undefined;
+  const stays = (key: string): boolean => !closed && (key === PROCESS_KEY || key === shown);
+  function prune(): void {
+    for (const [key, { canvas, aside }] of held) {
+      if (aside && !stays(key)) { held.delete(key); canvas.destroy(); }
+    }
+  }
+  return {
+    find: <T extends KeptCanvas>(key: string) => held.get(key)?.canvas as T | undefined,
+    hold: (key, canvas) => { held.set(key, { canvas, aside: false }); },
+    letGo: (key, canvas) => {
+      if (stays(key)) { held.set(key, { canvas, aside: true }); return; }
+      if (held.get(key)?.canvas === canvas) held.delete(key);
+      canvas.destroy();
+    },
+    showing: (map) => { shown = map === undefined ? undefined : mapKey(map); },
+    prune,
+    open: () => { closed = false; },
+    close: () => { closed = true; prune(); },
+  };
+}
+
 /**
  * Los servicios del lienzo para la paleta (LILA-207). El getter de `Modelador` lanza mientras no
  * haya un BPMN abierto; devolver `null` deja la paleta pintada pero inerte en vez de tumbar el
@@ -57,6 +107,9 @@ export function serviciosDe(modelador: Modelador | null): Servicios | null {
 
 export function useLienzos() {
   const [registry] = useState(createCanvasRegistry);
+  const [keeper] = useState(createCanvasKeeper);
+  // A parent's cleanup runs before its children's on unmount: closed first, they destroy as they did.
+  useEffect(() => { keeper.open(); return () => keeper.close(); }, [keeper]);
   const [modelador, fijarModelador] = useState<Modelador | null>(null);
   /** `onListo` of `Lienzo`. Stable, as a state setter: it is a dependency of the effect that mounts bpmn-js. */
   const setModelador = useCallback((nuevo: Modelador): void => { registry.set('process', nuevo); fijarModelador(nuevo); }, [registry]);
@@ -91,7 +144,7 @@ export function useLienzos() {
   function confirmarEdicion(): void {
     confirmarEdicionEnCurso(lienzoMapa.current?.diagrama()?.get('directEditing') ?? serviciosDe(modelador)?.directEditing);
   }
-  return { modelador, setModelador, lienzoMapa, confirmarEdicion, alineable, datosPerdidos, setDatosPerdidos, hayCarriles, estado, setEstado };
+  return { keeper, modelador, setModelador, lienzoMapa, confirmarEdicion, alineable, datosPerdidos, setDatosPerdidos, hayCarriles, estado, setEstado };
 }
 
 /** Which change and which load of the model is on the canvas, and whether its reparse is still to land. */
@@ -157,8 +210,14 @@ export function useMapCanvas(de: {
   readonly modelador: Modelador | null;
   readonly hayMapa: boolean;
   readonly bpmnEnLienzo: boolean;
+  readonly keeper: CanvasKeeper;
+  /** The id of the map shown, or none. */
+  readonly mapa: string | undefined;
 }) {
-  const { modelador, hayMapa, bpmnEnLienzo } = de;
+  const { modelador, hayMapa, bpmnEnLienzo, keeper, mapa } = de;
+  // While rendering, so that the cleanup of a map canvas in this very commit already knows.
+  keeper.showing(mapa);
+  useEffect(() => { keeper.prune(); }, [keeper, mapa]);
   /**
    * #794: the map canvas (`mapa/MapCanvas.tsx`), its own chunk, loaded the first time a map is shown;
    * until then, and if it fails to load, the read-only `MapView` draws the map.
