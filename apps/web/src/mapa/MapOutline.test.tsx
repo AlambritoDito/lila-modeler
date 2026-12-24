@@ -144,8 +144,24 @@ it('object boxes: the name of the object, a placeholder said, a broken one marke
   const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
   const caja = (id: string, type: string) => ({ id, kind: 'object' as const, name: id, x: 0, y: 900, width: 180, height: 72, target: { type, object: 'x-1' } });
   const m = await montar({ ...doc, maps: [{ ...mapa, nodes: [...mapa.nodes, caja('roto', 'system'), caja('rol', 'role')] }] }, APPLICATIONS_MAP_ID);
-  expect(leer(listas()[0]!)).toEqual([['Front office', ['Property system', 'Check-in']], 'Payment gateway', 'Loyalty app (not chosen yet) — placeholder', '! roto', 'rol']);
-  await act(async () => boton('Payment gateway').click());
+  expect(leer(listas()[0]!)).toEqual([['Front office', ['Property system — System', 'Check-in']], 'Payment gateway — System', 'Loyalty app (not chosen yet) — placeholder', '! roto — System', 'rol']);
+  await act(async () => boton('Payment gateway — System').click());
   expect(m.seleccionados).toContain('node-pay000000001');
   expect(m.activados).toEqual([]);
+});
+
+it('object boxes hand up their target when the shell takes it; a person target is not named (#1165)', async () => {
+  const doc = mapKindsHotel();
+  const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  const roto = { id: 'roto', kind: 'object' as const, x: 0, y: 900, width: 180, height: 72, target: { type: 'system', object: 'person-ana' } };
+  const documento = { ...doc, maps: [{ ...mapa, nodes: [...mapa.nodes, roto] }] };
+  const abiertos: unknown[] = [];
+  await act(async () => root.render(<MapOutline documento={documento} mapa={APPLICATIONS_MAP_ID} seleccion={[]} onSeleccionar={() => {}} onActivar={() => {}} onObjeto={(d) => abiertos.push(d)} />));
+  expect(container.textContent).toContain('! a person (name left out) — System');
+  expect(container.textContent).not.toContain('person-ana');
+  await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Payment gateway — System')!.click());
+  expect(abiertos).toEqual([{ type: 'system', object: 'system-h0pay00000b2' }]);
+  await act(async () => setLocale('es'));
+  expect(container.textContent).toContain('! una persona (nombre omitido) — Sistema');
+  await act(async () => setLocale('en'));
 });

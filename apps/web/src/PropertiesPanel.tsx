@@ -32,6 +32,7 @@ import { COLORES, colorComun, pintable, type ColorId, type ElementoColoreable } 
 import { iconoDeTipo } from './Paleta';
 import { corridaSinLeer, KpiDato, serieDeLectura, useLecturasKpi, type FuenteKpi } from './KpiList';
 import { LaneRole } from './LaneRole';
+import { MakesUses, OBJECT_ELEMENT, objectPlace, SIN_OBJETOS, type ObjectList } from './MakesUses';
 import { PARTY_LISTS, ProcessParties, type PartyEntry, type PartyList } from './ProcessParties';
 import { pickerKindOf, resolveReference } from './catalogPicker';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
@@ -338,6 +339,76 @@ function PartesDelProceso({ proceso, escritor, refrescar, catalogo }: {
   );
 }
 
+/** The `lilaobjects:` elements of one list of `titular`, by `type` and `ref`, without those that have no `ref` (#1255). */
+function objetosDe(titular: ElementoLienzo, lista: ObjectList): Map<string, { entrada: PartyEntry; hijo: ElementoModdle }> {
+  const objetos = new Map<string, { entrada: PartyEntry; hijo: ElementoModdle }>();
+  for (const hijo of leerExtensiones(titular, OBJECT_ELEMENT[lista])) {
+    const entrada = { type: hijo.type ?? '', ref: trimSpace(hijo.ref ?? '') };
+    const clave = JSON.stringify([entrada.type, entrada.ref]);
+    if (entrada.ref !== '' && !objetos.has(clave)) objetos.set(clave, { entrada, hijo });
+  }
+  return objetos;
+}
+
+/**
+ * Writes `siguiente` as the list `lista` of `titular` alone (RM-08 § 5.3), as `annotateElement` does:
+ * an entry that was there goes as found, each `type` and `ref` once, where the engine puts the list.
+ */
+export function escribirObjetos(escritor: Escritor, titular: ElementoLienzo, lista: ObjectList, siguiente: readonly PartyEntry[]): void {
+  const tipo = OBJECT_ELEMENT[lista];
+  const habia = objetosDe(titular, lista);
+  const nuevos = new Map<string, ElementoModdle>();
+  for (const { type, ref } of siguiente) {
+    const clave = JSON.stringify([type, ref]);
+    nuevos.set(clave, habia.get(clave)?.hijo ?? escritor.bpmnFactory.create(tipo, { type, ref }));
+  }
+  const otros = (titular.businessObject.extensionElements?.values ?? []).filter((v) => v.$type !== tipo);
+  const en = objectPlace(otros, lista);
+  ponerValores(escritor, titular, [...otros.slice(0, en), ...nuevos.values(), ...otros.slice(en)]);
+}
+
+/**
+ * What a selected element uses and makes (#1255). They are written where its inputs and outputs are:
+ * on the element, a pool included; a process that has pools is written on the first, as the engine
+ * reads it (`poolOfProcess`). What the process of a pool holds counts for it too, so it is shown:
+ * it is never moved, and removing a row takes it from whoever has it. One undo step.
+ */
+function ObjetosDelElemento({ elemento, escritor, refrescar, catalogo }: {
+  elemento: ElementoLienzo;
+  escritor: Escritor;
+  refrescar: () => void;
+  catalogo: CatalogoPanel;
+}): React.JSX.Element {
+  const proceso = procesoRelacionado(elemento);
+  const titular = (elemento.businessObject.$type === 'bpmn:Process' ? poolsDe(elemento)[0] : undefined) ?? elemento;
+  const titulares = proceso === undefined || proceso === titular ? [titular] : [proceso, titular];
+  const leer = (lista: ObjectList): PartyEntry[] =>
+    [...new Map(titulares.flatMap((t) => [...objetosDe(t, lista)])).values()].map((objeto) => objeto.entrada);
+  return (
+    <MakesUses
+      entries={{ uses: leer('uses'), makes: leer('makes') }}
+      catalog={catalogo}
+      onChange={(lista, siguiente) => {
+        const clave = ({ type, ref }: PartyEntry): string => JSON.stringify([type, ref]);
+        const quedan = new Set(siguiente.map(clave));
+        const habia = new Set(leer(lista).map(clave));
+        const nuevas = siguiente.filter((entrada) => !habia.has(clave(entrada)));
+        const hacer = (): void => {
+          for (const quien of titulares) {
+            const suyas = [...objetosDe(quien, lista).values()].map((objeto) => objeto.entrada);
+            const resto = suyas.filter((entrada) => quedan.has(clave(entrada)));
+            const mas = quien === titular ? nuevas : [];
+            if (resto.length < suyas.length || mas.length > 0) escribirObjetos(escritor, quien, lista, [...resto, ...mas]);
+          }
+        };
+        if (escritor.lote === undefined) hacer();
+        else escritor.lote(hacer);
+        refrescar();
+      }}
+    />
+  );
+}
+
 /** Cambia atributos de un `lila:*` que ya está puesto. */
 export function editarExtension(
   escritor: Escritor,
@@ -507,6 +578,8 @@ interface Props {
   llamables?: readonly ProcesoLlamable[] | undefined;
   /** #972: the KPIs of the canvas process; without it a picked KPI says nothing of its value. */
   kpis?: FuenteKpi | undefined;
+  /** #1235: the released version of the process expired; said in the header of the process. */
+  vencida?: string | null | undefined;
 }
 
 /** #735: another process of the project, as the «Called process» field offers it. */
@@ -537,7 +610,7 @@ export function procesosLlamables(procesos: readonly ProcessDocument[], activo: 
   });
 }
 
-export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo, llamables, kpis }: Props): React.JSX.Element {
+export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo, llamables, kpis, vencida }: Props): React.JSX.Element {
   const S = useStrings();
   const [seleccion, setSeleccion] = useState<ElementoLienzo[]>([]);
   // El moddle no es estado de React: se lee en cada render. Este contador es lo que fuerza a
@@ -592,12 +665,12 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
   }
 
   if (elemento === undefined) {
-    return <PanelVacio registro={modelador.servicios.elementRegistry} avisos={avisos} />;
+    return <PanelVacio registro={modelador.servicios.elementRegistry} avisos={avisos} vencida={vencida} />;
   }
 
   return (
     <>
-      <CabeceraElemento elemento={elemento} avanzado={avanzado} simulacion={simulacion} />
+      <CabeceraElemento elemento={elemento} avanzado={avanzado} simulacion={simulacion} vencida={vencida} />
       {pestana === 'propiedades' ? (
         <Propiedades elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} avanzado={avanzado} pintar={modelador.servicios.colores?.pintar} ancho={modelador.servicios.ancho} carriles={modelador.servicios.carriles} raiz={modelador.servicios.rootElement?.() as ElementoLienzo | undefined} llamables={llamables} />
       ) : (
@@ -616,7 +689,7 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
  * La vista rápida de simulación (#396) va en la cabecera **con** un elemento elegido
  * (`VistaRapida`), que es donde el diseño la pone: sin selección no hay actividad de la que hablar.
  */
-function PanelVacio({ registro, avisos }: { registro: Servicios['elementRegistry']; avisos: number }): React.JSX.Element {
+function PanelVacio({ registro, avisos, vencida }: { registro: Servicios['elementRegistry']; avisos: number; vencida?: string | null | undefined }): React.JSX.Element {
   const S = useStrings();
   // Una figura, no una conexión: `Paleta.tsx` distingue una conexión por que no tiene caja
   // —sin `width`/`height`—, pero bpmn-js sí le pone un `width`/`height` de fábrica a una
@@ -644,6 +717,7 @@ function PanelVacio({ registro, avisos }: { registro: Servicios['elementRegistry
       <p className="propiedades-vacio-pista">{S.propiedades.pistaSeleccion}</p>
       <section className="propiedades-seccion">
         <h3>{S.propiedades.proceso}</h3>
+        {vencida != null && <p className="propiedades-vencida">{vencida}</p>}
         <FilaResumen etiqueta={S.propiedades.elementos} valor={elementos} />
         <FilaResumen etiqueta={S.propiedades.carriles} valor={poolsYCarriles} />
         <FilaResumen etiqueta={S.propiedades.avisos} valor={avisos} />
@@ -681,10 +755,11 @@ function FilaResumen({ etiqueta, valor }: { etiqueta: string; valor: React.React
  * nombre repetiría «Sequence flow / Sequence flow»). El id sigue visible (y copiable, no
  * editable) en la fila «Id» de `Propiedades` cuando el ajuste está encendido, coherente con #447.
  */
-function CabeceraElemento({ elemento, avanzado, simulacion }: {
+function CabeceraElemento({ elemento, avanzado, simulacion, vencida }: {
   elemento: ElementoLienzo;
   avanzado: boolean;
   simulacion?: Props['simulacion'];
+  vencida?: string | null | undefined;
 }): React.JSX.Element {
   // Un clic en la etiqueta flotante selecciona la etiqueta, no la figura: sin esto el encabezado
   // enseñaría el `type` genérico `'label'` y el id con el sufijo `_label` en vez de los de verdad.
@@ -708,6 +783,7 @@ function CabeceraElemento({ elemento, avanzado, simulacion }: {
               {lineaTecnica}
             </div>
           )}
+          {real.type === 'bpmn:Process' && vencida != null && <p className="propiedades-vencida">{vencida}</p>}
         </div>
       </div>
       {datos !== null && simulacion !== undefined && <VistaRapida datos={datos} onEditar={simulacion.onEditar} />}
@@ -1381,6 +1457,11 @@ function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol, kpi
           </Fragment>
         );
       })}
+
+      {/* #1255: beside inputs and outputs; not in a loose diagram, not on data objects and stores. */}
+      {catalogo !== undefined && !SIN_OBJETOS.has(elemento.businessObject.$type) && (
+        <ObjetosDelElemento key={`objetos:${elemento.id}`} elemento={elemento} escritor={escritor} refrescar={refrescar} catalogo={catalogo} />
+      )}
 
       {/* #1013: nothing selected (the process) or a pool with a process. */}
       {proceso !== undefined && <PartesDelProceso key={proceso.id} proceso={proceso} escritor={escritor} refrescar={refrescar} catalogo={catalogo} />}

@@ -54,7 +54,7 @@ export class ProjectFormatError extends Error {
     public readonly file?: string,
     /** The archive entry whose content does not match its CRC-32 (`LILA-ARCHIVE-DAMAGED`, #951). */
     public readonly damagedEntry?: string,
-    /** With `LILA-ARCHIVE-LIMIT`, on read only: the records say the file takes too much once unpacked (#933). With `file`: that file would be larger than a reader loads. */
+    /** With `LILA-MANIFEST`, `'too-large'`: the manifest to write would be refused by the next open (#1414). With `LILA-ARCHIVE-LIMIT`, on read only: the records say the file takes too much once unpacked (#933). With `file`: that file would be larger than a reader loads. */
     public readonly reason?: 'inflated' | 'too-large',
   ) {
     super(message);

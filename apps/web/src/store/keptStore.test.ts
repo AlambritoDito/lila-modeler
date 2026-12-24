@@ -109,3 +109,17 @@ describe('MemoryKeptStore (#818)', () => {
     expect(createKeptStore().available).toBe(false);
   });
 });
+
+describe('the frozen files of saved versions (#1233)', () => {
+  const [MODEL, OTHER] = ['records/process-version/constructor/model.bpmn', 'records/process-version/version-4k9w2m7q1z8c/model.bpmn'];
+  const con = (...names: string[]): LilaPreserved => ({ entries: Object.fromEntries(names.map((n) => [n, bytes(n)])), objects: {}, slugs: [] });
+
+  it('are kept entries: saved and loaded byte for byte, and gone once a later save leaves them out', async () => {
+    const store = new MemoryKeptStore();
+    await store.save('p', con(MODEL, OTHER), 't1');
+    expect((await store.load('p', 't1'))!.entries).toEqual(con(MODEL, OTHER).entries);
+    await store.save('p', con(OTHER), 't2');
+    expect(Object.keys((await store.load('p', 't2'))!.entries)).toEqual([OTHER]);
+    expect(store.keys().some((k) => k[2] === MODEL)).toBe(false);
+  });
+});

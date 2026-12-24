@@ -1462,6 +1462,8 @@ export interface WriteProjectOptions {
   readonly baseline?: ProjectDocument | null;
   /** § 4.3, explicit clean-up: also remove the V5 entries. */
   readonly prune?: boolean;
+  /** Runs in place before anything is written, with each entry the save may remove: the desktop copies them for undo (#948). Throwing refuses the save. */
+  readonly beforeRemove?: (entries: ReadonlyMap<string, Uint8Array | CheckedEntry>) => Promise<void>;
 }
 export interface WriteReport {
   readonly attachmentsWritten: readonly string[];
@@ -1520,7 +1522,7 @@ exportAttachment(target: AttachmentTarget): Promise<{ path: string; marked: bool
 readAttachment(target: AttachmentTarget): Promise<Uint8Array>;
 // lila:readProject / lila:openRecent — the answer gains
 readonly attachments?: readonly AttachmentEntry[];
-// lila:writeProject — resolves to a WriteReport instead of nothing
+// lila:writeProject — resolves to a WriteReport instead of nothing, with the same `attachments` after the save (#948)
 ```
 
 - `dir` is the project path the renderer already holds and the main process already authorized
