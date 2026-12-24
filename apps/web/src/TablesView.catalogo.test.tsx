@@ -552,6 +552,29 @@ describe('the relations of a data entity (#1246, RM-08 § 11)', () => {
     expect(dialogo().textContent).not.toContain('[object Object]');
   });
 
+  it('pasted with their name column, the ids apply and the names are left out, as for a list of ids (#1254)', async () => {
+    const { estado } = await montar(con([{ ref: 'data-b', label: 'made by' }]));
+    await pestana('Data entities');
+    const pegar = async (columna: string, texto: string) => {
+      const c = celda('Guest', columna);
+      await act(async () => { c.focus(); });
+      const e = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'clipboardData', { value: { getData: (t: string) => (t === 'text/plain' ? texto : ''), setData: () => {} } });
+      await act(async () => { c.dispatchEvent(e); await new Promise((listo) => { setTimeout(listo, 0); }); });
+    };
+    const anuncio = () => dialogo().querySelector('.tabla-anuncio')!.textContent!.trim();
+    const deGuest = () => objeto(estado.doc, 'data-entity', 'data-b')['relatesTo'];
+    await pegar('Relations', 'data-a: of\tBooking');
+    expect(deGuest()).toEqual([{ ref: 'data-a', label: 'of' }]);
+    expect(anuncio()).toBe(T.tabla.lote.guardadas(1));
+    await pegar('Relations', 'data-a: for\tSomebody else');
+    expect(deGuest()).toEqual([{ ref: 'data-a', label: 'for' }]);
+    expect(anuncio()).toBe(`${T.tabla.lote.guardadas(1)} ${T.tabla.lote.companeras(1)}`);
+    await pegar('Related entities', 'Somebody else');
+    expect(deGuest()).toEqual([{ ref: 'data-a', label: 'for' }]);
+    expect(anuncio()).toBe(T.tabla.lote.companeras(1));
+  });
+
   it.each(['en', 'es'] as const)('a refused cell says why, by its own words (%s)', async (locale) => {
     setLocale(locale);
     const S = locale === 'es' ? ES : T;
