@@ -17,6 +17,7 @@ import { temaDeLaDemo } from '../temaDemo';
 import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
 import type { QualityHost } from './host';
 import { Ventana } from '../versiones/Ventana';
+import { QualityRecordsWindow } from './QualityRecords';
 import './calidad.css';
 
 const query = new URLSearchParams(location.search);
@@ -25,6 +26,7 @@ document.documentElement.dataset.esquema = temaDeLaDemo();
 
 /** One entry per screen, in the order of the issues. Each branch adds its own. */
 const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: () => void) => ReactNode>> = {
+  Records: (host, _slug, close) => <QualityRecordsWindow host={host} onClose={close} />,
   Window: (_host, slug, close) => <Ventana title={strings().calidad.ventana.titulo} onClose={close}><p>{slug}</p></Ventana>,
 };
 

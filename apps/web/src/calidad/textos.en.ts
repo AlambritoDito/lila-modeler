@@ -6,4 +6,13 @@ export const calidadEn = {
   ventana: {
     titulo: 'Quality records',
   },
+  /** `QualityRecords.tsx` (#1302): the view and its switch. The texts of RM-10 § 3.3 are the engine's. */
+  vista: {
+    abrir: 'Quality records…',
+    interruptor: 'Keep quality records in this project',
+    apagar: 'Hide the records',
+    cancelar: 'Cancel',
+    suelto: 'A single .bpmn file holds no quality records. Save it as a project first.',
+    leyendo: 'Reading the project…',
+  },
 } as const;
