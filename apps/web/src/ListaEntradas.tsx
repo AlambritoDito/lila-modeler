@@ -41,41 +41,41 @@ interface Props extends PropsEditor {
   elegir?: ((n: number | null, valor: string, onElegir: (valor: string) => void) => React.ReactNode) | undefined;
   /** Why a list may not be written (too long, a repeat), or `null`. */
   problemaLista: (entradas: readonly Entrada[]) => string | null;
-  descartada: (casilla: string) => string;
+  descartada: (casilla: string, texto: string) => string;
   textos: { readonly anadir: string; readonly anadirA: string; readonly quitar: (n: number) => string; readonly subir?: (n: number) => string; readonly bajar?: (n: number) => string };
 }
 
 /** A box typed in: of the row with the key `clave`, which stays with its entry. */
 interface Borrador { clave: number; miembro: string; texto: string }
 type Foco = { readonly fila: number; readonly accion: 'subir' | 'bajar' | 'quitar' | 'anadir' };
+/** A focus to place once the rows are drawn again: with the same list, or with the one asked for. */
+type Pedido = Foco & { readonly total: number; readonly desde: string | null };
 
 const de = (e: Entrada, miembro: string): string => (Object.hasOwn(e, miembro) ? String(e[miembro]) : '');
 
 /**
- * Which entry of `antes` each entry of `ahora` is after a change from outside, `-1` for a new one:
- * the same one; else one with the same first member; else the one changed in its place, between
- * two that are recognised.
+ * Which entry of `antes` each entry of `ahora` certainly is after a change from outside, `-1` when
+ * that is in doubt: text typed for one entry must not end in another. Entries equal to each other are
+ * told apart by their order while there are as many of them, and else only by an unmoved place. A
+ * changed one is recognised only when it alone changed, in its place, and kept one of its members.
  */
-export function emparejar(antes: readonly Entrada[], ahora: readonly Entrada[], primero: string): number[] {
+export function emparejar(antes: readonly Entrada[], ahora: readonly Entrada[], miembros: readonly [string, string]): number[] {
+  const sitios = (lista: readonly Entrada[]): Map<string, number[]> => {
+    const de = new Map<string, number[]>();
+    lista.forEach((e, i) => { const clave = JSON.stringify(e); de.set(clave, [...(de.get(clave) ?? []), i]); });
+    return de;
+  };
+  const viejos = sitios(antes);
   const origen = ahora.map(() => -1);
-  const libres = new Set(antes.map((_, i) => i));
-  for (const igual of [(e: Entrada) => JSON.stringify(e), (e: Entrada) => de(e, primero)]) {
-    ahora.forEach((e, j) => {
-      if (origen[j] !== -1) return;
-      const i = [...libres].find((k) => igual(antes[k]!) === igual(e));
-      if (i !== undefined) { origen[j] = i; libres.delete(i); }
-    });
+  for (const [clave, nuevos] of sitios(ahora)) {
+    const estaban = viejos.get(clave) ?? [];
+    nuevos.forEach((j, orden) => { origen[j] = estaban.length === nuevos.length ? estaban[orden]! : estaban.includes(j) ? j : -1; });
   }
-  let previo = -1;
-  ahora.forEach((_, j) => {
-    if (origen[j] === -1) {
-      // Not past the next recognised entry: what was there is what was changed.
-      const siguiente = origen.slice(j + 1).find((i) => i > previo) ?? antes.length;
-      const i = [...libres].find((k) => k > previo && k < siguiente);
-      if (i !== undefined) { origen[j] = i; libres.delete(i); }
-    }
-    previo = Math.max(previo, origen[j]!);
-  });
+  const distintos = antes.length === ahora.length ? ahora.flatMap((e, i) => (JSON.stringify(e) === JSON.stringify(antes[i]) ? [] : [i])) : [];
+  if (distintos.length === 1) {
+    const i = distintos[0]!;
+    if (miembros.some((m) => de(antes[i]!, m) !== '' && de(antes[i]!, m) === de(ahora[i]!, m))) origen[i] = i;
+  }
   return origen;
 }
 
@@ -90,7 +90,9 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
   const nueva = useRef<Record<string, string>>({});
   const [rechazo, setRechazo] = useState<{ readonly texto: string; readonly firma: string } | null>(null);
   /** Where the focus goes, and where each row went, once the list asked for is the one stored. */
-  const foco = useRef<Foco | null>(null);
+  const foco = useRef<Pedido | null>(null);
+  /** What was typed for entries that are gone, kept on screen until the next change made here. */
+  const [perdido, setPerdido] = useState<string | null>(null);
   const movidas = useRef<{ readonly firma: string; readonly a: (fila: number) => number } | null>(null);
   /** The key of each row, which follows its entry: its boxes, their text and the focus go with it. */
   const claves = useRef<number[]>([]);
@@ -104,21 +106,30 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
     movidas.current = null;
     let nuevas: (number | undefined)[];
     if (plan === null) {
-      nuevas = emparejar(vista.current.entradas, entradas, uno).map((i) => claves.current[i]);
+      nuevas = emparejar(vista.current.entradas, entradas, miembros).map((i) => claves.current[i]);
     } else {
       nuevas = [];
       claves.current.forEach((clave, i) => { const j = plan.a(i); if (j >= 0) nuevas[j] = clave; });
     }
-    claves.current = entradas.map((_, j) => nuevas[j] ?? siguiente());
+    const antes = claves.current;
+    // A row in doubt with no text of its own keeps the key at its place, and with it the focus.
+    const escritas = new Set(borradores.current.map((b) => b.clave));
+    // Nor does a picker in use stay on a row in doubt: what is typed there is for its entry.
+    const enUso = document.activeElement?.getAttribute('role') === 'combobox' ? document.activeElement.closest('[data-fila]') : null;
+    if (enUso !== null && grupo.current?.contains(enUso) === true) escritas.add(antes[Number(enUso.getAttribute('data-fila'))]!);
+    claves.current = entradas.map((_, j) => {
+      const enSuSitio = antes[j];
+      return nuevas[j] ?? (plan === null && enSuSitio !== undefined && !escritas.has(enSuSitio) && !nuevas.includes(enSuSitio) ? enSuSitio : siguiente());
+    });
     vista.current = { firma, entradas };
-    // A box keeps its text over a change from outside; one whose entry is gone says so.
-    const idas: string[] = [];
+    // A box keeps its text over a change from outside; when its entry is not certainly there, it says so.
+    const idos: string[] = [];
     borradores.current = borradores.current.filter((b) => {
       const fila = claves.current.indexOf(b.clave);
-      if (fila < 0) idas.push(b.miembro);
+      if (fila < 0) idos.push(descartada((b.miembro === uno ? cabeza : resto).nombre(antes.indexOf(b.clave) + 1), b.texto));
       return fila >= 0 && b.texto !== de(entradas[fila]!, b.miembro);
     });
-    if (idas.length > 0) setRechazo({ texto: descartada(idas.map((m) => (m === uno ? cabeza : resto).nombre(null)).join(', ')), firma });
+    if (idos.length > 0) setPerdido(idos.join(' '));
   }
 
   const casilla = (miembro: string): Casilla => (miembro === uno ? cabeza : resto);
@@ -146,14 +157,15 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
   };
   /**
    * One change: writes `lista`, or says why not and writes nothing. `a` says where each row went.
-   * `true` when the stored list is going to be another.
+   * Answers whether the stored list is going to be another, stays the same or was refused.
    */
-  const escribir = (lista: readonly Entrada[], quedan: Borrador[], a: (fila: number) => number = (fila) => fila): boolean => {
+  const escribir = (lista: readonly Entrada[], quedan: Borrador[], a: (fila: number) => number = (fila) => fila): 'otra' | 'igual' | 'no' => {
     const nuevaFirma = JSON.stringify(lista);
     const cambia = nuevaFirma !== firma;
     const problema = cambia ? problemaLista(lista) : null;
     setRechazo(problema === null ? null : { texto: problema, firma });
-    if (problema !== null) return false;
+    if (problema !== null) return 'no';
+    setPerdido(null);
     borradores.current = quedan;
     if (cambia) {
       movidas.current = { firma: nuevaFirma, a };
@@ -165,7 +177,7 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
       claves.current = nuevas;
     }
     pintar();
-    return cambia;
+    return cambia ? 'otra' : 'igual';
   };
   const confirmar = (): void => {
     // Esc and «Close» take the focus away too: that is not a confirmation.
@@ -191,16 +203,16 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
   };
   useLayoutEffect(() => {
     const pedido = foco.current;
+    if (pedido === null || pedido.desde === firma) return;
     foco.current = null;
-    if (pedido !== null) aFila(pedido, entradas.length);
-  }, [firma]); // eslint-disable-line react-hooks/exhaustive-deps
+    aFila(pedido, pedido.total);
+  });
 
   const actuar = (lista: Entrada[], quedan: Borrador[], a: (fila: number) => number, destino: Foco): void => {
-    foco.current = destino;
-    if (!escribir(lista, quedan, a)) {
-      foco.current = null;
-      aFila(destino, lista.length);
-    }
+    const hecho = escribir(lista, quedan, a);
+    // Never before the rows are drawn again: two equal entries change places in the same list.
+    if (hecho === 'no') aFila(destino, lista.length);
+    else foco.current = { ...destino, total: lista.length, desde: hecho === 'otra' ? firma : null };
   };
   const mover = (i: number, paso: -1 | 1): void => {
     const { lista, quedan } = confirmadas();
@@ -247,7 +259,7 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
     nueva.current = {};
     // Not in this tick: a box elsewhere still has the focus (the button does not take it), and leaving
     // it before the new list is drawn would write it over the revision this change is replacing.
-    foco.current = { fila: lista.length - 1, accion: 'anadir' };
+    foco.current = { fila: lista.length - 1, accion: 'anadir', total: lista.length, desde: firma };
     escribir(lista, quedan);
   };
 
@@ -335,6 +347,7 @@ export function ListaEntradas({ titulo, nota, miembros, cabeza, resto, elegir, p
         {cajaNueva(dos)}
         <button type="button" className="boton" aria-label={textos.anadirA} onMouseDown={(e) => e.preventDefault()} onClickCapture={sinDobleClic} onClick={anadir}>{textos.anadir}</button>
       </div>
+      {perdido !== null && <p className="catalogo-aviso" role="alert">{perdido}</p>}
       {rechazo?.firma === firma && <p className="catalogo-aviso" role="alert">{rechazo.texto}</p>}
       {nota !== undefined && <small className="catalogo-nota">{nota}</small>}
     </div>
