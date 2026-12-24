@@ -110,6 +110,26 @@ export async function readProjectKeeping(
   return { document, problems, loose, attachments: loose ? [] : kept.entries.filter(({ file }) => underAttachments(file)) };
 }
 
+/**
+ * `readProjectKeeping`, then `open` with what it read. If `open` fails, nothing opens: the read is
+ * taken back (#1398). Not when the read itself is refused: what could be taken back then belongs to an
+ * earlier Open, which may be on screen. `open` moves the watcher last, so a failure leaves it put.
+ */
+export async function readAndOpen<T>(
+  registry: SourceRegistry,
+  dir: string,
+  modelFile: string | undefined,
+  open: (read: Awaited<ReturnType<typeof readProjectKeeping>>) => Promise<T>,
+): Promise<T> {
+  const read = await readProjectKeeping(registry, dir, modelFile);
+  try {
+    return await open(read);
+  } catch (error) {
+    undoLastRead(registry);
+    throw error;
+  }
+}
+
 /** What `attachments` of a read reply lists (RM-04 § 5.2): names outside the entry grammar too. */
 const underAttachments = (file: string): boolean => file.startsWith('attachments/');
 

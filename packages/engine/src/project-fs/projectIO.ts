@@ -386,7 +386,8 @@ export function readQuietly<T>(read: () => Promise<T>): Promise<T> {
  */
 export type DiskState = readonly (readonly [string, number, number, boolean])[];
 
-const under = (root: string, path: string): boolean => path === root || path.startsWith(root + sep);
+// The root of a drive (`/`, `D:\\`) already ends in the separator.
+const under = (root: string, path: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 
 /** The snapshots and object ownership of the project at `root` (a folder or a `.lila`), for a recovery copy (#1002). */
 export function diskState(root: string): DiskState {

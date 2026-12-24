@@ -1,7 +1,7 @@
 /** #1398: a refused read, and `rememberState`, leave what this process knows of a project as it was. */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, parse, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeLila } from '../../src/project/index.js';
 import {
@@ -74,6 +74,28 @@ describe('rememberState (#1398)', () => {
     } finally {
       await rm(other, { recursive: true, force: true });
     }
+  });
+
+  it.each([
+    ['the root of the file system', (): string => parse(dir).root],
+    ['a root that ends in a separator', (): string => dir + sep],
+  ])('covers everything under %s', async (_what, rootOf) => {
+    const restore = rememberState(dir);
+    await readProjectFolder(dir);
+    const known = diskState(rootOf()).map(([name]) => join(rootOf(), name));
+    expect(known).toContain(join(dir, 'model.bpmn'));
+    restore();
+    expect(diskState(dir)).toEqual([]);
+
+    const nothing = rememberState(rootOf());
+    await readProjectFolder(dir);
+    nothing();
+    expect(diskState(dir)).toEqual([]);
+
+    await readProjectFolder(dir);
+    adoptDiskState(rootOf(), []);
+    // The files; the other rows belong to the exact root a project was read at.
+    expect(diskState(dir).filter(([name]) => !name.startsWith('\0'))).toEqual([]);
   });
 
   it('puts back the records of a `.lila` that came from another session', async () => {

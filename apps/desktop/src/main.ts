@@ -32,7 +32,7 @@ import {
   copySourceMessage,
   diskErrorMessage,
   projectHash,
-  readProjectKeeping,
+  readAndOpen,
   undoLastRead,
   restoreSource,
   writeProjectKeeping,
@@ -696,11 +696,13 @@ function registerIpcHandlers(win: BrowserWindow): void {
       // IPC, otro contenedor. Lo decide la extensión de la ruta ya autorizada, no un argumento
       // nuevo del puente — el renderer guarda esa ruta y la devuelve tal cual al guardar. What the
       // container keeps stays here, in `sources` (#817): never in the reply.
-      const { document, problems, loose, attachments } = await readProjectKeeping(sources, dir);
-      staging.containerRead(dir, document);
-      await recordRecent(dir, document.name);
-      watchOpenProject(win, dir);
-      return { ...document, problems, loose, attachments, ...(isLilaPath(dir) ? {} : { occupiedSlugs: await occupiedSlugs(dir) }) };
+      return await readAndOpen(sources, dir, undefined, async ({ document, problems, loose, attachments }) => {
+        staging.containerRead(dir, document);
+        await recordRecent(dir, document.name);
+        const occupied = isLilaPath(dir) ? {} : { occupiedSlugs: await occupiedSlugs(dir) };
+        watchOpenProject(win, dir);
+        return { ...document, problems, loose, attachments, ...occupied };
+      });
     } catch (error) {
       if (error instanceof ProjectIOError) throw ioError(error);
       throw error;
@@ -944,11 +946,12 @@ function registerIpcHandlers(win: BrowserWindow): void {
       // carpeta que recorrer, así que se ignora (`acceptOpenPath` manda el propio nombre del
       // archivo, que no es un `.bpmn` y `requireBpmnName` rechazaría).
       try {
-        const { document, problems, loose, attachments } = await readProjectKeeping(sources, real);
-        staging.containerRead(real, document);
-        await recordRecent(real, document.name);
-        watchOpenProject(win, real, dirArg);
-        return { ...document, problems, loose, attachments };
+        return await readAndOpen(sources, real, undefined, async ({ document, problems, loose, attachments }) => {
+          staging.containerRead(real, document);
+          await recordRecent(real, document.name);
+          watchOpenProject(win, real, dirArg);
+          return { ...document, problems, loose, attachments };
+        });
       } catch (error) {
         if (error instanceof ProjectIOError) throw ioError(error);
         throw error;
@@ -956,12 +959,14 @@ function registerIpcHandlers(win: BrowserWindow): void {
     }
     const file = requireBpmnName(real, fileArg);
     try {
-      const { document, problems, loose, attachments } = await readProjectKeeping(sources, real, file);
-      staging.containerRead(real, document);
-      await recordRecentIfProject(real, document.name);
-      // A loose `.bpmn` is watched alone: its folder may be `~/Downloads` (LILA-072).
-      watchOpenProject(win, loose && file !== undefined ? path.join(real, file) : real, dirArg);
-      return { ...document, problems, loose, attachments, occupiedSlugs: await occupiedSlugs(real) };
+      return await readAndOpen(sources, real, file, async ({ document, problems, loose, attachments }) => {
+        staging.containerRead(real, document);
+        await recordRecentIfProject(real, document.name);
+        const occupied = await occupiedSlugs(real);
+        // A loose `.bpmn` is watched alone: its folder may be `~/Downloads` (LILA-072).
+        watchOpenProject(win, loose && file !== undefined ? path.join(real, file) : real, dirArg);
+        return { ...document, problems, loose, attachments, occupiedSlugs: occupied };
+      });
     } catch (error) {
       if (error instanceof ProjectIOError) throw ioError(error);
       throw error;
