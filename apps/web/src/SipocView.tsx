@@ -65,7 +65,12 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
   const [pila, setPila] = useState<readonly Paso[]>([]);
   const [calculado, setCalculado] = useState<{ readonly sipoc: ProcessSipoc; readonly documento: ProjectDocument; readonly revision: unknown; readonly apertura: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<{ readonly texto: string; readonly fallo: boolean } | null>(null);
+  /** The last export's notice, with the process it was asked for: it is said under that one only. */
+  const [aviso, setAviso] = useState<{ readonly texto: string; readonly fallo: boolean; readonly de: object } | null>(null);
+  const exportando = useRef(false);
+  const cuerpo = useRef<HTMLDivElement>(null);
+  /** The process shown. A new object each time it changes, by whatever route. */
+  const [mostrado, setMostrado] = useState<{ readonly apertura: number; readonly slug: string | null }>({ apertura, slug: null });
   const [personas, setPersonas] = useState(false);
   /** By column of a table, the rows drawn; by entry of a column, the uses of a document. */
   const [limites, setLimites] = useState<ReadonlyMap<string, number>>(new Map());
@@ -82,14 +87,25 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
     setError(null);
     leer().then(
       (l) => { if (vigente) setLeido({ ...l, revision, apertura }); },
-      (e: unknown) => { if (vigente) setError(unaLinea(e)); },
+      // Nothing read before is left under the error.
+      (e: unknown) => { if (vigente) { setLeido(null); setCalculado(null); setError(unaLinea(e)); } },
     );
     return () => { vigente = false; };
   }, [revision, apertura]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const procesos = leido === null ? [] : processesOf(leido.documento);
+  // Never the process list of another opened document.
+  const procesos = leido === null || leido.apertura !== apertura ? [] : processesOf(leido.documento);
   const existe = (s: string | null | undefined): s is string => s != null && procesos.some((p) => p.slug === s);
   const slug = [elegido, inicial, leido?.enLienzo, procesos[0]?.slug].find(existe) ?? null;
+  // Another document, or the process shown is gone: nothing chosen for the one before stays.
+  if (mostrado.apertura !== apertura || (slug !== null && slug !== mostrado.slug)) {
+    setMostrado({ apertura, slug });
+    setElegido(mostrado.apertura !== apertura ? null : slug);
+    setPila([]);
+    setLimites(new Map());
+    setPersonas(false);
+    pendiente.current = undefined;
+  }
   // Never the table of another process or document while the one asked for is read.
   const actual = calculado !== null && calculado.apertura === apertura && calculado.sipoc.slug === slug ? calculado : null;
   const sipoc = actual?.sipoc ?? null;
@@ -98,9 +114,10 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
 
   useEffect(() => {
     if (leido === null || slug === null) return undefined;
+    const proceso = processesOf(leido.documento).find((p) => p.slug === slug);
+    if (proceso === undefined) return undefined;
     let vigente = true;
     setError(null);
-    const proceso = processesOf(leido.documento).find((p) => p.slug === slug)!;
     // The dialog paints before the model is read; closing in between reads nothing.
     void ceder().then(async () => {
       if (!vigente) return;
@@ -108,7 +125,7 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
         const s = await processSipoc(leido.documento, proceso.id ?? proceso.slug, { locale });
         if (vigente) setCalculado({ sipoc: s, documento: leido.documento, revision: leido.revision, apertura: leido.apertura });
       } catch (e) {
-        if (vigente) setError(unaLinea(e));
+        if (vigente) { setCalculado(null); pendiente.current = undefined; setError(unaLinea(e)); }
       }
     });
     return () => { vigente = false; };
@@ -122,20 +139,28 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
 
   useFocoDentro(dialogo, primero, [sipoc]);
 
-  function mostrar(proceso: string, pasos: readonly Paso[], limitesNuevos: ReadonlyMap<string, number> = new Map()): void {
+  /** The person asks for another process. `fila`: the row to focus once it is drawn. */
+  function mostrar(proceso: string, pasos: readonly Paso[], limitesNuevos: ReadonlyMap<string, number> = new Map(), fila?: string): void {
     // The control that had the focus is about to go; it must not leave the dialog.
     primero.current?.focus();
+    pendiente.current = fila;
+    setMostrado({ apertura, slug: proceso });
     setElegido(proceso);
     setPila(pasos);
     setLimites(limitesNuevos);
-    setAviso(null);
     setPersonas(false);
   }
 
   function volver(): void {
     const antes = pila[pila.length - 1]!;
-    pendiente.current = antes.fila;
-    mostrar(antes.slug, pila.slice(0, -1), antes.limites);
+    mostrar(antes.slug, pila.slice(0, -1), antes.limites, antes.fila);
+  }
+
+  /** A call of the process to itself leads to the top of what is shown: there is nothing to go back to. */
+  function llamar(destino: string, fila: string): void {
+    if (destino !== slug) { mostrar(destino, [...pila, { slug: slug!, fila, limites }]); return; }
+    primero.current?.focus();
+    cuerpo.current!.scrollTop = 0;
   }
 
   function cerrar(): void {
@@ -145,7 +170,11 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
     onCerrar();
   }
 
-  async function exportar(s: ProcessSipoc, tipo: 'csv' | 'xlsx'): Promise<void> {
+  async function exportar(s: ProcessSipoc, tipo: 'csv' | 'xlsx', clics: number): Promise<void> {
+    // The second click of a double click, or one while a file is being saved: one file.
+    if (clics > 1 || exportando.current) return;
+    exportando.current = true;
+    const de = mostrado;
     setAviso(null);
     try {
       const opciones = { locale, includePersons: personas };
@@ -154,19 +183,28 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
         ? (({ text, report: r }) => ({ datos: text, report: r }))(processSipocCsv(s, opciones))
         : (({ bytes, report: r }) => ({ datos: bytes, report: r }))(processSipocWorkbook(s, opciones));
       const fallo = await onExportar(tipo, datos, s.name);
-      if (fallo !== null) { setAviso({ texto: F.errorExportar(fallo), fallo: true }); return; }
+      if (fallo !== null) { setAviso({ texto: F.errorExportar(fallo), fallo: true, de }); return; }
       const avisos: string[] = [];
       const perdidas = report.lossy.length + report.tooLong.length;
       if (perdidas > 0) avisos.push(F.incompleto(perdidas));
       // RM-06 § 4.7: the CSV holds the entries only.
       if (tipo === 'csv' && 'tables' in s) {
-        avisos.push(F.csvSinResumen(s.outside, s.tables.map((t) => `${t.name || t.bpmnProcess}: ${t.dataObjects}`).join(', ')));
+        const datos = s.tables.filter((t) => t.dataObjects > 0).map((t) => `${t.name || t.bpmnProcess} (${t.dataObjects})`);
+        const omitido = [
+          ...(s.outside > 0 ? [F.csvFuera(s.outside)] : []),
+          ...(datos.length > 0 ? [F.csvDatos(datos.join(', '))] : []),
+        ];
+        if (omitido.length > 0) avisos.push(F.csvOmite(omitido.join('; ')));
       }
-      if (avisos.length > 0) setAviso({ texto: avisos.join(' '), fallo: perdidas > 0 });
+      if (avisos.length > 0) setAviso({ texto: avisos.join(' '), fallo: perdidas > 0, de });
     } catch (e) {
-      setAviso({ texto: F.errorExportar(unaLinea(e)), fallo: true });
+      setAviso({ texto: F.errorExportar(unaLinea(e)), fallo: true, de });
+    } finally {
+      exportando.current = false;
     }
   }
+
+  const dicho = aviso !== null && aviso.de === mostrado ? aviso : null;
 
   const conId = (nombre: string, id: string): React.JSX.Element => <>{nombre}{mostrarIds && nombre !== id && <span className="registro-id">{id}</span>}</>;
   const marca = (texto: string): React.JSX.Element => <span className="ficha-marca">{texto}</span>;
@@ -191,7 +229,7 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
     return <>
       <div className="ficha-objeto">
         {p.resolved ? objeto(p.name ?? p.id, p.type, p.id) : <span>{p.id}</span>}
-        {!conocido ? marca(F.tipoAjeno(p.type)) : !p.resolved && checked && marca(F.noEnCatalogo)}
+        {!conocido ? marca(F.tipoAjeno(p.type)) : !p.resolved && checked && marca(S.fichaProceso.noEnCatalogo)}
       </div>
       {conocido && p.resolved && <div className="sipoc-detalle">
         {nombreTipo(p.type)}
@@ -207,7 +245,7 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
     return <>
       <div className="ficha-objeto">
         {d.resolved ? objeto(d.name ?? d.id, type, d.id) : <span>{d.id}</span>}
-        {!conocido ? marca(F.tipoDesconocido(type)) : !d.resolved && checked && marca(F.noEnCatalogo)}
+        {!conocido ? marca(F.tipoDesconocido(type)) : !d.resolved && checked && marca(S.fichaProceso.noEnCatalogo)}
       </div>
       {conocido && d.type !== undefined && <div className="sipoc-detalle">{nombreTipo(type)}</div>}
       <div className="sipoc-usos">
@@ -260,11 +298,13 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
                 return <>
                   <div className="ficha-objeto">{enLienzo(conId(nombre, t.element), nombre, t.element, false)}</div>
                   {t.parent !== undefined && <div className="sipoc-detalle">{F.dentroDe(nombres.get(t.parent) ?? t.parent)}</div>}
-                  {llamada !== undefined && <div className="ficha-llamada">
+                  {llamada !== undefined && <div className="sipoc-llamada">
                     <span aria-hidden="true">→</span>
-                    {'slug' in llamada
-                      ? boton(llamada.name, F.abrirSipoc(llamada.name), () => mostrar(llamada.slug, [...pila, { slug: s.slug, fila: clave, limites }]), clave)
-                      : <><span>{llamada.calledElement}</span>{marca(S.fichaProceso.sinProceso)}</>}
+                    <div>
+                      {'slug' in llamada
+                        ? boton(llamada.name, F.abrirSipoc(llamada.name), () => llamar(llamada.slug, clave), clave)
+                        : <><span>{llamada.calledElement}</span> {marca(S.fichaProceso.sinProceso)}</>}
+                    </div>
                   </div>}
                 </>;
               })}
@@ -302,19 +342,19 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
             <input type="checkbox" checked={personas} onChange={(e) => setPersonas(e.target.checked)} />
             {S.fichaObjeto.incluirPersonas}
           </label>
-          <button type="button" className="boton" disabled={sipoc === null || vieja} onClick={() => { if (sipoc !== null) void exportar(sipoc, 'xlsx'); }}>{S.fichaProceso.exportarXlsx}</button>
-          <button type="button" className="boton" disabled={sipoc === null || vieja} onClick={() => { if (sipoc !== null) void exportar(sipoc, 'csv'); }}>{F.exportarCsv}</button>
+          <button type="button" className="boton" disabled={sipoc === null || vieja} onClick={(e) => { if (sipoc !== null) void exportar(sipoc, 'xlsx', e.detail); }}>{S.fichaProceso.exportarXlsx}</button>
+          <button type="button" className="boton" disabled={sipoc === null || vieja} onClick={(e) => { if (sipoc !== null) void exportar(sipoc, 'csv', e.detail); }}>{F.exportarCsv}</button>
           <button type="button" className="boton" onClick={cerrar}>{S.fichaProceso.cerrar}</button>
         </div>
       </header>
-      <div className="ficha-cuerpo" key={slug}>
+      <div ref={cuerpo} className="ficha-cuerpo" key={slug}>
         {/* Mounted before it has text, so that a screen reader says it. */}
-        <p className={aviso === null ? 'sipoc-aviso vacio' : `sipoc-aviso${aviso.fallo ? ' fallo' : ''}`} role="status">{aviso?.texto}</p>
+        <p className={dicho === null ? 'sipoc-aviso vacio' : `sipoc-aviso${dicho.fallo ? ' fallo' : ''}`} role="status">{dicho?.texto}</p>
         {error !== null && <p className="catalogo-error" role="alert">{F.error(error)}</p>}
         {error === null && sipoc === null && <p className="catalogo-vacio" role="status">{F.pendiente}</p>}
         {sipoc !== null && ('tables' in sipoc
           ? tablas(sipoc, actual!.documento)
-          : <p className="catalogo-error" role="alert">{F.ilegible(unaLinea(sipoc.unreadable))}</p>)}
+          : <p className="catalogo-error sipoc-motivo" role="alert">{F.ilegible(sipoc.unreadable)}</p>)}
       </div>
     </dialog>
   );
