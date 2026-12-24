@@ -642,6 +642,8 @@ export interface AgentToolMessages {
   qualityInUse: (id: string, records: readonly string[]) => string;
   /** #1367: a write kept these entries, which do not match their checksum, under a valid one. */
   damagedCarried: (entries: readonly string[]) => string;
+  /** #1445: how many warnings about files that are not UTF-8 an MCP answer leaves out. */
+  moreNotUtf8: (more: number) => string;
   qualityLimit: (limit: number) => string;
   // The sentences of the refusal that protects evidence (§ 5.3).
   evidenceNothingChanged: (key: string) => string;
@@ -1359,6 +1361,8 @@ const en: AgentToolMessages = {
     `the finding ${finding} cannot be ${state} while these actions are open: ${twentyIds(actions, (k) => `and ${k} more`)}.`,
   damagedCarried: (entries) =>
     `the write kept damaged entries as found: ${twentyIds(entries.map(printable), (k) => `and ${k} more`)}. They now have a valid checksum, so opening the project will not report them again; if you need them whole, recover them from a backup.`,
+  moreNotUtf8: (more) =>
+    `warning: and ${more} more ${more === 1 ? 'file that is' : 'files that are'} not UTF-8, not listed here; the lila CLI names them all.`,
   qualityInUse: (id, records) =>
     `${id} is named by ${records.length} records: ${twentyIds(records, (k) => `and ${k} more`)}. Say that the reference may be removed.`,
   qualityLimit: (limit) => `${limit} quality records at most in a repository.`,
@@ -2083,6 +2087,8 @@ const es: AgentToolMessages = {
     `el hallazgo ${finding} no puede estar en ${state} mientras estas acciones estén abiertas: ${twentyIds(actions, (k) => `y ${k} más`)}.`,
   damagedCarried: (entries) =>
     `la escritura conservó entradas dañadas tal como estaban: ${twentyIds(entries.map(printable), (k) => `y ${k} más`)}. Ahora tienen una suma de verificación válida, así que al abrir el proyecto ya no se avisará de ellas; si las necesitas íntegras, recupéralas de una copia de seguridad.`,
+  moreNotUtf8: (more) =>
+    `aviso: y ${more} ${more === 1 ? 'archivo más que no es' : 'archivos más que no son'} UTF-8, sin listar aquí; la CLI de lila los nombra todos.`,
   qualityInUse: (id, records) =>
     `${id} está nombrado en ${records.length} registros: ${twentyIds(records, (k) => `y ${k} más`)}. Indica que se puede quitar la referencia.`,
   qualityLimit: (limit) => `${limit} registros de calidad como máximo en un repositorio.`,
