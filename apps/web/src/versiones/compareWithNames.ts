@@ -60,6 +60,24 @@ function drawnIds(model: string): Set<string> {
   const left = new Map(diagrams.slice(1).map((d) => [d.plane, d.shapes]));
   // A set grows while it is walked: a plane inside a plane is reached too.
   for (const id of drawn) for (const inner of left.get(id) ?? []) drawn.add(inner);
+  return dropped(model, drawn);
+}
+
+/** Takes off `drawn` what bpmn-js leaves out in spite of its DI: a data object, and what hangs from an end it did not draw. */
+function dropped(model: string, drawn: Set<string>): Set<string> {
+  const ends: [id: string, refs: string[]][] = [];
+  for (const [tag, type] of model.matchAll(/<(?:[\w.-]+:)?(dataObject|sequenceFlow|messageFlow|association|boundaryEvent)\b(?:"[^"]*"|'[^']*'|[^>"'])*>/g)) {
+    const values = (name: string): string[] => [...tag.matchAll(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'g'))].map((m) => (m[1] ?? m[2])!.trim());
+    const id = values('id')[0];
+    if (id === undefined) continue;
+    if (type === 'dataObject') drawn.delete(id);
+    else ends.push([id, [...values('sourceRef'), ...values('targetRef'), ...values('attachedToRef')]]);
+  }
+  // An association may end on a flow that was itself left out.
+  for (let again = true; again;) {
+    again = false;
+    for (const [id, refs] of ends) if (refs.some((ref) => !drawn.has(ref)) && drawn.delete(id)) again = true;
+  }
   return drawn;
 }
 

@@ -83,7 +83,7 @@
 .versiones-diagrama-lados [aria-pressed='true'] { box-shadow: inset 0 -3px var(--accent-primary); font-weight: 600; }
 .versiones-diagrama-leyenda { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 6px; }
 .versiones-diagrama-leyenda > span { align-items: center; display: inline-flex; gap: 5px; }
-.versiones-marca { align-items: center; background: var(--diagram-fill); border: 2px solid var(--diagram-stroke); border-radius: 50%; box-sizing: border-box; color: var(--diagram-label); display: inline-flex; flex: none; font: 700 14px/1 var(--font-ui, system-ui); height: 22px; justify-content: center; padding: 0; width: 22px; }
+.versiones-marca { align-items: center; background: var(--diagram-fill); border: 2px solid var(--diagram-stroke); border-radius: 50%; box-sizing: border-box; color: var(--diagram-label); display: inline-flex; flex: none; font: 700 14px/1 var(--font-ui, system-ui); height: 24px; justify-content: center; padding: 0; width: 24px; }
 button.versiones-marca { cursor: pointer; }
 button.versiones-marca:focus-visible { outline: 3px solid var(--diagram-stroke); outline-offset: 3px; }
 .versiones-marca.removed { border-style: dashed; border-radius: 3px; }
@@ -98,3 +98,5 @@ button.versiones-marca:focus-visible { outline: 3px solid var(--diagram-stroke);
 .versiones-contorno.visual rect, .versiones-contorno.visual .rail { stroke-dasharray: 12 4 3 4; }
 .versiones-ir { margin: 0 0 6px 4px; }
 .versiones-fuera { font-size: 12px; margin: -4px 0 4px 4px; }
+/* A side that cannot be drawn leaves its reason, without a canvas or its buttons. */
+.versiones-diagrama.sin-dibujo :is(.versiones-lienzo-botones, .versiones-lienzo-caja, .versiones-lienzo-ayuda) { display: none; }

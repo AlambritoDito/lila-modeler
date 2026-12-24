@@ -4,7 +4,9 @@ import { createVersion, decodeLilaArchive, processesOf, versionFileReader, withP
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import Canvas from 'diagram-js/lib/core/Canvas';
+import Overlays from 'diagram-js/lib/features/overlays/Overlays';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { setLocale } from '../i18n';
 import { CompareVersions, type CompareVersionsProps } from './CompareVersions';
 import type { Compare } from './compareClient';
@@ -75,7 +77,10 @@ beforeEach(() => {
   shown = document.querySelector('#root')!;
   root = createRoot(shown);
 });
-afterEach(() => { act(() => root.unmount()); });
+afterEach(() => {
+  act(() => root.unmount());
+  vi.restoreAllMocks();
+});
 
 const host = (from: Project = lila): MemoryHost => memoryHost(from.document, from.read, { onCanvas: processesOf(from.document)[0]!.slug });
 
@@ -251,14 +256,16 @@ function made(after: boolean): string {
   <bpmndi:BPMNDiagram id="D1"><bpmndi:BPMNPlane id="Pl" bpmnElement="C">${shape('Hotel', 0, 'isHorizontal="true"')}${shape('Desk', 30, 'isHorizontal="true"')}${shape('1 S', 100)}${shape('Sub', 300)}${after ? shape('Late', 500) : ''}</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
   <bpmndi:BPMNDiagram id="D2"><bpmndi:BPMNPlane id="Pl2" bpmnElement="Sub">${shape('Deep', 200)}</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>`;
 }
-async function hard(): Promise<{ from: Project; version: string }> {
+/** A version of the diagram `before`, and the draft with `after`. */
+async function twoSides(before: string, after: string): Promise<{ from: Project; version: string }> {
   const [first, ...rest] = processesOf(lila.document);
-  const side = (after: boolean): ProjectDocument => withProcesses(lila.document, [
-    { ...first!, model: { ...first!.model, xml: made(after) }, scenarios: {}, scenarioRevisions: {}, runs: [] }, ...rest,
+  const side = (xml: string): ProjectDocument => withProcesses(lila.document, [
+    { ...first!, model: { ...first!.model, xml }, scenarios: {}, scenarioRevisions: {}, runs: [] }, ...rest,
   ]);
-  const version = await createVersion({ ...side(false), versions: [], versionContents: {} }, lila.read, first!.id!, { name: 'Base', createdAt: '2026-01-01T00:00:00.000Z' });
-  return { from: { read: lila.read, document: { ...side(true), versions: version.document.versions!, versionContents: version.document.versionContents! } }, version: version.id };
+  const version = await createVersion({ ...side(before), versions: [], versionContents: {} }, lila.read, first!.id!, { name: 'Base', createdAt: '2026-01-01T00:00:00.000Z' });
+  return { from: { read: lila.read, document: { ...side(after), versions: version.document.versions!, versionContents: version.document.versionContents! } }, version: version.id };
 }
+const hard = (): Promise<{ from: Project; version: string }> => twoSides(made(false), made(true));
 const offDiagram = (): string[] => [...shown.querySelectorAll('.versiones-fuera')].map((p) => p.parentElement!.querySelector('strong')!.textContent!);
 
 it('says what is not on the diagram, and only for what has no shape', async () => {
@@ -266,7 +273,7 @@ it('says what is not on the diagram, and only for what has no shape', async () =
   await mount({ host: host(from), before: version });
   expect(offDiagram()).toEqual(['A new message', 'Data x']);
   expect(row('A new message').getAttribute('aria-describedby')).toBe(row('A new message').parentElement!.querySelector('.versiones-fuera')!.id);
-  setLocale('es');
+  act(() => setLocale('es'));
   await act(async () => root.render(element({ host: host(from), before: version })));
   await until(() => shown.textContent!.includes('no está en el diagrama'));
 });
@@ -350,4 +357,185 @@ it('outlines in a colour with 3:1 against the canvas and the shapes in every the
   const dashes = ['removed', 'changed', 'visual'].map((change) => new RegExp(`\\.versiones-contorno\\.${change} rect[^}]*stroke-dasharray: ([^;]+);`).exec(css)?.[1]);
   expect(new Set(dashes).size).toBe(3);
   expect(dashes).not.toContain(undefined);
+});
+
+/** A click as diagram-js hears it, on the drawing of the element itself. */
+async function click(id: string): Promise<void> {
+  const hit = shown.querySelector(`.djs-element[data-element-id="${id}"] .djs-hit`)!;
+  await act(async () => { hit.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  await until(() => true);
+}
+const current = (): (string | undefined)[] => [...shown.querySelectorAll('.versiones-fila[aria-current="true"] strong')].map((e) => e.textContent!);
+
+it('makes the row of a marked shape or connection the current one on a click, the focus left alone', async () => {
+  const scrolled: string[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.textContent!); };
+  await mount();
+  const before = document.activeElement;
+  await click('Task_Verify');
+  expect(current()).toEqual(['Verify booking']);
+  expect(row('Verify booking').getAttribute('aria-expanded')).toBe('true');
+  expect(document.activeElement).toBe(before);
+  await click('Flow_4');
+  expect(current()).toEqual(['Flow_4']);
+  expect(scrolled).toEqual([row('Verify booking').textContent, row('Flow_4').textContent]);
+  // What is not marked leaves the list as it is.
+  await click('Task_Greet');
+  expect(current()).toEqual(['Flow_4']);
+  delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+});
+
+/** A canvas that takes space, which jsdom gives none; the boxes it is then asked to show. */
+function boxes(): { x: number; y: number; width: number; height: number }[] {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+  const asked: { x: number; y: number; width: number; height: number }[] = [];
+  const original = Canvas.prototype.viewbox;
+  vi.spyOn(Canvas.prototype, 'viewbox').mockImplementation(function (this: Canvas, box?: Parameters<Canvas['viewbox']>[0]) {
+    if (box !== undefined) asked.push(box);
+    return original.call(this, box as never);
+  });
+  return asked;
+}
+
+it('centres the element of a chosen row', async () => {
+  // Before the canvas reads its size, which it keeps.
+  const asked = boxes();
+  await mount();
+  asked.length = 0;
+  await press(row('Take payment'));
+  await until(() => asked.length > 0);
+  const transform = shown.querySelector('[data-element-id="Task_Payment"]')!;
+  const registry = vi.mocked(Canvas.prototype.viewbox).mock.contexts.at(-1) as unknown as { _elementRegistry: { get: (id: string) => { x: number; y: number; width: number; height: number } } };
+  const shape = registry._elementRegistry.get(transform.getAttribute('data-element-id')!);
+  const box = asked.at(-1)!;
+  expect(box.x + box.width / 2).toBeCloseTo(shape.x + shape.width / 2);
+  expect(box.y + box.height / 2).toBeCloseTo(shape.y + shape.height / 2);
+});
+
+it('leaves a margin when it fits', async () => {
+  const asked = boxes();
+  await mount();
+  const zoom = vi.spyOn(Canvas.prototype, 'zoom');
+  asked.length = 0;
+  await press(button('Fit'));
+  expect(zoom).toHaveBeenCalledWith('fit-viewport', 'auto');
+  // 3% more on each side than the box that was fitted, read just before.
+  const { calls, results } = vi.mocked(Canvas.prototype.viewbox).mock;
+  const widened = calls.map((call) => call[0]).lastIndexOf(asked.at(-1) as never);
+  expect(asked.at(-1)!.width).toBeCloseTo((results[widened - 1]!.value as { width: number }).width * 1.06);
+});
+
+it('keeps each badge 24 pixels at least at any zoom', async () => {
+  const add = vi.spyOn(Overlays.prototype, 'add');
+  await mount();
+  const ours = add.mock.calls.filter((call) => (call[1] as unknown) === 'lila-version');
+  expect(ours).toHaveLength(AFTER.length);
+  for (const call of ours) expect((call[2] as { scale: { min: number } }).scale.min).toBe(1);
+  const css = readFileSync(`${import.meta.dirname}/versiones.css`, 'utf8');
+  expect(/\.versiones-marca \{[^}]*height: 24px;[^}]*width: 24px;/.test(css)).toBe(true);
+});
+
+it('reaches the line of a selected connection with the outline of the selection', () => {
+  const css = readFileSync(`${import.meta.dirname}/versiones.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = /(?:^|\})\s*([^{}]*\.djs-element\.selected[^{}]*)\{[^}]*stroke-dasharray/.exec(css)![1]!;
+  document.body.innerHTML = '<div class="versiones-lienzo-caja"><svg><g class="djs-element djs-connection selected"><g class="djs-visual"><defs></defs><path></path></g></g></svg></div>';
+  expect(document.querySelector('path')!.matches(rule.trim())).toBe(true);
+});
+
+it('opens the group and the rows as far as a mark past the first hundred', async () => {
+  const xml = (suffix: string): string => {
+    const all = [...Array(150).keys()];
+    return `<?xml version="1.0" encoding="UTF-8"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="d" targetNamespace="x"><bpmn:process id="P">${
+      all.map((i) => `<bpmn:task id="T${i}" name="Task ${i}${suffix}"/>`).join('')
+    }</bpmn:process><bpmndi:BPMNDiagram id="D"><bpmndi:BPMNPlane id="Pl" bpmnElement="P">${
+      all.map((i) => `<bpmndi:BPMNShape id="S${i}" bpmnElement="T${i}"><dc:Bounds x="${i * 120}" y="0" width="100" height="80"/></bpmndi:BPMNShape>`).join('')
+    }</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>`;
+  };
+  const { from, version } = await twoSides(xml(''), xml(' x'));
+  await mount({ host: host(from), before: version });
+  await until(() => badges().length === 150);
+  expect(shown.querySelectorAll('.versiones-fila')).toHaveLength(100);
+  await press(badge('T140'));
+  await until(() => document.activeElement === row('Task 140 x'));
+});
+
+it('says not on the diagram of what bpmn-js leaves out in spite of its DI', async () => {
+  const xml = (suffix: string): string => made(true)
+    .replace('<bpmn:dataObject id="Data" name="Data x"/>', `<bpmn:dataObject id="Data" name="Data${suffix}"/><bpmn:sequenceFlow id="Half" name="Half${suffix}" sourceRef="Late" targetRef="Nowhere"/><bpmn:task id="Nowhere"/>`)
+    .replace('</bpmndi:BPMNPlane>', '<bpmndi:BPMNShape id="Sd" bpmnElement="Data"><dc:Bounds x="700" y="100" width="36" height="50"/></bpmndi:BPMNShape><bpmndi:BPMNEdge id="Eh" bpmnElement="Half"/></bpmndi:BPMNPlane>');
+  const { from, version } = await twoSides(xml(' a'), xml(' b'));
+  await mount({ host: host(from), before: version }, () => offDiagram().length > 0 && shown.querySelector('.djs-container [data-element-id]') !== null);
+  expect(offDiagram()).toEqual(['Data b', 'Half b']);
+});
+
+it('takes the word of the viewer for a side it has drawn', async () => {
+  const { from, version } = await hard();
+  const claims: Compare = async (...asked) => {
+    const answer = await real(...asked);
+    const all = new Set([...answer.names!.after.drawn, 'Data']);
+    return { ...answer, names: { before: { ...answer.names!.before, drawn: all }, after: { ...answer.names!.after, drawn: all } } };
+  };
+  await mount({ host: host(from), before: version, compare: claims });
+  // Not drawn *after*, and *before* has not been asked yet.
+  expect(offDiagram()).toEqual(['A new message']);
+  await press(button('Before'));
+  await until(() => offDiagram().includes('Data x'));
+});
+
+it('keeps the level, the selection and the focus inside a sub-process when the project changes', async () => {
+  const { from, version } = await hard();
+  const made_ = host(from);
+  const with_ = (): VersionsHost => ({ ...made_, revision: made_.document });
+  await mount({ host: with_(), before: version });
+  await press(row('Deep x'));
+  await until(() => selected().includes('Deep'));
+  act(() => badge('Deep').focus());
+  await made_.change(async (project) => {
+    const [first, ...rest] = processesOf(project);
+    const xml = first!.model.xml.replace('name="Arrive x"', 'name="Arrive y"');
+    return { document: withProcesses(project, [{ ...first!, model: { ...first!.model, xml } }, ...rest]) };
+  });
+  const old = badge('Deep');
+  await act(async () => root.render(element({ host: with_(), before: version })));
+  await until(() => badge('Deep') !== null && badge('Deep') !== old && selected().length > 0 && document.activeElement === badge('Deep'));
+  expect(button('Leave Inside')).toBeDefined();
+  expect(selected()).toEqual(['Deep']);
+
+  // And with the switch: the same level.
+  await press(button('Before'));
+  await until(() => badge('Deep') !== null && badge('Late') === null);
+  expect(button('Leave Inside')).toBeDefined();
+});
+
+it('shows only what can work on a side that cannot be drawn, and why', async () => {
+  // An id bpmn-js cannot draw, only *after*.
+  const { from, version } = await twoSides(made(false), made(true).replace('<bpmn:dataObject ', '<bpmn:task id="constructor" name="Odd"/><bpmn:dataObject '));
+  await mount({ host: host(from), before: version }, () => shown.querySelector('.versiones-fallo') !== null);
+  expect(shown.querySelector('.versiones-fallo')!.textContent).toContain('constructor');
+  expect(shown.querySelector('.versiones-diagrama-leyenda')).toBeNull();
+  expect(visual()).toBeNull();
+  expect(shown.querySelector('.versiones-diagrama')!.classList).toContain('sin-dibujo');
+  // Only *after* has it: nothing to go to.
+  await press(row('A new message'));
+  await press(row('Late x'));
+  expect(shown.querySelector('.versiones-ir')).toBeNull();
+  // The other side shows this one: the choice goes there.
+  await press(row('Deep x'));
+  await until(() => badge('Deep') !== null);
+  expect(side()).toBe('Before');
+  expect(shown.querySelector('.versiones-diagrama-leyenda')).not.toBeNull();
+  expect(shown.querySelector('.versiones-ir')).not.toBeNull();
+});
+
+it('keeps what was selected by hand when the diagram is drawn again', async () => {
+  const made_ = host();
+  const themed = (theme: string): VersionsHost => ({ ...made_, theme, revision: made_.revision });
+  await mount({ host: themed('lila-light') });
+  await click('Task_Greet');
+  expect(selected()).toEqual(['Task_Greet']);
+  const old = badge('Task_Key');
+  await act(async () => root.render(element({ host: themed('lila-dark') })));
+  await until(() => badge('Task_Key') !== null && badge('Task_Key') !== old && selected().length > 0);
+  expect(selected()).toEqual(['Task_Greet']);
 });

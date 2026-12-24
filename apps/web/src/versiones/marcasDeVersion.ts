@@ -21,8 +21,16 @@ const MARKED: Readonly<Record<Change, readonly CompareSide[]>> = {
 };
 
 /** The sides on which `item` can be shown, *after* first; none: it is not on the diagram. */
-export function sidesShowing(item: Item, names: NonNullable<Comparison['names']>): CompareSide[] {
-  return MARKED[item.change].filter((side) => names[side].drawn.has(item.id));
+export function sidesShowing(item: Item, drawn: Readonly<Record<CompareSide, ReadonlySet<string>>>): CompareSide[] {
+  return MARKED[item.change].filter((side) => drawn[side].has(item.id));
+}
+
+/** What the viewer drew of each side; `null`: it could not draw it; absent: not drawn yet. */
+export type Seen = Readonly<Partial<Record<CompareSide, ReadonlySet<string> | null>>>;
+
+/** The viewer's word for a side it has drawn, and what the file says for the others. */
+export function drawnSets(names: NonNullable<Comparison['names']>, seen: Seen): Record<CompareSide, ReadonlySet<string>> {
+  return { before: seen.before ?? names.before.drawn, after: seen.after ?? names.after.drawn };
 }
 
 /** A shape or a connection of the canvas, as far as the marks need it. */
@@ -92,7 +100,7 @@ function middle(points: NonNullable<Drawn['waypoints']>): { x: number; y: number
 /** Marks painted at a time, so that thousands of them do not stop the page. */
 const CHUNK = 100;
 /** Half the side of a badge, as `.versiones-marca` draws it. */
-const HALF = 11;
+const HALF = 12;
 
 export interface Painting {
   /** The badge of each marked item, by file id; filled by the time `done` is called. */
@@ -137,7 +145,7 @@ export function paintMarks(
       badge.dataset['item'] = id;
       badge.addEventListener('click', () => choose(id));
       const point = element.waypoints === undefined ? { x: 0, y: 0 } : middle(element.waypoints);
-      overlays.add(element.id, 'lila-version', { position: { left: point.x - HALF, top: point.y - HALF }, scale: { min: 0.8, max: 1.5 }, html: badge });
+      overlays.add(element.id, 'lila-version', { position: { left: point.x - HALF, top: point.y - HALF }, scale: { min: 1, max: 1.5 }, html: badge });
       badges.set(id, badge);
     }
     if (at < present.length) timer = setTimeout(chunk);

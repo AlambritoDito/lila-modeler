@@ -10,7 +10,7 @@ import { useLocale, useStrings } from '../i18n';
 import { texto } from '../KpiList';
 import type { CompareShown } from './CompareVersions';
 import { reason } from './comun';
-import { centre, drawnElements, paintMarks, sidesShowing, SIGNS, type CompareSide, type Drawn, type Mark, type Painting } from './marcasDeVersion';
+import { centre, drawnElements, drawnSets, paintMarks, sidesShowing, SIGNS, type CompareSide, type Drawn, type Mark, type Painting } from './marcasDeVersion';
 import { VersionCanvas, type CanvasReady } from './VersionCanvas';
 import './versiones.css';
 
@@ -35,7 +35,7 @@ interface Shown extends CanvasReady {
   dead: boolean;
 }
 
-export function CompareDiagram({ comparison, names, document: project, choice, select, read, theme }: CompareDiagramProps): React.JSX.Element | null {
+export function CompareDiagram({ comparison, names, document: project, choice, select, seen = {}, onDrawn, read, theme }: CompareDiagramProps): React.JSX.Element | null {
   const S = useStrings();
   const T = S.versiones.diagram;
   const C = S.versiones.compare;
@@ -50,6 +50,8 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
   const [drawn, setDrawn] = useState<Shown | null>(null);
   const [painted, setPainted] = useState<{ readonly of: Shown; readonly painting: Painting } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  /** What was selected on a diagram about to be drawn again. */
+  const picked = useRef<string | null>(null);
   /** The item whose mark had the focus when the marks were taken away: it gets it back. */
   const refocus = useRef<string | null>(null);
   const latest = useRef({ read, select });
@@ -71,15 +73,18 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
   }, [comparison, project]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const items = 'items' in comparison ? comparison.items : undefined;
+  const sets = names === undefined ? undefined : drawnSets(names, seen);
+  const failed = (which: CompareSide): boolean => seen[which] === null;
   /** The diagram on screen is the one that was compared. */
   const current = texts?.document === project;
 
   const marks = useMemo((): Mark[] => {
-    if (drawn === null || items === undefined || names === undefined) return [];
+    if (drawn === null || items === undefined) return [];
+    const here = new Set(drawn.elements.keys());
     return items
-      .filter((item) => (visual || item.change !== 'visual') && sidesShowing(item, names).includes(drawn.side))
+      .filter((item) => (visual || item.change !== 'visual') && sidesShowing(item, { before: here, after: here }).includes(drawn.side))
       .map((item) => ({ id: item.id, change: item.change, label: `${C.changes[item.change]}: ${texto(item.name ?? item.id)}` }));
-  }, [drawn, items, names, visual, C]);
+  }, [drawn, items, visual, C]);
 
   const diagram = (): SVGElement | null | undefined => box.current?.querySelector<SVGElement>('svg[tabindex]');
   const keepFocus = (): boolean => {
@@ -110,10 +115,11 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
 
   /** The sides the chosen item can be shown on. */
   const item = choice == null ? undefined : items?.find((i) => i.id === choice.id);
-  const showing = item === undefined || names === undefined ? [] : sidesShowing(item, names);
+  const showing = item === undefined || sets === undefined ? [] : sidesShowing(item, sets).filter((which) => !failed(which));
 
   // A new choice changes the side when the one shown cannot show it.
   useEffect(() => {
+    if (choice?.placed === true) return;
     if (showing.length > 0 && (side === undefined || !showing.includes(side))) setSide(showing[0]!);
   }, [choice]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -123,11 +129,12 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
     const selection = drawn.viewer.get<Selection>('selection');
     const canvas = drawn.viewer.get<Canvas>('canvas');
     const badge = choice == null ? undefined : painted.painting.badges.get(choice.id);
+    /** The first time only: a diagram drawn again stays where the person left it. */
+    let first = false;
     if (element === undefined) selection.select(null);
     else {
       const of = element as unknown as Parameters<Selection['select']>[0] & Parameters<Canvas['findRoot']>[0];
-      // The first time only: a diagram drawn again stays where the person left it.
-      const first = choice!.placed !== true;
+      first = choice!.placed !== true;
       if (first) {
         choice!.placed = true;
         const root = canvas.findRoot(of);
@@ -138,6 +145,21 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
       if (first && choice!.from === 'list') centre(drawn.viewer, element);
       if (first && choice!.go === true) (badge ?? diagram())?.focus();
     }
+    // What was selected by hand stays selected when the diagram is drawn again.
+    const held = picked.current === null ? undefined : drawn.elements.get(picked.current) as unknown as typeof element;
+    picked.current = null;
+    if (!first && held !== undefined) {
+      const of = held as unknown as Parameters<Selection['select']>[0] & Parameters<Canvas['findRoot']>[0];
+      if (canvas.findRoot(of) === canvas.getRootElement()) selection.select(of);
+    }
+
+    // A click on what is marked chooses it, as its badge does; the focus stays on the canvas.
+    const click = ({ element: clicked }: { element: Drawn & { labelTarget?: Drawn } }): void => {
+      const target = clicked.labelTarget ?? clicked;
+      const id = drawn.originalIds.get(target.id) ?? target.id;
+      if (painted.painting.badges.has(id) && drawn.elements.get(id) === target) latest.current.select(id, 'canvas');
+    };
+    drawn.viewer.on('element.click', click);
 
     // One badge of the level on screen is in the tab order, and the arrows go to the others.
     const onLevel = (): HTMLButtonElement[] => [...painted.painting.badges].flatMap(([id, button]) => {
@@ -171,7 +193,9 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
     node.addEventListener('keydown', keys);
     return () => {
       node.removeEventListener('keydown', keys);
-      if (!drawn.dead) drawn.viewer.off('root.set', tab);
+      if (drawn.dead) return;
+      drawn.viewer.off('root.set', tab);
+      drawn.viewer.off('element.click', click);
     };
   }, [drawn, painted, choice]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -182,34 +206,46 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
   };
   const xml = texts?.[side];
   const onReady = (ready: CanvasReady | null): (() => void) | undefined => {
-    if (ready === null) return undefined;
+    if (ready === null) {
+      // *Go to it* led here: the focus stays by what says why it could not.
+      if (choice?.go === true && choice.placed !== true) {
+        choice.placed = true;
+        box.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+      }
+      onDrawn?.(side, null);
+      return undefined;
+    }
     const made: Shown = { ...ready, side, elements: drawnElements(ready.viewer, ready.originalIds), dead: false };
     setDrawn(made);
+    onDrawn?.(side, new Set(made.elements.keys()));
     return () => {
       keepFocus();
+      const chosen = ready.viewer.get<Selection>('selection').get()[0] as unknown as (Drawn & { labelTarget?: Drawn }) | undefined;
+      const target = chosen?.labelTarget ?? chosen;
+      picked.current = target === undefined ? null : ready.originalIds.get(target.id) ?? target.id;
       made.dead = true;
       setDrawn((held) => (held === made ? null : held));
     };
   };
 
   return (
-    <div className="versiones-diagrama" ref={box}>
+    <div className={`versiones-diagrama${failed(side) ? ' sin-dibujo' : ''}`} ref={box}>
       <div className="versiones-diagrama-controles">
         <div role="group" aria-label={T.side} className="versiones-diagrama-lados">
           {SIDES.map((which) => (
             <button
               key={which} type="button" className="boton" aria-pressed={side === which}
-              disabled={!readable.includes(which)} onClick={() => setSide(which)}
+              disabled={!readable.includes(which) || (failed('before') && failed('after') && side !== which)} onClick={() => setSide(which)}
             >
               {which === 'before' ? C.before : C.after}
             </button>
           ))}
         </div>
-        {items !== undefined && (
+        {items !== undefined && !failed(side) && (
           <label><input type="checkbox" checked={visual} onChange={(e) => setVisual(e.target.checked)} /> {T.visual}</label>
         )}
       </div>
-      {items !== undefined && (
+      {items !== undefined && !failed(side) && (
         <p className="versiones-diagrama-leyenda">
           {(['added', 'removed', 'changed', 'visual'] as const).filter((change) => visual || change !== 'visual').map((change) => (
             <span key={change}><span className={`versiones-marca ${change}`} aria-hidden="true">{SIGNS[change]}</span> {C.changes[change]}</span>
@@ -217,7 +253,7 @@ export function CompareDiagram({ comparison, names, document: project, choice, s
         </p>
       )}
       {texts?.error !== undefined && <p className="versiones-fallo" role="alert">{reason(texts.error, locale)}</p>}
-      {xml !== undefined && <VersionCanvas xml={xml} theme={theme} label={T.of(sideName(side))} onReady={onReady} />}
+      {xml !== undefined && <VersionCanvas xml={xml} keep="compare" theme={theme} label={T.of(sideName(side))} onReady={onReady} />}
     </div>
   );
 }
