@@ -117,6 +117,44 @@ describe('SelectorVarios', () => {
     expect(onColocar).not.toHaveBeenCalled();
   });
 
+  const raton = async (el: Element, type: 'click' | 'mousedown', detail: number): Promise<boolean> => {
+    const e = new MouseEvent(type, { bubbles: true, cancelable: true, detail });
+    await act(async () => { el.dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+
+  it('the second click of a double click ticks nothing and moves no focus', async () => {
+    await montar([sistema('system-aaaaaaaaaaaa', 'Alpha')]);
+    await escribir('Booking portal');
+    await act(async () => container.querySelector<HTMLButtonElement>('.crear')!.click());
+    const alpha = opciones().find((o) => o.textContent === 'Alpha')!;
+    expect(await raton(alpha, 'mousedown', 2)).toBe(true);
+    await raton(alpha, 'click', 2);
+    expect(estado()).toBe('1 of 200 chosen');
+    expect(await raton(busqueda(), 'mousedown', 2)).toBe(false);
+    await raton(alpha, 'click', 1);
+    expect(estado()).toBe('2 of 200 chosen');
+  });
+
+  it('a held Enter neither confirms nor presses a button again', async () => {
+    await montar([sistema('system-aaaaaaaaaaaa', 'Alpha')]);
+    await act(async () => opciones()[0]!.click());
+    for (const el of [busqueda(), lista(), container.querySelector('.primario')!]) {
+      const e = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+      await act(async () => { el.dispatchEvent(e); });
+      expect(e.defaultPrevented).toBe(true);
+    }
+    expect(onColocar).not.toHaveBeenCalled();
+  });
+
+  it('says inside the dialog that nothing was created', async () => {
+    await act(async () => root.render(<SelectorVarios tipo="system" enElMapa={new Set()} onColocar={onColocar} onCerrar={onCerrar}
+      catalogo={{ objetos: [], crear: async () => null }} />));
+    await escribir('Booking portal');
+    await act(async () => container.querySelector<HTMLButtonElement>('.crear')!.click());
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe('The object was not created.');
+  });
+
   it('speaks Spanish', async () => {
     setLocale('es');
     await montar([sistema('system-aaaaaaaaaaaa', 'PMS')], ['system-aaaaaaaaaaaa']);

@@ -576,3 +576,10 @@ it('#807: the read-only grey of the tables is `--fg-muted` on the dialog (AA in 
   expect(editor).toContain('border-radius: 0');
   expect(editor).toContain('outline: 2px solid var(--fg-primary)');
 });
+
+it('#1166: the refusals of the picker are fg text with a status rule, and the map rail scrolls over the minimap', () => {
+  const error = bloqueDeLinea('.selector-varios .error');
+  expect(error).toContain('color: var(--fg-primary)');
+  expect(error).toContain('border-left: 3px solid var(--status-error)');
+  expect(appCss).toContain('.lienzo.lienzo-mapa .djs-palette { max-height: calc(100% - 28px); overflow-y: auto; z-index: 176; }');
+});

@@ -3452,6 +3452,7 @@ export const es: Strings = {
         `Un mapa admite como máximo ${maximo.toLocaleString('es')} nodos y este tiene ${hay.toLocaleString('es')}: no se ha colocado nada.`,
       fuera: 'No queda sitio dentro de las coordenadas del mapa: no se ha colocado nada.',
       anadir: 'Añadir al mapa',
+      noCreado: 'No se ha creado el objeto.',
     },
     destinoAusente: {
       proceso: (id: string): string => `Esta caja abre el proceso ${id}, que no está en este repositorio.`,

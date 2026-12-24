@@ -3608,6 +3608,7 @@ export const en = {
         `A map holds at most ${maximo.toLocaleString('en')} nodes and this one has ${hay.toLocaleString('en')}: nothing was placed.`,
       fuera: 'There is no room left inside the map’s coordinates: nothing was placed.',
       anadir: 'Add to the map',
+      noCreado: 'The object was not created.',
     },
     /** #796: a map box whose target resolves to nothing, activated: a notice, no navigation. */
     destinoAusente: {
