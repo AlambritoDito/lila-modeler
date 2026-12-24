@@ -1857,7 +1857,7 @@ export const en = {
       'Each replaced file has its previous copy beside it (*.prev-*). Open it again and check, or use Save As to write yours whole elsewhere.',
     /** `E-CAMBIO-EXTERNO` from the disk (#539): `nombre` changed outside Lila since it was last read. */
     errorCambioExterno: (nombre: string): string =>
-      `E-CAMBIO-EXTERNO: ${nombre} changed or was removed outside Lila since Lila last read or saved it, so nothing was saved. ` +
+      `E-CAMBIO-EXTERNO: ${nombre} was added, changed or removed outside Lila since Lila last read or saved the project, so nothing was saved. ` +
       'Use Save As to keep yours in another file. If the other version is still there, open it again to get it.',
     /** `E-CARPETA-OCUPADA` from the disk (#517): `ruta` holds another project's files. */
     errorCarpetaOcupada: (ruta: string): string =>
@@ -2322,6 +2322,15 @@ export const en = {
     sinNombre: { 'bpmn:Participant': 'Unnamed pool', 'bpmn:Lane': 'Unnamed lane' },
     /** The end of the replay on the time bar: one word, with the whole sentence in its title. */
     finCorto: 'End',
+  },
+  /** #1099: Studio's empty frame, the screen when it fails and the notices of a start that fell back to Classic. */
+  estudio: {
+    titulo: 'Studio (preview)',
+    volver: 'Go to the classic interface',
+    fallo: 'Studio could not go on. Your work is still here',
+    noArranco: 'Studio did not finish opening last time, so this is the classic interface.',
+    noCargo: 'Studio could not be loaded, so this is the classic interface.',
+    cerrar: 'Close',
   },
   /** #704: the band over the beta build on Pages (`AvisoBeta.tsx`). */
   canal: {

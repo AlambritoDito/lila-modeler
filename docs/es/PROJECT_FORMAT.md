@@ -454,6 +454,15 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   eliges sobrescribir) y, en una carpeta que no cambia de forma, el guardado de una corrida con el id
   de una ilegible (`E-RUN-DUPLICADO`). Una copia en otra carpeta sigue reemplazando esa carpeta
   entera, incluido lo que no puede leer.
+- **Una copia no se lleva por delante nada que no se haya visto en una carpeta que la sesión
+  conoce** (#1401). En una carpeta cuyo proyecto esta sesión ha leído, o ha escrito con una copia o
+  con «Guardar como», una copia solo borra, o escribe encima de, los archivos que vio allí tal como
+  están ahora. Si otro programa añadió o cambió
+  uno después, la copia se rechaza (`E-CAMBIO-EXTERNO`, con su nombre) y no se escribe nada, salvo
+  que ya tenga lo que la copia escribiría o que el guardado sobrescriba. Vale para los archivos de la
+  estructura: los de proceso en la raíz y bajo `processes/`, `catalog/<tipo>/*.json` y las carpetas
+  reservadas. Cualquier otra carpeta se reemplaza entera, también una que la sesión solo conoce por un
+  diagrama suelto o por un registro de recuperación de una versión anterior.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
 - Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
   de su texto, ni en un `.lila` ni en una carpeta (#1070). Guardar una carpeta deja como está un
@@ -688,6 +697,25 @@ sigue siéndolo; el temporal y el bloqueo quedan junto a ese archivo, los mismos
 Un enlace que no lleva a ningún archivo se rechaza con `E-ENLACE-ROTO`. Un archivo sin permiso de
 escritura (el atributo de solo lectura en Windows) se rechaza con `E-SOLO-LECTURA`, también si se
 pidió sobrescribir. Ninguno escribe nada.
+
+### Solo se leen archivos normales
+
+Un archivo de una carpeta, un `.lila`, un bloqueo y una ruta que nombra un escenario se leen solo
+cuando son archivos normales, directamente o a través de un enlace simbólico que por lo demás se
+acepte. Cualquier otra cosa (una tubería con nombre, un socket, una carpeta, un dispositivo) no se
+abre. La lectura que lo necesita se rechaza con `E-NO-REGULAR`, nombrándolo; un manifiesto que es un
+enlace a una de esas cosas se rechaza igual. Una tubería, un socket o un dispositivo donde los archivos
+de una carpeta solo se listan (un escenario, una corrida, `process.json`, un objeto del catálogo, un
+mapa, un archivo bajo `records/` o `attachments/`) se pasa por alto y se avisa en los problemas con
+`E-NO-REGULAR`; ningún guardado lo sustituye ni lo borra, y una copia no lo lleva. Una carpeta con uno
+de esos nombres se pasa por alto sin aviso, como antes.
+
+La única excepción es lo que el usuario escribe para `lila`: una ruta en su línea de órdenes, la
+contenga como la contenga el argumento (`ruta`, `--opcion=ruta`, `nombre=ruta`), y `/dev/stdin` o
+`/dev/fd/N` se escriban donde se escriban, `extends` incluido, pueden ser una tubería, para que
+`lila run model.bpmn <(…)` y `--ops /dev/stdin` sigan funcionando. Un `.lila`, los archivos de una
+carpeta que se abre, un adjunto y las hojas de un catálogo o de mediciones tienen que ser archivos
+normales.
 
 ### Varios programas escribiendo en una carpeta
 

@@ -101,6 +101,9 @@ export const es: Strings = {
       'Los archivos adjuntos que este guardado quita no se pudieron copiar antes, y sin esa copia no se podría deshacer. No se guardó nada. Revisa que el disco no esté lleno y que Lila Modeler pueda escribir en su propia carpeta de datos, y guarda otra vez.',
     yMas: (n: number) => `y ${n} más`,
   },
+  estudio: {
+    abrirClasica: 'Abrir en la interfaz clásica',
+  },
   cierre: {
     guardar: 'Guardar',
     descartar: 'Descartar',
@@ -136,6 +139,7 @@ export const es: Strings = {
   /** #977: a write to a folder on Windows refused for its names; `list` is quoted names. */
   nombresWindows: (list: string, more: number) =>
     `No se escribió nada. Windows no puede usar estos nombres en una carpeta: ${list}${more > 0 ? ` y ${more} más` : ''} (nombres reservados como CON o NUL, un punto o espacio final, o < > : " | ? *). Cámbialos, o guarda el proyecto como archivo .lila, que los conserva.`,
+  noEsArchivo: (file: string) => `${file} no es un archivo normal (es una carpeta, un dispositivo, una tubería o un socket), así que no se abrió.`,
   carpetaDesaparecida: (folder: string, wrote: boolean) =>
     `La carpeta se movió o se borró mientras se guardaba, así que el guardado no terminó: ${folder}. ${wrote ? 'Si está ahora en otro sitio, puede tener archivos nuevos y anteriores.' : 'No se guardó nada.'} Usa «Guardar como» para conservar tu trabajo.`,
   archivoMasNuevo: (archivo: string, version: number) =>
