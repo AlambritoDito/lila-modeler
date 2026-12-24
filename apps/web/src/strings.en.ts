@@ -1827,6 +1827,8 @@ export const en = {
   },
 
   almacen: {
+    /** #939, RM-04 § 16: an exported attachment the system's downloaded-file mark could not be put on. */
+    adjuntoSinMarca: 'The copy was saved, but it is not marked as downloaded: the system will not warn you when you open it.',
     /** #573: the file type in Chrome and Edge's Open and Save dialogs. */
     tipoLila: 'Lila Modeler project',
     /** #573: earlier saves of the web app, `.lila.json`, in the Open dialog. */
