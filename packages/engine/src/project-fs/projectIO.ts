@@ -254,6 +254,13 @@ const catalogObjectFiles = new Set<string>();
  */
 const ownedScenarios = new Map<string, FileSnapshot>();
 
+/**
+ * #1401: the files of a folder that a copy would replace (`ownedFiles`), as last read or written
+ * here. A read records few kept entries in `lastSeen`, so this is what tells one that another program
+ * added or changed since (`assertCopyKnows`).
+ */
+const listed = new Map<string, FileSnapshot>();
+
 /** The project and scenario folders already read or written by this process (resolved paths). */
 const knownFolders = new Set<string>();
 
@@ -391,7 +398,10 @@ export function diskState(root: string): DiskState {
   const files = [...lastSeen]
     .filter(([path]) => under(root, path))
     .map(([path, { mtimeMs, size }]) => [relative(root, path), mtimeMs, size, catalogObjectFiles.has(path) || ownsScenario(path)] as const);
-  return [...files, ...[...seenLilaCards(root)].map((entry) => [`\0${entry}`, 0, 0, false] as const), ...processRows(root)];
+  const kept = [...listed]
+    .filter(([path]) => under(root, path) && !lastSeen.has(path))
+    .map(([path, { mtimeMs, size }]) => [`\0#${relative(root, path)}`, mtimeMs, size, false] as const);
+  return [...files, ...[...seenLilaCards(root)].map((entry) => [`\0${entry}`, 0, 0, false] as const), ...processRows(root), ...kept];
 }
 
 /**
@@ -403,11 +413,16 @@ export function adoptDiskState(root: string, state: DiskState): void {
   for (const path of lastSeen.keys()) if (under(root, path)) lastSeen.delete(path);
   for (const path of catalogObjectFiles) if (under(root, path)) catalogObjectFiles.delete(path);
   for (const path of ownedScenarios.keys()) if (under(root, path)) ownedScenarios.delete(path);
+  for (const path of listed.keys()) if (under(root, path)) listed.delete(path);
   knownFolders.add(resolve(root));
   adoptProcessRows(root, state);
   const records: string[] = [];
   for (const [name, mtimeMs, size, owned] of state) {
     if (name.startsWith('\0@')) continue;
+    if (name.startsWith('\0#')) {
+      listed.set(join(root, name.slice(2)), { mtimeMs, size });
+      continue;
+    }
     if (name.startsWith('\0')) {
       // A version card is adopted only by the caller, which checks the recovery copy (RM-09 § 2.5).
       if (!isVersionCardPath(name.slice(1))) records.push(name.slice(1));
@@ -430,7 +445,7 @@ export function adoptDiskState(root: string, state: DiskState): void {
 export function rememberState(root: string): (doubt?: boolean) => void {
   const at = resolve(root);
   const inside = (path: string): boolean => under(at, resolve(path));
-  const maps = [lastSeen, ownedScenarios, lilaRecords, known] as Map<string, unknown>[];
+  const maps = [lastSeen, listed, ownedScenarios, lilaRecords, known] as Map<string, unknown>[];
   const sets = [catalogObjectFiles, knownFolders];
   const entries = maps.map((map) => [...map].filter(([path]) => inside(path)));
   const members = sets.map((set) => [...set].filter(inside));
@@ -733,8 +748,13 @@ async function readOneSave(dir: string, modelFile: string): Promise<ProjectFolde
   await assertModelNotFrozen(dir, modelFile);
   /** The scenarios of the reading that is returned; a rejected one owns nothing (#1359). */
   let loaded = new Map<string, readonly string[]>();
+  /** What the folder held before the reading that is returned: a file added during it is not recorded. */
+  let present: (readonly [string, FileSnapshot])[] = [];
   const done = (value: ProjectFolderRead): ProjectFolderRead => {
-    if (!isQuiet() && !value.loose) noteProcesses(dir, value.document, false, true);
+    if (!isQuiet() && !value.loose) {
+      noteProcesses(dir, value.document, false, true);
+      for (const [path, snapshot] of present) listed.set(path, snapshot);
+    }
     noteScenarioRead(dir, loaded);
     return value;
   };
@@ -754,6 +774,7 @@ async function readOneSave(dir: string, modelFile: string): Promise<ProjectFolde
     while ((await saving()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
     const before = await manifest();
     loaded = new Map();
+    if (!isQuiet()) present = await snapshotsOf(dir);
     const read = await readFolderOnce(dir, modelFile, loaded).then(
       (value) => ({ value }),
       (error: unknown) => ({ error }),
@@ -2831,6 +2852,42 @@ function isScenarioFileName(name: string): boolean {
   return name.endsWith(SCENARIO_SUFFIX) && name.length > SCENARIO_SUFFIX.length;
 }
 
+/** The `ownedFiles` of `dir` with what each holds now; none when a folder of it cannot be listed. */
+async function snapshotsOf(dir: string): Promise<(readonly [string, FileSnapshot])[]> {
+  const found: (readonly [string, FileSnapshot])[] = [];
+  for (const name of await ownedFiles(dir).catch(() => [])) {
+    const path = join(dir, ...name.split('/'));
+    const snapshot = await currentSnapshot(path);
+    if (snapshot !== null) found.push([path, snapshot]);
+  }
+  return found;
+}
+
+/**
+ * #1401: in a folder this process has read or written, a copy removes, or writes over, only files it
+ * has seen there as they are now. Another program's (added or changed since) is `E-CAMBIO-EXTERNO`,
+ * unless the copy writes what it already holds. `replaced`: the copy's writes and removals.
+ */
+async function assertCopyKnows(dir: string, replaced: readonly PendingWrite[], overwrite: boolean): Promise<void> {
+  if (overwrite || !(lastSeen.has(join(dir, MANIFEST_FILE)) || lastSeen.has(join(dir, MODEL_FILE)))) return;
+  const owned = new Set((await ownedFiles(dir)).map((name) => join(dir, ...name.split('/'))));
+  const changed: string[] = [];
+  for (const { dest, content } of replaced) {
+    if (!owned.has(dest)) continue;
+    const current = await currentSnapshot(dest);
+    if ([lastSeen.get(dest), listed.get(dest)].some((seen) => seen !== undefined && sameSnapshot(current, seen))) continue;
+    if (content !== null && (await holds(dest, content))) continue;
+    changed.push(basename(dest));
+  }
+  refuseChanged(changed);
+}
+
+/** Whether `dest` holds `content` already. */
+async function holds(dest: string, content: NonNullable<PendingWrite['content']>): Promise<boolean> {
+  const bytes = typeof content === 'object' && 'copyFrom' in content ? await readChecked(content.copyFrom) : content;
+  return (await readFile(dest)).equals(typeof bytes === 'string' ? Buffer.from(bytes) : bytes);
+}
+
 /**
  * A copy replaces the destination whole (RM-04 § 9.1): a removal for every file the writer owns
  * (`ownedFiles`) that the copy does not write. Never decided by the name alone: a file that is the
@@ -3645,6 +3702,7 @@ async function writeFolder(
     manifestWrite.content = `${JSON.stringify({ ...manifest, scenarioRevisions: revisions }, null, 2)}\n`;
   }
   await assertNoExternalChanges([...trackedWrites, ...removals, ...retired], options.overwrite === true);
+  if (copy !== null) await assertCopyKnows(dir, [...copy.writes, ...removals], options.overwrite === true);
   await keepReadBytes(dir, [...trackedWrites, ...runWrites], document, options.kept, diagramOnly ? modelFile : undefined);
   await keepMarked(trackedWrites);
   // #1441. A copy places what the source could not read itself (`placeKeptEntries`).
@@ -3692,6 +3750,7 @@ async function writeFolder(
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
   await rememberWritten([...(copy?.writes ?? []), ...aside, ...trackedWrites, ...removals, ...retired].map(({ dest }) => dest), held);
+  await noteListed(writes);
   if (!diagramOnly) {
     noteScenarioFiles(dir, document.scenarios, dropped.gone);
     noteProcesses(dir, document, false);
@@ -3883,6 +3942,14 @@ function noteScenarioFiles(folder: string, scenarios: Readonly<Record<string, un
 }
 
 /** Records what a commit wrote, still under its lock; if the lock was lost meanwhile, `forgetSnapshots`. */
+/** `listed` after a commit: a later copy over this folder knows what was written (#1401). */
+async function noteListed(writes: readonly PendingWrite[]): Promise<void> {
+  for (const { dest } of writes) {
+    const snapshot = await currentSnapshot(dest);
+    if (snapshot !== null) listed.set(dest, snapshot);
+  }
+}
+
 async function rememberWritten(paths: readonly string[], held: LockHeld | undefined): Promise<void> {
   for (const path of paths) await rememberSnapshot(path);
   if (held !== undefined && !(await held())) forgetSnapshots(paths);
@@ -4132,6 +4199,7 @@ async function writeRepositoryFolder(
     [...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced],
     options.overwrite === true,
   );
+  if (copy !== null) await assertCopyKnows(dir, [...copy.writes, ...replaced], options.overwrite === true);
   // A new process that landed on the folder of a process deleted earlier (the writer never deletes
   // folders) would inherit its scenarios and runs on the next read, and one that landed on a folder
   // created after the project was opened (#517, item 2: the app's `occupiedSlugs` is a snapshot
@@ -4206,6 +4274,7 @@ async function writeRepositoryFolder(
   for (const path of catalog.kept) catalogObjectFiles.add(path);
   const written = [...(copy?.writes ?? []), ...aside, ...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced];
   await rememberWritten([...written.map(({ dest }) => dest), ...catalog.kept], held);
+  await noteListed(writes);
   for (const { dest } of [...catalog.removals, ...replaced]) catalogObjectFiles.delete(dest);
   for (const p of processes) noteScenarioFiles(join(processesDir, p.slug), p.scenarios, []);
   noteScenarioFiles(dir, {}, dropped);
