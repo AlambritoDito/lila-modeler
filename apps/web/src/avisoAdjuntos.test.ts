@@ -44,6 +44,15 @@ describe('the notice of a save about attached files (#948)', () => {
     expect(notice(document, report([1]))).toContain('form.pdf');
   });
 
+  it('a save that did not measure a damaged file does not make it news again; one that replaced it does', () => {
+    const notice = createAttachmentNotice();
+    expect(notice(document, report([], [2]))).toContain('plan.pdf');
+    expect(notice(document, report([]))).toBeNull();
+    expect(notice(document, report([], [2]))).toBeNull();
+    expect(notice(document, { ...report([]), attachmentsWritten: [entry(2)] })).toBeNull();
+    expect(notice(document, report([], [2]))).toContain('plan.pdf');
+  });
+
   it('is silent about an entry no document names, and shortens a long list', () => {
     const notice = createAttachmentNotice();
     expect(notice(document, report([], [9]))).toBeNull();

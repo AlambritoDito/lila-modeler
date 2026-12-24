@@ -20,11 +20,14 @@ const list = (items: readonly string[]): string =>
 export function createAttachmentNotice(): (document: ProjectDocument, report: WriteReport) => string | null {
   /** What the last report of each project named, by project id. */
   const told = new Map<string, ReadonlySet<string>>();
-  return (document, { attachmentsNotIncluded, attachmentsDamaged }) => {
+  return (document, { attachmentsNotIncluded, attachmentsDamaged, attachmentsWritten }) => {
     const before = told.get(document.id);
     const now = new Set([...attachmentsNotIncluded.map((entry) => `missing ${entry}`), ...attachmentsDamaged.map((entry) => `damaged ${entry}`)]);
+    // A save measures only what it copies: one that does not name a damaged file has not found it right.
+    const written = new Set(attachmentsWritten.map((entry) => `damaged ${entry}`));
+    for (const said of before ?? []) if (said.startsWith('damaged ') && !written.has(said)) now.add(said);
     told.set(document.id, now);
-    if (now.size === 0) return null;
+    if (attachmentsNotIncluded.length + attachmentsDamaged.length === 0) return null;
     const users = new Map<string, { readonly name: string; readonly documents: string[] }>();
     for (const object of document.catalog ?? []) {
       const ref = attachmentOf(object);
