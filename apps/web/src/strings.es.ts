@@ -2331,6 +2331,10 @@ export const es: Strings = {
     error: (detalle: string): string => `El catálogo no cambió: ${detalle}`,
     deshacerEditado: (procesos: string): string =>
       `${procesos} se editó después de ese cambio del catálogo. Ábrelo y deshaz desde ahí, para conservar esa edición.`,
+    /** RM-07 § 10.4: deshacer un cambio que reescribió mapas, con uno editado después. */
+    deshacerMapaEditado: (mapas: readonly string[]): string => (mapas.length === 1
+      ? `El mapa ${mapas[0]!} se editó después de ese cambio del catálogo: deshacerlo perdería esa edición.`
+      : `Los mapas ${mapas.join(', ')} se editaron después de ese cambio del catálogo: deshacerlo perdería esas ediciones.`),
     /** #1050: a change refused by one process, and why its model cannot be read or written back. */
     procesoRechazado: (proceso: string, motivo: string): string => `No se puede reescribir ${proceso}: ${motivo}`,
     xmlRoto: 'su BPMN no es XML válido',
@@ -2850,6 +2854,7 @@ export const es: Strings = {
     ilegibles: (n: number): string => `${n === 1 ? 'No se pudo leer 1 proceso' : `No se pudieron leer ${n} procesos`}, así que algunas revisiones son parciales o no se hicieron:`,
     abrirProceso: (nombre: string): string => `Abrir la ficha del proceso ${nombre}`,
     abrirNodo: (nodo: string, mapa: string): string => `Abrir el mapa ${mapa} en ${nodo}`,
+    enMapas: (n: number): string => (n === 1 ? 'En 1 mapa' : `En ${n} mapas`),
     falta: (tipo: string, id: string): string => `Falta ${tipo === 'KPI' ? tipo : tipo.toLowerCase()}: ${id}`,
     proceso: 'Proceso',
     mapa: 'Mapa',
@@ -2934,8 +2939,10 @@ export const es: Strings = {
       poolLinks: 'Pools de recursos',
       processUses: 'Usado en procesos',
       objectUses: 'Usado por otros objetos',
+      mapUses: 'En mapas',
       unreadable: 'Puede usarse allí',
     },
+    grupo: (nombre: string): string => `Grupo: ${nombre}`,
     sinUso: 'Este objeto no se usa.',
     sinUsoLegible: 'No se encontraron usos en los procesos que se pudieron leer.',
     noLegible: 'no se pudo leer el proceso',
@@ -3382,6 +3389,9 @@ export const es: Strings = {
     nuevo: 'Nuevo mapa…',
     tituloNuevo: 'Nuevo mapa',
     nombre: 'Nombre del mapa',
+    /** #1165: the kind of a map (RM-07 § 2); the other names come from the engine's registry. */
+    tipo: 'Tipo',
+    tipoProcesos: 'Mapa de procesos',
     crear: 'Crear',
     tituloRenombrar: 'Renombrar mapa',
     renombrar: 'Renombrar',
@@ -3432,6 +3442,13 @@ export const es: Strings = {
       mapaAusente: (id: string): string => `Falta el mapa ${id}`,
       elegirOtro: 'Elegir otro',
       separar: 'Desvincular',
+      /** #1165: what an object box stands for. */
+      muestra: 'Muestra',
+      abrirObjeto: 'Abrir',
+      elegir: 'Elegir',
+      objeto: 'Objeto mostrado',
+      pistaObjeto: 'Busca por nombre',
+      objetoAusente: (tipo: string, id: string): string => `Falta: ${tipo} ${id}`,
       color: 'Color',
       colorDesconocido: (token: string): string => `Color desconocido ${token}`,
       categoria: 'Categoría',
@@ -3442,6 +3459,7 @@ export const es: Strings = {
     destinoAusente: {
       proceso: (id: string): string => `Esta caja abre el proceso ${id}, que no está en este repositorio.`,
       mapa: (id: string): string => `Esta caja abre el mapa ${id}, que no está en este repositorio.`,
+      objeto: 'Esta caja muestra un objeto que no está en este repositorio.',
     },
     indice: {
       titulo: 'Esquema',

@@ -2414,6 +2414,10 @@ export const en = {
     /** #675: the undo of a change that rewrote processes, one of them edited since and not on the canvas. */
     deshacerEditado: (procesos: string): string =>
       `${procesos} was edited after that catalog change. Open it and undo from there, so that edit is kept.`,
+    /** RM-07 § 10.4: the undo of a change that rewrote maps, one of them edited since. */
+    deshacerMapaEditado: (mapas: readonly string[]): string => (mapas.length === 1
+      ? `The map ${mapas[0]!} was edited after that catalog change: undoing it would lose that edit.`
+      : `The maps ${mapas.join(', ')} were edited after that catalog change: undoing it would lose those edits.`),
     /** #1050: a change refused by one process, and why its model cannot be read or written back. */
     procesoRechazado: (proceso: string, motivo: string): string => `${proceso} cannot be rewritten: ${motivo}`,
     xmlRoto: 'its BPMN is not valid XML',
@@ -2954,6 +2958,7 @@ export const en = {
     ilegibles: (n: number): string => `${n === 1 ? '1 process' : `${n} processes`} could not be read, so some checks are partial or not made:`,
     abrirProceso: (nombre: string): string => `Open the card of the process ${nombre}`,
     abrirNodo: (nodo: string, mapa: string): string => `Open the map ${mapa} at ${nodo}`,
+    enMapas: (n: number): string => (n === 1 ? 'On 1 map' : `On ${n} maps`),
     falta: (tipo: string, id: string): string => `${tipo} not found: ${id}`,
     proceso: 'Process',
     mapa: 'Map',
@@ -3038,8 +3043,10 @@ export const en = {
       poolLinks: 'Resource pools',
       processUses: 'Used in processes',
       objectUses: 'Used by other objects',
+      mapUses: 'On maps',
       unreadable: 'May be used there',
     },
+    grupo: (nombre: string): string => `Group: ${nombre}`,
     sinUso: 'This object is not used.',
     sinUsoLegible: 'No use found in the processes that could be read.',
     noLegible: 'process could not be read',
@@ -3523,6 +3530,9 @@ export const en = {
     nuevo: 'New map…',
     tituloNuevo: 'New map',
     nombre: 'Map name',
+    /** #1165: the kind of a map (RM-07 § 2); the other names come from the engine's registry. */
+    tipo: 'Kind',
+    tipoProcesos: 'Process map',
     crear: 'Create',
     /** #793: the ✎ and ✕ of the map tab, and their dialogs. */
     tituloRenombrar: 'Rename map',
@@ -3589,6 +3599,13 @@ export const en = {
       mapaAusente: (id: string): string => `Missing map ${id}`,
       elegirOtro: 'Pick another',
       separar: 'Detach',
+      /** #1165: what an object box stands for. */
+      muestra: 'Shows',
+      abrirObjeto: 'Open',
+      elegir: 'Pick',
+      objeto: 'Object shown',
+      pistaObjeto: 'Search by name',
+      objetoAusente: (tipo: string, id: string): string => `Missing ${tipo} ${id}`,
       color: 'Colour',
       colorDesconocido: (token: string): string => `Unknown colour ${token}`,
       categoria: 'Category',
@@ -3601,6 +3618,7 @@ export const en = {
     destinoAusente: {
       proceso: (id: string): string => `This box opens the process ${id}, which is not in this repository.`,
       mapa: (id: string): string => `This box opens the map ${id}, which is not in this repository.`,
+      objeto: 'This box shows an object that is not in this repository.',
     },
     /** #796: the map as a list beside the canvas (RM-02 § 11). */
     indice: {
