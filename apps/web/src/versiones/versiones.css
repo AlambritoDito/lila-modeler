@@ -64,7 +64,7 @@
 .versiones-estado { border: 1px solid var(--border-strong); font-size: 0.85em; padding: 0 6px; }
 .versiones-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
 .versiones-nota { color: var(--fg-muted); }
-.versiones-aviso { color: var(--status-warning); }
+.versiones-aviso { border-left: 3px solid var(--status-warning); padding-left: 8px; }
 .versiones-error { color: var(--status-error); }
 .versiones-formulario { border: 1px solid var(--border-strong); }
 .versiones-formulario select, .versiones-formulario input, .versiones-formulario textarea { box-sizing: border-box; max-width: 24rem; }

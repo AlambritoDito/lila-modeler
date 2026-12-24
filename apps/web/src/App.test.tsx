@@ -10658,6 +10658,12 @@ it('Versions opens from the File menu and ⌘K for the process on the canvas; a 
   expect(ventanaVersiones()!.querySelector('h3')!.textContent).toBe(T.versiones.versionsView.of('Billing'));
   await cerrarVersiones();
 
+  // Not over another dialog.
+  await click(T.catalogo.panel.abrir);
+  await act(async () => { botonVersiones().click(); });
+  expect([ventanaVersiones(), abiertos()]).toEqual([null, 1]);
+  await escapar(panelCatalogo()!);
+
   vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('s1235', 'Suelto'), loose: true } as ProjectDocument);
   await click(T.app.abrir);
   if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
