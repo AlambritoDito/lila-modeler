@@ -289,6 +289,8 @@ export const en = {
     errorProyectoCambio:
       'The project changed while the file was opening. Your changes are kept; open it again.',
     errorRecienteAusente: 'That project is no longer in its folder; it was removed from recents.',
+    versionesProyectoCambio: 'The project changed meanwhile. Nothing was changed; try again.',
+    versionesEnSuelto: 'A loose diagram has no versions. Save it as a project first.',
     errorAbrirOcupado: (archivo: string): string =>
       `"${archivo}" was not opened: another operation is in progress. Open it again when it finishes.`,
     /** The autosave copy offered at launch could not be read (#459); it is deleted. */
@@ -3666,6 +3668,14 @@ export const en = {
       objeto: 'This box shows an object that is not in this repository.',
     },
     /** #796: the map as a list beside the canvas (RM-02 § 11). */
+    relaciones: {
+      titulo: 'Relations',
+      mostrar: 'Show relations',
+      leyendo: 'Reading the processes…',
+      fallo: 'The processes could not be read, so no relations or numbers are shown.',
+      noExportado: (motivo: string): string => `The map was not exported: ${motivo}`,
+      proyectoCambiado: 'the project was closed or replaced while the processes were being read.',
+    },
     indice: {
       titulo: 'Outline',
       categorias: { management: 'management', core: 'core', support: 'support' },

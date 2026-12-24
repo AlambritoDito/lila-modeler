@@ -33,6 +33,7 @@
  *   Esc cancels. ⌘A selects every node.
  * - **Rounding** (§ 2.2): a command that leaves a fraction anywhere rounds the whole map in the
  *   same command.
+ * - **Relations** (#1167) are not part of the model or of its connections: `capaRelaciones.ts`.
  */
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { flushSync } from 'react-dom';
@@ -70,7 +71,7 @@ import DirectEditingModule from 'diagram-js-direct-editing';
 import {
   linkPath, mapGeometry, newMapItemId, processesOf, serializeMap, shownName,
   type MapDocument, type MapFaultyItem, type MapGeometry, type MapLink, type MapNode, type MapPoint, type ProjectDocument,
-  type KnownCatalogType, MAP_COORDINATE, MAP_KINDS, MAP_OBJECT_TYPES,
+  type KnownCatalogType, MAP_COORDINATE, MAP_KINDS, MAP_OBJECT_TYPES, 
 } from '@lila-modeler/engine/project';
 import { marcarBorradorDeMapa } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
@@ -83,8 +84,11 @@ import { moduloMenuContextual } from './MapContextPad';
 import type { DestinoObjeto } from './objetos';
 import type { CatalogoPanel } from '../SelectorCatalogo';
 import { SelectorVarios } from './SelectorVarios';
+import { AvisosRelaciones } from './AvisosRelaciones';
+import { CapaRelaciones } from './capaRelaciones';
+import type { RelacionesDelMapa } from './useIndiceDeUsos';
 import { esEtiquetaNueva, moduloPaleta, type ConfigDelModelado, type MapPalette, type TextosDelModelado } from './MapPalette';
-import { esConexionMapa, esFiguraMapa, MapRenderer, type ConexionMapa, type ContextoDelMapa, type FiguraMapa } from './MapRenderer';
+import { esConexionMapa, esFiguraMapa, MapRenderer, type ConexionMapa, type ContextoDelMapa, type FiguraMapa, loQueDice } from './MapRenderer';
 import { moduloReglas, movimientoDentro, puntoDentro } from './MapRules';
 
 /** A shape or connection as the commands change it. */
@@ -621,6 +625,8 @@ export interface MapCanvasProps {
   onObjeto?: ((destino: DestinoObjeto) => void) | undefined;
   /** #1166: what the object tools pick from and create in. Without it the palette offers none. */
   catalogo?: CatalogoPanel | undefined;
+  /** #1167: the relations and numbers of this map (`useIndiceDeUsos`). Without it the canvas draws none. */
+  relaciones?: RelacionesDelMapa | undefined;
   /**
    * #796: what the shell asks of this canvas once it has drawn the map: select the node `nodo`
    * («On maps»), give the canvas the keyboard focus (a keyboard navigation landed here). Applied
@@ -685,6 +691,9 @@ interface Sesion extends KeptCanvas {
   readonly herramientas: React.MutableRefObject<readonly { type: string; nombre: string }[]>;
   readonly rechazos: React.MutableRefObject<ReturnType<ConfigDelMapa['rechazos']>>;
   readonly alElegir: React.MutableRefObject<(eligiendo: Eligiendo) => void>;
+  /** #1167: the layer of the relations, and whether its switch is on. */
+  readonly capa: React.MutableRefObject<CapaRelaciones | null>;
+  conLineas: boolean;
   readonly inicial: React.MutableRefObject<MapDocument>;
   /** The element the diagram is drawn in. */
   nodo: HTMLDivElement | null;
@@ -700,19 +709,25 @@ function nuevaSesion(contexto: ContextoDelMapa, mapa: MapDocument): Sesion {
     alCambiar: { current: undefined as unknown as MapCanvasProps['onCambio'] }, alSeleccionar: { current: undefined }, alActivar: { current: undefined },
     alAbrirObjeto: { current: undefined }, herramientas: { current: [] },
     rechazos: { current: undefined as unknown as ReturnType<ConfigDelMapa['rechazos']> }, alElegir: { current: () => {} },
+    capa: { current: null }, conLineas: true,
     inicial: { current: mapa }, nodo: null, pedido: undefined, destroy: () => {},
   };
 }
 
-export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, onObjeto, catalogo, pedido, ref, keeper }: MapCanvasProps): React.JSX.Element {
+export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, onObjeto, catalogo, relaciones, pedido, ref, keeper }: MapCanvasProps): React.JSX.Element {
   const S = useStrings();
   const locale = useLocale();
   const contenedor = useRef<HTMLDivElement>(null);
   // #1098: what belongs to the diagram, not to this mount: a canvas set aside comes back with it.
-  const [sesion] = useState(() => keeper?.find<Sesion>(mapKey(mapa.id)) ?? nuevaSesion({ documento, canvas, colores: coloresDelTema(), locale }, mapa));
-  const { diagrama, estado, contexto, config, alCambiar, alSeleccionar, alActivar, alAbrirObjeto, herramientas, rechazos, alElegir, inicial } = sesion;
+  const [sesion] = useState(() => keeper?.find<Sesion>(mapKey(mapa.id)) ?? nuevaSesion({ documento, canvas, colores: coloresDelTema(), locale, dicho: new WeakMap() }, mapa));
+  const { diagrama, estado, contexto, config, alCambiar, alSeleccionar, alActivar, alAbrirObjeto, herramientas, rechazos, alElegir, capa, inicial } = sesion;
   contexto.current.documento = documento;
   contexto.current.locale = locale;
+  const listas = relaciones?.estado === 'listas' ? relaciones.relaciones : undefined;
+  contexto.current.relaciones = listas;
+  // #1167: a switch of this canvas only: nothing is stored and no export changes.
+  const [conLineas, setConLineas] = useState(sesion.conLineas);
+  sesion.conLineas = conLineas;
   const textos = sesion.textos;
   textos.current = S.mapas.modelado;
   // #1166: the types the map's kind offers, and the one whose picker is open.
@@ -817,6 +832,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
     sesion.pedido = undefined;
     const d = new Diagram({ canvas: { container }, modules: MODULOS_MAPA, minimap: { open: true }, mapa: config.current } as never);
     diagrama.current = d;
+    capa.current = new CapaRelaciones(d, () => d.get<ModeloDelMapa>('mapaModelo').geometria().nodes);
     cargar(d, inicial.current);
     const lienzo = d.get<Canvas>('canvas');
     // At 100 %, the map's top left corner 20 units in (a drag of 40 px moves a node by 40).
@@ -876,6 +892,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
       return;
     }
     cargar(d, mapa);
+    capa.current?.pintar();
   }, [mapa]);
 
   const repintar = (): void => {
@@ -887,12 +904,42 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
     contexto.current.canvas = canvas;
     contexto.current.colores = coloresDelTema();
     repintar();
+    capa.current?.colorear(contexto.current.colores);
     // `tema` is only the repaint trigger: the tokens are read from the document.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canvas, tema]);
   const firma = useMemo(() => firmaDeNombres(documento), [documento]);
   // The language too: an object box says its type (#1165). One repaint for the two.
   useEffect(repintar, [firma, locale]);
+  // #1167: the lines, then the boxes whose numbers changed. After the canvas has the map they are of.
+  useEffect(() => {
+    const d = diagrama.current;
+    if (d === null) return;
+    capa.current?.pintar({ relaciones: listas, visibles: conLineas, colores: contexto.current.colores });
+    const registro = d.get<ElementRegistry>('elementRegistry');
+    const graficos = d.get<{ update(tipo: 'shape', el: unknown, gfx: unknown): void }>('graphicsFactory');
+    const cambiadas: object[] = [];
+    for (const el of registro.getAll() as unknown[]) {
+      if (!esFiguraMapa(el) || el.nodo.kind !== 'object') continue;
+      // Against what the box last drew, so a detach, another target or an undo are seen too.
+      if (loQueDice(contexto.current.documento, el.nodo, listas) !== (contexto.current.dicho?.get(el) ?? '')) cambiadas.push(el);
+    }
+    // Drawn in turns: a map of 2,000 boxes would hold the page.
+    let i = 0;
+    let turno: ReturnType<typeof setTimeout> | undefined;
+    const dibujar = (): void => {
+      for (const hasta = performance.now() + 30; i < cambiadas.length && performance.now() < hasta; i++) {
+        const el = cambiadas[i]!;
+        // Gone with its canvas, or deleted meanwhile.
+        const gfx = diagrama.current === d ? registro.getGraphics(el as never) : undefined;
+        if (gfx === undefined) continue;
+        graficos.update('shape', el, gfx);
+      }
+      if (i < cambiadas.length) turno = setTimeout(dibujar);
+    };
+    dibujar();
+    return () => clearTimeout(turno);
+  }, [listas, conLineas]);
   useEffect(() => {
     const minimapa = contenedor.current?.querySelector('.djs-minimap');
     rotularMinimapa(minimapa?.querySelector('.toggle'), minimapa?.classList.contains('open') === true);
@@ -925,6 +972,12 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
   return (
     <section className="mapa" aria-labelledby="mapa-titulo">
       <h2 id="mapa-titulo" className="mapa-titulo">{mapa.name}</h2>
+      {relaciones !== undefined && (
+        <div className="mapa-relaciones">
+          <label><input type="checkbox" checked={conLineas} onChange={(e) => setConLineas(e.target.checked)} /> {S.mapas.relaciones.mostrar}</label>
+          <AvisosRelaciones de={relaciones} anunciar />
+        </div>
+      )}
       <div ref={contenedor} className="lienzo lienzo-mapa" role="group" aria-label={S.mapas.lienzo(mapa.name)} />
       <div className="zoom">
         <button type="button" className="boton icono" aria-label={S.app.acercar} title={S.app.acercar} onClick={() => zoom(1.2)}>+</button>

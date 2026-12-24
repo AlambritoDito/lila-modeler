@@ -141,6 +141,12 @@ export interface ProjectSessionStore extends ProjectStore {
    * already given for those entries. Only `BrowserStore`.
    */
   recoveryNotice?(id: string): Promise<string | null>;
+  /**
+   * #1233 (RM-09 § 2.5): the bytes of the frozen file `name` of the saved version `version` of
+   * project `id`, or `null` when this store does not have it. A version not saved yet has its
+   * texts in the document (`versionContents`), not here. `DesktopStore` reads them with #1234.
+   */
+  readVersionFile?(id: string, version: string, name: string): Promise<Uint8Array | null>;
 
   // Attachments (RM-04 § 5, § 14; #938). All optional: a store has only what it can really do.
   // `DesktopStore` has them all (#939). `BrowserStore` has all but `open` (#940): there, opening a file

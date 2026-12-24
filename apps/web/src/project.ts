@@ -1,7 +1,7 @@
 import { marcarExportador } from '@lila-modeler/engine/bpmn';
 import type { ProcessIR } from '@lila-modeler/engine';
-import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, isAttachmentEntry, processesOf, ProjectFormatError, readProjectDocument } from '@lila-modeler/engine/project';
-import type { LilaPreserved, MeasurementFile, ProcessDocument } from '@lila-modeler/engine/project';
+import { ARCHIVE_BYTES, decodeLilaArchive, deletedVersionFiles, encodeLila, isAttachmentEntry, processesOf, ProjectFormatError, readProjectDocument } from '@lila-modeler/engine/project';
+import type { LilaPreserved, MeasurementFile, ProcessDocument, VersionCard } from '@lila-modeler/engine/project';
 import type { ProjectErrorCode } from '@lila-modeler/engine/project';
 import type { ProjectDocument, ProjectSessionStore, ProjectStore, ScenarioDocument } from './store/ProjectStore';
 import { attachmentNames } from './avisoAdjuntos';
@@ -136,7 +136,7 @@ export function fijarConservadas(id: string, preserved: LilaPreserved): void {
 
 /** What memory holds beside project `id`, to put it back when a file read over it does not open (#940). */
 export function fotoConservadas(id: string): () => void {
-  const mapas = [conservadas, danadas, cargas] as Map<string, unknown>[];
+  const mapas = [conservadas, danadas, cargas, avisosPendientes] as Map<string, unknown>[];
   const antes = mapas.map((mapa) => mapa.get(id));
   return () => mapas.forEach((mapa, i) => { if (antes[i] === undefined) mapa.delete(id); else mapa.set(id, antes[i]); });
 }
@@ -203,6 +203,17 @@ export function encodeProject(
   } catch (error) {
     localizado(error);
   }
+}
+
+/**
+ * #1233: `datos`, the archive just written for `doc`, becomes what memory keeps when the save added
+ * the frozen files of a new version or left out those of a deleted one (RM-09 §§ 2.5, 3.3). The
+ * engine's writer already applied both rules; without versions nothing changes.
+ */
+export function conservarEscrito(doc: ProjectDocument, datos: Uint8Array): void {
+  const previo = conservadas.get(doc.id);
+  if (doc.versionContents === undefined && (previo === undefined || deletedVersionFiles(doc, Object.entries(previo.objects)).size === 0)) return;
+  fijarConservadas(doc.id, decodeLilaArchive(datos).preserved);
 }
 
 /**
@@ -347,6 +358,20 @@ export function measurementsToken(doc: Pick<ProjectDocument, 'measurements'>): s
     const serial = measurementSerials.get(file) ?? ++lastMeasurementSerial;
     measurementSerials.set(file, serial);
     return `|${file.id}:${serial}`;
+  }).join('');
+}
+
+const versionSerials = new WeakMap<VersionCard, number>();
+let lastVersionSerial = 0;
+/**
+ * The saved versions' part of a document's change state (#1233): each card's id and the object that
+ * holds it. A card has no revision, and every operation that changes one stores a new object.
+ */
+export function versionsToken(doc: Pick<ProjectDocument, 'versions'>): string {
+  return (doc.versions ?? []).map((card) => {
+    const serial = versionSerials.get(card) ?? ++lastVersionSerial;
+    versionSerials.set(card, serial);
+    return `^${card.id}:${serial}`;
   }).join('');
 }
 

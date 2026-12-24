@@ -414,6 +414,26 @@ describe('what a save writes and removes (§ 4.3, § 9.1)', () => {
     const store = new BrowserStore(undefined, new MemoryKeptStore());
     expect((await save(store, await store.openHandle(original))).damagedCarried).toEqual([BIT_FLIPPED, MAP].sort());
   });
+
+  it('a new version and a new attachment are saved together, and both stay with the next saves (#1233)', async () => {
+    const [fixture] = Object.values(import.meta.glob<{ versionsHotelLila: () => Promise<Uint8Array<ArrayBuffer>> }>('../../../../packages/engine/test/project/fixtures/versions-hotel.ts'));
+    const store = new BrowserStore(undefined, new MemoryKeptStore());
+    const h = handle('V.lila', await (await fixture!()).versionsHotelLila());
+    vi.stubGlobal('showSaveFilePicker', async () => h);
+    const read = await store.openHandle(h);
+    const id = 'version-new000000000', frozen = `records/process-version/${id}/model.bpmn`, model = 'new model';
+    const card = { ...read.versions!.find((v) => v.id === 'constructor')!, id, files: [{ name: 'model.bpmn', size: model.length, sha256: sha(strToU8(model)) }] };
+    const withForm = { ...read, catalog: [...(read.catalog ?? []), ...withDocument().catalog!], versions: [...read.versions!, card], versionContents: { [id]: { model, scenarios: {} } } };
+    const doc = await attach(store, withForm, 'form', file(PDF, 'a.pdf'));
+    const saved = (await store.saveProject(doc))!;
+    expect(saved.versionContents).toBeUndefined();
+    for (const next of [saved, detach(saved, 'form'), saved]) {
+      await store.saveProject(next);
+      const entries = h.entries();
+      expect(new TextDecoder().decode(entries[frozen])).toBe(model);
+      expect(entries[PDF_ENTRY] && sha(entries[PDF_ENTRY])).toBe(next === saved ? sha(PDF) : undefined);
+    }
+  });
 });
 
 describe('which project the bytes belong to', () => {
