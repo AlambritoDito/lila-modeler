@@ -14,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps } from '@lila-modeler/engine/project';
+import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, createQualityRecord, deleteQualityRecord, setQualityEnabled, updateQualityRecord } from '@lila-modeler/engine/project';
 import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
@@ -24,6 +24,9 @@ import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RE
 import { MODELOS_ILEGIBLES } from './modelosIlegibles.fixture';
 import { ARCHIVE_LOST, DATA_LEAK, KEY_CARD_AUDIT, LOST_KEYS, NO_SHOW, OVERBOOKING, RECONCILIATION, RISK_CATALOG, riskHotelRepository, SCALE_5X5, TOKENISATION } from './RiskHotel.fixture';
 import { HOTEL_POOLS_CATALOG } from './catalogPools.fixture';
+import { useQualityHost } from './calidad/appHost';
+import { qualityUndo } from './catalogUndo';
+import type { QualityHost } from './calidad/host';
 import { hotelArchive, QUALITY_FILES, QUALITY_RECORDS } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
@@ -46,6 +49,7 @@ import { marcarBorrador } from './edicionEnCurso';
 import { setLocale } from './i18n';
 import { menuTemplate } from '../../desktop/src/menu';
 import { desktopStrings } from '../../desktop/src/strings';
+import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID, hotelWithMaps, hotelWithMapsDocument } from './maps.fixture';
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
@@ -152,6 +156,7 @@ vi.mock('@lila-modeler/engine/project', async (real) => {
   const engine = await real<typeof import('@lila-modeler/engine/project')>();
   return { ...engine, createMap: (doc: ProjectDocument, request: { name: string }) => { mapasPedidos.push(doc); return engine.createMap(doc, request); } };
 });
+vi.mock('./calidad/appHost', async (real) => { const modulo = await real<typeof import('./calidad/appHost')>(); return { ...modulo, useQualityHost: vi.fn(modulo.useQualityHost) }; });
 vi.mock('./simulationGate', () => ({ prepareSimulation: mocks.gate }));
 vi.mock('./simulationClient', () => ({ runInWorker: mocks.worker }));
 vi.mock('./exportarDiagrama', async (real) => ({ ...(await real<object>()), imprimirSvg: mocks.imprimir, aPng: mocks.aPng, descargar: mocks.descargar }));
@@ -3743,6 +3748,67 @@ it('quality records and their switch go through the app: a save, a new process, 
   expect(await escritos()).toEqual(records);
   await act(async () => { botonDeshacerCatalogo().click(); });
   expect(await escritos()).toEqual(records);
+});
+
+it('a record written through the quality host is unsaved, saved, and taken back by the catalog undo (#1300)', async () => {
+  vi.mocked(session.openProject).mockResolvedValueOnce(readLila(hotelArchive(QUALITY_FILES)));
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  // The mocked canvas seeds the scenarios once its reparse ends: save that, so only the records can be unsaved.
+  await asentarReparse();
+  await click(T.app.guardar);
+  const host = () => vi.mocked(useQualityHost).mock.results.at(-1)!.value as QualityHost;
+  const estado = () => container.textContent!;
+  const guardados = async () => { await click(T.app.guardar); return vi.mocked(session.saveProject).mock.calls.at(-1)![0].qualityRecords!.map((r) => r.id); };
+  await act(async () => { await host().change((d) => createQualityRecord(d, 'quality-finding', { name: 'New', kind: 'observation' }, { today: '2027-01-05' })); });
+  expect(estado()).toContain(T.app.sinGuardar);
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(estado()).not.toContain(T.app.sinGuardar);
+  expect(botonDeshacerCatalogo().disabled).toBe(true);
+  await act(async () => { await host().change((d) => deleteQualityRecord(d, { type: 'quality-finding', id: 'constructor' })); });
+  expect(estado()).toContain(T.app.sinGuardar);
+  expect(await guardados()).not.toContain('constructor');
+  expect(estado()).not.toContain(T.app.sinGuardar);
+  await act(async () => { await host().change((d) => ({ document: setQualityEnabled(d, false) })); });
+  expect(estado()).toContain(T.app.sinGuardar);
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(estado()).not.toContain(T.app.sinGuardar);
+});
+
+it('turning quality records on in a version 1 project asks in the words of the records (#1300)', async () => {
+  vi.mocked(session.openProject).mockResolvedValueOnce(proyecto('p26', 'Recepción') as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  const host = vi.mocked(useQualityHost).mock.results.at(-1)!.value as QualityHost;
+  let change!: Promise<unknown>;
+  await act(async () => { change = host.change((d) => ({ document: setQualityEnabled(d, true) })); });
+  expect(dialogoMejora()!.querySelector('h2')!.textContent).toBe(T.calidad.host.upgradeTitle);
+  expect(dialogoMejora()!.textContent).toContain(T.calidad.host.upgradeText(__LILA_VERSION__));
+  await responderMejora(T.catalogo.mejoraConfirmar);
+  await act(async () => { await change; });
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  // The undo takes the switch back, not the version 3 the person accepted: still unsaved.
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(vi.mocked(useQualityHost).mock.calls.at(-1)![0].document().quality).toBeUndefined();
+  expect(container.textContent).toContain(T.app.sinGuardar);
+});
+
+it('the catalog undo of a record that was written again since is refused, says so and keeps the entry (#1300)', async () => {
+  vi.mocked(session.openProject).mockResolvedValueOnce(readLila(hotelArchive(QUALITY_FILES)));
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  const app = () => vi.mocked(useQualityHost).mock.calls.at(-1)![0];
+  const host = () => vi.mocked(useQualityHost).mock.results.at(-1)!.value as QualityHost;
+  const rename = (name: string) => (d: ProjectDocument) => updateQualityRecord(d, { type: 'quality-finding', id: 'constructor' }, { name }, { today: '2027-01-05' });
+  const before = app().document();
+  await act(async () => { await host().change(rename('A')); });
+  const after = app().document();
+  // The seam: a write that leaves the entry of the one before it, as no screen does.
+  await act(async () => { app().apply(rename('B')(after).document, qualityUndo(before, after)!); });
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(container.textContent).toContain(T.calidad.host.undoEdited(['B']));
+  expect(botonDeshacerCatalogo().disabled).toBe(false);
+  expect(app().document().qualityRecords!.find((r) => r.id === 'constructor')!.name).toBe('B');
 });
 
 it('the desktop recovery copy carries the quality records and their switch (#1291)', async () => {
@@ -10205,3 +10271,146 @@ it('the panel reads the canvas process live, the detail opens over it and over t
   await esperarTexto('3.1 min');
   expect(document.activeElement).toBe(nombre);
 }, 30000);
+
+describe('a catalog delete and its undo keep the maps consistent (#1164)', () => {
+  const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const caja = () => guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.nodes.find((n) => !('faulty' in n) && n.id === 'node-pay000000001');
+  const fila = () => [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-uso')].find((b) => b.textContent === 'Applications › Payment gateway')!;
+  async function abrirYBorrar(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    await abrirCatalogo();
+    await borrarEnCatalogo('Payment gateway');
+    await pulsarEnCatalogo(botonEnCatalogo(T.catalogo.panel.quitarYBorrar));
+    await escapeEnCatalogo();
+  }
+  const abrirMapaDesdeElPanel = async (): Promise<void> => {
+    await abrirCatalogo();
+    await elegirEnCatalogo('Property system');
+    await act(async () => { [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-uso')].find((b) => b.textContent === 'Applications › Property system')!.click(); });
+    expect(panelCatalogo()).toBeNull();
+  };
+
+  it('undo restores the node; «On maps» of the panel opens the map', async () => {
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => botonDeshacerCatalogo().click());
+    await click(T.app.guardar);
+    expect(caja()).toMatchObject({ target: { object: 'system-h0pay00000b2' } });
+    expect(caja()).not.toHaveProperty('name');
+    await abrirCatalogo();
+    await elegirEnCatalogo('Payment gateway');
+    expect(fila()).toBeDefined();
+  });
+
+  it('a map edited since refuses the undo, named, and nothing changes', async () => {
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => porEtiqueta(T.mapas.renombrarMapa('Applications')).click());
+    const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+    teclear(dialogo.querySelector('input')!, 'Apps');
+    await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(container.textContent).toContain(T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps'])));
+    await click(T.app.guardar);
+    expect(caja()).not.toHaveProperty('target');
+    expect(guardado().catalog!.map((o) => o.name)).not.toContain('Payment gateway');
+  });
+
+  it('the native menu undo writes the name being typed first, and is refused', async () => {
+    const menu = await remontarConMenu();
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => mocks.mapaCanvas!.onSeleccion!([]));
+    const nombre = () => [...container.querySelectorAll<HTMLLabelElement>('.panel-mapa label.campo')]
+      .find((l) => l.querySelector('span')?.textContent === T.mapas.panel.nombreMapa)!.querySelector('input')!;
+    await act(async () => nombre().focus());
+    teclear(nombre(), 'Apps typed');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).toContain(T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps typed'])));
+    await click(T.app.guardar);
+    expect(guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.name).toBe('Apps typed');
+    expect(caja()).not.toHaveProperty('target');
+  });
+
+  it('the undo that works takes the refusal back', async () => {
+    const menu = await remontarConMenu();
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    const renombrar = async (de: string, a: string): Promise<void> => {
+      await act(async () => porEtiqueta(T.mapas.renombrarMapa(de)).click());
+      const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+      teclear(dialogo.querySelector('input')!, a);
+      await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    };
+    const rechazo = T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps']));
+    await renombrar('Applications', 'Apps');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).toContain(rechazo);
+    await renombrar('Apps', 'Applications');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).not.toContain(rechazo);
+    await click(T.app.guardar);
+    expect(caja()).toHaveProperty('target');
+  });
+});
+
+describe('kinds of map and object boxes (#1165)', () => {
+  const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const mapa = () => guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  const campo = () => [...container.querySelectorAll<HTMLLabelElement>('.panel-mapa label.campo')].find((l) => l.querySelector('span')?.textContent === T.mapas.tipo)!.querySelector('select')!;
+  const elegir = async (select: HTMLSelectElement, valor: string): Promise<void> => {
+    await act(async () => { select.value = valor; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  };
+  async function abrirEl(nombre: string): Promise<void> {
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith(nombre))!.click());
+    await asentarReparse();
+  }
+  async function abrir(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+  }
+
+  it('a new map takes the kind picked; a process map has no field', async () => {
+    await abrir();
+    for (const [nombre, clase] of [['Docs', 'documents'], ['Plain', '']] as const) {
+      await click(T.mapas.boton);
+      await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === T.mapas.nuevo)!.click());
+      const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+      teclear(dialogo.querySelector('input')!, nombre);
+      await elegir(dialogo.querySelector('select')!, clase);
+      await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+      await asentarReparse();
+    }
+    await click(T.app.guardar);
+    const nuevos = guardado().maps!.filter((m) => m.name === 'Docs' || m.name === 'Plain');
+    expect(nuevos.map((m) => [m.name, m.kind, Object.hasOwn(m, 'kind')]).sort()).toEqual([['Docs', 'documents', true], ['Plain', undefined, false]]);
+  });
+
+  it('the kind changes from the panel: one revision, the nodes unchanged', async () => {
+    await abrir();
+    await abrirEl('Applications');
+    const antes = mapKindsHotel().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+    await elegir(campo(), '');
+    await elegir(campo(), 'data');
+    await click(T.app.guardar);
+    expect(mapa().kind).toBe('data');
+    expect(mapa().revision).toBe(antes.revision + 1);
+    expect(mapa().nodes).toEqual(antes.nodes);
+  });
+
+  it('an object box of the outline opens the card of its object', async () => {
+    await abrir();
+    await abrirEl('Applications');
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.mapa-indice-item')].find((b) => b.textContent!.startsWith('Payment gateway'))!.click());
+    await asentarReparse();
+    expect([...container.querySelectorAll('dialog')].some((d) => d.textContent!.includes('Payment gateway'))).toBe(true);
+  });
+});
