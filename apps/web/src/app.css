@@ -1550,6 +1550,51 @@ body {
   color: var(--accent-primary);
 }
 
+/* #1013: suppliers and customers: the name takes the row, its type and actions follow it. */
+.partes ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.partes li {
+  align-items: center;
+  column-gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.partes-nombre {
+  overflow-wrap: anywhere;
+}
+
+.partes-nombre.no-resuelto {
+  color: var(--fg-muted);
+  text-decoration: underline dashed var(--status-warning);
+  text-underline-offset: 3px;
+}
+
+.partes-tipo,
+.partes-nota {
+  color: var(--fg-muted);
+}
+
+.partes .quitar {
+  grid-column: 3;
+}
+
+/* What is wrong with an entry, and its way out, stay under its name. */
+.partes-nota {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  grid-column: 1 / -1;
+}
+
 /* #734: lane → role, in a lane's Documentation tab. */
 .carril-rol p,
 .carril-rol ul {
@@ -1619,6 +1664,19 @@ body {
 .selector-catalogo-lista [role='option'][aria-selected='true'] {
   background: var(--bg-hover);
   box-shadow: inset 2px 0 0 var(--accent-primary);
+}
+
+/* #1255: the heading over the rows of one type. */
+.selector-catalogo-lista .selector-catalogo-grupo {
+  color: var(--fg-muted);
+  font-weight: 600;
+  padding: 6px 8px 2px;
+}
+
+.selector-catalogo-lista .selector-catalogo-aviso {
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  padding: calc(5px * var(--espacio, 1)) 8px;
 }
 
 .selector-catalogo-lista .vacio {
@@ -3344,7 +3402,28 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-anadir { align-self: center; }
 .catalogo-casilla { align-items: center; flex-direction: row; gap: 8px; justify-content: center; }
 .catalogo .catalogo-casilla input { flex: none; padding: 0; width: 14px; }
+/* #1014: the mark of an external unit or role is muted words with no box, so that a long one wraps as
+   text. After a name on the same line it takes a separator. */
+.marca-externa { color: var(--fg-muted); font-size: 11px; font-weight: 400; overflow-wrap: break-word; }
+.catalogo-objeto .marca-externa::before, [role='option'] > .marca-externa::before { content: '·\00a0'; }
+.con-marca { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+/* A marked row wraps before it squeezes the words of the mark; its counts stay at the right. */
+.catalogo-objeto:has(> .con-marca) { flex-wrap: wrap; }
+.con-marca + .conteo { margin-left: auto; }
+.campo > label.catalogo-casilla { display: flex; }
+.organigrama .con-marca { flex: 0 1 auto; }
+.raci-tabla thead th .marca-externa { display: block; max-width: 20em; }
+/* The mark lengthens the options of the unit filter, which must not push the buttons to a second row. */
+.raci-unidad { max-width: 100%; min-width: 0; }
+.raci-unidad select { max-width: 12.5em; min-width: 0; }
 .catalogo-atributo > input, .catalogo-atributo > span { flex: 1 1 0; }
+/* #1254: the rows of the data fields and relations of a data entity; inside the details and outside. */
+.entradas-fila { align-items: center; align-self: stretch; display: flex; flex-wrap: wrap; gap: 6px; }
+.entradas-fila > .entradas-cabeza { flex: 1 1 8rem; min-width: 0; }
+.entradas-fila > .entradas-resto { flex: 2 1 10rem; min-width: 0; }
+.entradas-fila > .catalogo-aviso { margin: 0; order: 1; }
+.entradas-botones { display: flex; gap: 4px; margin-left: auto; }
+.entradas-texto { white-space: pre-wrap; }
 /* The colour of the app's `.enlace`: `--accent-primary` is a fill, not a text colour, in some themes (QA of #674). */
 .catalogo-enlace { color: var(--accent-tertiary); }
 /* #813: likelihood and impact of one assessment, side by side. */

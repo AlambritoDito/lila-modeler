@@ -45,6 +45,9 @@ interface Options {
 /** Per catalog array, which is replaced and never changed in place: every picker asks on every render. */
 const CACHE = new WeakMap<readonly CatalogObject[], Map<KnownCatalogType, Options>>();
 
+const byName = (a: CatalogObject, b: CatalogObject): number =>
+  a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 /** `catalog`'s objects of `kind`, by name and then id, each with its label, and by id. */
 function optionsOf(catalog: readonly CatalogObject[], kind: KnownCatalogType): Options {
   let kinds = CACHE.get(catalog);
@@ -55,7 +58,7 @@ function optionsOf(catalog: readonly CatalogObject[], kind: KnownCatalogType): O
   const count = new Map<string, number>();
   for (const o of objects) count.set(fold(o.name), (count.get(fold(o.name)) ?? 0) + 1);
   const list = objects
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .sort(byName)
     .map((object) => ({ object, label: (count.get(fold(object.name)) ?? 0) > 1 ? `${object.name} (${object.id})` : object.name }));
   // A repeated id (a hand-made file) resolves to the first in the list.
   const byId = new Map<string, PickerOption>();
@@ -65,6 +68,11 @@ function optionsOf(catalog: readonly CatalogObject[], kind: KnownCatalogType): O
   return built;
 }
 
+/** Whether `query` is the whole of `name`, accents and case ignored. */
+export function isNamed(name: string, query: string): boolean {
+  return fold(name) === fold(query);
+}
+
 /**
  * The rows for `query`: every object of `kind`, sorted by name, whose name or id contains it
  * (accents and case ignored). An empty query lists them all.
@@ -72,6 +80,23 @@ function optionsOf(catalog: readonly CatalogObject[], kind: KnownCatalogType): O
 export function pickerOptions(catalog: readonly CatalogObject[], kind: KnownCatalogType, query = ''): PickerOption[] {
   const needle = fold(query);
   return optionsOf(catalog, kind).list.filter((o) => needle === '' || fold(o.object.name).includes(needle) || o.object.id.includes(needle));
+}
+
+/**
+ * The rows for `query` of a field that takes several types (#1013: a role or a unit): those of
+ * `pickerOptions` for each, in one list by name. Each type is already sorted, so they are merged.
+ */
+export function pickerOptionsOf(catalog: readonly CatalogObject[], kinds: readonly KnownCatalogType[], query = ''): PickerOption[] {
+  return kinds.map((kind) => pickerOptions(catalog, kind, query)).reduce((all, next) => {
+    const out: PickerOption[] = [];
+    let i = 0;
+    for (const option of next) {
+      while (i < all.length && byName(all[i]!.object, option.object) <= 0) out.push(all[i++]!);
+      out.push(option);
+    }
+    while (i < all.length) out.push(all[i++]!);
+    return out;
+  }, [] as PickerOption[]);
 }
 
 /**

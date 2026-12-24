@@ -207,6 +207,9 @@ con `lila.moddle.json` y `lilaobjects.moddle.json`, y es lo que toma cada regist
 - Van en un `bpmn:process`. Lo que se escribe en un pool va a su proceso. Las entradas que otra
   herramienta dejó en un pool se leen como de su proceso, después de las propias, y pasan al proceso
   con la siguiente escritura de esa lista. Cualquier otro elemento se rechaza.
+- El panel de propiedades de la app muestra y edita las dos listas sin nada seleccionado en un diagrama
+  sin pools, o con un pool con proceso seleccionado (#1013). Necesita el catálogo de un repositorio: sin él las
+  entradas muestran sus ids, de solo lectura. Añadir o quitar una es un solo paso de deshacer.
 - El orden es el del archivo. Una escritura reemplaza la lista entera, escribe cada `type` y `ref`
   una vez, y deja como estaban las entradas que conserva, con los atributos o el contenido que tengan.
 - Una escritura acepta solo los tipos `role` y `unit`, salvo que el proceso ya tenga esa entrada. Un
