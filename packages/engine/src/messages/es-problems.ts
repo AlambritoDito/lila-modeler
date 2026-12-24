@@ -103,13 +103,26 @@ const RULES: readonly Rule[] = [
   [/^does not match its checksum: the file is damaged; not loaded, kept as is\.$/, () =>
     'no coincide con su suma de comprobación: el archivo está dañado; no se cargó y se conserva tal cual.'],
   [/^no version file ([\s\S]*)\.json; its files are kept as they are\.$/, (id) => `no hay un archivo de versión ${id}.json; sus archivos se conservan tal cual.`],
-  [/^the id "([\s\S]*)" is also used by (catalog\/[\s\S]*); references resolve by the type they expect\.$/, (id, path) =>
+  // Neither part holds what ends it: two open ones would take the square of a long reason.
+  [/^the id "([^"]*)" is also used by (catalog\/[^;]*); references resolve by the type they expect\.$/, (id, path) =>
     `el id "${id}" también lo usa ${path}; cada referencia se resuelve por el tipo que espera.`],
+];
+
+/** The reasons of the folder reader (`project-fs/projectIO.ts`) that it writes in English. */
+const FOLDER_RULES: readonly Rule[] = [
+  [/^a save of this project was cut short, so some files may be from before it and some from after\. The previous ones are still beside them: ([\s\S]*)\. Compare them with the current files, keep what you need, then delete these copies\.$/, (shown) =>
+    `un guardado de este proyecto se cortó, así que algunos archivos pueden ser de antes y otros de después. Los anteriores siguen al lado: ${shown!.replace(/ and (\d+) more$/, ' y $1 más')}. Compáralos con los archivos actuales, conserva lo que necesites y borra esas copias.`],
+  [/^another program was still saving this project when it was opened, so some files may be from before that save and some from after\. Open it again when that save has ended\.$/, () =>
+    'otro programa seguía guardando este proyecto cuando se abrió, así que algunos archivos pueden ser de antes de ese guardado y otros de después. Ábrelo de nuevo cuando termine ese guardado.'],
+  [/^A copy cannot carry this file: its name holds "\\"\. Kept as is; rename it to save a copy\.$/, () =>
+    'una copia no puede llevar este archivo: su nombre contiene "\\". Se conserva tal cual; cámbiale el nombre para guardar una copia.'],
+  [/^not UTF-8 as expected; read as ([^;]*)\. Check accented names before saving\.$/, (readAs) =>
+    `no está en UTF-8 como se esperaba; se leyó como ${readAs}. Revisa los nombres con acentos antes de guardar.`],
 ];
 
 /** One reason, without its ending. */
 function esReason(reason: string): string {
-  for (const [pattern, words] of RULES) {
+  for (const [pattern, words] of [...RULES, ...FOLDER_RULES]) {
     const found = pattern.exec(reason);
     if (found !== null) return words(...found.slice(1));
   }

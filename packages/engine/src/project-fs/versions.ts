@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { isDate } from '../project/catalog-values.js';
 import { comparisonWithoutPersons } from '../project/insights-persons.js';
+import { localizedReason } from '../project/json-bounds.js';
 import { processesOf } from '../project/repository.js';
 import type { ProcessDocument, ProjectDocument } from '../project/types.js';
 import { asVersion3 } from '../project/upgrade.js';
@@ -175,7 +176,9 @@ export async function lilaVersionList(
     const versions: LilaVersion[] = [];
     for (const card of cards.slice(0, limit)) versions.push((await describe(project, card, today, request.check === true)).version);
     // The cards that could not be loaded are in no list: say so.
-    const problems = (document.problems ?? []).filter((p) => p.file.startsWith(`${VERSIONS_DIR}/`));
+    const problems = (document.problems ?? [])
+      .filter((p) => p.file.startsWith(`${VERSIONS_DIR}/`))
+      .map((p) => ({ ...p, message: localizedReason(p.message, locale) }));
     return { file, today, total: cards.length, versions, ...(problems.length === 0 ? {} : { problems }) };
   });
 }
