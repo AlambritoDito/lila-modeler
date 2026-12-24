@@ -4,12 +4,14 @@
  * that is too large becomes a refusal that says how to ask for less (when an argument still can)
  * and, for a tool that writes, whether it wrote. Refused, never truncated; an answer under the bound is passed on untouched.
  *
- * The same pass says which of the `.lila` processes the call opened are not UTF-8 (#1311).
+ * The same pass says which of the `.lila` processes the call opened are not UTF-8 (#1311), and which
+ * damaged entries its writes carried (#1367).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { lilaEncodingWarnings, onLilaProcessOpened } from '@lila-modeler/engine/cli-shared';
+import { lilaEncodingWarnings, onLilaProcessOpened, onUnreadableJsonRead } from '@lila-modeler/engine/cli-shared';
 import { messages, type Locale } from '@lila-modeler/engine/messages';
+import { collectDamagedCarried, damagedCarried } from '@lila-modeler/engine/project-fs';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 
 /** Under the client's 10 MB read buffer, with room for the JSON-RPC envelope. */
@@ -150,6 +152,23 @@ function refusal(tool: string, args: Args, result: CallToolResult, readOnly: boo
 }
 
 /**
+ * #1367: the answer of a call whose writes carried damaged entries, with their names and what that
+ * means. In the JSON of the answer; in a second block beside a `structuredContent`, whose schema is
+ * the tool's own, and beside a text that is not a JSON object.
+ */
+function withDamagedCarried(answer: CallToolResult): CallToolResult {
+  const carried = damagedCarried();
+  if (carried === undefined) return answer;
+  // Bounded: it goes on top of an answer, or of a refusal, that may already be at the limit.
+  const said = { damagedCarried: carried.first, damagedCarriedCount: carried.entries.length, damagedCarriedWarning: carried.warning };
+  const [first, ...rest] = answer.content;
+  if (answer.isError !== true && answer.structuredContent === undefined && first?.type === 'text' && first.text.startsWith('{')) {
+    return { ...answer, content: [{ ...first, text: JSON.stringify({ ...(JSON.parse(first.text) as object), ...said }, null, 2) }, ...rest] };
+  }
+  return { ...answer, content: [...answer.content, { type: 'text', text: JSON.stringify(said, null, 2) }] };
+}
+
+/**
  * Makes every tool registered on `server` from now on answer within the bound, and name the models
  * and scenarios that are not UTF-8 of the processes it opened.
  */
@@ -159,6 +178,7 @@ export function boundAnswers(server: McpServer, localeOf: (locale: Locale | unde
     if (call === undefined) return;
     for (const { warning, said } of lilaEncodingWarnings(lila, call.locale)) call.warnings.set(warning, said);
   });
+  onUnreadableJsonRead((warning) => calls.getStore()?.warnings.set(warning, warning), () => calls.getStore()?.locale);
   type Handler = (args: Record<string, unknown>, context: unknown) => Promise<CallToolResult> | CallToolResult;
   type Register = (name: string, config: { annotations?: { readOnlyHint?: boolean } }, handler: Handler) => unknown;
   const register = server.registerTool.bind(server) as unknown as Register;
@@ -166,11 +186,14 @@ export function boundAnswers(server: McpServer, localeOf: (locale: Locale | unde
     register(name, config, (args, context) => {
       const locale = localeOf(args['locale'] as Locale | undefined);
       const call = { locale, warnings: new Map<string, string>() };
-      return calls.run(call, async () => {
-        const result = await handler(args, context);
-        const answer = fits(result) ? result : refusal(name, args, result, config.annotations?.readOnlyHint === true, locale);
-        return warned(answer, call.warnings);
-      });
+      return calls.run(call, () =>
+        collectDamagedCarried(locale, async () => {
+          const result = withDamagedCarried(await handler(args, context));
+          // A refusal of a write that was done still says what it carried: nothing else will.
+          const answer = fits(result) ? result : withDamagedCarried(refusal(name, args, result, config.annotations?.readOnlyHint === true, locale));
+          return warned(answer, call.warnings);
+        }),
+      );
     });
   server.registerTool = bounded as unknown as McpServer['registerTool'];
 }

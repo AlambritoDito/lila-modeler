@@ -718,3 +718,63 @@ describe('lila catalog with the objects that maps show (#1157)', () => {
     expect(strFromU8(unzipSync(readFileSync(file))[newer]!)).toBe(text);
   });
 });
+
+describe('lila catalog list and show with catalog files that were not loaded (#1437)', () => {
+  /** The Hotel tables with a broken file, one of the wrong shape, a person's and a broken scenario. */
+  function withBrokenFiles(): string {
+    const file = hotel();
+    const entries = unzipSync(readFileSync(file));
+    entries['catalog/role/role-broken.json'] = strToU8('{"type":"role", ');
+    entries['catalog/system/system-shape.json'] = strToU8('{"type":"system","id":"system-shape","revision":1}');
+    entries['catalog/person/person-hidden1.json'] = strToU8('{"name": Ana Secret}');
+    entries['processes/x/scenarios/bad.scenario.json'] = strToU8('{');
+    writeFileSync(file, zipSync(entries));
+    return file;
+  }
+
+  test('list says how many, of the type asked for, and names none', async () => {
+    const all = await lila('catalog', 'list', withBrokenFiles(), '--json');
+    expect(all.code).toBe(0);
+    expect(JSON.parse(all.out)).toHaveProperty('filesNotLoaded', 3);
+    expect(all.err).toContain('3 catalog files were not loaded');
+    expect(all.err + all.out).not.toMatch(/hidden1|Ana Secret/);
+
+    const roles = await lila('catalog', 'list', withBrokenFiles(), '--type', 'role', '--locale', 'es');
+    expect(roles.err).toContain('No se cargó 1 archivo de catálogo');
+
+    const units = await lila('catalog', 'list', withBrokenFiles(), '--type', 'unit', '--json');
+    expect(units.err).toBe('');
+    expect(JSON.parse(units.out)).not.toHaveProperty('filesNotLoaded');
+
+    const whole = await lila('catalog', 'list', hotel('whole.lila'), '--json');
+    expect(whole.err).toBe('');
+    expect(Object.keys(JSON.parse(whole.out))).toEqual(['file', 'formatVersion', 'objects']);
+  });
+
+  test('show names the file, in English and Spanish; an unknown id keeps its message', async () => {
+    const file = withBrokenFiles();
+    const role = await lila('catalog', 'show', file, 'role-broken');
+    expect(role.code).toBe(1);
+    expect(role.err).toContain('the file of "role-broken" was not loaded: catalog/role/role-broken.json: ');
+    const shape = await lila('catalog', 'show', file, 'system-shape', '--locale', 'es');
+    expect(shape.err).toContain('no se cargó el archivo de "system-shape": catalog/system/system-shape.json: ');
+    const person = await lila('catalog', 'show', file, 'person-hidden1');
+    expect(person.err).toContain('catalog/person/person-hidden1.json');
+    expect(person.err).not.toContain('Ana Secret');
+    for (const argv of [['nothing-x'], ['role-broken', '--type', 'unit']]) {
+      const unknown = await lila('catalog', 'show', file, ...argv);
+      expect(unknown.err).toContain('has no catalog object');
+      expect(unknown.err).not.toContain('catalog/');
+    }
+  });
+
+  test('an id broken under many types names at most 20 files', async () => {
+    const file = hotel();
+    const entries = unzipSync(readFileSync(file));
+    for (let i = 0; i < 25; i++) entries[`catalog/t${i}/same.json`] = strToU8('{');
+    writeFileSync(file, zipSync(entries));
+    const shown = await lila('catalog', 'show', file, 'same');
+    expect(shown.err.match(/catalog\/t\d+\/same\.json/g)).toHaveLength(20);
+    expect(shown.err).toContain('(+5)');
+  });
+});

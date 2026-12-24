@@ -1467,7 +1467,8 @@ export function registerAgentTools(
       description:
         'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, KPIs, products, data entities, and objects ' +
         'of types this build only reads), by type then id, each whole: `type`, `id`, `name`, `revision`, and ' +
-        'its fields. `formatVersion` says whether the file is already a version 3 repository. Read-only. ' +
+        'its fields. `formatVersion` says whether the file is already a version 3 repository. With catalog files ' +
+        'that could not be loaded, `filesNotLoaded` says how many (`get_project` says which). Read-only. ' +
         personalData,
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
@@ -1492,7 +1493,8 @@ export function registerAgentTools(
       description:
         'One catalog object of a .lila by id, whole, with its `revision`: pass that revision as ' +
         '`baseRevision` to `update_catalog_object`. A document with an attached file also gets ' +
-        '`attachmentState`: present, missing, damaged or invalid. No tool returns the bytes. An unknown id is an error. Read-only. ' +
+        '`attachmentState`: present, missing, damaged or invalid. No tool returns the bytes. An unknown id is an error, ' +
+        'and so is one whose file could not be loaded, which the error names. Read-only. ' +
         personalData,
       inputSchema: z.strictObject({ project: catalogProjectSchema, id: idSchema, type: optionalTypeSchema, locale: localeSchema }),
       annotations: { readOnlyHint: true },

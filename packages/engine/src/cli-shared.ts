@@ -28,8 +28,10 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { lilaEncodingWarning, lilaEncodingWarnings, readBpmnFile } from './project-fs/bpmn-file.js';
+import { lilaEncodingWarning, lilaEncodingWarnings, notUtf8Warning, readBpmnFile } from './project-fs/bpmn-file.js';
+import { damagedCarried } from './project-fs/damaged-carried.js';
 import { onLilaProcessOpened } from './project-fs/input.js';
+import { isUtf8 } from './project/lila.js';
 import { parseBpmn, type TargetingScenario } from './bpmn/parse.js';
 import { validateBpmnModel, type ValidatedBpmnModel } from './bpmn/validate-report.js';
 import type { ValidationResult } from './bpmn/validate.js';
@@ -43,7 +45,7 @@ import { recordModels, versionModelReader } from './project/quality-list.js';
 import { withProcesses } from './project/repository.js';
 import { formatVersionOf } from './project/upgrade.js';
 import { isLilaPath } from './project-fs/paths.js';
-import { readFileSync } from './project-fs/read-file.js';
+import { readFileSync, textOf } from './project-fs/read-file.js';
 import {
   findLilaScenario,
   lilaScenarioPath,
@@ -87,7 +89,9 @@ function realpathOfNearest(absolute: string): string {
 
 export function readJsonFile(file: string, locale: Locale = 'en'): unknown {
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) as unknown;
+    const bytes = readFileSync(file);
+    if (unreadableRead !== undefined && !isUtf8(bytes)) unreadableRead.listener(notUtf8Warning(file, unreadableRead.locale() ?? locale));
+    return JSON.parse(textOf(bytes)) as unknown;
   } catch (error) {
     if (error instanceof SyntaxError) {
       throw new Error(messages(locale).cli.invalidJson(file, error.message));
@@ -139,7 +143,22 @@ export type ParsedIr = Awaited<ReturnType<typeof parseBpmn>>['ir'];
 // #1311: the MCP server warns through the same hook as `warnOnUnreadableModels`.
 export { lilaEncodingWarnings, onLilaProcessOpened, readBpmnFile };
 
-/** #1147: the models and scenarios `lila` has warned about in this command: entry name → the warning printed. */
+type UnreadableRead = (warning: string) => void;
+
+let unreadableRead: { readonly listener: UnreadableRead; readonly locale: () => Locale | undefined } | undefined;
+
+/**
+ * #1421: calls `listener` with the warning of every JSON file read by `readJsonFile` from now on that is
+ * not UTF-8, in `locale()` or else in the reader's language. Returns the function that stops it.
+ */
+export function onUnreadableJsonRead(listener: UnreadableRead, locale: () => Locale | undefined = () => undefined): () => void {
+  unreadableRead = { listener, locale };
+  return () => {
+    unreadableRead = undefined;
+  };
+}
+
+/** #1147: the files `lila` has warned about in this command: entry name or path → the warning printed. */
 const warnedModels = new Map<string, string>();
 
 /**
@@ -148,13 +167,25 @@ const warnedModels = new Map<string, string>();
  */
 export function warnOnUnreadableModels(fallback: Locale): () => void {
   warnedModels.clear();
-  return onLilaProcessOpened((lila, locale) => {
-    for (const { entry, warning } of lilaEncodingWarnings(lila, locale ?? fallback)) {
-      if (warnedModels.has(entry)) continue;
-      warnedModels.set(entry, warning);
-      console.error(warning);
-    }
+  const say = (entry: string, warning: string): void => {
+    if (warnedModels.has(entry)) return;
+    warnedModels.set(entry, warning);
+    console.error(warning);
+  };
+  const stopFiles = onUnreadableJsonRead((warning) => say(warning, warning), () => fallback);
+  const stopProcesses = onLilaProcessOpened((lila, locale) => {
+    for (const { entry, warning } of lilaEncodingWarnings(lila, locale ?? fallback)) say(entry, warning);
   });
+  return () => {
+    stopFiles();
+    stopProcesses();
+  };
+}
+
+/** A `--json` answer; after a write that carried damaged entries (#1367), it names them. */
+export function printJson(answer: unknown): void {
+  const carried = damagedCarried();
+  console.log(JSON.stringify(carried === undefined ? answer : { ...(answer as object), damagedCarried: carried.entries }, null, 2));
 }
 
 /** `true` for a note that says again what `warnOnUnreadableModels` printed (`<entry>: …`, or the warning). */

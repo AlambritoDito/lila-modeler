@@ -27,11 +27,14 @@ export {
   readProjectFolder,
   readQuietly,
   rememberSnapshot,
+  isUnreadableScenario,
   writeProjectFolder,
   FolderGoneError,
+  LeftoverError,
   WindowsNamesError,
 } from './projectIO.js';
 export type { CheckedEntry, DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions, WriteReport } from './projectIO.js';
+export { collectDamagedCarried, damagedCarried } from './damaged-carried.js';
 export { asProjectIOError, NewerLilaError, readLilaFile, withLilaLock, writeLilaFile } from './lilaFile.js';
 export type { WriteLilaOptions } from './lilaFile.js';
 export { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';

@@ -9,7 +9,7 @@
  * whether a path may be touched. Moved from `apps/desktop/src/` with `projectIO.ts` (#466).
  */
 import { lstat, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
 import {
   ARCHIVE_BYTES,
@@ -53,6 +53,8 @@ import {
   type WriteProjectOptions,
   type WriteReport,
 } from './projectIO.js';
+import type { Locale } from '../messages/index.js';
+import { noteDamagedCarried } from './damaged-carried.js';
 
 /**
  * Traduce un error de formato del motor al `ProjectIOError` que el puente ya sabe reportar. El
@@ -289,6 +291,8 @@ export interface WriteLilaOptions extends WriteProjectOptions {
    * without knowing about them. `null` writes none.
    */
   readonly preserved?: LilaPreserved | null | undefined;
+  /** The language of the call, for what it says of the damaged entries it carried (#1367). */
+  readonly locale?: Locale | undefined;
 }
 
 export { withLilaLock };
@@ -470,18 +474,30 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   let bytes: Uint8Array;
   let report: WriteReport;
   try {
-    const settled = await settleArchive(document, options, preserved, existing?.id === document.id ? existing : null);
-    report = settled.report;
-    bytes = encodeLila(document, settled.preserved);
+    const there = existing?.id === document.id ? existing : null;
+    const settled = await settleArchive(document, options, preserved, there);
+    // #1367: a damaged entry is carried when its bytes are written as found, not replaced or removed.
+    const damaged = new Set(there?.damaged);
+    const carried: string[] = [];
+    bytes = encodeLila(document, settled.preserved, (name, source) => {
+      if (damaged.has(source) && settled.preserved!.entries[source] === there!.preserved.entries[source]) carried.push(name);
+    });
+    report = carried.length === 0 ? settled.report : { ...settled.report, damagedCarried: carried.sort() };
   } catch (error) {
     asProjectIOError(error);
   }
   const tmp = `${target}.tmp-${crypto.randomUUID()}`;
+  const busy = (): ProjectIOError =>
+    new ProjectIOError('E-ARCHIVO-OCUPADO', `Otro programa está guardando este archivo; no se guardó nada: ${basename(file)}.`);
   try {
     await writeFile(tmp, bytes);
     // Suspended for longer than the lock lasts: another writer may have saved meanwhile (#1031).
-    if (!(await held())) throw new ProjectIOError('E-ARCHIVO-OCUPADO', `Otro programa está guardando este archivo; no se guardó nada: ${basename(file)}.`);
-    await rename(tmp, target);
+    if (!(await held())) throw busy();
+    await rename(tmp, target).catch(async (error: unknown) => {
+      // The writer that took the lock over removed the temporary (#1340); a folder that is gone did not.
+      const taken = errorCode(error) === 'ENOENT' || !(await held());
+      throw taken && (await stat(dirname(target)).catch(() => null)) !== null ? busy() : error;
+    });
   } catch (error) {
     await unlink(tmp).catch(() => {});
     throw error;
@@ -491,5 +507,6 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
     rememberLilaCards(name, lilaRecordPaths(document));
   }
   if (!(await held())) forgetSnapshots(names);
+  noteDamagedCarried(report.damagedCarried ?? [], options.locale);
   return report;
 }

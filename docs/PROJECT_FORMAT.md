@@ -59,8 +59,8 @@ import it again (`lila process import --replace`).
 
 The app does not keep them for the diagram it has open: it writes that diagram again, so a save, even
 with no edit, replaces the bytes with UTF-8 holding the replacement characters. Only the processes
-that were not opened keep them. «Save as» to a project folder writes the replacement characters too;
-the `.lila` it came from is not touched.
+that were not opened keep them. «Save as» to a project folder writes the replacement characters of the
+open diagram too; the `.lila` it came from is not touched.
 
 A `*.scenario.json` is UTF-8 too. One that is not, in a `.lila` or in a project folder, is warned about
 in the same way, naming the file. A save that does not change what the scenario says (the JSON value,
@@ -82,6 +82,29 @@ The CLI and MCP tools refuse a change that would leave U+FFFD in such a scenario
 (`E-ESCENARIO-NO-UTF8`): replace every unreadable character in that change, or convert the file to UTF-8
 (in a `.lila`, unzip it, convert the file and zip it again). A scenario with no U+FFFD written over it,
 and deleting it, are accepted. The app writes a scenario you edit as UTF-8, with the U+FFFD still in it.
+
+A `*.scenario.json` given to a command by its path (`lila run`, `lila project create --scenario`,
+`patch_scenario`) that is not UTF-8 is warned about too; what is written from it (a new project, a
+stored run) holds U+FFFD.
+
+The other text files of a project follow the same rules: `lila-project.json`, the stored runs, the
+catalog objects, the maps and the `model.bpmn` of a project folder. One that is not UTF-8 is warned
+about by name, and a save that does not change what it says writes back its bytes, taken from its own
+place only: in place, in a copy between a `.lila` and a folder, and when the layout moves it. A stored
+run is never written over: a save leaves a run file that holds the same JSON value as it is, however it
+is formatted or encoded, and refuses one that holds another (`E-RUN-DUPLICADO`).
+
+- For the manifest, what it says is its project, processes, limits and revisions: formatting, `engine`
+  and fields this version does not know do not count. A change that would write it with U+FFFD is
+  refused (`E-ARCHIVO-NO-UTF8`; `E-ESCENARIO-NO-UTF8` is what a scenario gives). Most edits raise a
+  revision there, so a damaged manifest usually has to be converted to UTF-8 first. A write that only
+  adds a stored run leaves it as it is.
+- A change to a damaged catalog object or map that would leave U+FFFD in it is refused too
+  (`E-ARCHIVO-NO-UTF8`).
+- The app, which warns on opening, writes what you edit as UTF-8, with the U+FFFD still in it.
+- A `model.bpmn` of a folder that is read as Windows-1252 keeps its bytes on a save in place; a copy to a
+  `.lila`, which is UTF-8, holds the same characters converted.
+- A measurement, version card or quality file that is not UTF-8 is not loaded, and is kept as it is.
 
 ### When a run was saved
 
@@ -366,6 +389,17 @@ Opening is tolerant where the format is loose and strict where it is not:
   process when the project becomes a repository or goes back to one process. Deleting the process
   that holds it is refused until you fix or remove it by hand, and so is any save that would put it
   where the project already writes an entry.
+- **No save writes over or deletes a file that could not be read** (#1441). A scenario or run whose
+  name a save needs (also in another letter case) stays as `<name>.unreadable.scenario.json` or
+  `<name>.unreadable.result.json` (`.unreadable-2`, … when taken), with its bytes, and the next open
+  reports it there; the saved one takes the name. When a version 1 folder becomes a repository, every
+  unreadable scenario and run at its root moves to `processes/<slug>/` of the first process; a
+  symbolic link among them, the `runs` folder included, refuses that save and is named. A tool that
+  names its target refuses instead: `patch_scenario` with `saveTo` and `lila scenario patch`. So does
+  a save that would write a catalog object or a map over a file that already could not be read when
+  the project was opened (one broken after that is replaced if you choose to overwrite), and, in a
+  folder that stays as it is, a save of a run with the id of an unreadable one (`E-RUN-DUPLICADO`). A
+  copy into another folder still replaces that folder whole, what it cannot read included.
 - A missing `lila-project.json` or a missing `model.bpmn` is **fatal**: there is no project.
 - A **byte order mark** at the start of a file (one, and only there) is not part of its text, in a
   `.lila` and in a folder alike (#1070). A save of a folder leaves a marked file that already says
@@ -533,7 +567,9 @@ scenario, run, measurement, map or catalog file that no longer reads is treated 
 one: excluded, kept byte for byte and reported in `problems`, with the checksum, and the rest of the
 project opens (after a save it has a valid checksum and still does not read, so it stays excluded).
 A mismatch in an attachment entry (`attachments/<sha256>[.<ext>]`) is kept and reported in the same
-way. Any other mismatch (the manifest, a model, content that still reads, an entry this version does
+way. A write that keeps such an entry never stops for it: it stores the bytes as found under a valid
+checksum, and because opening reports nothing afterwards, the engine names the entry in that
+write's report (`damagedCarried`, #1367), which the CLI and the MCP server say once. Any other mismatch (the manifest, a model, content that still reads, an entry this version does
 not read) refuses the archive, naming the entry. Litter and folder records are not checked. An entry
 whose name only one of its two headers marks as UTF-8 is read as the directory says, and a folder
 record (a name that ends in `/`) that holds bytes is ignored; `problems` names both.
@@ -557,6 +593,14 @@ writes, so writers in different processes (the desktop, the CLI, MCP servers) ta
 that cannot get the lock within 3 seconds refuses with `E-ARCHIVO-OCUPADO` (nothing is written). The
 holder touches the lock every 2 seconds, so a lock untouched for 10 seconds is removed as left by a
 crash; a writer only removes a lock whose token (a random id written into it) it has checked.
+
+Before it removes such a lock of a `.lila`, the writer removes the temporary files of that file
+(`<file>.lila.tmp-<random id>`, and no other file). A writer that was suspended for more than 10
+seconds (a computer that sleeps) then cannot replace a newer save when it resumes: its save is refused
+with `E-ARCHIVO-OCUPADO`. If they cannot be removed (or the folder cannot be listed), nothing is
+written, and the answer is `E-DESTINO-INVALIDO`, naming the file or the folder in the way. The lock
+stays: saves are refused until it is 10 seconds old again, and then the removal is tried again. A temporary removed this way is of a save that never finished, so the `.lila` still
+holds the last one that did.
 
 A save of a `.lila` that is a symbolic link writes the file the link points to, so the link stays
 one; the temporary file and the lock are beside that file, the same for both names. A link that leads
