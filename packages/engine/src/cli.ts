@@ -1290,8 +1290,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   // #1147: every command that opens a `.lila` says so when a model in it is not UTF-8.
   const stop = command === 'mcp' ? undefined : warnOnUnreadableModels(locale);
 
-  // #1504: `lila run <(…)` and `--ops /dev/stdin` read a pipe on purpose; `lila mcp` names none.
-  const forget = allowPipes(args.flatMap((arg) => (arg.startsWith('--') ? [arg.slice(arg.indexOf('=') + 1)] : [arg])));
+  // #1504: `lila run <(…)` and `--ops /dev/stdin` read a pipe on purpose; a server has no such input.
+  const forget = command === 'mcp' ? undefined : allowPipes(args);
 
   // #1367: what the writes of this command carried is said once, after what the command prints.
   return await collectDamagedCarried(locale, async () => {
@@ -1305,7 +1305,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       const carried = damagedCarried();
       if (carried !== undefined) console.error(`${C.warningLabel()} ${carried.warning}`);
       stop?.();
-      forget();
+      forget?.();
     }
   });
 }

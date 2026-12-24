@@ -50,7 +50,7 @@ import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { sameValue } from '../project/versions.js';
 import { readLilaBytes, writeLilaFile, type WriteLilaOptions } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
-import { LeftoverError, NotRegularFileError, assertNotFrozen, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards, type WriteReport } from './projectIO.js';
+import { LeftoverError, NotRegularFileError, assertNotFrozen, assertNotSpecialTarget, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards, type WriteReport } from './projectIO.js';
 import { readFile, saidIn } from './read-file.js';
 
 const SCENARIO_SUFFIX = '.scenario.json';
@@ -265,6 +265,9 @@ async function readFolder(
   const info = await lstat(join(path, MANIFEST_FILE)).catch(() => null);
   if (info === null) throw new Error(C.exportNeedsLila(path));
   let manifest: { id?: unknown } | null = null;
+  await assertNotSpecialTarget(join(path, MANIFEST_FILE)).catch((error: unknown) => {
+    throw saidIn(error, locale);
+  });
   try {
     if (info.isFile()) manifest = parseProjectJson(await readFile(join(path, MANIFEST_FILE), 'utf8')) as { id?: unknown } | null;
   } catch {

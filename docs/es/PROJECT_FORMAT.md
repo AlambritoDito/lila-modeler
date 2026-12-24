@@ -694,9 +694,19 @@ pidió sobrescribir. Ninguno escribe nada.
 Un archivo de una carpeta, un `.lila`, un bloqueo y una ruta que nombra un escenario se leen solo
 cuando son archivos normales, directamente o a través de un enlace simbólico que por lo demás se
 acepte. Cualquier otra cosa (una tubería con nombre, un socket, una carpeta, un dispositivo) no se
-abre: se rechaza o se avisa con `E-NO-REGULAR`, nombrándola. La única excepción es una ruta escrita en
-la línea de órdenes de `lila` que no sea un `.lila` ni un archivo propio de una carpeta, para que
-`lila run model.bpmn <(…)` y `--ops /dev/stdin` sigan leyendo una tubería.
+abre. La lectura que lo necesita se rechaza con `E-NO-REGULAR`, nombrándolo; un manifiesto que es un
+enlace a una de esas cosas se rechaza igual. Una tubería, un socket o un dispositivo donde los archivos
+de una carpeta solo se listan (un escenario, una corrida, `process.json`, un objeto del catálogo, un
+mapa, un archivo bajo `records/` o `attachments/`) se pasa por alto y se avisa en los problemas con
+`E-NO-REGULAR`; ningún guardado lo sustituye ni lo borra, y una copia no lo lleva. Una carpeta con uno
+de esos nombres se pasa por alto sin aviso, como antes.
+
+La única excepción es lo que el usuario escribe para `lila`: una ruta en su línea de órdenes, la
+contenga como la contenga el argumento (`ruta`, `--opcion=ruta`, `nombre=ruta`), y `/dev/stdin` o
+`/dev/fd/N` se escriban donde se escriban, `extends` incluido, pueden ser una tubería, para que
+`lila run model.bpmn <(…)` y `--ops /dev/stdin` sigan funcionando. Un `.lila`, los archivos de una
+carpeta que se abre, un adjunto y las hojas de un catálogo o de mediciones tienen que ser archivos
+normales.
 
 ### Varios programas escribiendo en una carpeta
 

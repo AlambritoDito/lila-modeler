@@ -7,11 +7,21 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { loadResolvedScenario, readJsonFile } from '../../src/cli-shared.js';
-import { NotRegularFileError, readLilaFile, readProjectFolder, withLilaLock, writeProjectFolder } from '../../src/project-fs/index.js';
+import { processesOf, withProcesses } from '../../src/project/index.js';
+import {
+  keptFromFolder,
+  NotRegularFileError,
+  preservedFromFolder,
+  readLilaFile,
+  readProjectFolder,
+  withLilaLock,
+  writeLilaFile,
+  writeProjectFolder,
+} from '../../src/project-fs/index.js';
 
 const BIN = fileURLToPath(new URL('../../bin/lila.js', import.meta.url));
 const EXAMPLE = fileURLToPath(new URL('../../../../examples/pedido', import.meta.url));
+const PEDIDO = `${EXAMPLE}.lila`;
 const SLOW = { timeout: 20_000 };
 const PIPE = 'is not a regular file';
 
@@ -59,7 +69,8 @@ const KINDS: Readonly<Record<string, (path: string) => Promise<void>>> = {
     await symlink(join(dir, 'target-fifo'), path);
   },
   'link to a folder': async (path) => symlink(dir, path),
-  'link to a device': async (path) => symlink('/dev/zero', path),
+  // `/dev/null`: a reader that opens it ends at once. `/dev/zero`, which never ends, only in a child.
+  'link to a device': async (path) => symlink('/dev/null', path),
 };
 
 beforeAll(async () => {
@@ -145,6 +156,59 @@ describe.skipIf(process.platform === 'win32')('only a regular file is read (#150
     });
   });
 
+  /** Where the reader lists files by kind: a pipe or a socket there is said, like a file it cannot read. */
+  const LISTED = PATHS.filter((file) => file !== MODEL && file !== 'lila-project.json');
+
+  describe.each(['fifo', 'socket'])('a %s passed over', (kind) => {
+    it.each(LISTED)('at %s is a problem of the project, and no save or copy touches it', { timeout: 4_000 }, async (file) => {
+      const path = await put(file, kind);
+      const before = await shape(path);
+      const read = await readProjectFolder(dir);
+      const said = read.problems.filter((problem) => problem.file === file && problem.message.startsWith('E-NO-REGULAR: '));
+      expect(said.map((problem) => problem.message)).toEqual([expect.stringContaining(`"${path}" ${PIPE}`)]);
+      await writeProjectFolder(dir, read.document);
+      expect(await shape(path)).toBe(before);
+      const copy = await mkdtemp(join(tmpdir(), 'lila-nr-copy-'));
+      try {
+        await writeProjectFolder(copy, read.document, { saveAs: true, kept: keptFromFolder(dir, read.kept) });
+        await expect(lstat(join(copy, file))).rejects.toThrow('ENOENT');
+        const preserved = await preservedFromFolder(dir, read.kept, read.document);
+        await writeLilaFile(join(copy, 'copy.lila'), read.document, { saveAs: true, preserved });
+      } finally {
+        await rm(copy, { recursive: true, force: true });
+      }
+      expect(await shape(path)).toBe(before);
+    });
+  });
+
+  it('a folder in the place of those files adds no problem', { timeout: 4_000 }, async () => {
+    for (const file of LISTED) await put(file, 'directory');
+    const { problems } = await readProjectFolder(dir);
+    expect(problems.filter((problem) => problem.message.includes('E-NO-REGULAR'))).toEqual([]);
+  });
+
+  it('a save that turns a version 1 folder into a repository leaves a pipe scenario where it is', { timeout: 4_000 }, async () => {
+    await rm(join(dir, 'processes'), { recursive: true });
+    await rm(join(dir, 'lila-project.json'));
+    await cp(join(EXAMPLE, 'model.bpmn'), join(dir, 'model.bpmn'));
+    await writeFile(join(dir, 'lila-project.json'), JSON.stringify({ version: 1, id: 'p1', name: 'p', model: { id: 'P', name: 'model.bpmn', revision: 1 }, scenarioRevisions: {} }));
+    const path = await put('pipe.scenario.json', 'fifo');
+    const before = await shape(path);
+    const { document, problems } = await readProjectFolder(dir);
+    expect(problems.map((problem) => problem.file)).toEqual(['pipe.scenario.json']);
+    const first = processesOf(document)[0]!;
+    const second = { ...first, slug: 'second', name: 'Second', model: { ...first.model, id: 'Q' }, scenarios: {}, scenarioRevisions: {}, runs: [] };
+    await writeProjectFolder(dir, withProcesses(document, [first, second], { repository: true }));
+    expect(await shape(path)).toBe(before);
+  });
+
+  it.each(['link to a fifo', 'link to a device'])('a manifest that is a %s is said as what it is', { timeout: 4_000 }, async (kind) => {
+    const path = await put('lila-project.json', kind);
+    const error = await readProjectFolder(dir).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NotRegularFileError);
+    expect((error as Error).message).toContain(path);
+  });
+
   it('names the whole path of a model or a manifest that is a pipe', { timeout: 4_000 }, async () => {
     for (const file of [MODEL, 'lila-project.json']) {
       await rm(dir, { recursive: true, force: true });
@@ -162,8 +226,8 @@ describe.skipIf(process.platform === 'win32')('only a regular file is read (#150
     await expect(readProjectFolder(dir)).rejects.toThrow(PIPE);
     mkfifo(join(dir, 'pipe.lila'));
     await expect(readLilaFile(join(dir, 'pipe.lila'))).rejects.toThrow(PIPE);
-    await symlink('/dev/zero', join(dir, 'zero.lila'));
-    await expect(readLilaFile(join(dir, 'zero.lila'))).rejects.toThrow(PIPE);
+    await symlink('/dev/null', join(dir, 'null.lila'));
+    await expect(readLilaFile(join(dir, 'null.lila'))).rejects.toThrow(PIPE);
   });
 
   it('refuses a lock that is not a file, and leaves it there', { timeout: 4_000 }, async () => {
@@ -172,11 +236,22 @@ describe.skipIf(process.platform === 'win32')('only a regular file is read (#150
     expect((await lstat(path)).isFIFO()).toBe(true);
   });
 
-  it('reads no pipe that a scenario names unless the user named it', { timeout: 4_000 }, async () => {
+  it('does not read a `.lila` that links to a device without end', SLOW, async () => {
+    await symlink('/dev/zero', join(dir, 'zero.lila'));
+    const { code, out } = await lila('validate', join(dir, 'zero.lila'));
+    expect(code).toBe(1);
+    expect(out).toContain(PIPE);
+  });
+
+  // In a child, as every synchronous read here: one that waits for a pipe would stall this worker.
+  it('reads no pipe that a scenario names and the user did not', SLOW, async () => {
     mkfifo(join(dir, 'base.json'));
     await writeFile(join(dir, 'child.json'), '{"version":1,"extends":"base.json"}');
-    expect(() => loadResolvedScenario(join(dir, 'child.json'))).toThrow(PIPE);
-    expect(() => readJsonFile(join(dir, 'base.json'), 'es')).toThrow('no es un archivo normal');
+    const en = await lila('run', join(dir, MODEL), join(dir, 'child.json'));
+    expect(en.code).toBe(1);
+    expect(en.out).toContain(`"${join(dir, 'base.json')}" ${PIPE}`);
+    const es = await lila('run', join(dir, MODEL), join(dir, 'child.json'), '--lang', 'es');
+    expect(es.out).toContain('no es un archivo normal');
   });
 
   it('`lila` names the file, in English and Spanish, and «save a copy» does not hang', SLOW, async () => {
@@ -192,21 +267,56 @@ describe.skipIf(process.platform === 'win32')('only a regular file is read (#150
     expect(archive.out).toContain('no es un archivo normal');
   });
 
-  it('still reads the pipes the user names', SLOW, async () => {
-    const feed = (from: string, name: string): string => {
-      const pipe = join(dir, name);
+  // Every way `lila` takes a path the user types. Sheets of a catalog or of measurements and
+  // `catalog attach --file` take regular files only, and a `.lila` or a folder is never a pipe.
+  it('still reads the pipes the user names, however the argument holds them', { timeout: 60_000 }, async () => {
+    let next = 0;
+    /** A fresh pipe that gives `content` to whoever reads it, once. */
+    const piped = async (content: string | Buffer, extension = 'json'): Promise<string> => {
+      const source = join(dir, `source-${next}`);
+      const pipe = join(dir, `pipe-${next++}.${extension}`);
+      await writeFile(source, content);
       mkfifo(pipe);
-      spawn('sh', ['-c', 'cat "$0" > "$1"', from, pipe], { timeout: 8_000 });
+      spawn('sh', ['-c', 'cat "$0" > "$1"', source, pipe], { timeout: 20_000 });
       return pipe;
     };
     const model = join(dir, MODEL);
-    const validated = await lila('validate', feed(model, 'piped.bpmn'));
-    expect(validated.out).toBe((await lila('validate', model)).out);
-    expect(validated.code).toBe(0);
-    const scenario = JSON.parse(await readFile(join(EXAMPLE, 'as-is.scenario.json'), 'utf8')) as Record<string, unknown>;
-    await writeFile(join(dir, 'piped-source.json'), JSON.stringify({ ...scenario, model }));
-    const run = await lila('run', model, feed(join(dir, 'piped-source.json'), 'piped.json'), '--replications', '1');
-    expect(run.out).not.toContain(PIPE);
-    expect(run.code).toBe(0);
+    const bpmn = await readFile(model, 'utf8');
+    const example = JSON.parse(await readFile(join(EXAMPLE, 'as-is.scenario.json'), 'utf8')) as object;
+    const scenario = JSON.stringify({ ...example, model });
+    /** A pipe with the model, and `count` pipes with a scenario of it. */
+    const pair = async (count: number): Promise<string[]> => {
+      const piece = await piped(bpmn, 'bpmn');
+      const scenarios: string[] = [];
+      for (let i = 0; i < count; i++) scenarios.push(await piped(JSON.stringify({ ...example, model: piece })));
+      return [piece, ...scenarios];
+    };
+    const own = JSON.stringify({ ...example, model: 'model.bpmn' });
+    const archive = join(dir, 'p.lila');
+    await cp(PEDIDO, archive);
+    const one = ['--replications', '1'];
+    const ran = async (...args: string[]): Promise<void> => {
+      const { code, out } = await lila(...args);
+      expect(out).not.toContain(PIPE);
+      expect([args, code, code === 0 ? '' : out]).toEqual([args, 0, '']);
+    };
+    await ran('validate', await piped(bpmn, 'bpmn'));
+    await ran('run', ...(await pair(1)), ...one);
+    await ran('compare', ...(await pair(2)), ...one);
+    await ran('export', 'diagram', await piped(bpmn, 'bpmn'), '--out', join(dir, 'd.svg'));
+    await ran('process', 'create', '--outline', await piped(await readFile(join(EXAMPLE, '../outline', 'credit-application.json'), 'utf8')), '-p', join(dir, 'n.lila'));
+    await ran('process', 'edit', '-p', archive, `--ops=${await piped('[{"op":"rename","id":"Process_Restaurante","name":"R"}]')}`, '--dry-run');
+    await ran('process', 'import', '-p', archive, '--bpmn', await piped(bpmn, 'bpmn'), '--replace', '--dry-run');
+    await ran('process', 'import', '-p', archive, `--bpmn=${await piped(bpmn, 'bpmn')}`, '--replace', '--dry-run');
+    await ran('project', 'create', join(dir, 'a.lila'), '--name', 'n', '--bpmn', await piped(bpmn, 'bpmn'), '--scenario', `as-is=${await piped(own)}`, '--scenario', `b=${await piped(own)}`);
+    await ran('project', 'create', join(dir, 'b.lila'), '--name', 'n', `--bpmn=${await piped(bpmn, 'bpmn')}`, `--scenario=as-is=${await piped(own)}`);
+    await ran('scenario', 'patch', archive, 'as-is', '--patch', await piped('[{"op":"replace","path":"/name","value":"N"}]'), '--dry-run');
+    await ran('scenario', 'import', archive, 'as-is', await piped('section,id,key,value,unit\nrun,,replications,2,\n', 'csv'), '--dry-run');
+    // A scenario the user typed may name a stream of the process.
+    await writeFile(join(dir, 'stdin.json'), JSON.stringify({ version: 1, extends: '/dev/stdin' }));
+    await writeFile(join(dir, 'fed.json'), scenario);
+    const fed = spawn('sh', ['-c', 'cat "$0" | "$1" "$2" run "$3" "$4" --replications 1', join(dir, 'fed.json'), process.execPath, BIN, model, join(dir, 'stdin.json')], { timeout: 20_000 });
+    fed.stdout.resume();
+    expect(await new Promise((resolve) => fed.on('close', resolve))).toBe(0);
   });
 });

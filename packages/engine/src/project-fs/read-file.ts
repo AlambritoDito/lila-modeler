@@ -5,7 +5,7 @@
  *
  * And except that only a regular file is read (#1504): a FIFO blocks until somebody writes to it and
  * a device may never end, so anything else is `NotRegularFileError` and is not opened. A symlink is
- * followed. `readFileSync` also reads the pipes named to `allowPipes`.
+ * followed. In `lila`, `readFileSync` also reads the pipes its user names (`allowPipes`).
  */
 import { closeSync, constants, fstatSync, openSync, readFileSync as bytesSync, statSync, type Stats } from 'node:fs';
 import { readFile as bytesAsync } from 'node:fs/promises';
@@ -50,14 +50,28 @@ export async function readFile(path: string, encoding?: 'utf8'): Promise<Buffer 
   return encoding === undefined ? bytes : textOf(bytes);
 }
 
-/** The paths the user of this process named, resolved: `lila run <(…)` reads a pipe on purpose. */
-let named: ReadonlySet<string> = new Set();
+/** The paths `lila` was given on its command line, resolved; `null` outside `lila`. */
+let named: ReadonlySet<string> | null = null;
 
-/** From now on `readFileSync` reads these paths whatever they are. Returns the function that stops it. */
-export function allowPipes(paths: readonly string[]): () => void {
-  named = new Set(paths.map((path) => resolve(path)));
+/** The process's own streams: named on purpose wherever they are written, as in `"extends": "/dev/stdin"`. */
+const STREAM = /^(\/dev\/(stdin|fd\/\d+)|\/proc\/self\/fd\/\d+)$/;
+
+/**
+ * From now on `readFileSync` reads a pipe that the command line `args` name, or a stream of the
+ * process. Returns the function that stops it. A path is taken from every form an argument holds it
+ * in, so that no option has to be listed: `path`, `--option=path`, `name=path`, `--option=name=path`.
+ */
+export function allowPipes(args: readonly string[]): () => void {
+  named = new Set(
+    args.flatMap((arg) => {
+      const forms = [arg];
+      // Two cuts are the most an option needs; a path may hold `=` itself, and a text thousands.
+      for (let at = arg.indexOf('='); at >= 0 && forms.length < 3; at = arg.indexOf('=', at + 1)) forms.push(arg.slice(at + 1));
+      return forms.map((path) => resolve(path));
+    }),
+  );
   return () => {
-    named = new Set();
+    named = null;
   };
 }
 
@@ -75,6 +89,7 @@ function regularBytes(path: string): Buffer {
 export function readFileSync(path: string): Buffer;
 export function readFileSync(path: string, encoding: 'utf8'): string;
 export function readFileSync(path: string, encoding?: 'utf8'): Buffer | string {
-  const bytes = named.has(resolve(path)) ? bytesSync(path) : regularBytes(path);
+  const at = named === null ? '' : resolve(path);
+  const bytes = named !== null && (named.has(at) || STREAM.test(at)) ? bytesSync(path) : regularBytes(path);
   return encoding === undefined ? bytes : textOf(bytes);
 }

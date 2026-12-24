@@ -110,8 +110,8 @@ const RULES: readonly Rule[] = [
 
 /** The reasons of the folder reader (`project-fs/projectIO.ts`) that it writes in English. */
 const FOLDER_RULES: readonly Rule[] = [
-  [/^"([\s\S]*)" is not a regular file \(a folder, a device, a pipe or a socket\), so it was not opened\.$/, (path) =>
-    `"${path}" no es un archivo normal (es una carpeta, un dispositivo, una tubería o un socket), así que no se abrió.`],
+  [/^(E-[A-Z-]+: )?"([\s\S]*)" is not a regular file \(a folder, a device, a pipe or a socket\), so it was not opened\.$/, (code, path) =>
+    `${code ?? ''}"${path}" no es un archivo normal (es una carpeta, un dispositivo, una tubería o un socket), así que no se abrió.`],
   [/^a save of this project was cut short, so some files may be from before it and some from after\. The previous ones are still beside them: ([\s\S]*)\. Compare them with the current files, keep what you need, then delete these copies\.$/, (shown) =>
     `un guardado de este proyecto se cortó, así que algunos archivos pueden ser de antes y otros de después. Los anteriores siguen al lado: ${shown!.replace(/ and (\d+) more$/, ' y $1 más')}. Compáralos con los archivos actuales, conserva lo que necesites y borra esas copias.`],
   [/^another program was still saving this project when it was opened, so some files may be from before that save and some from after\. Open it again when that save has ended\.$/, () =>
