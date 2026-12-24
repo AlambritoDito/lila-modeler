@@ -11,3 +11,41 @@
   .versiones-ventana { max-height: 100dvh; max-width: 100vw; }
   .versiones-ventana, .versiones-ventana.estrecha, .versiones-ventana.ancha { width: 100vw; }
 }
+
+/* VersionViewer and VersionCanvas */
+.versiones-fallo { border: 1px solid var(--border-strong); margin: 8px 0; overflow-wrap: anywhere; padding: 8px 10px; }
+.versiones-fallo::before { content: '! '; font-weight: 600; }
+.versiones-visor { color: var(--fg-primary); }
+.versiones-visor h3, .versiones-visor h4 { margin: 0; }
+.versiones-visor h3 { font-size: 16px; overflow-wrap: anywhere; }
+.versiones-visor h4 { font-size: 13px; margin: 0 0 6px; }
+.versiones-visor-titulo { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.versiones-visor-estado { border: 1px solid var(--border-strong); font-size: 12px; padding: 1px 8px; }
+.versiones-visor-estado.vencida { border-width: 2px; font-weight: 600; }
+.versiones-visor-cerrar { margin-left: auto; }
+.versiones-visor-proceso { color: var(--fg-muted); margin: 2px 0 0; overflow-wrap: anywhere; }
+.versiones-visor-avisos { font-size: 12.5px; list-style: none; margin: 8px 0; overflow-wrap: anywhere; padding: 0; }
+.versiones-visor-acciones { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.versiones-visor-partes { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 18rem); }
+.versiones-visor-lado { display: flex; flex-direction: column; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
+.versiones-visor-propiedades select { display: block; margin: 2px 0 8px; max-width: 100%; width: 100%; }
+.versiones-visor-nombre { font-weight: 600; margin: 0 0 4px; }
+.versiones-visor dl { margin: 0; }
+.versiones-visor dt { color: var(--fg-muted); font-size: 11.5px; margin-top: 6px; }
+.versiones-visor dd { margin: 0; }
+.versiones-visor-texto { white-space: pre-wrap; }
+.versiones-visor-escenarios { list-style: none; margin: 0; padding: 0; }
+.versiones-visor-escenarios li { border-top: 1px solid var(--border); padding: 4px 0; }
+.versiones-visor-escenarios span { color: var(--fg-muted); display: block; font-size: 12px; }
+.versiones-lienzo { min-width: 0; }
+.versiones-lienzo-botones { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.versiones-lienzo-caja { background: var(--canvas-bg); border: 1px solid var(--border-strong); height: clamp(280px, 55dvh, 760px); position: relative; touch-action: none; }
+.versiones-lienzo-caja .djs-container svg:focus { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
+.versiones-lienzo-caja .bjs-powered-by path { fill: var(--fg-muted); }
+/* The viewer draws no outline of its own. Dashed and thick: not by colour alone, nor like the thick border of a call activity. Over the inline style. */
+.versiones-lienzo-caja .djs-element.selected .djs-visual > :first-child { stroke: var(--accent-tertiary) !important; stroke-dasharray: 6 3 !important; stroke-width: 4px !important; }
+.versiones-lienzo-ayuda { color: var(--fg-muted); font-size: 11.5px; margin: 4px 0 0; }
+@media (max-width: 700px) {
+  .versiones-visor-partes { grid-template-columns: minmax(0, 1fr); }
+  .versiones-lienzo-caja { height: 50dvh; }
+}
