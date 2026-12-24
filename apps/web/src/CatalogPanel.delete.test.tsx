@@ -72,7 +72,7 @@ interface Montado {
 }
 
 /** Mounts the panel over a whole repository: every operation gets the document with its processes, as #675 needs. */
-function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersion: string }) => Promise<boolean>; adopcion?: { type: 'system'; id: string } } = {}): Montado {
+function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersion: string }) => Promise<boolean>; adopcion?: { type: 'system'; id: string }; mapas?: boolean } = {}): Montado {
   const contenedor = document.createElement('div');
   document.body.append(contenedor);
   const raiz = createRoot(contenedor);
@@ -118,6 +118,7 @@ function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersi
       catalogo={catalogo}
       indice={indice}
       procesos={PROCESOS}
+      documento={opciones.mapas === true ? doc : undefined}
       error={error}
       adopcion={opciones.adopcion}
       actualizar={(objeto, campos) => cambiar((d) => updateCatalogObject(d, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }))}
@@ -578,5 +579,96 @@ describe('catalog panel: an object a map shows (#1157)', () => {
     expect(rechazo(dialogo())!.querySelector('li')!.textContent).toBe('map map-apps00000001/node-a');
     expect(usosDelRechazo(dialogo())).toHaveLength(0);
     expect(rechazo(dialogo())!.textContent).toContain(P.enUso('Till', 1));
+  });
+});
+
+describe('catalog panel: quality records (#1308)', () => {
+  const PHOTO: CatalogObject = {
+    type: 'document', id: 'document-photo', name: 'Photo', revision: 1,
+    attachment: { file: `attachments/${'a'.repeat(64)}.png`, name: 'photo.png', mediaType: 'image/png', size: 3, sha256: 'a'.repeat(64) },
+  };
+  const ACTION = { formatVersion: 1, type: 'quality-action', id: 'quality-action-a', name: 'A', state: 'open', evidenceRefs: [PHOTO.id], ownerRef: TEMP.id } as const;
+  const con = (mas: Partial<ProjectDocument> = {}): ProjectDocument => ({ ...repositorio([RECEPTIONIST, TEMP, PHOTO]), quality: { formatVersion: 1, enabled: true }, qualityRecords: [ACTION], ...mas });
+  const avisos = (d: HTMLElement): string[] => [...rechazo(d)!.querySelectorAll('[role="alert"]')].map((a) => a.textContent!);
+
+  it('the photo: the text of § 5.3; Cancel keeps it and its file, the confirmation deletes it, and the undo brings both back', async () => {
+    const inicial = con();
+    const { dialogo, doc, indexado } = montar(inicial);
+    await indexado();
+    await elegir(dialogo(), 'Photo');
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Photo')));
+    expect(avisos(dialogo())).toEqual(['document/document-photo: nothing was changed. It is evidence of 1 quality records. Its file will leave the project unless another document uses it.']);
+    // The question has the focus, not the button that deletes: a held Enter answers nothing.
+    expect(document.activeElement).toBe(rechazo(dialogo()));
+    await pulsar(boton(rechazo(dialogo())!, T.app.cancelar));
+    expect(rechazo(dialogo())).toBeNull();
+    expect(doc()).toBe(inicial);
+
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Photo')));
+    await pulsar(boton(rechazo(dialogo())!, P.borrarDe('Photo')));
+    expect(doc().catalog!.map((o) => o.id)).not.toContain(PHOTO.id);
+    expect(doc().qualityRecords).toEqual([ACTION]);
+    await pulsar(boton(dialogo(), T.catalogo.deshacer));
+    expect(doc().catalog).toContainEqual(PHOTO);
+    expect(doc().qualityRecords).toEqual([ACTION]);
+  });
+
+  it('the number and the excluded file, in English and Spanish, with the switch off too; none when 0', async () => {
+    for (const [idioma, textos] of [['en', T], ['es', ES]] as const) {
+      setLocale(idioma);
+      const { dialogo, doc, indexado } = montar(con({ quality: { formatVersion: 1, enabled: false }, problems: [{ file: 'records/quality-audit/x.json', message: 'x' }] }));
+      await indexado();
+      await elegir(dialogo(), 'Temp');
+      await pulsar(porEtiqueta(dialogo(), textos.catalogo.panel.borrarDe('Temp')));
+      expect(avisos(dialogo())).toEqual(idioma === 'en'
+        ? ['Named by 1 quality record.', '1 file of quality records could not be read and may name it.']
+        : ['Lo nombra 1 registro de calidad.', '1 archivo de registros de calidad no se pudo leer y podría nombrarlo.']);
+      await pulsar(boton(rechazo(dialogo())!, textos.catalogo.panel.borrarDe('Temp')));
+      expect(doc().catalog!.map((o) => o.id)).not.toContain(TEMP.id);
+      for (const d of desmontar.splice(0)) d();
+      document.body.replaceChildren();
+    }
+    setLocale('en');
+    // Nothing names the receptionist: the refusal for its uses says nothing of records.
+    const { dialogo, indexado } = montar(con());
+    await indexado();
+    await elegir(dialogo(), 'Receptionist');
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Receptionist')));
+    expect(avisos(dialogo())).toEqual([P.enUso('Receptionist', 3)]);
+  });
+
+  it('a double click on «Delete» does not answer a question about records', async () => {
+    const { dialogo, doc, indexado } = montar(con());
+    await indexado();
+    await elegir(dialogo(), 'Temp');
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Temp')));
+    const confirmar = (): HTMLButtonElement => boton(rechazo(dialogo())!, P.borrarDe('Temp'));
+    await act(async () => { confirmar().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); });
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 0); }); });
+    expect(doc().catalog!.map((o) => o.id)).toContain(TEMP.id);
+    await pulsar(confirmar());
+    expect(doc().catalog!.map((o) => o.id)).not.toContain(TEMP.id);
+  });
+
+  it('a document that is only evidence: no process or catalog object uses it, and records name it', async () => {
+    const { dialogo, indexado } = montar(con());
+    await indexado();
+    await elegir(dialogo(), 'Photo');
+    expect(dialogo().textContent).toContain(P.sinUsos);
+    expect(P.sinUsos).toBe('No process or catalog object uses it');
+    expect(ES.catalogo.panel.sinUsos).toBe('Ningún proceso ni objeto del catálogo lo usa');
+  });
+
+  it('a document only a map shows: the map is a use, named where the refusal names it', async () => {
+    const node = { id: 'node-photo', kind: 'object', x: 0, y: 0, width: 160, height: 60, target: { type: 'document', object: PHOTO.id } };
+    const maps = [{ formatVersion: 1, id: 'map-a', name: 'Map', nodes: [node], links: [] }] as unknown as NonNullable<ProjectDocument['maps']>;
+    const { dialogo, indexado } = montar(con({ maps, qualityRecords: [] }), { mapas: true });
+    await indexado();
+    await elegir(dialogo(), 'Photo');
+    expect(dialogo().textContent).not.toContain(P.sinUsos);
+    expect([...dialogo().querySelectorAll('.catalogo-usos li')].map((li) => li.textContent)).toContain(P.usoMapa('map-a', 'node-photo'));
+    expect([...dialogo().querySelectorAll('.catalogo-objeto')].find((b) => b.querySelector('.nombre')!.textContent === 'Photo')!.querySelector('.conteo')!.textContent).toBe(P.usos(1));
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Photo')));
+    expect(rechazo(dialogo())!.textContent).toContain(P.usoMapa('map-a', 'node-photo'));
   });
 });

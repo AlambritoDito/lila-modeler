@@ -1666,6 +1666,13 @@ body {
   box-shadow: inset 2px 0 0 var(--accent-primary);
 }
 
+/* #1255: the heading over the rows of one type. */
+.selector-catalogo-lista .selector-catalogo-grupo {
+  color: var(--fg-muted);
+  font-weight: 600;
+  padding: 6px 8px 2px;
+}
+
 .selector-catalogo-lista .selector-catalogo-aviso {
   border-top: 1px solid var(--border);
   color: var(--fg-muted);
@@ -3410,6 +3417,13 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .raci-unidad { max-width: 100%; min-width: 0; }
 .raci-unidad select { max-width: 12.5em; min-width: 0; }
 .catalogo-atributo > input, .catalogo-atributo > span { flex: 1 1 0; }
+/* #1254: the rows of the data fields and relations of a data entity; inside the details and outside. */
+.entradas-fila { align-items: center; align-self: stretch; display: flex; flex-wrap: wrap; gap: 6px; }
+.entradas-fila > .entradas-cabeza { flex: 1 1 8rem; min-width: 0; }
+.entradas-fila > .entradas-resto { flex: 2 1 10rem; min-width: 0; }
+.entradas-fila > .catalogo-aviso { margin: 0; order: 1; }
+.entradas-botones { display: flex; gap: 4px; margin-left: auto; }
+.entradas-texto { white-space: pre-wrap; }
 /* The colour of the app's `.enlace`: `--accent-primary` is a fill, not a text colour, in some themes (QA of #674). */
 .catalogo-enlace { color: var(--accent-tertiary); }
 /* #813: likelihood and impact of one assessment, side by side. */
@@ -3424,7 +3438,7 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-objeto .resumen { color: var(--fg-muted); flex: none; font-size: 11px; font-weight: 400; margin-left: auto; }
 /* #675: the refusal of a delete and the review of an adoption, inside the details column. */
 .catalogo-en-uso { border-top: 1px solid var(--border); padding-top: calc(10px * var(--espacio, 1)); }
-.catalogo-en-uso .catalogo-aviso { margin: 0; }
+.catalogo-en-uso .catalogo-aviso { align-self: stretch; margin: 0; text-align: start; }
 .catalogo-detalle .acciones { display: flex; flex-wrap: wrap; gap: 8px; }
 .catalogo-adopcion h3 { font-size: 1em; margin: 0; }
 .catalogo-lista .catalogo-usos li { align-items: baseline; display: flex; gap: 6px; }
@@ -5789,6 +5803,7 @@ select.tabla-editor { width: 100%; }
 .ficha-identidad h3 { font-size: 1.3em; margin: 0; }
 .ficha-identidad > p { flex-basis: 100%; margin: 4px 0 0; white-space: pre-wrap; }
 .ficha-tipo, .ficha-campo { color: var(--fg-muted); }
+.ficha-dato { grid-column: 1 / -1; }
 .ficha-sin-uso { border: 1px solid var(--border-strong); margin: 0; padding: calc(8px * var(--espacio, 1)) 12px; }
 .ficha-grupos { list-style: none; margin: 0; padding: 0; }
 .ficha-grupos h4 { font-size: 1em; margin: 0; overflow-wrap: anywhere; padding-top: calc(10px * var(--espacio, 1)); }

@@ -27,11 +27,13 @@ import { ANCHO_MAXIMO, ANCHO_MINIMO, conAncho, problemaDeMedida } from './ancho'
 import { carrilesDe, eje, elementosDe, nombreCarril, tamanoMinimo, TAMANO_MAXIMO, TAMANO_MINIMO, vertical, type Forma } from './carriles';
 import type { Elemento, Modelador, Servicios } from './Modeler';
 import { atajoPorId, etiqueta, MAC } from './atajos';
+import { QualitySection, type QualityCards } from './calidad/QualitySection';
 import { AtributosDelElemento } from './AtributosExtendidos';
 import { COLORES, colorComun, pintable, type ColorId, type ElementoColoreable } from './colores';
 import { iconoDeTipo } from './Paleta';
 import { corridaSinLeer, KpiDato, serieDeLectura, useLecturasKpi, type FuenteKpi } from './KpiList';
 import { LaneRole } from './LaneRole';
+import { MakesUses, OBJECT_ELEMENT, objectPlace, SIN_OBJETOS, type ObjectList } from './MakesUses';
 import { PARTY_LISTS, ProcessParties, type PartyEntry, type PartyList } from './ProcessParties';
 import { pickerKindOf, resolveReference } from './catalogPicker';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
@@ -338,6 +340,76 @@ function PartesDelProceso({ proceso, escritor, refrescar, catalogo }: {
   );
 }
 
+/** The `lilaobjects:` elements of one list of `titular`, by `type` and `ref`, without those that have no `ref` (#1255). */
+function objetosDe(titular: ElementoLienzo, lista: ObjectList): Map<string, { entrada: PartyEntry; hijo: ElementoModdle }> {
+  const objetos = new Map<string, { entrada: PartyEntry; hijo: ElementoModdle }>();
+  for (const hijo of leerExtensiones(titular, OBJECT_ELEMENT[lista])) {
+    const entrada = { type: hijo.type ?? '', ref: trimSpace(hijo.ref ?? '') };
+    const clave = JSON.stringify([entrada.type, entrada.ref]);
+    if (entrada.ref !== '' && !objetos.has(clave)) objetos.set(clave, { entrada, hijo });
+  }
+  return objetos;
+}
+
+/**
+ * Writes `siguiente` as the list `lista` of `titular` alone (RM-08 § 5.3), as `annotateElement` does:
+ * an entry that was there goes as found, each `type` and `ref` once, where the engine puts the list.
+ */
+export function escribirObjetos(escritor: Escritor, titular: ElementoLienzo, lista: ObjectList, siguiente: readonly PartyEntry[]): void {
+  const tipo = OBJECT_ELEMENT[lista];
+  const habia = objetosDe(titular, lista);
+  const nuevos = new Map<string, ElementoModdle>();
+  for (const { type, ref } of siguiente) {
+    const clave = JSON.stringify([type, ref]);
+    nuevos.set(clave, habia.get(clave)?.hijo ?? escritor.bpmnFactory.create(tipo, { type, ref }));
+  }
+  const otros = (titular.businessObject.extensionElements?.values ?? []).filter((v) => v.$type !== tipo);
+  const en = objectPlace(otros, lista);
+  ponerValores(escritor, titular, [...otros.slice(0, en), ...nuevos.values(), ...otros.slice(en)]);
+}
+
+/**
+ * What a selected element uses and makes (#1255). They are written where its inputs and outputs are:
+ * on the element, a pool included; a process that has pools is written on the first, as the engine
+ * reads it (`poolOfProcess`). What the process of a pool holds counts for it too, so it is shown:
+ * it is never moved, and removing a row takes it from whoever has it. One undo step.
+ */
+function ObjetosDelElemento({ elemento, escritor, refrescar, catalogo }: {
+  elemento: ElementoLienzo;
+  escritor: Escritor;
+  refrescar: () => void;
+  catalogo: CatalogoPanel;
+}): React.JSX.Element {
+  const proceso = procesoRelacionado(elemento);
+  const titular = (elemento.businessObject.$type === 'bpmn:Process' ? poolsDe(elemento)[0] : undefined) ?? elemento;
+  const titulares = proceso === undefined || proceso === titular ? [titular] : [proceso, titular];
+  const leer = (lista: ObjectList): PartyEntry[] =>
+    [...new Map(titulares.flatMap((t) => [...objetosDe(t, lista)])).values()].map((objeto) => objeto.entrada);
+  return (
+    <MakesUses
+      entries={{ uses: leer('uses'), makes: leer('makes') }}
+      catalog={catalogo}
+      onChange={(lista, siguiente) => {
+        const clave = ({ type, ref }: PartyEntry): string => JSON.stringify([type, ref]);
+        const quedan = new Set(siguiente.map(clave));
+        const habia = new Set(leer(lista).map(clave));
+        const nuevas = siguiente.filter((entrada) => !habia.has(clave(entrada)));
+        const hacer = (): void => {
+          for (const quien of titulares) {
+            const suyas = [...objetosDe(quien, lista).values()].map((objeto) => objeto.entrada);
+            const resto = suyas.filter((entrada) => quedan.has(clave(entrada)));
+            const mas = quien === titular ? nuevas : [];
+            if (resto.length < suyas.length || mas.length > 0) escribirObjetos(escritor, quien, lista, [...resto, ...mas]);
+          }
+        };
+        if (escritor.lote === undefined) hacer();
+        else escritor.lote(hacer);
+        refrescar();
+      }}
+    />
+  );
+}
+
 /** Cambia atributos de un `lila:*` que ya está puesto. */
 export function editarExtension(
   escritor: Escritor,
@@ -507,6 +579,11 @@ interface Props {
   llamables?: readonly ProcesoLlamable[] | undefined;
   /** #972: the KPIs of the canvas process; without it a picked KPI says nothing of its value. */
   kpis?: FuenteKpi | undefined;
+  /**
+   * #1307: the quality records of the selected element, under the Documentation tab. `proceso` is the
+   * slug of the canvas process. Without it there is no section.
+   */
+  quality?: (QualityCards & { readonly proceso: string }) | undefined;
 }
 
 /** #735: another process of the project, as the «Called process» field offers it. */
@@ -537,7 +614,7 @@ export function procesosLlamables(procesos: readonly ProcessDocument[], activo: 
   });
 }
 
-export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo, llamables, kpis }: Props): React.JSX.Element {
+export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo, llamables, kpis, quality }: Props): React.JSX.Element {
   const S = useStrings();
   const [seleccion, setSeleccion] = useState<ElementoLienzo[]>([]);
   // El moddle no es estado de React: se lee en cada render. Este contador es lo que fuerza a
@@ -595,6 +672,9 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
     return <PanelVacio registro={modelador.servicios.elementRegistry} avisos={avisos} />;
   }
 
+  // The element records name: a floating label stands for what it labels; the process itself has its card.
+  const nombrado = elemento.type === 'label' && elemento.labelTarget !== undefined ? elemento.labelTarget : elemento;
+
   return (
     <>
       <CabeceraElemento elemento={elemento} avanzado={avanzado} simulacion={simulacion} />
@@ -602,6 +682,9 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
         <Propiedades elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} avanzado={avanzado} pintar={modelador.servicios.colores?.pintar} ancho={modelador.servicios.ancho} carriles={modelador.servicios.carriles} raiz={modelador.servicios.rootElement?.() as ElementoLienzo | undefined} llamables={llamables} />
       ) : (
         <Documentacion elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} catalogo={catalogo} carrilRol={modelador.servicios.carrilRol} kpis={kpis === undefined ? undefined : { ...lecturas, onAbrir: kpis.onAbrir }} />
+      )}
+      {quality !== undefined && pestana === 'documentacion' && nombrado.businessObject.$type !== 'bpmn:Process' && (
+        <QualitySection {...quality} className="calidad-en-panel" subject={{ process: quality.proceso, element: nombrado.id }} />
       )}
     </>
   );
@@ -1381,6 +1464,11 @@ function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol, kpi
           </Fragment>
         );
       })}
+
+      {/* #1255: beside inputs and outputs; not in a loose diagram, not on data objects and stores. */}
+      {catalogo !== undefined && !SIN_OBJETOS.has(elemento.businessObject.$type) && (
+        <ObjetosDelElemento key={`objetos:${elemento.id}`} elemento={elemento} escritor={escritor} refrescar={refrescar} catalogo={catalogo} />
+      )}
 
       {/* #1013: nothing selected (the process) or a pool with a process. */}
       {proceso !== undefined && <PartesDelProceso key={proceso.id} proceso={proceso} escritor={escritor} refrescar={refrescar} catalogo={catalogo} />}

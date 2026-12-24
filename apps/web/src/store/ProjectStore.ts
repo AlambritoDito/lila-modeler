@@ -137,6 +137,11 @@ export interface ProjectSessionStore extends ProjectStore {
    * `attachment` field to set, or `null` if cancelled; a refusal rejects with an `AttachmentError`.
    */
   stage?(project: string, id: string): Promise<AttachmentRef | null>;
+  /**
+   * Set only by a store whose save writes what `stage` staged (#940, #948). Without it no screen may
+   * offer to add a file through `stage`: the saved file would name bytes it does not hold (#1306).
+   */
+  readonly savesStaged?: true;
   /** The entries under `attachments/` of the open container as last read, names and sizes. */
   presentEntries?(): readonly AttachmentEntry[];
   /** Hands the file of the document `id` to the operating system (§ 6.3). */

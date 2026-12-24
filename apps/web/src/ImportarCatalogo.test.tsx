@@ -530,3 +530,14 @@ describe('a repeated import without ids (#1050)', () => {
     expect(aviso()).toBeNull();
   });
 });
+
+describe('a row that makes a system depend on itself (#1163, RM-07 § 12)', () => {
+  it.each(['en', 'es'] as const)('is refused in the preview with the text of § 5 (%s)', async (locale) => {
+    const doc = hotel().document;
+    await montar(doc);
+    await abrirImportar();
+    await act(async () => { setLocale(locale); });
+    await elegir('tablas.xlsx', libro(doc, (poner) => { poner('system', KEY_ENCODER, { dependsOnRefs: KEY_ENCODER }); }));
+    expect(lineas().join()).toContain(locale === 'en' ? `system/${KEY_ENCODER} cannot depend on itself.` : `system/${KEY_ENCODER} no puede depender de sí mismo.`);
+  });
+});

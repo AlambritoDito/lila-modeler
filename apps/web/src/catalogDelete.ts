@@ -5,19 +5,24 @@
  *
  * - Deleting an object in use is refused with its uses (`attemptDelete`); the caller asks again with
  *   one of the two choices, *replace with* or *remove references*. There is no forced delete.
+ * - #1308 (RM-10 § 5.3): one that quality records name is asked about too, with their number, and
+ *   evidence goes (`dropEvidence`) only as the answer to a question that said it was evidence.
  * - These operations, and adopting a value that cannot be an id, rewrite the BPMN of several
  *   processes. A process that is not on the canvas takes the engine's XML; the one on the canvas is
  *   changed in place (`Modelador.referencias`), so its ⌘Z history stays as it was. What to change
  *   there is `referenceChanges`: per element, the catalog references it must end up with.
  */
 import {
+  assertNotEvidence,
   CatalogError,
+  qualityUses,
   isAdoptableId,
   processesOf,
   isUnknownTyped,
   measurementPath,
   type CatalogObject,
   type CatalogOperationResult,
+  type CatalogProblem,
   type CatalogUse,
   type MapUse,
   type ProcessDocument,
@@ -56,6 +61,10 @@ export interface DeleteStatement {
   /** The measurement file of a KPI that cannot be read: it cannot be deleted. */
   readonly unreadable: string | null;
   readonly replacement: { readonly id: string; readonly name: string } | null;
+  /** RM-10 § 5.3: how many quality records name the object, and how many record files could not be read. */
+  readonly quality: { readonly qualityUses: number; readonly unreadableRecords: number };
+  /** What the engine refuses the delete with without `dropEvidence` (`is-evidence`); `null` when it is no evidence. */
+  readonly evidence: Extract<CatalogProblem, { reason: 'is-evidence' }> | null;
 }
 
 /** `asked`: the delete needs an answer to `says`; `changed`, when it is not what was answered. `gone`: the object is not there. */
@@ -64,6 +73,20 @@ export type DeleteRefusal = { readonly state: 'asked'; readonly says: DeleteStat
 export type DeleteAttempt = { readonly state: 'deleted'; readonly result: CatalogOperationResult } | DeleteRefusal;
 
 type Target = Pick<CatalogObject, 'id' | 'type' | 'revision'>;
+
+/** The types a record can name (§ 5.1, § 5.2): for another one, a record file that could not be read is no news. */
+const NAMEABLE: ReadonlySet<string> = new Set(['risk', 'control', 'role', 'document']);
+
+/** The refusal of the evidence rule, asked of the engine apart: an object in use is refused for that first. */
+function evidenceOfDelete(document: ProjectDocument, object: CatalogObject): DeleteStatement['evidence'] {
+  try {
+    assertNotEvidence(document, object, false);
+  } catch (e) {
+    if (e instanceof CatalogError && e.problem.reason === 'is-evidence') return e.problem;
+    throw e;
+  }
+  return null;
+}
 
 /** What `document` holds now of what the panel states about `object`; `null` when the object is gone. */
 async function statementOf(document: ProjectDocument, { id, type, revision }: Target, replaceWith?: string): Promise<DeleteStatement | null> {
@@ -76,7 +99,7 @@ async function statementOf(document: ProjectDocument, { id, type, revision }: Ta
   } catch (e) {
     if (!(e instanceof CatalogError)) throw e;
     if (e.problem.reason === 'in-use') uses = e.problem.uses;
-    else if (e.problem.reason !== 'has-measurements' && e.problem.reason !== 'unreadable') throw e;
+    else if (e.problem.reason !== 'has-measurements' && e.problem.reason !== 'unreadable' && e.problem.reason !== 'is-evidence') throw e;
   }
   const file = measurementPath(id);
   const measured = type === 'kpi' ? document.measurements?.find((m) => m.id === id) : undefined;
@@ -85,13 +108,15 @@ async function statementOf(document: ProjectDocument, { id, type, revision }: Ta
     project: document.id, type, id, name: object.name, uses, measurements: measured?.measurements.length ?? 0,
     unreadable: type === 'kpi' && measured === undefined && document.problems?.some((p) => p.file === file) === true ? file : null,
     replacement: replacement === undefined ? null : { id: replacement.id, name: replacement.name },
+    quality: qualityUses(document, { object: { type, id } }),
+    evidence: evidenceOfDelete(document, object),
   };
 }
 
 /**
  * Deletes `object` from `document` — which must hold every process, or a use would be missed.
- * Without a `choice` an object in use, a KPI with measurements and one with an unreadable file are
- * asked about, and nothing changes. Any other refusal (the object changed since it was read, the
+ * Without a `choice` an object in use, a KPI with measurements, one with an unreadable file and one
+ * that quality records name (or may name) are asked about, and nothing changes. Any other refusal (the object changed since it was read, the
  * replacement is of another type…) throws the engine's `CatalogError`.
  *
  * #1045: `seen` is the statement `choice` answers. When `document`, the one deleted from, no longer
@@ -105,8 +130,13 @@ export async function attemptDelete(document: ProjectDocument, object: Target, c
     const same = mismoContenido([{ ...says, uses: [] }], [{ ...seen, uses: [] }]) && (says.uses.length === 0 || mismoContenido(says.uses, seen.uses));
     if (!same) return { state: 'asked', says, changed: true };
   }
-  if (says.unreadable !== null || (choice === undefined && says.uses.length + says.measurements > 0)) return { state: 'asked', says, changed: false };
-  return { state: 'deleted', result: await deleteCatalogObject(document, { id: object.id, type: object.type, baseRevision: object.revision, ...choice }) };
+  const { qualityUses: named, unreadableRecords } = says.quality;
+  const asks = says.uses.length + says.measurements + named > 0 || (unreadableRecords > 0 && NAMEABLE.has(object.type));
+  // Evidence is never lost to a choice that answered no question, nor one that did not say it (`seen`).
+  const confirmed = choice !== undefined && seen !== undefined;
+  if (says.unreadable !== null || (choice === undefined && asks) || (says.evidence !== null && !confirmed)) return { state: 'asked', says, changed: false };
+  const dropEvidence = says.evidence === null ? {} : { dropEvidence: true };
+  return { state: 'deleted', result: await deleteCatalogObject(document, { id: object.id, type: object.type, baseRevision: object.revision, ...choice, ...dropEvidence }) };
 }
 
 /** What the KPI board shows before it deletes the measurements of a KPI that does not exist (#968). */
