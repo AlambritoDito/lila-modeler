@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { decodeBpmnBytes, type EncodingNote } from '../bpmn/decode.js';
 import { messages, type Locale } from '../messages/index.js';
+import { localizedReason } from '../project/json-bounds.js';
 import type { LilaProcess } from './input.js';
 
 /** A `.bpmn` on disk as text, with the localized warning when its encoding had to be guessed. */
@@ -22,6 +23,14 @@ export function notUtf8Warning(path: string, locale: Locale): string {
 }
 
 type Problem = NonNullable<LilaProcess['document']['problems']>[number];
+
+/**
+ * The line a report's `notes` give a problem of the reader. In one place, so that the line a caller
+ * leaves off (`lilaEncodingWarnings`) is the line that was written, whatever the reason says.
+ */
+export function problemLine({ file, message }: Pick<Problem, 'file' | 'message'>, locale: Locale): string {
+  return `${file}: ${localizedReason(message, locale)}`;
+}
 
 const indexes = new WeakMap<readonly Problem[], ReadonlyMap<string, readonly Problem[]>>();
 
@@ -64,20 +73,21 @@ export function lilaEncodingWarning(lila: LilaProcess, locale: Locale): { encodi
 
 /**
  * #1361, #1421: every encoding warning of the process `lila` and of the project's own files: its model's
- * first, then by name, each with the entry it is about and the line (`<entry>: …`) its reader's problem
- * makes, which says the same (#1311).
+ * first, then by name, each with the entry it is about and the line its reader's problem makes in a
+ * report (`problemLine`), which says the same (#1311).
  */
 export function lilaEncodingWarnings(lila: LilaProcess, locale: Locale): { entry: string; warning: string; said: string }[] {
   const model = lilaEncodingWarning(lila, locale).encodingWarning;
   const { folder, problems } = encodingProblems(lila);
   const entry = `${folder}model.bpmn`;
-  const others = problems.flatMap(({ file, encoding, message }) => {
+  const others = problems.flatMap((problem) => {
+    const { file, encoding } = problem;
     if (encoding === undefined || file === entry) return [];
-    return [{ entry: file, warning: warningOf(`${lila.file}/${file}`, encoding, locale), said: `${file}: ${message}` }];
+    return [{ entry: file, warning: warningOf(`${lila.file}/${file}`, encoding, locale), said: problemLine(problem, locale) }];
   });
   const read = problems.find((p) => p.file === entry);
   return [
-    ...(model === undefined ? [] : [{ entry, warning: model, said: `${entry}: ${read!.message}` }]),
+    ...(model === undefined ? [] : [{ entry, warning: model, said: problemLine(read!, locale) }]),
     ...others.sort((a, b) => (a.entry < b.entry ? -1 : 1)),
   ];
 }

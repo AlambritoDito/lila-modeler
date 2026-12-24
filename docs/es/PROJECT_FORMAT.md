@@ -40,19 +40,29 @@ organizacional](ROADMAP.md) dice en qué orden está planeado.
 Las entradas se escriben en un orden canónico —manifiesto, modelo, escenarios por nombre, corridas
 por id— y con una fecha fija, así que guardar dos veces el mismo proyecto produce los mismos bytes.
 
-**Un escenario quitado.** Un `.lila` tiene los escenarios del proyecto que se guardó. En una carpeta,
-un guardado en el mismo sitio además borra (#1359) el `*.scenario.json` de un proceso que el proyecto
-ya no tiene, cuando es seguro que el proyecto lo tuvo: la sesión lo escribió, o lo encontró ahí la
-primera vez que leyó la carpeta. Una lectura posterior no dice que el proyecto en pantalla tenga lo
-que ella vio, así que un escenario que añade otro programa se queda hasta que un guardado lo escriba,
-aunque se haya cargado al abrir la carpeta otra vez; si se quita antes de ese guardado, se queda en la
-carpeta. Ante la duda, el archivo se queda: uno que no se pudo leer, un enlace simbólico, uno cuyo
-nombre ahora se escribe de otra forma (mayúsculas, forma Unicode), uno que una lectura posterior
-encontró cambiado o ausente y todos los de una sesión que nunca los leyó. Uno que cambió en disco
-desde la última lectura da `E-CAMBIO-EXTERNO` y no se escribe nada, salvo que el guardado
-sobrescriba. «Guardar como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran
-ninguno (la carpeta de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)). Las corridas
-guardadas de un escenario quitado se quedan en `runs/`.
+**Un escenario quitado.** Un guardado en el mismo sitio borra de un `.lila` o de una carpeta un
+escenario que el proyecto ya no tiene solo cuando la sesión lo tenía; ante la duda, se queda. Uno que
+cambió en disco desde la última lectura da `E-CAMBIO-EXTERNO` y no se escribe nada, salvo que el
+guardado sobrescriba.
+
+- **En un `.lila`**, se puede borrar lo que encontró la última lectura o escritura correcta del
+  archivo: un escenario, una corrida guardada o un proceso entero (que se va con sus escenarios y
+  corridas).
+- **En una carpeta**, su `*.scenario.json` (#1359) se borra cuando la sesión lo escribió o lo encontró
+  la primera vez que leyó la carpeta. Una lectura posterior no añade nada a eso, así que un escenario
+  que añade otro programa se queda hasta que un guardado lo escriba. También se quedan un enlace
+  simbólico, un archivo que no se pudo leer, uno cuyo nombre ahora se escribe de otra forma
+  (mayúsculas, forma Unicode) y uno que una lectura posterior encontró cambiado o ausente. «Guardar
+  como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran ninguno (la carpeta
+  de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)), y las corridas guardadas de un
+  escenario quitado se quedan en `runs/`.
+
+**Una lectura que no llega a abrirse.** Una lectura rechazada no cambia nada de aquello con lo que
+compara el siguiente guardado ni de lo que puede borrar, y en la app de escritorio tampoco un «Abrir»
+que no llega a abrir (por ejemplo, un BPMN que no se puede interpretar): un cambio hecho por otro
+programa sigue dando `E-CAMBIO-EXTERNO`. La recarga tras un cambio externo aún no está cubierta: una
+que no llega a abrir sigue contando, así que el guardado que la sigue escribe encima de ese cambio
+sin preguntar ([#1471](https://github.com/AlambritoDito/lila-modeler/issues/1471)).
 
 Un `model.bpmn` es UTF-8. Uno que no lo es (un archivo hecho a mano o por otra herramienta) se abre
 con U+FFFD en lugar de lo que no se puede leer, y cada comando de `lila` que abre su proceso lo dice
@@ -479,9 +489,23 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   archivo. El que la sesión leyó o escribió y el documento ya no tiene se borra, también si otro
   programa lo cambió mientras tanto; el que cambiaron los dos se escribe como lo tiene el documento.
   Sin «sobrescribir», el archivo cambiado se sigue rechazando con `E-CAMBIO-EXTERNO`. Un registro que
-  otro programa dejó ilegible para esta versión no se borra: es una entrada conservada. Los
-  escenarios, las corridas y los procesos enteros que añadió otro programa no entran: al
-  sobrescribir, el `.lila` los pierde.
+  otro programa dejó ilegible para esta versión no se borra: es una entrada conservada.
+- **Y los escenarios, las corridas y los procesos que añadió otro programa** (#1392). Un guardado que
+  sobrescribe conserva un escenario o una corrida añadidos a un proceso que el proyecto sigue
+  teniendo, y un proceso entero, con sus archivos y su entrada en el manifiesto (listado después de
+  los propios del proyecto), byte a byte en un `.lila` y sin tocarlos en una carpeta. Un proyecto de
+  un solo proceso pasa a ser un repositorio en el disco. Se puede borrar lo que encontró la última
+  lectura o escritura, como en [un escenario quitado](#disposición) para un `.lila`: un proceso que
+  añadió otro programa se puede borrar en cuanto el proyecto se ha vuelto a leer. Un escenario
+  conservado mantiene su revisión en el manifiesto, así que sus corridas guardadas siguen igual de
+  vigentes. Un escenario o una corrida
+  con un nombre que el proyecto también escribe es el mismo: se escribe el del proyecto. Un proceso es
+  su id (versión 3) o su slug. Cuando el proceso de otro programa tiene el slug de uno que el proyecto
+  añade, o el de uno que la sesión nunca leyó y que difiere del que tiene el proyecto, no se pueden
+  escribir los dos: no se escribe nada (`E-CARPETA-OCUPADA`), y «Guardar como» en otro destino
+  conserva lo tuyo. No entra: un proceso al que le falta su `model.bpmn`, un «Guardar como» sobre un
+  destino que esta sesión nunca leyó ni escribió y, en una carpeta que el guardado convierte de
+  versión 1 en repositorio, un escenario añadido en la raíz, que se queda ahí sin usarse.
 - **Toda copia las lleva, byte a byte, en las dos direcciones**: `.lila` → `.lila`, `.lila` →
   carpeta, carpeta → carpeta y carpeta → `.lila`. Una copia escribe además cada objeto del catálogo
   que no cambió en la sesión con los bytes de los que se leyó. Al motor se le pasan: `preserved`
