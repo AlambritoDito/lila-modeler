@@ -601,13 +601,11 @@ JSON de un proyecto de más de 1 000 000 de caracteres, el manifiesto incluido, 
 de profundo, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres
 (#1080): un archivo comprimido pequeño puede inflarse hasta un texto así, que costaría gigabytes. Un
 manifiesto se rechaza con `LILA-MANIFEST` (`E-MANIFEST`, también en una carpeta); cualquier otro
-archivo queda fuera, se explica en `problems` y se conserva byte a byte, con las excepciones de
-[arriba](#qué-se-tolera-y-qué-no) para escenarios y corridas. Un manifiesto más corto se lee a
-cualquier profundidad. Un guardado vuelve a escribir algunos de sus miembros tal como estaban
-(`limits`; `scenarioRevisions` de una carpeta de versión 1; en una carpeta, un parche de escenario
-escribe todos), así que cuando el manifiesto sangrado superaría estas cotas se escribe compacto, y si
-aun así las superara, la escritura se rechaza antes de escribir nada. Un mapa está acotado por sus
-2 MiB ([mapas](MAPS_FORMAT.md) § 8.1). Las cotas son por archivo, no sobre el proyecto entero.
+archivo queda fuera, se explica en `problems` y se conserva como todo archivo que no se pudo leer
+([arriba](#qué-se-tolera-y-qué-no)). Un manifiesto más corto se lee a cualquier profundidad: cuando un
+guardado lo sangraría más allá de estas cotas se escribe compacto, y cuando eso tampoco es posible, el
+guardado se rechaza antes de escribir nada. Un mapa está acotado por sus 2 MiB
+([mapas](MAPS_FORMAT.md) § 8.1). Las cotas son por archivo, no sobre el proyecto entero.
 
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla

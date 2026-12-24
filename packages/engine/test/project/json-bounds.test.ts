@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import { asVersion3, decodeLila, decodeLilaArchive, encodeLila, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason, measurementFileText, processesOf, storedRun } from '../../src/project/index.js';
+import { adoptReference, asVersion3, decodeLila, decodeLilaArchive, encodeLila, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason, measurementFileText, processesOf, storedRun } from '../../src/project/index.js';
 import { parseProjectJson } from '../../src/project/json-bounds.js';
 import { createLilaProject, readProjectFolder, writeProjectFolder, writeProjectFolderScenario } from '../../src/project-fs/index.js';
 
@@ -313,8 +313,9 @@ describe('a save writes nothing that the next open leaves out (#1414)', () => {
     expect(listed.sort()).toEqual([...new Set(Object.keys(entries).flatMap((name) => name.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))))].sort());
   });
 
-  // The app shows a default `as-is` when the one of the folder cannot be read, so a save may hold that name.
-  test.each(['{broken', `{"version":1,"extra":${nested(1_000)}}`])('the upgrade of a version 1 folder keeps the saved scenario, not the unreadable one of its name (%#)', async (text) => {
+  // #1441, for a file that is JSON and only too deep: both it and one of a free name are kept, and reported.
+  test('the upgrade of a version 1 folder keeps such scenarios beside the saved one', async () => {
+    const text = `{"version":1,"extra":${nested(1_000)}}`;
     const dir = await folderWith({ ...example, 'as-is.scenario.json': strToU8(text), 'other.scenario.json': strToU8(text) });
     const { document, problems } = await readProjectFolder(dir);
     expect(problems.map((p) => p.file).sort()).toEqual(['as-is.scenario.json', 'other.scenario.json']);
@@ -322,7 +323,22 @@ describe('a save writes nothing that the next open leaves out (#1414)', () => {
     await writeProjectFolder(dir, asVersion3({ ...document, scenarios: { ...document.scenarios, 'as-is.scenario.json': mine } }));
     const read = await readProjectFolder(dir);
     expect(read.document.scenarios['as-is.scenario.json']).toEqual(mine);
-    // One that no scenario of the document replaces stays at the root as it was.
-    expect(await readFile(join(dir, 'other.scenario.json'), 'utf8')).toBe(text);
+    const kept = ['as-is.unreadable.scenario.json', 'other.scenario.json'].map((name) => `processes/pedido/${name}`);
+    expect(read.problems.map((p) => p.file).sort()).toEqual(kept);
+    for (const name of kept) expect(await readFile(join(dir, name), 'utf8')).toBe(text);
+  });
+
+  // The catalog does not hold the object, so it can be adopted again under the same id and path.
+  test('no save writes over such a catalog object', async () => {
+    const file = 'catalog/role/a.json';
+    const text = `{"type":"role","id":"a","name":"A","revision":1,"extra":${nested(1_000)}}`;
+    const entries = { ...version3, [file]: strToU8(text) };
+    const { document, preserved } = decodeLilaArchive(zipSync(entries));
+    const adopted = (await adoptReference(document, { type: 'role', ref: 'a' })).document;
+    expect(() => encodeLila(adopted, preserved)).toThrow(file);
+    const dir = await folderWith(entries);
+    const read = (await readProjectFolder(dir)).document;
+    await expect(writeProjectFolder(dir, (await adoptReference(read, { type: 'role', ref: 'a' })).document)).rejects.toMatchObject({ code: 'E-DOCUMENTO' });
+    expect(await readFile(join(dir, file), 'utf8')).toBe(text);
   });
 });

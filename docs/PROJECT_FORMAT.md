@@ -563,13 +563,11 @@ draft, say) before writing anything. A JSON file of a project longer than 1,000,
 manifest included, is not parsed when it is that deep, or holds both more than 2,000,000 values and
 more than one per 8 characters (#1080): a small archive can inflate to such a text, which would cost
 gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any other
-file is left out, reported in `problems` and kept byte for byte, with the exceptions
-[above](#what-is-tolerated-and-what-is-not) for scenarios and runs. A shorter manifest is read at any
-depth. A save writes some of its members back as found (`limits`; `scenarioRevisions` of a version 1
-folder; in a folder, a scenario patch writes back every member), so where the indented manifest would
-be over these bounds it is written compact, and where even that would be, the write is refused before
-anything is written. A map is bounded by its own 2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are
-per file, not over the project.
+file is left out, reported in `problems` and kept as every file that could not be read
+([above](#what-is-tolerated-and-what-is-not)). A shorter manifest is read at any depth: where a save
+would indent it past these bounds it is written compact, and where that is not possible either, the
+save is refused before anything is written. A map is bounded by its own
+2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
 
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision
