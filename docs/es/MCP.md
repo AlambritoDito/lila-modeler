@@ -207,10 +207,11 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   escenario con sus corridas guardadas. Devuelve `{ file, dryRun, written, process, entry,
   removedRuns, summary, notes }`.
 - **`list_catalog({ project, type?, locale? })`** (#672) — lista los objetos del catálogo de un
-  `.lila`, sin escribir nada. Devuelve `{ file, formatVersion, objects }`.
+  `.lila`, sin escribir nada. Devuelve `{ file, formatVersion, objects }`, más `filesNotLoaded` cuando
+  no se pudieron cargar archivos de catálogo: cuántos no figuran (`get_project` dice cuáles y por qué).
 - **`get_catalog_object({ project, id, type?, locale? })`** (#672) — lee un objeto del catálogo, sin
   escribir nada. Devuelve `{ file, object }`, más `attachmentState` en un documento con archivo
-  adjunto.
+  adjunto. Pedir un objeto cuyo archivo no se pudo cargar es un error que lo dice y nombra el archivo.
 - **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, attachment?, dryRun?, locale? })`**
   (#672) — crea un rol, una unidad, un sistema, un documento, un puesto, una persona, una escala de
   riesgo, un riesgo, un control, un KPI, un producto o una entidad de datos. Devuelve `{ file, dryRun, changed,

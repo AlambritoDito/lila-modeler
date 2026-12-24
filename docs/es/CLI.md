@@ -616,9 +616,12 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
 
 - `lila catalog list <proyecto.lila>` lista los objetos, por tipo y luego por id (`--type t` para un
   solo tipo), con la versión de formato del archivo. `--json` imprime lo de `list_catalog`,
-  `{ file, formatVersion, objects }`.
+  `{ file, formatVersion, objects }`. Los archivos de catálogo que no se pudieron cargar no figuran en
+  la lista: un aviso en stderr dice cuántos, y `--json` añade `filesNotLoaded` (`lila project show`
+  dice cuáles y por qué).
 - `lila catalog show <proyecto.lila> <id>` imprime un objeto entero, con su revisión (pásala como
-  `--base-revision` a `update`). `--json` imprime lo de `get_catalog_object`, `{ file, object }`.
+  `--base-revision` a `update`). `--json` imprime lo de `get_catalog_object`, `{ file, object }`. Si
+  no se pudo cargar el archivo del objeto, el comando lo dice, nombra el archivo y sale con `1`.
 - `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity --name <nombre>` crea un
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
   `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),

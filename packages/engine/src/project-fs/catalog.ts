@@ -31,6 +31,7 @@ import {
   evidenceText,
   getCatalogObject,
   listCatalog,
+  unloadedCatalogFiles,
   updateCatalogObject,
   usageIndex,
   type CatalogChange,
@@ -43,6 +44,7 @@ import {
   type UsageIndex,
 } from '../project/index.js';
 import type { LilaPreserved } from '../project/index.js';
+import { scrubbedMessages } from '../project/insights-persons.js';
 import { catalogFieldsOfType } from './catalog-fields.js';
 import { hasVersions, versionUses, type VersionUses } from '../project/version-uses.js';
 import type { ReadVersionFile } from '../project/versions.js';
@@ -182,12 +184,32 @@ export interface LilaCatalogList {
   readonly file: string;
   readonly formatVersion: 1 | 2 | 3;
   readonly objects: readonly CatalogObject[];
+  /** How many catalog files (of `type`, when given) were not loaded; absent when all were. */
+  readonly filesNotLoaded?: number;
 }
 
 /** The catalog of `file` in catalog order (by type, then id); only `type`'s objects when given. */
 export async function lilaCatalogList(target: LilaCatalogTarget & { readonly type?: string | undefined }): Promise<LilaCatalogList> {
   const project = await openLilaProject(target.file, { locale: target.locale });
-  return { file: project.file, formatVersion: project.formatVersion, objects: listCatalog(project.document, { type: target.type }) };
+  const objects = listCatalog(project.document, { type: target.type });
+  // A count: the file of a person is named after the person.
+  const under = target.type === undefined ? 'catalog/' : `catalog/${target.type}/`;
+  const left = unloadedCatalogFiles(project.document).filter((p) => p.file.startsWith(under)).length;
+  return { file: project.file, formatVersion: project.formatVersion, objects, ...(left === 0 ? {} : { filesNotLoaded: left }) };
+}
+
+/** Throws when the object asked for is not in the catalog because its file was not loaded, naming it. */
+function assertFileLoaded(document: ProjectDocument, id: string, type: string | undefined, file: string, locale: Locale): void {
+  if (document.catalog?.some((o) => o.id === id && (type === undefined || o.type === type))) return;
+  const left = unloadedCatalogFiles(document).filter((p) => {
+    const path = /^catalog\/([^/]+)\/([^/]+)\.json$/.exec(p.file);
+    return path !== null && path[2] === id && (type === undefined || path[1] === type);
+  });
+  if (left.length === 0) return;
+  // A reason may quote what a broken person file holds: no `persons` here (#1061).
+  const shown = scrubbedMessages(left.slice(0, 20), document, false, locale).map((p) => `${p.file}: ${p.message}`);
+  const more = left.length > shown.length ? ` (+${left.length - shown.length})` : '';
+  throw new Error(agentToolMessages(locale).catalogFileNotLoaded(file, id, `${shown.join('; ')}${more}`));
 }
 
 /** One object of `file`'s catalog, by id (and type, when several types share the id). */
@@ -197,6 +219,7 @@ export async function lilaCatalogObject(
   const locale = target.locale ?? 'en';
   const project = await openLilaProject(target.file, { locale });
   return guarded(project.file, locale, async () => {
+    assertFileLoaded(project.document, target.id, target.type, project.file, locale);
     const object = getCatalogObject(project.document, target);
     // Only a document with the field has a state (RM-04 § 2.6, V7).
     const state =
