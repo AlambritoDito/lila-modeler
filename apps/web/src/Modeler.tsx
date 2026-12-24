@@ -768,11 +768,15 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion, keeper }: P
       poner: (nuevo) => {
         if (nuevo !== container) {
           container = nuevo;
-          activo?.attachTo(container);
+          // `attachTo` fires `canvas.resized()`, on which diagram-js scrolls to the selection: not with
+          // no size (behind a map). The observer says it when the canvas is shown.
+          if (conTamano()) activo?.attachTo(container);
+          else if (activo !== null) container.appendChild(activo.get<Canvas>('canvas').getContainer().parentElement!);
           const minimapa = container.querySelector('.djs-minimap');
           rotularMinimapa(minimapa?.querySelector('.toggle'), minimapa?.classList.contains('open') === true);
           if (porAjustar && activo !== null && conTamano()) { ajustarLienzo(activo.get<Canvas>('canvas')); porAjustar = false; }
         }
+        keeper?.hold(PROCESS_KEY, puesto);
         observador?.observe(container);
         return quitar;
       },
@@ -787,7 +791,6 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion, keeper }: P
       if (keeper === undefined) puesto.destroy();
       else keeper.letGo(PROCESS_KEY, puesto);
     };
-    keeper?.hold(PROCESS_KEY, puesto);
     return puesto.poner(container);
   }, [xmlInicial, onListo, onEstado, onSeleccion, keeper]);
 

@@ -234,6 +234,30 @@ it('an empty component in place of the shell and back keeps project, unsaved mar
   /* eslint-enable @typescript-eslint/no-explicit-any */
 }, 60_000);
 
+it('a process behind a map is moved without a resize, and is destroyed once', async () => {
+  await conHotel();
+  const modeler = [...puestos].at(-1)!;
+  await click(porTexto('.diagramas button', T.mapas.boton));
+  await click(porTexto('.diagramas [role="menuitem"]', 'Hotel'));
+  await enEspera(() => expect(mapas.length).toBeGreaterThan(0));
+  // jsdom has no layout: what a map hides (`display: none`) has no size.
+  for (const lado of ['clientWidth', 'clientHeight']) {
+    vi.spyOn(HTMLElement.prototype, lado as 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.closest('.con-mapa > :not(.mapa, .mapa-indice)') === null ? 800 : 0;
+    });
+  }
+  const resized = vi.fn();
+  modeler.get<{ on(e: string, f: () => void): void }>('eventBus').on('canvas.resized', resized);
+
+  await shell('empty');
+  await shell('classic');
+
+  expect(container.querySelector('.con-mapa .lienzo .bjs-container')).not.toBeNull();
+  expect(resized).not.toHaveBeenCalled();
+  await act(async () => root.render(null));
+  expect(vi.mocked(BpmnModeler.prototype.destroy).mock.contexts.filter((m) => m === modeler)).toHaveLength(1);
+}, 60_000);
+
 // ---------- what happens to the project while no shell is drawn ----------
 
 /** Another project: no maps, one process, its only task `T9`. */
