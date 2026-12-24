@@ -31,6 +31,7 @@ import {
   verifyAttachment,
 } from '../project/index.js';
 import type { AttachmentIndex, Evidence, LilaPreserved, ProjectDocument } from '../project/index.js';
+import { noteDamagedCarried } from './damaged-carried.js';
 import { guarded, writeOperation, type LilaCatalogTarget, type LilaCatalogWrite } from './catalog.js';
 import { assertExportTarget, writeExportFile } from './exports.js';
 import { openLilaProject, writeLilaProject } from './input.js';
@@ -235,7 +236,13 @@ export async function copyLilaProject(request: {
   readonly overwrite?: boolean | undefined;
   readonly locale?: LilaCatalogTarget['locale'];
 }): Promise<
-  { readonly file: string; readonly attachmentsNotIncluded: readonly string[]; readonly attachmentsDamaged: readonly string[] } & LilaRecordsLeftOut
+  {
+    readonly file: string;
+    readonly attachmentsNotIncluded: readonly string[];
+    readonly attachmentsDamaged: readonly string[];
+    /** #1367: entries that do not match their CRC-32, copied as found under a valid one. */
+    readonly damagedCarried?: readonly string[];
+  } & LilaRecordsLeftOut
 > {
   const { out, withoutAttachments, withoutRecords, withoutEvidence, overwrite } = request;
   const locale = request.locale ?? 'en';
@@ -288,6 +295,7 @@ export async function copyLilaProject(request: {
       // Suspended for longer than the lock lasts: another writer may have saved meanwhile (#1031).
       if (!(await held())) throw new ProjectIOError('E-ARCHIVO-OCUPADO', '');
       writeExportFile(target, copy.bytes, options);
+      noteDamagedCarried(copy.damaged, locale);
     });
   } catch (error) {
     if (error instanceof NewerLilaError) throw new Error(`${error.code}: ${C.lilaNewerVersion(target, error.version)}`);
@@ -295,7 +303,12 @@ export async function copyLilaProject(request: {
     if (error instanceof ProjectIOError && error.code === 'E-SOLO-LECTURA') throw new Error(C.lilaReadOnly(target));
     throw error;
   }
-  const answer = { file: target, attachmentsNotIncluded: report.attachmentsNotIncluded, attachmentsDamaged: report.attachmentsDamaged };
+  const answer = {
+    file: target,
+    attachmentsNotIncluded: report.attachmentsNotIncluded,
+    attachmentsDamaged: report.attachmentsDamaged,
+    ...(copy.damaged.length > 0 ? { damagedCarried: copy.damaged } : {}),
+  };
   if (evidence === undefined) return answer;
   const unreferenced = attachmentIndexOf(document, { ...project.preserved, entries: copy.entries }).unreferenced.length;
   return {

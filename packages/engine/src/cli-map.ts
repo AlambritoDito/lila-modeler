@@ -5,7 +5,7 @@
  * is the `--out` of the picture.
  */
 import { parse } from './cli-catalog.js';
-import { alreadyWarned } from './cli-shared.js';
+import { alreadyWarned, printJson } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import { lilaMapList, lilaMapShow, lilaMapSvg, writeExportFile, type LilaMapHeader, type LilaMapShow } from './project-fs/index.js';
 import { MAP_OBJECT_TYPES, MAP_RELATIONS } from './project/index.js';
@@ -78,12 +78,13 @@ export async function dispatchMapTools(argv: readonly string[], locale: Locale):
   const [file, map] = positionals as [string, string];
   if (sub === 'show') {
     const answer = await lilaMapShow({ file, map, locale: lang });
-    console.log(values.json === true ? JSON.stringify(answer, null, 2) : mapText(answer, lang).join('\n'));
+    if (values.json === true) printJson(answer);
+    else console.log(mapText(answer, lang).join('\n'));
     return 0;
   }
   const answer = await lilaMapList({ file, locale: lang });
   if (values.json === true) {
-    console.log(JSON.stringify(answer, null, 2));
+    printJson(answer);
     return 0;
   }
   const T = agentToolMessages(lang);

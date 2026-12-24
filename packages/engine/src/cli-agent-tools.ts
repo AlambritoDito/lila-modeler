@@ -15,7 +15,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { type Annotations, type AttributeDefinition, type ObjectList, type Party, type PartyList, type Responsibility } from './bpmn/index.js';
-import { readJsonFile } from './cli-shared.js';
+import { readJsonFile, printJson } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import { printable } from './format.js';
 import { elementTableCsv, elementTableWorkbook, MAX_LIMIT } from './project/index.js';
@@ -200,7 +200,7 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
     locale,
   });
   if (values.json === true) {
-    console.log(JSON.stringify(result, null, 2));
+    printJson(result);
     return 0;
   }
   console.log(!result.changed ? T.noChange() : result.dryRun ? T.annotateDryRun(elementId) : T.annotated(elementId, result.file));
@@ -247,7 +247,7 @@ async function raciCommand(argv: readonly string[], locale: Locale): Promise<num
   const file = positionals.length > 1 ? null : projectOf(values.project, positionals[0]);
   if (file === undefined || file === null) return usageError('process raci', C.expectedPositionals('<project.lila>'), locale);
   const matrix = await lilaRaciMatrix({ file, process: values.process, locale });
-  if (values.json === true) console.log(JSON.stringify(matrix, null, 2));
+  if (values.json === true) printJson(matrix);
   else if (values.csv === true) process.stdout.write(raciCsv(matrix));
   else printRaci(matrix, locale);
   return 0;
@@ -313,7 +313,7 @@ async function importBpmnCommand(argv: readonly string[], locale: Locale): Promi
     locale,
   });
   if (values.json === true) {
-    console.log(JSON.stringify(result, null, 2));
+    printJson(result);
     return 0;
   }
   console.log(result.summary);
@@ -359,7 +359,7 @@ async function attributeCommand(argv: readonly string[], locale: Locale): Promis
   if (file === undefined || file === null) return usageError(`process attribute ${sub}`, C.expectedPositionals('<project.lila>'), locale);
   if (sub === 'list') {
     const list = await lilaAttributeList({ file, process: values.process, locale });
-    if (values.json === true) console.log(JSON.stringify(list, null, 2));
+    if (values.json === true) printJson(list);
     else if (list.definitions.length === 0) console.log(T.attributeListEmpty(list.process));
     else printDefinitions(list.definitions, '', locale);
     return 0;
@@ -378,7 +378,7 @@ async function attributeCommand(argv: readonly string[], locale: Locale): Promis
     locale,
   });
   if (values.json === true) {
-    console.log(JSON.stringify(result, null, 2));
+    printJson(result);
     return 0;
   }
   const done = result.after === null
@@ -440,7 +440,7 @@ async function manageProcessCommand(sub: 'rename' | 'delete', argv: readonly str
       return 1;
     }
   }
-  if (values.json === true) console.log(JSON.stringify(result, null, 2));
+  if (values.json === true) printJson(result);
   else printManaged(result);
   return 0;
 }
@@ -463,7 +463,7 @@ async function elementsCommand(argv: readonly string[], locale: Locale): Promise
   const format = values.out === undefined ? undefined : tableFormatOf(values.out, locale);
   const table = await lilaElementTable({ file, process: values.process, locale });
   if (values.json === true) {
-    console.log(JSON.stringify(table, null, 2));
+    printJson(table);
   } else {
     const exported = format === 'xlsx' ? elementTableWorkbook(table) : elementTableCsv(table);
     const data = 'bytes' in exported ? exported.bytes : exported.text;
@@ -509,7 +509,7 @@ async function importCommand(argv: readonly string[], locale: Locale): Promise<n
   const [file, scenario, sheet] = positionals as [string, string, string];
   const result = await importLilaScenarioSheet({ file, process: values.process, scenario, sheet, dryRun: values['dry-run'] === true, locale });
   if (values.json === true) {
-    console.log(JSON.stringify(result, null, 2));
+    printJson(result);
     return 0;
   }
   const notApplied = result.issues.filter((issue) => issue.kind === 'error' || issue.kind === 'unmatched' || issue.kind === 'ambiguous');
@@ -558,11 +558,11 @@ async function scenarioShowCommand(argv: readonly string[], locale: Locale): Pro
   const [file, scenario] = positionals as [string, string];
   const view = await lilaScenarioView({ file, process: values.process, scenario, resolved: values.resolved === true, locale });
   if (values.json === true) {
-    console.log(JSON.stringify(view, null, 2));
+    printJson(view);
     return 0;
   }
   console.log(T.scenarioShowHeader(view.entry, view.process, view.revision, view.resolved));
-  console.log(JSON.stringify(view.scenario, null, 2));
+  printJson(view.scenario);
   if (view.notes.length > 0) {
     console.log(T.scenarioShowNotes(view.notes.length));
     for (const note of view.notes) console.log(`  ${note}`);
@@ -620,7 +620,7 @@ async function scenarioPatchCommand(argv: readonly string[], locale: Locale): Pr
     locale,
   });
   if (values.json === true) {
-    console.log(JSON.stringify(result, null, 2));
+    printJson(result);
     return 0;
   }
   // A no-op or a dry run says why nothing was written in its first note.
@@ -648,7 +648,7 @@ async function manageScenarioCommand(sub: 'rename' | 'delete', argv: readonly st
   } else {
     result = await deleteLilaScenario({ file, process: values.process, scenario, dryRun, locale });
   }
-  if (values.json === true) console.log(JSON.stringify(result, null, 2));
+  if (values.json === true) printJson(result);
   else printManaged(result);
   return 0;
 }
@@ -734,7 +734,7 @@ async function projectCreateCommand(argv: readonly string[], locale: Locale): Pr
     locale,
   });
   if (values.json === true) {
-    console.log(JSON.stringify(result, null, 2));
+    printJson(result);
     return 0;
   }
   console.log(T.projectCreated(result.name, result.file, result.processId));
@@ -780,12 +780,14 @@ async function projectCopyCommand(argv: readonly string[], locale: Locale): Prom
     locale,
   });
   if (values.json === true) {
-    console.log(JSON.stringify(result, null, 2));
+    printJson(result);
     return 0;
   }
   console.log(T.projectCopied(result.file));
   for (const entry of result.attachmentsNotIncluded) console.log(T.projectCopyNotIncluded(entry));
-  for (const entry of result.attachmentsDamaged) console.log(T.projectCopyDamaged(entry));
+  // One that did not match its CRC-32 either is named by the warning of the write instead (#1367).
+  const carried = new Set(result.damagedCarried);
+  for (const entry of result.attachmentsDamaged) if (!carried.has(entry)) console.log(T.projectCopyDamaged(entry));
   const { recordsLeftOut, evidenceLeftOut, evidenceOnly, evidenceKept, recordsUnreadable, unreferencedAttachments } = result;
   if (recordsLeftOut !== undefined) console.log(T.projectCopyRecordsLeftOut(recordsLeftOut));
   if (evidenceLeftOut !== undefined) console.log(T.projectCopyEvidenceLeftOut(evidenceLeftOut));
@@ -817,7 +819,7 @@ async function projectLimitsCommand(argv: readonly string[], locale: Locale): Pr
   const repositoryBytes = limitOf('--repository-bytes', values['repository-bytes'], locale);
   const result = await lilaProjectLimits({ file: positionals[0]!, attachmentBytes, repositoryBytes, dryRun: values['dry-run'] === true, locale });
   if (values.json === true) {
-    console.log(JSON.stringify(result, null, 2));
+    printJson(result);
     return 0;
   }
   if (attachmentBytes !== undefined || repositoryBytes !== undefined) {
@@ -840,7 +842,7 @@ export async function dispatchProjectTools(argv: readonly string[], locale: Loca
   const { values, positionals } = parseArgs({ args: rest, options: { json: { type: 'boolean' } }, allowPositionals: true });
   if (positionals.length !== 1) return usageError('project show', C.expectedPositionals('<project.lila>'), locale);
   const inventory = await lilaProjectInventory({ file: positionals[0]!, locale });
-  if (values.json === true) console.log(JSON.stringify(inventory, null, 2));
+  if (values.json === true) printJson(inventory);
   else printInventory(inventory, locale);
   return 0;
 }

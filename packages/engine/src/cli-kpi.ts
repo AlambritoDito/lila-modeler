@@ -23,6 +23,7 @@ import {
   type LilaKpiWrite,
   type LilaMeasurement,
 } from './project-fs/index.js';
+import { printJson } from './cli-shared.js';
 
 const SUBCOMMANDS = ['status', 'measurements', 'measure', 'unmeasure', 'export', 'import'] as const;
 
@@ -37,7 +38,7 @@ function usageError(command: string, body: string, locale: Locale): number {
 const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
 function output(json: boolean, result: unknown, print: () => void): number {
-  if (json) console.log(JSON.stringify(result, null, 2));
+  if (json) printJson(result);
   else print();
   return 0;
 }
