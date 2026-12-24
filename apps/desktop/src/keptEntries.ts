@@ -16,13 +16,17 @@
  * with real files and no Electron.
  */
 import { createHash } from 'node:crypto';
-import { lstat, readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import {
+  compareMeasurementFiles,
   decodeLilaArchive,
   isCatalogId,
   isVersionCardPath,
   keepUnseenVersions,
+  measurementPath,
+  MEASUREMENTS_DIR,
+  readMeasurementBytes,
   ProjectFormatError,
   readLilaPreserved,
   readVersionCardBytes,
@@ -33,10 +37,12 @@ import {
   type AttachmentEntry,
   type CatalogObject,
   type LilaPreserved,
+  type MeasurementFile,
   type ProjectDocument,
   type VersionCard,
 } from '@lila-modeler/engine/project';
 import {
+  ExcludedMeasurementsError,
   folderVersionReader,
   isLilaPath,
   keptFromFolder,
@@ -231,15 +237,109 @@ function attachmentsOf(source: Source): readonly AttachmentEntry[] {
  * What the folder `source` keeps now: the listing is re-done at write time (#816), so an entry
  * added or removed since the folder was read is carried as it is now. If the folder cannot be read
  * any more, what was listed when it was read is used, and the engine refuses the copy with
- * `E-CAMBIO-EXTERNO` if one of those entries is gone.
+ * `E-CAMBIO-EXTERNO` if one of those entries is gone. A measurement file that could not be read and now
+ * can is still one of them, unless `document` has its measurements (#1191).
  */
-async function freshKept(source: Extract<Source, { kind: 'folder' }>): Promise<FolderKept> {
+async function freshKept(source: Extract<Source, { kind: 'folder' }>, document: ProjectDocument): Promise<FolderKept> {
   try {
-    return (await readQuietly(() => readProjectFolder(source.path))).kept;
+    const { kept } = await readQuietly(() => readProjectFolder(source.path));
+    const repaired = excludedMeasurements(source).flatMap((file) => {
+      const bytes = kept.objects.get(file);
+      return bytes === undefined || holdsMeasurements(document, file) ? [] : [{ file, size: bytes.length }];
+    });
+    return repaired.length === 0 ? kept : { ...kept, entries: [...kept.entries, ...repaired] };
   } catch {
     return source.kept;
   }
 }
+
+/**
+ * What the `.lila` `source` keeps, with its measurement files that could not be read as they are now
+ * (#1191): one repaired since is carried as it is, or no longer stands in the way of the measurements
+ * the document has.
+ */
+async function freshPreserved(source: Extract<Source, { kind: 'lila' }>, document: ProjectDocument): Promise<LilaPreserved> {
+  const files = excludedMeasurements(source);
+  if (files.length === 0) return source.preserved;
+  try {
+    const now = await readQuietly(() => readLilaFile(source.path));
+    if (now.document.id !== document.id) return source.preserved;
+    // Without a prototype: an entry may be called `__proto__` (#762).
+    const entries: Record<string, Uint8Array> = Object.assign(Object.create(null), source.preserved.entries);
+    for (const file of files) {
+      const bytes = now.preserved.entries[file] ?? (holdsMeasurements(document, file) ? undefined : now.preserved.objects[file]);
+      if (bytes === undefined) delete entries[file];
+      else entries[file] = bytes;
+    }
+    return { ...source.preserved, entries };
+  } catch {
+    return source.preserved;
+  }
+}
+
+/** The measurement files of `source` that could not be read when it was. */
+export function excludedMeasurements(source: Source): string[] {
+  const names = source.kind === 'folder' ? source.kept.entries.map(({ file }) => file) : Object.keys(source.preserved.entries);
+  return names.filter((file) => file.startsWith(`${MEASUREMENTS_DIR}/`));
+}
+
+const holdsMeasurements = (document: ProjectDocument, file: string): boolean => document.measurements?.some(({ id }) => measurementPath(id) === file) === true;
+
+/**
+ * #1191: the measurement file of `kpi` in the container of the open project `project`, as it is now:
+ * what decides whether that KPI may be deleted. `null` when it cannot be known: nothing is registered
+ * for the project (never saved, its source gone) or its container cannot be read as a whole.
+ */
+export async function measurementFileState(registry: SourceRegistry, project: unknown, kpi: unknown): Promise<'absent' | 'readable' | 'unreadable' | null> {
+  const source = typeof project === 'string' ? registry.get(project) : undefined;
+  if (source === undefined || !isCatalogId(kpi)) return null;
+  const file = measurementPath(kpi);
+  const quick = source.kind === 'lila' ? null : await folderMeasurementState(source.path, project as string, kpi);
+  if (quick !== null) return quick;
+  const now = await lookAt(source.path);
+  if (now === null) return null;
+  if ('damaged' in now) return now.damaged === file ? 'unreadable' : null;
+  if (now.document.id !== project) return null;
+  return isUnreadable(now, file) ? 'unreadable' : holdsMeasurements(now.document, file) ? 'readable' : 'absent';
+}
+
+/**
+ * The same for a folder without reading all of it, which takes seconds in a large one. `null` when
+ * anything is out of the ordinary (another project, a link, a folder that cannot be listed): the
+ * whole read decides.
+ */
+async function folderMeasurementState(dir: string, project: string, kpi: string): Promise<'absent' | 'readable' | 'unreadable' | null> {
+  try {
+    if ((JSON.parse(await readFile(join(dir, 'lila-project.json'), 'utf8')) as { id?: unknown } | null)?.id !== project) return null;
+    let at = dir;
+    for (const name of measurementPath(kpi).split('/')) {
+      // By the listed name: a file system may ignore letter case.
+      const entry = (await readdir(at, { withFileTypes: true })).find((one) => one.name === name);
+      if (entry === undefined) return 'absent';
+      at = join(at, name);
+      if (entry.isFile()) return 'file' in readMeasurementBytes(kpi, await readFile(at)) ? 'readable' : 'unreadable';
+      if (!entry.isDirectory()) return null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+type Look = Pick<ProjectFolderReply, 'document' | 'problems'>;
+
+/** The project at `path` as it is now, recording nothing; the entry that keeps a `.lila` from being read, or `null`. */
+async function lookAt(path: string): Promise<Look | { readonly damaged: string } | null> {
+  try {
+    return await readQuietly<Look>(() => (isLilaPath(path) ? readLilaFile(path) : readProjectFolder(path)));
+  } catch (error) {
+    return error instanceof ProjectIOError && error.damagedEntry !== undefined ? { damaged: error.damagedEntry } : null;
+  }
+}
+
+/** Whether `file`, or a folder above it such as a link, which is not followed, could not be read. */
+const isUnreadable = ({ problems }: Look, file: string): boolean =>
+  problems.some((problem) => problem.file === file || file.startsWith(`${problem.file}/`));
 
 /**
  * Writes `document` to `dir` (a `.lila` or a folder). In place when `dir` is the registered source
@@ -307,19 +407,27 @@ async function writeKeeping(
 ): Promise<SaveReply> {
   const source = registry.get(document.id);
   const copy = source !== undefined && source.path !== dir && options.diagramOnly !== true ? source : undefined;
-  const folderKept = copy?.kind === 'folder' ? await freshKept(copy) : undefined;
+  const folderKept = copy?.kind === 'folder' ? await freshKept(copy, document) : undefined;
+  const lilaKept = copy?.kind === 'lila' ? await freshPreserved(copy, document) : undefined;
   let report: WriteReport;
   try {
     if (isLilaPath(dir)) {
       const preserved =
-        copy === undefined ? undefined : copy.kind === 'lila' ? copy.preserved : await preservedFromFolder(copy.path, folderKept ?? copy.kept, document);
+        copy === undefined ? undefined : copy.kind === 'lila' ? lilaKept : await preservedFromFolder(copy.path, folderKept ?? copy.kept, document);
       report = await writeLilaFile(dir, document, preserved === undefined ? options : { ...options, preserved });
     } else {
       const kept =
-        copy === undefined ? undefined : copy.kind === 'lila' ? keptFromPreserved(copy.preserved) : keptFromFolder(copy.path, folderKept ?? copy.kept);
+        copy === undefined ? undefined : copy.kind === 'lila' ? keptFromPreserved(lilaKept ?? copy.preserved) : keptFromFolder(copy.path, folderKept ?? copy.kept);
       report = await writeProjectFolder(dir, document, kept === undefined ? options : { ...options, kept });
     }
   } catch (error) {
+    // The change that a save in place is refused for: a damaged measurement file is named, not only its archive.
+    if (copy === undefined && error instanceof ProjectIOError && error.code === 'E-CAMBIO-EXTERNO' && (document.measurements ?? []).length > 0) {
+      const now = await lookAt(dir);
+      const entry = now === null || 'damaged' in now ? undefined : document.measurements!.map(({ id }) => measurementPath(id)).find((file) => isUnreadable(now, file));
+      if (entry !== undefined) throw new UnreadableMeasurementsError(entry, dir, { cause: error });
+    }
+    if (error instanceof ExcludedMeasurementsError) throw new UnreadableMeasurementsError(error.entry, copy?.path ?? dir, { cause: error });
     // `keptFromFolder` throws and `preservedFromFolder` rejects before anything is written.
     throw copy?.kind === 'folder' ? asCopySourceError(error, copy.path, folderKept ?? copy.kept) : error;
   }
@@ -385,6 +493,21 @@ export class CopySourceError extends Error {
 }
 
 /**
+ * #1191: a save refused because the measurement file `entry` of `container` cannot be read, and the
+ * document has measurements for that KPI. Nothing was written.
+ */
+export class UnreadableMeasurementsError extends Error {
+  constructor(
+    readonly entry: string,
+    readonly container: string,
+    options?: { cause: unknown },
+  ) {
+    super(`unreadable measurements: "${entry}" in ${container}`, options);
+    this.name = 'UnreadableMeasurementsError';
+  }
+}
+
+/**
  * `error` as a `CopySourceError` when it is one of the engine's refusals about the source folder
  * `source` read as `kept`; anything else as it is. The engine quotes the entry first in each of
  * those messages, and only names it lists as kept (or as not carriable) are taken as the source's.
@@ -444,7 +567,8 @@ export type RestoredSource =
    * Found and registered for the restored project: a save to `path` is in place. `problems`: the
    * measurement (#967), quality record and version card files of the source that cannot be read, which
    * the recovery copy does not say. `versions`: the source's cards the copy lacks, loaded again (RM-09 § 2.5).
-   * `attachments`: the entries it holds.
+   * `attachments`: the entries it holds. `measurements`: the files the crashed session could not read
+   * and now can be (#1191), for the restored document to hold.
    */
   | {
       readonly kind: 'registered';
@@ -453,6 +577,7 @@ export type RestoredSource =
       readonly problems: ProjectProblems;
       readonly attachments: readonly AttachmentEntry[];
       readonly versions?: readonly VersionCard[];
+      readonly measurements?: readonly MeasurementFile[];
     }
   /** `path` is gone, unreadable, or holds another project: the restored copy has the document only. */
   | { readonly kind: 'gone'; readonly path: string };
@@ -464,12 +589,13 @@ export type RestoredSource =
  *
  * The source is read without recording it, and `record.files` (`diskState`, taken with the copy)
  * is adopted instead (#1002): the first save removes only what the crashed session owned, and sees
- * what changed since as an external change. A record without `files` owns nothing.
+ * what changed since as an external change. A record without `files` owns nothing. A measurement file
+ * that `record.unreadable` names and can be read now is loaded, and owned as read (#1191).
  */
 export async function restoreSource(
   registry: SourceRegistry,
   recoveryBytes: Uint8Array,
-  record: { readonly project: string; readonly source: string | null; readonly files?: DiskState } | null,
+  record: { readonly project: string; readonly source: string | null; readonly files?: DiskState; readonly unreadable?: readonly string[] } | null,
 ): Promise<RestoredSource> {
   if (record === null || record.source === null) return { kind: 'none' };
   lastRead.delete(registry); // What is adopted below is not to be taken back.
@@ -500,6 +626,11 @@ export async function restoreSource(
     if (files !== undefined) adoptDiskState(path, files);
     return { kind: 'gone', path: record.source! };
   };
+  /** What of `document`, the source as it is now, the crashed session could not read and the copy lacks. */
+  const repaired = (document: ProjectDocument): MeasurementFile[] =>
+    (version3 ? document.measurements ?? [] : [])
+      .filter(({ id }) => record.unreadable?.includes(measurementPath(id)) === true && !held.has(measurementPath(id)))
+      .sort(compareMeasurementFiles);
   try {
     path = await realpath(record.source);
     if (isLilaPath(path)) {
@@ -507,12 +638,20 @@ export async function restoreSource(
       if (document.id !== id) return { kind: 'gone', path: record.source };
       const versions = lacked(document);
       const seen = new Set([...held, ...versions.map((card) => versionPath(card.id))]);
+      const measurements = repaired(document);
       adoptDiskState(path, files ?? []);
       rememberLilaCards(path, new Set([...seenLilaCards(path), ...seen]));
       const source: Source = { kind: 'lila', path, preserved: keepUnseenVersions(preserved, seen), baseline: document, restored: true };
       registry.set(id, source);
       setOnScreen(registry, id);
-      return { kind: 'registered', path, container: 'lila', problems: ofRecords(problems), attachments: attachmentsOf(source), ...(versions.length > 0 ? { versions } : {}) };
+      return { kind: 'registered', path, container: 'lila', problems: ofRecords(problems), attachments: attachmentsOf(source), ...(versions.length > 0 ? { versions } : {}), ...(measurements.length > 0 ? { measurements } : {}) };
+    }
+    // Before the read: a file that changes after it is then an external change, never written over.
+    const before = new Map<string, DiskState[number]>();
+    for (const file of record.unreadable ?? []) {
+      const name = file.split('/').join(sep);
+      const info = await stat(join(path, name)).catch(() => null);
+      if (info !== null) before.set(file, [name, info.mtimeMs, info.size, true]);
     }
     const { document, kept, loose, problems } = await readQuietly(() => readProjectFolder(path));
     if (loose) return unread();
@@ -527,11 +666,13 @@ export async function restoreSource(
       const info = await stat(join(path, name));
       adopted.push([name, info.mtimeMs, info.size, true]);
     }
+    const measurements = repaired(document);
+    adopted.push(...measurements.map((file) => before.get(measurementPath(file.id))).filter((row) => row !== undefined));
     adoptDiskState(path, adopted);
     const source: Source = { kind: 'folder', path, kept, baseline: document, restored: true };
     registry.set(id, source);
     setOnScreen(registry, id);
-    return { kind: 'registered', path, container: 'folder', problems: ofRecords(problems), attachments: attachmentsOf(source), ...(versions.length > 0 ? { versions } : {}) };
+    return { kind: 'registered', path, container: 'folder', problems: ofRecords(problems), attachments: attachmentsOf(source), ...(versions.length > 0 ? { versions } : {}), ...(measurements.length > 0 ? { measurements } : {}) };
   } catch {
     return unread();
   }

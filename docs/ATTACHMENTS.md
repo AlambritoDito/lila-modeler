@@ -1101,7 +1101,8 @@ What these numbers do and do not say:
   (for a `.lila`) or lists them (for a folder), and treats a Save to that same path as in place.
   `recovery-source.json` is written and removed with `recovery.lila`. New with staging (#948): the
   staging folder of that project is not deleted at launch, and the baseline is read from the source
-  (§ 5.2).
+  (§ 5.2). The record also names the KPI measurement files the session could not read (#1191): one
+  repaired before the restore is loaded into the restored project.
 - **If the source is gone or is no longer that project** (moved, deleted, replaced), the restore
   **names the source path** it could not use. The record holds no list of kept entries, so it cannot
   name them one by one, and that is the rule: a list would have to be rewritten on every change of the

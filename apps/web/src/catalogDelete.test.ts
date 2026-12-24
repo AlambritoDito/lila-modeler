@@ -13,7 +13,7 @@ import {
   type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
-import { adoptionPlaces, adoptionRewrites, attemptDelete, referenceChanges, rewrittenProcesses } from './catalogDelete';
+import { adoptionPlaces, adoptionRewrites, attemptDelete, referenceChanges, rewrittenProcesses, withMeasurementFile } from './catalogDelete';
 import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { buildIndex, scanProcesses } from './catalogo';
 
@@ -105,6 +105,37 @@ describe('safe delete (#675)', () => {
 
   it('there is no forced delete: without a choice an object in use stays, whatever else is passed', async () => {
     await expect(attemptDelete(DOC, RECEPTIONIST, { force: true } as never)).rejects.toMatchObject({ code: 'LILA-OBJECT-IN-USE' });
+  });
+});
+
+describe('a KPI whose measurement file changed since it was read (#1191)', () => {
+  const KPI: CatalogObject = { type: 'kpi', id: 'kpi-time', name: 'Time', revision: 1 };
+  const OTHER: CatalogObject = { ...KPI, id: 'constructor', name: 'Other' };
+  const file = 'records/kpi-observation/kpi-time.json';
+  const held: ProjectDocument = { ...withCatalog(DOC, [KPI, OTHER]), measurements: [{ formatVersion: 1, type: 'kpi-observation', id: KPI.id, measurements: [{ date: '2026-10-31', value: 1, source: 'manual' }] }] };
+  const { measurements: _none, ...without } = held;
+  const broken = { problems: [{ file, message: 'x' }] };
+
+  it.each([{}, { replaceWith: OTHER.id }, { removeReferences: true as const }])('damaged now: refused naming the file, whatever the choice (%o)', async (choice) => {
+    const doc = withMeasurementFile(held, KPI.id, 'unreadable');
+    expect(await attemptDelete(doc, KPI, { ...choice, deleteMeasurements: true })).toMatchObject({ state: 'asked', says: { unreadable: file, measurements: 1 } });
+    expect(held.problems).toBeUndefined();
+  });
+
+  it('damaged between the question and the answer: refused, saying it changed', async () => {
+    const asked = await attemptDelete(held, KPI);
+    if (asked.state !== 'asked') throw new Error(asked.state);
+    expect(await attemptDelete(withMeasurementFile(held, KPI.id, 'unreadable'), KPI, { deleteMeasurements: true }, asked.says)).toMatchObject({ state: 'asked', changed: true, says: { unreadable: file } });
+  });
+
+  it('repaired or removed since it was read: deleted; repaired with measurements the document lacks, or not known: refused', async () => {
+    const attempt = async (doc: ProjectDocument, now: Parameters<typeof withMeasurementFile>[2]) => (await attemptDelete(withMeasurementFile(doc, KPI.id, now), KPI, { deleteMeasurements: true })).state;
+    expect(await attempt({ ...held, ...broken }, 'readable')).toBe('deleted');
+    expect(await attempt({ ...held, ...broken }, 'absent')).toBe('deleted');
+    expect(await attempt({ ...without, ...broken }, 'absent')).toBe('deleted');
+    expect(await attempt({ ...without, ...broken }, 'readable')).toBe('asked');
+    expect(await attempt({ ...held, ...broken }, null)).toBe('asked');
+    expect(await attempt(held, null)).toBe('deleted');
   });
 });
 

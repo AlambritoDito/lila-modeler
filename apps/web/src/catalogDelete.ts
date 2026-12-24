@@ -83,9 +83,21 @@ async function statementOf(document: ProjectDocument, { id, type, revision }: Ta
   const replacement = find(replaceWith);
   return {
     project: document.id, type, id, name: object.name, uses, measurements: measured?.measurements.length ?? 0,
-    unreadable: type === 'kpi' && measured === undefined && document.problems?.some((p) => p.file === file) === true ? file : null,
+    unreadable: type === 'kpi' && document.problems?.some((p) => p.file === file) === true ? file : null,
     replacement: replacement === undefined ? null : { id: replacement.id, name: replacement.name },
   };
+}
+
+/**
+ * #1191: `document` with what its store says now of the measurement file of `kpi` (`measurementFile`),
+ * for `attemptDelete`: the file may have been damaged or repaired since it was read. One repaired
+ * whose measurements `document` does not have still refuses: the delete would leave it without its KPI.
+ */
+export function withMeasurementFile(document: ProjectDocument, kpi: string, now: 'absent' | 'readable' | 'unreadable' | null): ProjectDocument {
+  if (now === null || (now === 'readable' && document.measurements?.some((m) => m.id === kpi) !== true)) return document;
+  const file = measurementPath(kpi);
+  const problems = (document.problems ?? []).filter((p) => p.file !== file);
+  return { ...document, problems: now === 'unreadable' ? [...problems, { file, message: '' }] : problems };
 }
 
 /**

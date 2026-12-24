@@ -20,6 +20,9 @@ import { attachmentsHotelEntries, ENTRY, sha256 as shaOf } from '../../../packag
 import { createStaging, NotKeptError, readStagingIndex, saveRefusal, type Staging } from './attachments.js';
 import {
   diskErrorMessage,
+  excludedMeasurements,
+  measurementFileState,
+  UnreadableMeasurementsError,
   CopySourceError,
   copySourceMessage,
   forgetProject,
@@ -1611,5 +1614,162 @@ describe('a loose diagram and an outside change (#948)', () => {
     const report = await writeProjectKeeping(sources, at, withAttachment(document, 'document-txt', undefined), {}, staging);
     expect(report.attachmentsRemoved).toEqual([]);
     expect(sha256(new Uint8Array(await readFile(join(at, ENTRY.txt))))).toBe(shaOf(attachmentsHotelEntries()[ENTRY.txt]!));
+  });
+});
+
+describe('a measurement file that changed between the crash and the restore (#1191)', () => {
+  const KPI = TIME_ENTRY.split('/').at(-1)!.replace('.json', '');
+  const BAD = '{ not json';
+  let recovery: string;
+  beforeEach(() => {
+    recovery = join(dir, 'userData', 'recovery.lila');
+  });
+
+  async function sourceAt(kind: string, time: string): Promise<string> {
+    const bytes = await hotelWith({ [TIME_ENTRY]: time });
+    const path = join(dir, kind);
+    if (kind.endsWith('.lila')) await writeFile(path, bytes);
+    else await writeFolder(path, unzipSync(bytes));
+    return path;
+  }
+  /** Writes (`null`: removes) the measurement file from outside. */
+  async function setTime(path: string, text: string | null): Promise<void> {
+    if (!path.endsWith('.lila')) return text === null ? rm(join(path, TIME_ENTRY)) : writeFile(join(path, TIME_ENTRY), text);
+    const entries = unzipSync(new Uint8Array(await readFile(path)));
+    if (text === null) delete entries[TIME_ENTRY];
+    else entries[TIME_ENTRY] = strToU8(text);
+    await writeFile(path, zipSync(entries));
+  }
+  const timeIn = async (path: string): Promise<string | undefined> =>
+    path.endsWith('.lila')
+      ? Buffer.from(unzipSync(new Uint8Array(await readFile(path)))[TIME_ENTRY] ?? []).toString() || undefined
+      : await readFile(join(path, TIME_ENTRY), 'utf8').catch(() => undefined);
+  /** Open, edit and crash, as `lila:writeRecovery` leaves it. */
+  async function crash(source: string): Promise<void> {
+    const before: SourceRegistry = new Map();
+    const { document } = await readProjectKeeping(before, source);
+    const unreadable = excludedMeasurements(before.get(document.id)!);
+    await writeRecoveryCopy(recovery, encodeLila({ ...document, name: 'Edited' }), { version: 1, project: projectHash(document.id), source, files: diskState(source), unreadable });
+  }
+  /** A destination; a folder is there already, as the dialog leaves it. */
+  async function outAt(to: string): Promise<string> {
+    if (!to.endsWith('.lila')) await mkdir(join(dir, to), { recursive: true });
+    return join(dir, to);
+  }
+  /** «Restore»: the document on screen, with what main hands over. */
+  async function restore(): Promise<ProjectDocument> {
+    const found = await restoreSource(sources, (await readRecoveryFile(recovery))!.bytes, await readRecoverySource(recovery));
+    if (found.kind !== 'registered') throw new Error(found.kind);
+    const { document } = await readLilaFile(recovery);
+    return found.measurements === undefined ? document : { ...document, measurements: [...(document.measurements ?? []), ...found.measurements] };
+  }
+  const ALL = [['src', 'copy'], ['src', 'copy.lila'], ['src.lila', 'copy'], ['src.lila', 'copy.lila']] as const;
+
+  it.each([...ALL, ['src', 'src'], ['src.lila', 'src.lila']] as const)('broken meanwhile: the save %s → %s is refused naming the file and its project; repaired or removed, it goes', async (from, to) => {
+    const source = await sourceAt(from, TIME);
+    await crash(source);
+    await setTime(source, BAD);
+    const document = await restore();
+    const out = await outAt(to);
+    const refused = await writeProjectKeeping(sources, out, document, { saveAs: true }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(UnreadableMeasurementsError);
+    expect(refused).toMatchObject({ entry: TIME_ENTRY, container: source });
+    if (from === to) {
+      expect(await timeIn(source)).toBe(BAD);
+      // Repaired, it is still a file that changed outside.
+      await setTime(source, TIME.replace('5.2', '55.25'));
+      await expect(writeProjectKeeping(sources, out, document, { saveAs: true })).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+      return;
+    }
+    expect(await (to.endsWith('.lila') ? readdir(dir) : readdir(out))).not.toContain(to.endsWith('.lila') ? to : 'lila-project.json');
+    await setTime(source, to === 'copy' ? null : TIME);
+    await writeProjectKeeping(sources, out, document, { saveAs: true });
+    expect(JSON.parse((await timeIn(out))!)).toEqual(JSON.parse(TIME));
+  });
+
+  it('the refusal is said in both languages', () => {
+    for (const locale of ['en', 'es'] as const) {
+      const text = desktopStrings(locale).medicionesIlegibles(TIME_ENTRY, '/work/hotel');
+      expect(text).toContain(TIME_ENTRY);
+      expect(text).toContain('/work/hotel');
+    }
+    expect(desktopStrings('es').medicionesIlegibles('a', 'b')).toMatch(/^No se guardó nada/);
+  });
+
+  it.each(ALL)('repaired meanwhile: «Save as» %s → %s holds the measurements, and the source is untouched', async (from, to) => {
+    const source = await sourceAt(from, BAD);
+    await crash(source);
+    await setTime(source, TIME);
+    const document = await restore();
+    expect(document.measurements!.map(({ id }) => id)).toEqual([KPI]);
+    const out = await outAt(to);
+    await writeProjectKeeping(sources, out, document, { saveAs: true });
+    expect(await timeIn(out)).toBe(TIME);
+    await writeProjectKeeping(sources, out, { ...document, name: 'Again' }, {});
+    expect(await timeIn(out)).toBe(TIME);
+    expect(await timeIn(source)).toBe(TIME);
+  });
+
+  it('repaired meanwhile, in place in a folder: an edit is saved, and a change after the restore is not written over', async () => {
+    const source = await sourceAt('src', BAD);
+    await crash(source);
+    await setTime(source, TIME);
+    const document = await restore();
+    const edited = { ...document, measurements: document.measurements!.map((file) => ({ ...file, measurements: file.measurements.slice(0, 1) })) };
+    const newer = TIME.replace('5.2', '55.25');
+    await setTime(source, newer);
+    await expect(writeProjectKeeping(sources, source, edited, { saveAs: true })).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    expect(await timeIn(source)).toBe(newer);
+
+    sources = new Map();
+    const again = await restore();
+    const less = { ...again, measurements: again.measurements!.map((file) => ({ ...file, measurements: file.measurements.slice(0, 1) })) };
+    await writeProjectKeeping(sources, source, less, { saveAs: true });
+    expect(JSON.parse((await timeIn(source))!).measurements).toHaveLength(1);
+  });
+
+  it.each(ALL)('repaired after the restore: «Save as» %s → %s still carries the file, and the next save keeps it', async (from, to) => {
+    const source = await sourceAt(from, BAD);
+    await crash(source);
+    const document = await restore();
+    expect(document.measurements).toBeUndefined();
+    await setTime(source, TIME);
+    const out = await outAt(to);
+    await writeProjectKeeping(sources, out, document, { saveAs: true });
+    expect(await timeIn(out)).toBe(TIME);
+    await writeProjectKeeping(sources, out, { ...document, name: 'Again' }, {});
+    expect(await timeIn(out)).toBe(TIME);
+  });
+
+  it('a file added after the crash is not taken for a repaired one, and one still broken is not loaded', async () => {
+    const source = await sourceAt('src', BAD);
+    await crash(source);
+    await writeFile(join(source, SATISFACTION_ENTRY), SATISFACTION);
+    expect((await restore()).measurements).toBeUndefined();
+  });
+
+  it.each(['src', 'src.lila'])('the state of the file is read from %s each time it is asked', async (kind) => {
+    const source = await sourceAt(kind, TIME);
+    const { document } = await readProjectKeeping(sources, source);
+    const state = (): ReturnType<typeof measurementFileState> => measurementFileState(sources, document.id, KPI);
+    expect(await state()).toBe('readable');
+    await setTime(source, BAD);
+    expect(await state()).toBe('unreadable');
+    await setTime(source, null);
+    expect(await state()).toBe('absent');
+    expect(await measurementFileState(sources, document.id, 'constructor')).toBe('absent');
+    expect(await measurementFileState(sources, 'another', KPI)).toBeNull();
+    expect(await measurementFileState(sources, document.id, '../../x')).toBeNull();
+    await rm(source, { recursive: true });
+    expect(await state()).toBeNull();
+  });
+
+  it('a folder of measurements that is a link is not followed: the file is unreadable', async () => {
+    const source = await sourceAt('src', TIME);
+    const { document } = await readProjectKeeping(sources, source);
+    const at = dirname(join(source, TIME_ENTRY));
+    await rename(at, join(dir, 'moved'));
+    await symlink(join(dir, 'moved'), at, 'dir');
+    expect(await measurementFileState(sources, document.id, KPI)).toBe('unreadable');
   });
 });

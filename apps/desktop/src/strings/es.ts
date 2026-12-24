@@ -154,6 +154,8 @@ export const es: Strings = {
     `La carpeta se movió o se borró mientras se guardaba, así que el guardado no terminó: ${folder}. ${wrote ? 'Si está ahora en otro sitio, puede tener archivos nuevos y anteriores.' : 'No se guardó nada.'} Usa «Guardar como» para conservar tu trabajo.`,
   archivoMasNuevo: (archivo: string, version: number) =>
     `No se escribió nada: "${archivo}" declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Guárdalo con otro nombre.`,
+  medicionesIlegibles: (archivo, contenedor) =>
+    `No se guardó nada: el archivo de mediciones ${archivo}, en ${contenedor}, no se puede leer, y al guardar se perdería lo que contiene o tus mediciones de ese KPI. Repara o quita ese archivo y vuelve a guardar.`,
   copiaOrigen: {
     noCopiable: (entrada, origen) =>
       `La copia no se guardó: "${entrada}", en ${origen}, no se pudo leer o su nombre no se puede copiar (mira los problemas que se mostraron al abrir el proyecto). No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,

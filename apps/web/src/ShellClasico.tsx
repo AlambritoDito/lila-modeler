@@ -15,7 +15,7 @@ import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken } from './project';
 import { adoptReference, applyCatalogBatch, CatalogError, catalogKey, createCatalogObject, formatVersionOf, isKnownCatalogType, updateCatalogObject, processesOf, processSlug, resolveMapTarget, withProcesses, type CatalogObject, type KnownCatalogType, type ProcessDocument, type KpiPlace, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
-import { attemptDelete, type DeleteChoice, type DeleteStatement } from './catalogDelete';
+import { attemptDelete, withMeasurementFile, type DeleteChoice, type DeleteStatement } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
 import { evaluarRiesgo } from './EvaluacionRiesgo';
@@ -1402,7 +1402,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         }}
         eliminar={async (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteStatement) => {
           const intento = await cambiarCatalogoEnProcesos(async (doc) => {
-            const hecho = await attemptDelete(doc, objeto, como, visto);
+            const ahora = objeto.type === 'kpi' ? await adapter?.measurementFile?.(doc.id, objeto.id) ?? null : null;
+            const hecho = await attemptDelete(withMeasurementFile(doc, objeto.id, ahora), objeto, como, visto);
             return hecho.state === 'deleted' ? { result: hecho.result } : { refused: hecho };
           });
           return intento === null ? null : 'refused' in intento ? intento.refused : 'deleted';

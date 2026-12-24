@@ -32,6 +32,9 @@ import {
   CopySourceError,
   copySourceMessage,
   diskErrorMessage,
+  excludedMeasurements,
+  measurementFileState,
+  UnreadableMeasurementsError,
   projectHash,
   forgetProject,
   readAndOpen,
@@ -863,6 +866,11 @@ function registerIpcHandlers(win: BrowserWindow): void {
           await e2eLog('writeProject', { dir, ok: false, code: error.code, entry: error.entry });
           throw new Error(`${error.code}: ${copySourceMessage(strings(), error)}`);
         }
+        if (error instanceof UnreadableMeasurementsError) {
+          // #1191: the renderer shows the text after the code as it is.
+          await e2eLog('writeProject', { dir, ok: false, code: 'E-DOCUMENTO', entry: error.entry });
+          throw new Error(`E-DOCUMENTO (measurements): ${strings().medicionesIlegibles(error.entry, error.container)}`);
+        }
         if (error instanceof ProjectIOError) {
           await e2eLog('writeProject', { dir, ok: false, code: error.code });
           throw ioError(error);
@@ -872,6 +880,9 @@ function registerIpcHandlers(win: BrowserWindow): void {
       }
     },
   );
+
+  // #1191: by the ids of the project and the KPI, never by path.
+  guardedHandle(win, 'lila:measurementFile', (_event, project: unknown, kpi: unknown) => measurementFileState(sources, project, kpi));
 
   // #938: the dialog, the checks and the copy happen here; the reply holds metadata only.
   guardedHandle(win, 'lila:stageAttachment', async (_event, value: unknown): Promise<AttachmentRef | null> => {
@@ -1039,8 +1050,15 @@ function registerIpcHandlers(win: BrowserWindow): void {
     let record: RecoverySource | null = null;
     try {
       const { id } = readLilaPreserved(bytes);
-      const source = sources.get(id)?.path ?? null;
-      record = { version: 1, project: projectHash(id), source, ...(source === null ? {} : { files: diskState(source) }) };
+      const from = sources.get(id);
+      const unreadable = from === undefined ? [] : excludedMeasurements(from);
+      record = {
+        version: 1,
+        project: projectHash(id),
+        source: from?.path ?? null,
+        ...(from === undefined ? {} : { files: diskState(from.path) }),
+        ...(unreadable.length > 0 ? { unreadable } : {}),
+      };
     } catch {
       // Not a readable `.lila`: the copy is written as before, with no record.
     }
@@ -1080,8 +1098,9 @@ function registerIpcHandlers(win: BrowserWindow): void {
       ].join('\n\n');
       await e2eLog('recoverySource', { ...found, ...(message === '' ? {} : { message }) });
       if (message !== '' && e2e.recovery === undefined) void dialog.showMessageBox(win, { type: 'warning', message });
+      const measurements = found.kind === 'registered' ? found.measurements : undefined;
       const versions = found.kind === 'registered' ? found.versions : undefined;
-      return { bytes, problems: found.kind === 'registered' ? found.problems : [], attachments, ...(versions === undefined ? {} : { versions }) };
+      return { bytes, problems: found.kind === 'registered' ? found.problems : [], attachments, ...(versions === undefined ? {} : { versions }), ...(measurements === undefined ? {} : { measurements }) };
     }
     await clearRecovery();
     return null;

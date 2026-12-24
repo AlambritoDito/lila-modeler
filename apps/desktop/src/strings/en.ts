@@ -195,6 +195,9 @@ export const en = {
   /** #1056: a save refused because of the version of the `.lila` it would replace. */
   archivoMasNuevo: (archivo: string, version: number) =>
     `Nothing was written: "${archivo}" declares format version ${version}, which this version of Lila Modeler cannot read (a newer one may have written it). Save under another name.`,
+  /** #1191: a save refused over a measurement file (`UnreadableMeasurementsError`). */
+  medicionesIlegibles: (archivo: string, contenedor: string) =>
+    `Nothing was saved: the measurement file ${archivo} in ${contenedor} cannot be read, and saving would lose what is in it or your measurements of that KPI. Repair or remove that file, then save again.`,
   /** #817: a copy refused because of the folder the project was opened from (`keptEntries.ts`, `CopySourceError`). */
   copiaOrigen: {
     noCopiable: (entrada: string, origen: string) =>
