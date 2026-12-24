@@ -10,7 +10,7 @@
  * The disk half and the dialog options live here, pure like `closeGuard.ts`, so they can be
  * tested without Electron; the IPC, the queue and the launch-time protection live in `main.ts`.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { MessageBoxOptions } from 'electron';
@@ -49,6 +49,15 @@ export interface RecoverySource {
   readonly source: string | null;
   /** What the session knew about the files of `source` when the copy was taken (`diskState`, #1002). */
   readonly files?: DiskState;
+  /**
+   * `sha256` of the copy it was written with (#1402), set by `writeRecoveryCopy`: a crash between
+   * the two files leaves a record that owns what the older copy never held.
+   */
+  readonly copy?: string;
+}
+
+export function sha256(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
 }
 
 /** `recovery-source.json`, beside the copy `file`. */
@@ -63,7 +72,7 @@ export function recoverySourcePath(file: string): string {
  */
 export async function writeRecoveryCopy(file: string, bytes: Uint8Array, record: RecoverySource | null): Promise<void> {
   if (record === null) await rm(recoverySourcePath(file), { force: true });
-  else await writeRecoveryFile(recoverySourcePath(file), new TextEncoder().encode(`${JSON.stringify(record)}\n`));
+  else await writeRecoveryFile(recoverySourcePath(file), new TextEncoder().encode(`${JSON.stringify({ ...record, copy: sha256(bytes) })}\n`));
   await writeRecoveryFile(file, bytes);
 }
 
@@ -83,8 +92,8 @@ export async function readRecoverySource(file: string): Promise<RecoverySource |
     const { version, project, source } = value as Record<string, unknown>;
     if (version !== 1 || typeof project !== 'string' || !/^[0-9a-f]{64}$/.test(project)) return null;
     if (source !== null && (typeof source !== 'string' || !path.isAbsolute(source))) return null;
-    const { files } = value as Record<string, unknown>;
-    return { version, project, source, ...(isDiskState(files) ? { files } : {}) };
+    const { files, copy } = value as Record<string, unknown>;
+    return { version, project, source, ...(isDiskState(files) ? { files } : {}), ...(typeof copy === 'string' ? { copy } : {}) };
   } catch {
     return null;
   }
