@@ -72,7 +72,7 @@ interface Montado {
 }
 
 /** Mounts the panel over a whole repository: every operation gets the document with its processes, as #675 needs. */
-function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersion: string }) => Promise<boolean>; adopcion?: { type: 'system'; id: string } } = {}): Montado {
+function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersion: string }) => Promise<boolean>; adopcion?: { type: 'system'; id: string }; mapas?: boolean } = {}): Montado {
   const contenedor = document.createElement('div');
   document.body.append(contenedor);
   const raiz = createRoot(contenedor);
@@ -118,6 +118,7 @@ function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersi
       catalogo={catalogo}
       indice={indice}
       procesos={PROCESOS}
+      documento={opciones.mapas === true ? doc : undefined}
       error={error}
       adopcion={opciones.adopcion}
       actualizar={(objeto, campos) => cambiar((d) => updateCatalogObject(d, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }))}
@@ -656,5 +657,18 @@ describe('catalog panel: quality records (#1308)', () => {
     expect(dialogo().textContent).toContain(P.sinUsos);
     expect(P.sinUsos).toBe('No process or catalog object uses it');
     expect(ES.catalogo.panel.sinUsos).toBe('Ningún proceso ni objeto del catálogo lo usa');
+  });
+
+  it('a document only a map shows: the map is a use, named where the refusal names it', async () => {
+    const node = { id: 'node-photo', kind: 'object', x: 0, y: 0, width: 160, height: 60, target: { type: 'document', object: PHOTO.id } };
+    const maps = [{ formatVersion: 1, id: 'map-a', name: 'Map', nodes: [node], links: [] }] as unknown as NonNullable<ProjectDocument['maps']>;
+    const { dialogo, indexado } = montar(con({ maps, qualityRecords: [] }), { mapas: true });
+    await indexado();
+    await elegir(dialogo(), 'Photo');
+    expect(dialogo().textContent).not.toContain(P.sinUsos);
+    expect([...dialogo().querySelectorAll('.catalogo-usos li')].map((li) => li.textContent)).toContain(P.usoMapa('map-a', 'node-photo'));
+    expect([...dialogo().querySelectorAll('.catalogo-objeto')].find((b) => b.querySelector('.nombre')!.textContent === 'Photo')!.querySelector('.conteo')!.textContent).toBe(P.usos(1));
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Photo')));
+    expect(rechazo(dialogo())!.textContent).toContain(P.usoMapa('map-a', 'node-photo'));
   });
 });
