@@ -22,8 +22,11 @@ import {
   diskErrorMessage,
   CopySourceError,
   copySourceMessage,
+  forgetProject,
   projectHash,
   readProjectKeeping,
+  readVersionFiles,
+  undoLastRead,
   restoreSource,
   writeProjectKeeping,
   type SourceRegistry,
@@ -999,12 +1002,91 @@ describe('the frozen files of saved versions (#1223, RM-09 §§ 2.5, 3.3)', () =
     const bytes = encodeLila(without(read.document, ARCHIVED));
     const recovery = join(dir, 'userData', 'recovery.lila');
     await writeRecoveryCopy(recovery, bytes, { version: 1, project: projectHash(read.document.id), source: src, files: diskState(src) });
-    await restoreSource(sources, bytes, await readRecoverySource(recovery));
-    const document = (await readLilaFile(recovery)).document;
+    const found = await restoreSource(sources, bytes, await readRecoverySource(recovery));
+    // The window gets the card back from the source (#1234), beside what the copy holds.
+    const back = found.kind === 'registered' ? found.versions! : [];
+    expect(back.map((card) => card.id)).toEqual([ARCHIVED]);
+    const copy = (await readLilaFile(recovery)).document;
+    const document = { ...copy, versions: [...copy.versions!, ...back] };
     await writeProjectKeeping(sources, src, document, {});
     expect(await records(src, kind)).toEqual(hotel.files);
-    await writeProjectKeeping(sources, src, without(document, RELEASED), {});
-    expect(await records(src, kind)).toEqual(filesWithout(hotel, RELEASED));
+    await writeProjectKeeping(sources, src, without(document, ARCHIVED), {});
+    expect(await records(src, kind)).toEqual(filesWithout(hotel, ARCHIVED));
+  });
+
+  it.each([['.lila', true], ['folder', true], ['folder', false]] as const)('%s: a card «Restore» brought back can be deleted before the first save (in the crashed session: %s) (#1234)', async (kind, seen) => {
+    const hotel = await versionsHotel();
+    const src = join(dir, kind === '.lila' ? 'hotel.lila' : 'hotel');
+    await put(src, kind, seen ? await versionsHotelLila() : await lacking(hotel, ARCHIVED));
+    const before: SourceRegistry = new Map();
+    const read = await readProjectKeeping(before, src);
+    const bytes = encodeLila(without(read.document, ARCHIVED));
+    const recovery = join(dir, 'userData', 'recovery.lila');
+    await writeRecoveryCopy(recovery, bytes, { version: 1, project: projectHash(read.document.id), source: src, files: diskState(src) });
+    // Another program adds it after the crash.
+    if (!seen) for (const [name, text] of Object.entries(hotel.files)) if (name.includes(ARCHIVED)) await writeFolder(src, { [name]: strToU8(text) });
+    await restoreSource(sources, bytes, await readRecoverySource(recovery));
+    await writeProjectKeeping(sources, src, (await readLilaFile(recovery)).document, {});
+    expect(await records(src, kind)).toEqual(filesWithout(hotel, ARCHIVED));
+  });
+
+  const texts = async (project: string, id: unknown): Promise<Record<string, string> | null> => {
+    const files = await readVersionFiles(sources, project, id);
+    return files === null ? null : Object.fromEntries(files.map(([name, bytes]) => [name, Buffer.from(bytes).toString('utf8')]));
+  };
+
+  it.each(['.lila', 'folder'])('%s: one version of the open project is read by id, only the files its card names (#1234)', async (kind) => {
+    const hotel = await versionsHotel();
+    const src = join(dir, kind === '.lila' ? 'hotel.lila' : 'hotel');
+    await put(src, kind, await versionsHotelLila({ [frozenEntry(RELEASED, 'notes.md')]: 'not of the version', [cardEntry('broken')]: '{' }));
+    const { document } = await readProjectKeeping(sources, src);
+    const frozen = (id: string): Record<string, string> =>
+      Object.fromEntries(hotel.cards.find((card) => card.id === id)!.files.map(({ name }) => [name, hotel.files[frozenEntry(id, name)]!]));
+    expect(await texts(document.id, RELEASED)).toEqual(frozen(RELEASED));
+    expect(await texts(document.id, ARCHIVED)).toEqual(frozen(ARCHIVED));
+    for (const id of ['../x', `../process-version/${RELEASED}`, 'broken', 'toString', 'version-000000000000', 7]) {
+      expect(await readVersionFiles(sources, document.id, id), String(id)).toBeNull();
+    }
+    expect(await readVersionFiles(sources, 'another-project', RELEASED)).toBeNull();
+
+    // Another project is opened: the first one is no longer answered, nor after «no project».
+    const other = join(dir, 'other.lila');
+    await writeFile(other, archive({}));
+    await readProjectKeeping(sources, other);
+    expect(await readVersionFiles(sources, document.id, RELEASED)).toBeNull();
+    expect(await readVersionFiles(sources, 'p1', RELEASED)).toBeNull();
+    // ... unless that Open is taken back.
+    undoLastRead(sources);
+    expect(await texts(document.id, RELEASED)).toEqual(frozen(RELEASED));
+    forgetProject(sources);
+    expect(await readVersionFiles(sources, document.id, RELEASED)).toBeNull();
+  });
+
+  it('a folder: a link in the place of a frozen file is not followed, and a missing one is left out (#1234)', async () => {
+    const hotel = await versionsHotel();
+    const src = join(dir, 'hotel');
+    await put(src, 'folder', await versionsHotelLila());
+    const { document } = await readProjectKeeping(sources, src);
+    await writeFile(join(dir, 'outside'), 'secret');
+    await rm(join(src, frozenEntry(RELEASED, 'model.bpmn')));
+    await symlink(join(dir, 'outside'), join(src, frozenEntry(RELEASED, 'model.bpmn')));
+    await rm(join(src, frozenEntry(RELEASED, 'as-is.scenario.json')));
+    expect(await texts(document.id, RELEASED)).toEqual({ 'to-be.scenario.json': hotel.files[frozenEntry(RELEASED, 'to-be.scenario.json')] });
+  });
+
+  it.each(['.lila', 'folder'])('%s: «Restore» tells a card of the source that cannot be read, and answers its saved versions (#1234)', async (kind) => {
+    const hotel = await versionsHotel();
+    const src = join(dir, kind === '.lila' ? 'hotel.lila' : 'hotel');
+    await put(src, kind, await versionsHotelLila({ [cardEntry('broken')]: '{' }));
+    const before: SourceRegistry = new Map();
+    const read = await readProjectKeeping(before, src);
+    const bytes = encodeLila(read.document);
+    const recovery = join(dir, 'userData', 'recovery.lila');
+    await writeRecoveryCopy(recovery, bytes, { version: 1, project: projectHash(read.document.id), source: src, files: diskState(src) });
+    const found = await restoreSource(sources, bytes, await readRecoverySource(recovery));
+    expect(found).toMatchObject({ kind: 'registered', problems: [{ file: cardEntry('broken') }] });
+    expect(found).not.toHaveProperty('versions');
+    expect(Object.keys((await texts(read.document.id, RELEASED))!)).toHaveLength(hotel.cards.find((c) => c.id === RELEASED)!.files.length);
   });
 });
 
