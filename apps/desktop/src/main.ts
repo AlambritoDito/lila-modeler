@@ -822,6 +822,10 @@ function registerIpcHandlers(win: BrowserWindow): void {
       // E2E seam (`LILA_E2E_OPEN_ATTACHMENT`, see `e2e.ts`): nothing is opened.
       return e2e.openAttachment === 'log' ? '' : shell.openPath(file);
     },
+    late: (problem) => {
+      console.error(`[lila] openAttachment: ${problem}`);
+      void e2eLog('openAttachment', { late: problem });
+    },
     choose: async (name) => {
       await e2eLog('exportAttachment', { proposed: name });
       if (e2e.exportFile !== undefined) return e2e.exportFile; // E2E seam, as `lila:exportar`.

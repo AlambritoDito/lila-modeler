@@ -59,7 +59,12 @@ import type { Strings } from './strings/index.js';
  * `baseline`: the document last read from it, or last written to it (RM-04 § 4.3): what a save there
  * may remove an attachment by. Never the document of a recovery copy.
  */
-export type Source = { readonly path: string; readonly baseline: ProjectDocument } & (
+export type Source = {
+  readonly path: string;
+  readonly baseline: ProjectDocument;
+  /** Set by `restoreSource`: until a save, the project on screen has no container of its own (RM-04 § 5.2). */
+  readonly restored?: true;
+} & (
   | { readonly kind: 'lila'; readonly preserved: LilaPreserved }
   | { readonly kind: 'folder'; readonly kept: FolderKept }
 );
@@ -409,7 +414,7 @@ export async function restoreSource(
       if (document.id !== id) return { kind: 'gone', path: record.source };
       adoptDiskState(path, files ?? []);
       rememberLilaCards(path, new Set([...seenLilaCards(path), ...held]));
-      const source: Source = { kind: 'lila', path, preserved: keepUnseenVersions(preserved, held), baseline: document };
+      const source: Source = { kind: 'lila', path, preserved: keepUnseenVersions(preserved, held), baseline: document, restored: true };
       registry.set(id, source);
       return { kind: 'registered', path, container: 'lila', problems: ofRecords(problems), attachments: attachmentsOf(source) };
     }
@@ -417,7 +422,7 @@ export async function restoreSource(
     if (loose) return unread();
     if (document.id !== id) return { kind: 'gone', path: record.source };
     adoptDiskState(path, files ?? []);
-    const source: Source = { kind: 'folder', path, kept, baseline: document };
+    const source: Source = { kind: 'folder', path, kept, baseline: document, restored: true };
     registry.set(id, source);
     return { kind: 'registered', path, container: 'folder', problems: ofRecords(problems), attachments: attachmentsOf(source) };
   } catch {

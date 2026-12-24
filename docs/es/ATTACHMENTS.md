@@ -578,7 +578,9 @@ cuando se cierra el repositorio o se cierra la app (tabla del § 5.2), nunca ant
 **Un repositorio que nunca se guardó** envía `dir: null`. El manejador se salta entonces
 `requireAuthorizedDir` — que hoy lanza `E-ARGUMENTO` con cualquier cosa que no sea un texto no
 vacío (`requireAuthorizedPath`, `apps/desktop/src/authorizedPaths.ts`) — y usa solo el índice de
-preparación: los pasos 2.2 y 2.3 de la búsqueda.
+preparación: los pasos 2.2 y 2.3 de la búsqueda. **Un repositorio restaurado** (§ 11) también envía
+`dir: null` hasta su primer guardado: el origen que la restauración encontró y autorizó es entonces
+el contenedor abierto del paso 2.1.
 
 **Ampliados**, sin canal nuevo:
 
@@ -720,6 +722,9 @@ Todos leen los bytes y los verifican (§ 8). El resultado según el estado:
 | `present`, extensión fuera de la lista (V8) | `not-openable` | Se permite |
 | `present`, una imagen de mapa de bits de más de 20.971.520 bytes | Abrir se permite; previsualizar, `too-large` | Se permite |
 | `present` en los demás casos | Se permite (vista previa: solo imágenes de mapa de bits; si no, `not-openable`) | Se permite |
+
+Los motivos se dan en este orden: `missing`; `too-large`, por la longitud de los bytes y antes de
+calcular su hash; `hash-mismatch`; `not-openable`.
 
 La mecánica del escritorio está en el § 16.
 

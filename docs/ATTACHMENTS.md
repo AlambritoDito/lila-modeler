@@ -543,7 +543,8 @@ quits (§ 5.2 table), never earlier. In memory the index is a `Map` (§ 3).
 **A repository never saved** sends `dir: null`. The handler then skips `requireAuthorizedDir` —
 which today throws `E-ARGUMENTO` on anything that is not a non-empty string
 (`requireAuthorizedPath`, `apps/desktop/src/authorizedPaths.ts`) — and uses the staging index only:
-steps 2.2 and 2.3 of the lookup.
+steps 2.2 and 2.3 of the lookup. **A restored repository** (§ 11) sends `dir: null` too until its first
+save: the source the restore found and authorized is then the open container of step 2.1.
 
 **Extended**, without a new channel:
 
@@ -675,6 +676,9 @@ All read the bytes and verify them (§ 8). The outcome by state:
 | `present`, extension outside the allowlist (V8) | `not-openable` | Allowed |
 | `present`, a raster image above 20,971,520 bytes | Open allowed; preview `too-large` | Allowed |
 | `present` otherwise | Allowed (preview: raster images only, else `not-openable`) | Allowed |
+
+The reasons are given in this order: `missing`; `too-large`, by the length of the bytes and before they
+are hashed; `hash-mismatch`; `not-openable`.
 
 The desktop mechanics are in § 16.
 

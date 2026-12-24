@@ -11,10 +11,10 @@ import path, { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkKeptEntry } from '@lila-modeler/engine/project-fs';
 import { attachmentsHotel, attachmentsHotelEntries, ENTRY, FIELDS } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
-import { createAttachmentFiles, createOpenedFolders, downloadMark, type AttachmentFilesDeps, type Mark } from './attachmentFiles.js';
+import { createAttachmentFiles, createOpenedFolders, downloadMark, OPEN_ANSWER_MS, type AttachmentFilesDeps, type Mark } from './attachmentFiles.js';
 import { createStaging } from './attachments.js';
 import { requireAuthorizedPath } from './authorizedPaths.js';
-import { projectHash, readProjectKeeping, writeProjectKeeping, type SourceRegistry } from './keptEntries.js';
+import { projectHash, readProjectKeeping, restoreSource, writeProjectKeeping, type SourceRegistry } from './keptEntries.js';
 import { desktopStrings } from './strings/index.js';
 
 const sha = (bytes: string | Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
@@ -85,6 +85,7 @@ async function open(form: Form, extra: Record<string, Uint8Array> = {}, given: P
     },
     opened: folders,
     openPath: async (file) => { handed.push(file); return ''; },
+    late: () => {},
     choose: async (name) => { proposed.push(name); return chosen; },
     mark: async () => {},
     strings: () => desktopStrings('en'),
@@ -290,6 +291,56 @@ describe.each<Form>(['.lila', 'folder'])('%s: the states of § 6.3 (#939)', (for
   });
 });
 
+describe.each<Form>(['.lila', 'folder'])('%s: a project restored and not saved yet, `dir: null` (#939, § 11)', (form) => {
+  const restore = async (h: Awaited<ReturnType<typeof open>>) => {
+    h.sources.clear();
+    h.authorized.clear();
+    const found = await restoreSource(h.sources, attachmentsHotel(), { project: projectHash(h.document.id), source: h.dir });
+    if (found.kind === 'registered') h.authorized.add(found.path);
+    return found.kind;
+  };
+
+  it('finds the files of its source and the staged ones, and still protects the source', async () => {
+    const h = await open(form);
+    expect(await restore(h)).toBe('registered');
+    const asked = { ...h.ask(FORM, hashOf(ENTRY.pdf)), dir: null };
+    await h.files.open(asked);
+    expect(sha(await h.files.read({ ...h.ask('document-png', hashOf(ENTRY.png)), dir: null }))).toBe(hashOf(ENTRY.png));
+    const ref = await h.stage('document-new', 'New.txt', 'new');
+    await h.files.open({ ...h.ask('document-new', ref.sha256), dir: null });
+    expect(h.handed.map((file) => path.basename(file))).toEqual(['Check-in form.pdf', 'New.txt']);
+    const over = createAttachmentFiles({
+      sources: h.sources, staging: h.staging, stagingRoot: root, authorize: (dir) => requireAuthorizedPath(h.authorized, dir), opened: h.folders,
+      openPath: async () => '', late: () => {}, mark: async () => {}, strings: () => desktopStrings('en'),
+      choose: async () => (form === 'folder' ? join(h.dir, 'copy.pdf') : h.dir),
+    });
+    await expect(over.export(asked)).rejects.toThrow('E-DESTINO-INVALIDO');
+    // Not authorized: not read, and what is staged is still found.
+    h.authorized.clear();
+    await expect(h.files.open(asked)).rejects.toThrow(refusal('missing'));
+    await h.files.open({ ...h.ask('document-new', ref.sha256), dir: null });
+  });
+
+  it('is `missing` when the source was moved away, and once a save gave it a container', async () => {
+    const h = await open(form);
+    const asked = { ...h.ask(FORM, hashOf(ENTRY.pdf)), dir: null };
+    await rename(h.dir, `${h.dir}-away`);
+    expect(await restore(h)).toBe('gone');
+    await expect(h.files.open(asked)).rejects.toThrow(refusal('missing'));
+    await rename(`${h.dir}-away`, h.dir);
+    expect(await restore(h)).toBe('registered');
+    if (form === 'folder') {
+      await rename(h.dir, `${h.dir}-away`);
+      await expect(h.files.open(asked)).rejects.toThrow(refusal('missing'));
+      await rename(`${h.dir}-away`, h.dir);
+    }
+    await h.files.open(asked);
+    await writeProjectKeeping(h.sources, h.dir, h.document, {}, h.staging);
+    await expect(h.files.open(asked)).rejects.toThrow(refusal('missing'));
+    await h.files.open({ ...asked, dir: h.dir });
+  });
+});
+
 describe('a folder is read as it is now, never through a link (#939)', () => {
   it('sees a field changed on disk since it was opened', async () => {
     const h = await open('folder');
@@ -298,6 +349,26 @@ describe('a folder is read as it is now, never through a link (#939)', () => {
     expect(path.basename(h.handed[0]!)).toBe('Now.pdf');
     await writeFile(join(h.dir, 'catalog/document/constructor.json'), '{');
     await expect(h.files.open(h.ask('constructor', hashOf(ENTRY.pdf)))).rejects.toThrow(refusal('missing'));
+  });
+
+  it.skipIf(!posix)('takes a file only by the exact name the folder lists', async () => {
+    // A disk that ignores the letter case: `check` finds the file that the folder lists in capitals.
+    const upper = (name: string): string => join(path.dirname(name), path.basename(name).toUpperCase());
+    for (const name of [ENTRY.pdf, 'catalog/document/constructor.json']) {
+      let found = 0;
+      const h = await open('folder', {}, {
+        check: async (dir, asked) => {
+          const entry = await checkKeptEntry(dir, asked === name ? upper(name) : asked);
+          if (asked === name && entry !== null) found += 1;
+          return entry;
+        },
+      });
+      await rename(join(h.dir, name), join(h.dir, upper(name)));
+      await expect(h.files.open(h.ask('constructor', hashOf(ENTRY.pdf))), name).rejects.toThrow(refusal('missing'));
+      expect(found, name).toBe(2);
+      expect(h.handed).toEqual([]);
+      await rm(h.dir, { recursive: true });
+    }
   });
 
   it.skipIf(!posix)('answers `missing` for a linked entry, `attachments/` or document file, right as the bytes outside may be', async () => {
@@ -418,6 +489,52 @@ describe('the hand-over and the mark (#939, § 16)', () => {
     const message = await messageOf(h.files.open(h.ask(FORM, hashOf(ENTRY.pdf))));
     expect(message).toBe('E-APERTURA: The system could not open the file: No application for Check-in form.pdf');
     expect(await tree(temp)).toEqual([]);
+  });
+
+  it('counts as opened when the system does not answer in time, and only logs what it says later', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      for (const [say, logged] of [
+        [(answer: PromiseWithResolvers<string>) => answer.resolve('No application for '), [/^No application for Check-in form\.pdf$/]],
+        [(answer: PromiseWithResolvers<string>) => answer.reject(new Error('gone')), [/gone/]],
+        [(answer: PromiseWithResolvers<string>) => answer.resolve(''), []],
+      ] as const) {
+        const answer = Promise.withResolvers<string>();
+        const started = Promise.withResolvers<string>();
+        const late: string[] = [];
+        const h = await open('folder', {}, {
+          openPath: (file) => { started.resolve(file); return answer.promise.then((said) => (said === '' ? '' : said + file)); },
+          late: (problem) => late.push(problem),
+        });
+        let settled = false;
+        const opening = h.files.open(h.ask(FORM, hashOf(ENTRY.pdf))).finally(() => { settled = true; });
+        const copy = await started.promise;
+        await vi.advanceTimersByTimeAsync(OPEN_ANSWER_MS - 1);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        await expect(opening).resolves.toBeUndefined();
+        say(answer);
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(late).toHaveLength(logged.length);
+        logged.forEach((text, at) => expect(late[at]).toMatch(text));
+        // The program may be reading it: it goes at quit.
+        expect(sha(await readFile(copy))).toBe(hashOf(ENTRY.pdf));
+        await rm(h.dir, { recursive: true });
+      }
+      // An answer in time leaves no timer, whatever it is.
+      for (const openPath of [async () => '', async () => 'no', async () => { throw new Error('no'); }]) {
+        const h = await open('folder', {}, { openPath, late: unhandled });
+        await messageOf(h.files.open(h.ask(FORM, hashOf(ENTRY.pdf))));
+        expect(vi.getTimerCount()).toBe(0);
+        await rm(h.dir, { recursive: true });
+      }
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      process.off('unhandledRejection', unhandled);
+    }
   });
 
   it('does not open what could not be marked, says to save a copy, and leaves nothing; an export stays and says so', async () => {

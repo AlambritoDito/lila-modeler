@@ -121,6 +121,27 @@ export function createOpenedFolders(record: string, temp: string) {
   };
 }
 
+// -- The hand-over -----------------------------------------------------------------------------------
+
+/** How long `openPath` has to say that it failed. On Linux it may start the program and never answer. */
+export const OPEN_ANSWER_MS = 5_000;
+
+/** Opens the copy `file`: past the limit it counts as opened, and what comes later goes to `late`. */
+async function handOver({ openPath, late }: Pick<AttachmentFilesDeps, 'openPath' | 'late'>, file: string): Promise<void> {
+  const plain = (problem: string): string => problem.replaceAll(file, path.basename(file)).replaceAll(path.dirname(file), '');
+  const answer = openPath(file);
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), OPEN_ANSWER_MS); });
+  try {
+    const problem = await Promise.race([answer, limit]);
+    if (problem === null) {
+      void answer.catch((error: unknown) => String(error)).then((said) => { if (said !== '') late(plain(said)); });
+    } else if (problem !== '') throw new NotOpenedError(plain(problem));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // -- The bytes ---------------------------------------------------------------------------------------
 
 type Bytes = Uint8Array | FileHandle;
@@ -178,6 +199,8 @@ export interface AttachmentFilesDeps {
   readonly opened: Pick<ReturnType<typeof createOpenedFolders>, 'fresh'>;
   /** `shell.openPath`: resolves to why the file was not opened, or `''`. */
   readonly openPath: (file: string) => Promise<string>;
+  /** Told what `openPath` answered after `OPEN_ANSWER_MS`, when it was not opened; no path in it. */
+  readonly late: (problem: string) => void;
   /** The save dialog, given the proposed name; `null` when it is cancelled. */
   readonly choose: (name: string) => Promise<string | null>;
   readonly mark: Mark;
@@ -278,6 +301,10 @@ export function createAttachmentFiles(deps: AttachmentFilesDeps) {
     return null;
   }
 
+  /** The source a restored project came from: until its first save the renderer has no `dir` for it (§ 5.2, § 11). */
+  const isRestored = async (source: Source): Promise<boolean> =>
+    source.restored === true && deps.authorize(source.path).then(() => true, () => false);
+
   /** The valid `attachment` of the document `id` in the open container; a folder is read again now. */
   async function savedRef(source: Source, id: string): Promise<AttachmentRef | null> {
     if (source.kind === 'lila') {
@@ -311,7 +338,7 @@ export function createAttachmentFiles(deps: AttachmentFilesDeps) {
       // While no save changes the container or the staging folder. What is found is open afterwards.
       const { ref, staged, saved } = await staging.saving(project, async (session) => {
         const source = sources.get(project);
-        const container = dir !== null && source?.path === dir ? source : undefined;
+        const container = source !== undefined && (dir === null ? await isRestored(source) : source.path === dir) ? source : undefined;
         const field = container === undefined ? null : await savedRef(container, id);
         let ref: Pick<AttachmentRef, 'file' | 'name'> & { readonly size?: number } | undefined = field?.sha256 === sha256 ? field : undefined;
         if (ref === undefined) {
@@ -375,8 +402,7 @@ export function createAttachmentFiles(deps: AttachmentFilesDeps) {
           return at;
         });
         // With the project's files closed: the system may take its time to answer.
-        const problem = await deps.openPath(copy);
-        if (problem !== '') throw new NotOpenedError(problem.replaceAll(copy, path.basename(copy)).replaceAll(path.dirname(copy), ''));
+        await handOver(deps, copy);
       } catch (error) {
         if (folder !== null) await rm(folder, { recursive: true, force: true });
         throw error;

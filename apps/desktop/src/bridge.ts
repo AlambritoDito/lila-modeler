@@ -80,7 +80,7 @@ export type SaveOutcome = 'saved' | 'diagram-only' | 'cancelled' | 'failed';
 
 /**
  * The attached file a channel is asked for (RM-04 § 14): never a name or a path of it. `dir` is the
- * open container, already authorized, or `null` for a repository never saved.
+ * open container, already authorized, or `null` for a repository never saved, or restored and not saved since.
  */
 export interface AttachmentTarget {
   readonly project: string;
