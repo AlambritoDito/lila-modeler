@@ -17,6 +17,8 @@ export interface ProcesoDelRepositorio {
 export interface ProcesoRelacionado extends ProcesoDelRepositorio {
   /** The rows of `MAP_RELATIONS` it has with the object (`uses`, `makes`), in their order. */
   readonly filas: readonly string[];
+  /** The relations of the usage index behind those rows (`documentRef`, `systemRef`, `uses:product`…), each once, in their order. */
+  readonly relaciones: readonly string[];
 }
 
 /**
@@ -37,8 +39,11 @@ export function procesosDelObjeto(indice: CatalogIndex, procesos: readonly Proce
   }
   return procesos.flatMap((proceso) => {
     const suyas = relaciones.get(proceso.slug);
-    const tiene = suyas === undefined ? [] : filas.filter(([, cuentan]) => cuentan.some((token) => suyas.has(token))).map(([fila]) => fila);
-    return tiene.length === 0 ? [] : [{ ...proceso, filas: tiene }];
+    const tiene = filas.flatMap(([fila, cuentan]) => {
+      const tokens = cuentan.filter((token) => suyas?.has(token) === true);
+      return tokens.length === 0 ? [] : [{ fila, tokens }];
+    });
+    return tiene.length === 0 ? [] : [{ ...proceso, filas: tiene.map((t) => t.fila), relaciones: tiene.flatMap((t) => t.tokens) }];
   });
 }
 

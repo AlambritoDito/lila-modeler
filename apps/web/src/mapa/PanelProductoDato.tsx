@@ -38,7 +38,7 @@ export interface PanelProductoDatoProps {
    */
   borrador?: { current: (() => string | null) | null } | undefined;
   /** The panel went (another selection) with text it could not write, in the boxes `campos` of the object `nombre`. */
-  onDescartado?: ((campos: string, nombre: string) => void) | undefined;
+  onDescartado(campos: string, nombre: string): void;
 }
 
 /** The editors never discard on leaving: a box left is a box confirmed (a press on the canvas leaves it). */
@@ -80,7 +80,7 @@ function Panel({ objeto, catalogo, indice, ilegibles = 0, procesos, nodos, actua
         {objeto.type === 'product' && <ProductFields producto={objeto} editable={editable} catalogo={catalogo} onCambiar={cambiar} />}
         {objeto.type === 'data-entity' && (
           <DataEntityFields entidad={objeto} editable={editable} catalogo={catalogo} descartar={NUNCA} onCambiar={cambiar}
-            salida={{ leer: borrador ?? propio, avisada: false, descartado: (campos) => onDescartado?.(campos, objeto.name), limpio: () => {} }} />
+            salida={{ leer: borrador ?? propio, avisada: false, descartado: (campos) => onDescartado(campos, objeto.name), limpio: () => {} }} />
         )}
         {indice === 'pending' ? <p className="panel-mapa-nota" role="status">{P.leyendo}</p>
           : indice === 'unavailable' ? <p className="panel-mapa-nota" role="status">{S.catalogo.panel.noDisponible}</p>
@@ -88,8 +88,8 @@ function Panel({ objeto, catalogo, indice, ilegibles = 0, procesos, nodos, actua
               <span>{C.mapMadeBy(cuenta('makes'), ilegibles > 0)}</span>
               <span>{C.mapUsedBy(cuenta('uses'), ilegibles > 0)}</span>
             </p>}
-        {filasDeProcesos.length > 0 && <ListaDelMapa titulo={P.procesos} filas={filasDeProcesos} onPonerEnMapa={onPonerEnMapa} onAbrir={onAbrir} />}
-        {filasDeObjetos.length > 0 && <ListaDelMapa titulo={P.relacionados} filas={filasDeObjetos} onPonerEnMapa={onPonerEnMapa} onAbrir={onAbrir} />}
+        {filasDeProcesos.length > 0 && <ListaDelMapa de={catalogKey(objeto)} titulo={P.procesos} filas={filasDeProcesos} onPonerEnMapa={onPonerEnMapa} onAbrir={onAbrir} />}
+        {filasDeObjetos.length > 0 && <ListaDelMapa de={catalogKey(objeto)} titulo={P.relacionados} filas={filasDeObjetos} onPonerEnMapa={onPonerEnMapa} onAbrir={onAbrir} />}
       </div>
     </div>
   );

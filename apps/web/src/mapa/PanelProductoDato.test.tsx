@@ -19,6 +19,7 @@ import { setLocale } from '../i18n';
 import type { CatalogoPanel } from '../SelectorCatalogo';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
+import { ListaDelMapa } from './ListaDelMapa';
 import { PanelProductoDato, type PanelProductoDatoProps } from './PanelProductoDato';
 import { objetosRelacionados, procesosDelObjeto, type ProcesoDelRepositorio } from './relacionesObjeto';
 
@@ -50,7 +51,7 @@ async function montar(id: string, cambios: Partial<PanelProductoDatoProps> = {},
     props: {
       objeto: nombrar(doc, id), catalogo, indice: await indiceDe(doc), procesos: procesosDe(doc),
       nodos: nodosDe(doc, id.startsWith('product') ? PRODUCT_MAP_ID : DATA_MAP_ID),
-      actualizar: vi.fn(async () => null), onPonerEnMapa: vi.fn(), onAbrir: vi.fn(), ...cambios,
+      actualizar: vi.fn(async () => null), onPonerEnMapa: vi.fn(), onAbrir: vi.fn(), onDescartado: vi.fn(), ...cambios,
     },
     pintar(otros = {}) { Object.assign(m.props, otros); act(() => raiz!.render(<PanelProductoDato {...m.props} />)); },
   };
@@ -213,6 +214,30 @@ describe('the panel of a product or data entity box (#1258)', () => {
     expect(document.activeElement).toBe(boton(host, 'Open Process 200'));
   });
 
+  it.each([
+    ['the next one', 102, 'Open Process 101'],
+    ['the row itself', 101, null],
+  ])('after the last «more», a row without a button leaves the focus on %s', async (_, cuantos, abrir) => {
+    const procesos = Array.from({ length: cuantos }, (_x, i) => ({ slug: `p${i}`, ...(i === 100 ? {} : { id: `process-${i}` }), name: `Process ${i}` }));
+    const indice: CatalogIndex = { uses: { [`data-entity/${BOOKING}`]: procesos.map((p) => ({ slug: p.slug, element: 'Task', relation: 'uses:data-entity' as const })) }, unresolved: [], procesos: new Map() };
+    const { host } = await montar(BOOKING, { procesos, indice });
+    pulsar([...host.querySelectorAll('button')].find((b) => b.textContent!.startsWith('Show '))!);
+    const filaSuelta = lista(host, en.panelObjeto.procesos).querySelectorAll('li')[100]!;
+    expect(document.activeElement).toBe(abrir === null ? filaSuelta : boton(host, abrir));
+  });
+
+  it('starts again at the first rows for another box', () => {
+    const filas = Array.from({ length: 150 }, (_, i) => ({ clave: `${i}`, nombre: `Row ${i}`, relaciones: 'uses', enElMapa: false }));
+    const host = document.body.appendChild(document.createElement('div'));
+    raiz = createRoot(host);
+    const pintar = (de: string): void => act(() => raiz!.render(<ListaDelMapa de={de} titulo="Rows" filas={filas} onPonerEnMapa={vi.fn()} onAbrir={vi.fn()} />));
+    pintar('system/a');
+    pulsar([...host.querySelectorAll('button')].find((b) => b.textContent!.startsWith('Show '))!);
+    expect(host.querySelectorAll('li')).toHaveLength(150);
+    pintar('system/b');
+    expect(host.querySelectorAll('li')).toHaveLength(100);
+  });
+
   it('writes a box that is left, and says what it could not write when it goes', async () => {
     const borrador: { current: (() => string | null) | null } = { current: null };
     const onDescartado = vi.fn();
@@ -268,6 +293,8 @@ describe('what the panel computes (#1258)', () => {
         const propios = procesosDelObjeto(indice, procesosDe(d), { type: target.type, id: target.object });
         expect(propios.filter((p) => p.filas.includes('makes')).length).toBe(mapMadeBy(relaciones, target.type, target.object));
         expect(propios.filter((p) => p.filas.includes('uses')).length).toBe(mapUsedBy(relaciones, target.type, target.object));
+        const delMotor = relaciones.processes.get(`${target.type}/${target.object}`)!;
+        expect(propios.map((p) => [p.slug, p.relaciones])).toEqual(delMotor.map((p) => [p.slug, p.relations]));
         comparados += 1;
       }
     }
@@ -281,8 +308,16 @@ describe('what the panel computes (#1258)', () => {
       unresolved: [], procesos: new Map(),
     };
     const procesos = [{ slug: 'b', name: 'B' }, { slug: 'a', name: 'A' }];
-    expect(procesosDelObjeto(indice, procesos, { type: 'data-entity', id: 'constructor' })).toEqual([{ slug: 'a', name: 'A', filas: ['uses'] }]);
+    expect(procesosDelObjeto(indice, procesos, { type: 'data-entity', id: 'constructor' })).toEqual([{ slug: 'a', name: 'A', filas: ['uses'], relaciones: ['uses:data-entity'] }]);
     expect(procesosDelObjeto(indice, procesos, { type: 'data-entity', id: '__proto__' })).toEqual([]);
+  });
+
+  it('gives the relations behind the rows of a document and a system (#1168)', () => {
+    const de = (relation: 'documentRef' | 'input' | 'systemRef') => ({ slug: 'a', element: 'T', relation });
+    const indice: CatalogIndex = { uses: { 'document/d': [de('input'), de('documentRef'), de('input')], 'system/s': [de('systemRef')] }, unresolved: [], procesos: new Map() };
+    const procesos = [{ slug: 'a', name: 'A' }];
+    expect(procesosDelObjeto(indice, procesos, { type: 'document', id: 'd' })[0]).toMatchObject({ filas: ['uses'], relaciones: ['documentRef', 'input'] });
+    expect(procesosDelObjeto(indice, procesos, { type: 'system', id: 's' })[0]).toMatchObject({ filas: ['uses'], relaciones: ['systemRef'] });
   });
 
   it('names both sides of the relations between objects, ids such as `__proto__` included', () => {

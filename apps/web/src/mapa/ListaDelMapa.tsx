@@ -22,13 +22,21 @@ export interface FilaDelMapa {
 /** The rows shown at first, and those each «more» adds. */
 export const FILAS_POR_TANDA = 100;
 
-export function ListaDelMapa({ titulo, filas, onPonerEnMapa, onAbrir }: {
+interface Props {
+  /** The box the rows are of (`<type>/<id>`): another one starts again at the first rows. */
+  de: string;
   titulo: string;
   filas: readonly FilaDelMapa[];
   /** Puts a node for `destino` on the map, as one canvas command. It must not move the selection or the focus. */
   onPonerEnMapa(destino: MapTarget): void;
   onAbrir(destino: MapTarget): void;
-}): React.JSX.Element {
+}
+
+export function ListaDelMapa(props: Props): React.JSX.Element {
+  return <Lista key={props.de} {...props} />;
+}
+
+function Lista({ titulo, filas, onPonerEnMapa, onAbrir }: Props): React.JSX.Element {
   const P = useStrings().panelObjeto;
   const base = useId();
   const lista = useRef<HTMLUListElement>(null);
@@ -36,9 +44,13 @@ export function ListaDelMapa({ titulo, filas, onPonerEnMapa, onAbrir }: {
   const masFilas = (e: React.MouseEvent): void => {
     const primera = mostradas;
     flushSync(() => setMostradas(primera + FILAS_POR_TANDA));
-    // With nothing left the button goes: the focus moves to the first row it added.
-    if (primera + FILAS_POR_TANDA >= filas.length) lista.current?.children[primera]?.querySelector('button')?.focus();
-    else (e.currentTarget as HTMLElement).focus();
+    if (primera + FILAS_POR_TANDA < filas.length) { (e.currentTarget as HTMLElement).focus(); return; }
+    // With nothing left the button goes: the focus moves to the first button of the rows it added, or,
+    // when none has one, to the first of those rows.
+    const nuevas = [...lista.current!.querySelectorAll('li')].slice(primera);
+    const boton = nuevas.map((li) => li.querySelector('button')).find((b) => b !== null);
+    if (boton !== undefined) boton.focus();
+    else if (nuevas[0] !== undefined) { nuevas[0].tabIndex = -1; nuevas[0].focus(); }
   };
   return (
     <section className="grupo panel-mapa-lista" aria-labelledby={base}>
