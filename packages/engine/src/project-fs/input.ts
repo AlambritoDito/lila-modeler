@@ -50,7 +50,7 @@ import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { sameValue } from '../project/versions.js';
 import { readLilaBytes, writeLilaFile, type WriteLilaOptions } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
-import { assertNotFrozen, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards, type WriteReport } from './projectIO.js';
+import { LeftoverError, assertNotFrozen, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards, type WriteReport } from './projectIO.js';
 import { readFile } from './read-file.js';
 
 const SCENARIO_SUFFIX = '.scenario.json';
@@ -513,7 +513,7 @@ async function exclusive<T>(file: string, work: () => Promise<T>): Promise<T> {
  * tell «changed on disk» (`E-CAMBIO-EXTERNO`) and «busy» (`E-ARCHIVO-OCUPADO`) apart without
  * reading the text.
  */
-function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-ESCENARIO-NO-UTF8' | 'E-ARCHIVO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO'): Error & { code: string } {
+function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-ESCENARIO-NO-UTF8' | 'E-ARCHIVO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO' | 'E-DESTINO-INVALIDO'): Error & { code: string } {
   return Object.assign(new Error(message), { code });
 }
 
@@ -539,6 +539,7 @@ export function lilaWriteError(error: ProjectIOError, file: string, locale: Loca
   const C = messages(locale).cli;
   if (error.code === 'E-SOLO-LECTURA') return codedError(C.lilaReadOnly(file), error.code);
   if (error.code === 'E-ENLACE-ROTO') return codedError(C.lilaBrokenLink(file), error.code);
+  if (error instanceof LeftoverError) return codedError(C.lilaLeftover(file, error.path, error.kind, error.reason), 'E-DESTINO-INVALIDO');
   return new Error(`${file}: ${error.code}: ${error.message}`);
 }
 

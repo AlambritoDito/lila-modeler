@@ -552,6 +552,7 @@ export interface CliMessages {
   /** Another writer held the file's lock for too long (the busy code of `project-fs/lilaFile.ts`). */
   lilaBusy: (file: string) => string;
   lilaReadOnly: (file: string) => string;
+  lilaLeftover: (file: string, path: string, kind: 'folder' | 'file', reason: string) => string;
   lilaBrokenLink: (file: string) => string;
 
   /* --- app-free exports (#538): `lila export` and the MCP export tools -- */

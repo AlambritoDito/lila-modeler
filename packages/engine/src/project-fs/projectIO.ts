@@ -175,6 +175,30 @@ export class FolderGoneError extends ProjectIOError {
   }
 }
 
+/**
+ * The takeover of a stale `.lila` lock could not look for, or remove, what an interrupted save left
+ * (#1340), so nothing was written. Its own class so that each front end can say it in its language.
+ */
+export class LeftoverError extends ProjectIOError {
+  constructor(
+    /** The folder that cannot be listed, or the temporary file that cannot be removed. */
+    readonly path: string,
+    readonly kind: 'folder' | 'file',
+    /** The system's error code. */
+    readonly reason: string,
+  ) {
+    super(
+      'E-DESTINO-INVALIDO',
+      'No se guardó nada: un guardado anterior se interrumpió y ' +
+        (kind === 'folder'
+          ? `no se puede listar la carpeta ${path} (${reason}) para buscar sus restos. Date permiso de lectura en ella, o guarda en otra, `
+          : `no se puede borrar el temporal que dejó: ${path} (${reason}). Cierra el programa que lo tenga abierto o bórralo a mano `) +
+        'y vuelve a intentarlo pasados 10 segundos.',
+    );
+    this.name = 'LeftoverError';
+  }
+}
+
 interface Manifest {
   readonly version: 1;
   readonly id: string;

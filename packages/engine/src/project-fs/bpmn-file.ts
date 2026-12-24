@@ -26,11 +26,14 @@ type Problem = NonNullable<LilaProcess['document']['problems']>[number];
 const indexes = new WeakMap<readonly Problem[], ReadonlyMap<string, readonly Problem[]>>();
 
 /**
- * The problems that have an encoding note, of `lila`'s own process (`own`) and of the files of no
- * process of a repository (`shared`: the manifest, the catalog and the maps). Indexed once per project:
- * a search of the list for each process opened costs the square of the damaged files (#1311).
+ * The problems that have an encoding note, of `lila`'s own process and, after them, of the files of no
+ * process of a repository (the manifest, the catalog and the maps). Indexed once per project: a search
+ * of the list for each process opened costs the square of the damaged files (#1311).
+ *
+ * `folder` is where the files of that process are on disk. It is not always `lila.root`: a version 1
+ * project that holds a map, an attachment… is read as version 3 and keeps its files at the root (#1443).
  */
-function encodingProblems(lila: LilaProcess): { own: readonly Problem[]; shared: readonly Problem[] } {
+function encodingProblems(lila: LilaProcess): { folder: string; problems: readonly Problem[] } {
   const problems = lila.document.problems ?? [];
   let index = indexes.get(problems);
   if (index === undefined) {
@@ -44,15 +47,18 @@ function encodingProblems(lila: LilaProcess): { own: readonly Problem[]; shared:
     }
     indexes.set(problems, (index = folders));
   }
-  const root = lila.root.slice(lila.file.length + 1);
-  return { own: index.get(root) ?? [], shared: root === '' ? [] : (index.get('') ?? []) };
+  const own = lila.root.slice(lila.file.length + 1);
+  const folder = index.has(own) ? own : '';
+  const shared = index.get('') ?? [];
+  return { folder, problems: folder === '' ? shared : [...index.get(folder)!, ...shared] };
 }
 
 /** #726: a `.lila` whose model is not the UTF-8 it must be, or a project folder whose model is not UTF-8, says so in the CLI and MCP too. */
 export function lilaEncodingWarning(lila: LilaProcess, locale: Locale): { encodingWarning?: string } {
-  const encoding = encodingProblems(lila).own.find((p) => lila.modelPath === `${lila.file}/${p.file}`)?.encoding;
+  const { folder, problems } = encodingProblems(lila);
+  const encoding = problems.find((p) => p.file === `${folder}model.bpmn`)?.encoding;
   // #1147: in a repository, which model; with one at the root, the file is enough.
-  const path = lila.modelPath === `${lila.file}/model.bpmn` ? lila.file : lila.modelPath;
+  const path = folder === '' ? lila.file : lila.modelPath;
   return encoding === undefined ? {} : { encodingWarning: warningOf(path, encoding, locale) };
 }
 
@@ -63,13 +69,13 @@ export function lilaEncodingWarning(lila: LilaProcess, locale: Locale): { encodi
  */
 export function lilaEncodingWarnings(lila: LilaProcess, locale: Locale): { entry: string; warning: string; said: string }[] {
   const model = lilaEncodingWarning(lila, locale).encodingWarning;
-  const entry = lila.modelPath.slice(lila.file.length + 1);
-  const { own, shared } = encodingProblems(lila);
-  const others = [...own, ...shared].flatMap(({ file, encoding, message }) => {
+  const { folder, problems } = encodingProblems(lila);
+  const entry = `${folder}model.bpmn`;
+  const others = problems.flatMap(({ file, encoding, message }) => {
     if (encoding === undefined || file === entry) return [];
     return [{ entry: file, warning: warningOf(`${lila.file}/${file}`, encoding, locale), said: `${file}: ${message}` }];
   });
-  const read = own.find((p) => p.file === entry);
+  const read = problems.find((p) => p.file === entry);
   return [
     ...(model === undefined ? [] : [{ entry, warning: model, said: `${entry}: ${read!.message}` }]),
     ...others.sort((a, b) => (a.entry < b.entry ? -1 : 1)),
