@@ -170,6 +170,67 @@ describe('what cannot be changed', () => {
   });
 });
 
+describe('the question of turning off', () => {
+  it('hangs next to the switch, and Escape answers it without closing what it is in', async () => {
+    const host = await mount();
+    await click(control()!);
+    const group = box.querySelector('[role="group"]')!;
+    expect(group.parentElement).toBe(control()!.parentElement!.parentElement);
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    await act(async () => { group.querySelector('button')!.dispatchEvent(escape); });
+    // The default of this key is what closes a dialog.
+    expect(escape.defaultPrevented).toBe(true);
+    expect(box.querySelector('[role="group"]')).toBeNull();
+    expect(document.activeElement).toBe(control());
+    expect(host.before).toHaveLength(0);
+
+    const free = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    await act(async () => { control()!.dispatchEvent(free); });
+    expect(free.defaultPrevented).toBe(false);
+  });
+
+  it('the project changing under it leaves the focus on the switch', async () => {
+    const first = memoryQualityHost(qualityHotel(), async () => null);
+    await render(<QualityRecords host={{ ...first, revision: 1 }} />);
+    await click(control()!);
+    expect(document.activeElement).toBe(button(V.cancelar));
+    await render(<QualityRecords host={{ ...first, revision: 2 }} />);
+    expect(box.querySelector('[role="group"]')).toBeNull();
+    expect(document.activeElement).toBe(control());
+  });
+
+  it('a second press on "Hide the records" while the change runs does nothing', async () => {
+    const change = vi.fn(() => new Promise<never>(() => {}));
+    await mount(qualityHotel(), change);
+    await click(control()!);
+    await click(button(V.apagar)!);
+    await click(button(V.apagar)!);
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a new revision', () => {
+  it('takes no click until it is read, and a late reading of the old one does not replace it', async () => {
+    const change = vi.fn(async () => null);
+    let old!: (document: ProjectDocument) => void;
+    let next!: (document: ProjectDocument) => void;
+    const host = memoryQualityHost(qualityHotel(), async () => null);
+    const later = (keep: (give: (document: ProjectDocument) => void) => void) => (): Promise<ProjectDocument> => new Promise(keep);
+    await render(<QualityRecords host={{ ...host, revision: 1, change }} />);
+    await render(<QualityRecords host={{ ...host, revision: 2, change, current: later((give) => { old = give; }) }} />);
+    await click(control()!);
+    expect(control()!.getAttribute('aria-disabled')).toBe('true');
+    expect(box.querySelector('[role="group"]')).toBeNull();
+    expect(change).not.toHaveBeenCalled();
+
+    await render(<QualityRecords host={{ ...host, revision: 3, change, current: later((give) => { next = give; }) }} />);
+    await act(async () => { next(off()); });
+    await act(async () => { old(qualityHotel()); });
+    expect(control()!.checked).toBe(false);
+    expect(control()!.getAttribute('aria-disabled')).toBe('false');
+  });
+});
+
 describe('in the window of Classic', () => {
   it('has its title, and Escape closes it and gives the focus back', async () => {
     const opener = document.createElement('button');
