@@ -1127,7 +1127,7 @@ describe('quality records of an element (#1307)', () => {
     document.body.append(contenedor);
     const raiz = createRoot(contenedor);
     const host = memoryQualityHost(documento, async () => null);
-    act(() => { raiz.render(<PanelPropiedades modelador={b.modelador} pestana={pestana} quality={{ on: true, host, proceso: 'check-in', onShowAll: nada, onGoTo: nada }} />); });
+    act(() => { raiz.render(<PanelPropiedades modelador={b.modelador} pestana={pestana} quality={{ on: true, host, proceso: 'check-in', onShowAll: nada, onOpen: nada }} />); });
     desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
     b.clic('Task_Verify');
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
