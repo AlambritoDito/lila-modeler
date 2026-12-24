@@ -3,7 +3,7 @@
  * The form of one audit, finding or action (#1304): the acceptance criteria over the quality Hotel
  * and the versions Hotel, through the view that shows it, at `today` 2027-01-05.
  */
-import { createQualityRecord, encodeLila, processesOf, QUALITY_STATES, updateQualityRecord, withProcesses, type ProjectDocument, type QualityRecord, type QualityTarget, type ReadVersionFile, type VersionCard } from '@lila-modeler/engine/project';
+import { attachmentOf, createQualityRecord, encodeLila, processesOf, QUALITY_STATES, updateCatalogObject, updateQualityRecord, withProcesses, type ProjectDocument, type QualityRecord, type QualityTarget, type ReadVersionFile, type VersionCard } from '@lila-modeler/engine/project';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -11,11 +11,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ACTION_DONE, ACTION_VERIFIED, AUDIT_DONE, CHECK_IN, entryOf, FINDING, FINDING_KEYS, PHOTO, qualityHotel, SAVED_VERSION, withQuality,
 } from '../../../../packages/engine/test/project/fixtures/quality-hotel';
+import { NIGHT_AUDIT } from '../../../../packages/engine/test/project/fixtures/risk-hotel';
 import { qualityFieldNames } from '../../../../packages/engine/src/project/quality';
+import { qualityEditedSince, qualityUndo, undoCatalogChange } from '../catalogUndo';
 import { hayFormularioPendiente } from '../edicionEnCurso';
 import { setLocale } from '../i18n';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
+import { browserFiles } from './adjuntos';
 import { qualityTexts } from './comun';
 import { FIELDS, NEXT } from './registro';
 import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
@@ -1060,5 +1063,150 @@ describe('what the review of #1305 found', () => {
     await click(button(C.borrar));
     expect(panel().textContent).toContain(C.evidenciaQueda(1));
     expect(panel().textContent).toContain(C.ilegibles(1));
+  });
+});
+
+/** #1306: files as evidence, over the real picker of the browser. */
+describe('evidence with files', () => {
+  const E = en.calidad.evidencias;
+  const fake = (name: string, content = name): File => {
+    const data = new TextEncoder().encode(content);
+    return { name, size: data.length, arrayBuffer: async () => data.buffer } as unknown as File;
+  };
+  /** The next file dialog answers `files`, once `answer` says so. */
+  function dialog(files: readonly File[], answer: Promise<void> = Promise.resolve()): void {
+    const click = HTMLElement.prototype.click;
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      if (this.type !== 'file') { click.call(this); return; }
+      Object.defineProperty(this, 'files', { value: files });
+      void answer.then(() => { this.dispatchEvent(new Event('change')); });
+    });
+  }
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  let limits: ProjectDocument['limits'];
+  const withFiles = (): void => {
+    limits = undefined;
+    host = Object.assign(host, { files: browserFiles({ limits: () => ({ limits }), open: () => () => {}, entries: () => [] }) });
+  };
+  async function start(open: () => Promise<void>): Promise<void> {
+    await mount();
+    withFiles();
+    await open();
+  }
+  const list = (): string[] => [...box.querySelectorAll('[data-field="evidenceRefs"] li > span')].map((s) => s.textContent!);
+  const notes = (): string[] => [...box.querySelectorAll('[data-field="evidenceRefs"] .calidad-error')].map((s) => s.textContent!);
+  const addFile = async (): Promise<void> => {
+    await click(button(E.agregarArchivo));
+    await until(() => button(E.agregarArchivo)!.disabled === false);
+  };
+  const documents = (document: ProjectDocument) => (document.catalog ?? []).filter((o) => o.type === 'document');
+
+  it('offers no file where the app cannot stage one', async () => {
+    await mount();
+    await openRecord(record(FINDING).name);
+    expect(button(E.agregarArchivo)).toBeUndefined();
+  });
+
+  it('writes three photos, their documents and the record as one change, on Save', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    expect(box.textContent).toContain(T.qualityEvidenceAdded());
+    const before = host.document;
+    dialog([fake('one.png'), fake('two.png'), fake('three.png')]);
+    await addFile();
+    expect(list()).toHaveLength(4);
+    expect(list()[1]).toBe(`one.pngone.png · 7 B · ${E.porAgregar}`);
+    expect(host.document).toBe(before);
+    await submit();
+    expect(host.before).toHaveLength(1);
+    expect(record(FINDING).evidenceRefs).toHaveLength(4);
+    const made = documents(host.document).filter((o) => !documents(before).some((b) => b.id === o.id));
+    expect(made.map((o) => o.name).sort()).toEqual(['one', 'three', 'two']);
+    expect(made.every((o) => attachmentOf(o) !== null)).toBe(true);
+    // Saved and read again, they are there.
+    const read = entries(host.document);
+    expect(made.every((o) => read[`catalog/document/${o.id}.json`] !== undefined)).toBe(true);
+
+    // Undo takes back the record and the documents nobody else asked for.
+    const entry = qualityUndo(before, host.document)!;
+    const undone = undoCatalogChange(host.document, entry);
+    expect(undone.catalog).toEqual(before.catalog);
+    expect(undone.qualityRecords).toEqual(before.qualityRecords);
+    // Unless one of them was edited since: then nothing is undone, and it is named.
+    const edited = updateCatalogObject(host.document, { id: made[0]!.id, baseRevision: made[0]!.revision, name: 'Renamed' }).document;
+    expect(qualityEditedSince(edited, entry)).toEqual(['Renamed']);
+    expect(undoCatalogChange(edited, entry)).toBe(edited);
+  });
+
+  it('writes a new record and its file together, and nothing when the form is discarded', async () => {
+    await start(() => openNew(F.nuevos['quality-finding']));
+    await click(box.querySelector('summary'));
+    const before = host.document;
+    dialog([fake('desk.png')]);
+    await addFile();
+    await click(button(F.cancelar));
+    expect(box.textContent).toContain(F.pregunta);
+    await click(button(F.seguir));
+    expect(host.document).toBe(before);
+    await type(field('name'), 'Wet floor');
+    await submit();
+    expect(host.before).toHaveLength(1);
+    const made = host.document.qualityRecords!.find((r) => r.name === 'Wet floor')!;
+    expect(documents(host.document).find((o) => o.id === made.evidenceRefs![0])!.name).toBe('desk');
+  });
+
+  it('says which files were not added and why, and keeps the others', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake('one.png'), fake('run.exe'), fake('three.png')]);
+    await addFile();
+    expect(notes()).toEqual([expect.stringContaining('Not added, run.exe: files with this extension cannot be attached.'), E.losDemas]);
+    expect(list()).toHaveLength(3);
+    // The same file again.
+    dialog([fake('one.png')]);
+    await addFile();
+    expect(notes()).toEqual([E.repetido('one.png')]);
+    expect(list()).toHaveLength(3);
+    // Removed before Save, it is never written.
+    await click(button(F.quitar('one.png')));
+    await submit();
+    expect(documents(host.document).map((o) => o.name)).not.toContain('one');
+  });
+
+  it('refuses a full repository and a too large file before anything is written', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    limits = { repositoryBytes: 8, attachmentBytes: 8 };
+    host = Object.assign(host, { current: async () => ({ ...host.document, limits }) });
+    dialog([fake('one.png'), fake('two.png'), fake('a-long-name.png')]);
+    await addFile();
+    expect(notes()[0]).toContain('two.png: the attachments of the repository would be too large together (at most 8 B).');
+    expect(notes()[1]).toContain('a-long-name.png: the file is too large (at most 8 B).');
+    expect(host.before).toHaveLength(0);
+  });
+
+  it('waits for the files before Save, and drops an answer that arrives for another project', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    let answer!: () => void;
+    dialog([fake('one.png')], new Promise((resolve) => { answer = resolve; }));
+    await click(button(E.agregarArchivo));
+    expect(box.textContent).toContain(E.leyendo);
+    await submit();
+    expect(form()).not.toBeNull();
+    await elsewhere((now) => ({ ...now, id: 'another-project' }));
+    await act(async () => { answer(); });
+    await until(() => notes().length > 0);
+    expect(notes()).toEqual([E.otroProyecto]);
+    expect(list()).toHaveLength(1);
+  });
+
+  it('shows each document with its file and size or its URL, and takes it off the record only', async () => {
+    await mount();
+    await elsewhere((now) => ({ ...now, catalog: now.catalog!.map((o) => (o.id === NIGHT_AUDIT ? { ...o, url: 'https://example.test/night' } : o)) }));
+    await openRecord(record(FINDING).name);
+    expect(list()[0]).toContain('https://example.test/night');
+    const before = documents(host.document);
+    await click(button(F.quitar(before.find((o) => o.id === NIGHT_AUDIT)!.name)));
+    await submit();
+    expect(record(FINDING).evidenceRefs ?? []).toEqual([]);
+    expect(documents(host.document)).toEqual(before);
   });
 });

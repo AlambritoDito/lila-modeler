@@ -142,6 +142,21 @@ export const calidadEs: Widen<typeof calidadEn> = {
     pistaNecesaria: (estado: string, campo: string): string => `«${estado}» necesita «${campo}».`,
     caducada: 'caducada',
   },
+  evidencias: {
+    agregarArchivo: 'Agregar archivo…',
+    alGuardar: 'Los archivos se agregan al proyecto cuando guardas el registro.',
+    porAgregar: 'se agrega al guardar',
+    leyendo: 'Leyendo los archivos…',
+    archivoInvalido: 'el archivo adjunto no es válido',
+    rechazado: (nombre: string, por: string): string => (nombre === '' ? `No se agregó: ${por}.` : `No se agregó ${nombre}: ${por}.`),
+    limite: (tamano: string): string => `como máximo ${tamano}`,
+    repetido: (nombre: string): string => `${nombre} ya es evidencia de este registro.`,
+    losDemas: 'Los demás archivos están en la lista.',
+    otroProyecto: 'El proyecto cambió mientras se leían los archivos: no se agregaron.',
+    pregunta: 'Este archivo puede ser evidencia',
+    seguir: 'Continuar',
+    conservar: 'Cancelar',
+  },
   cambios: {
     titulo: 'Cambiar el estado',
     acciones: {

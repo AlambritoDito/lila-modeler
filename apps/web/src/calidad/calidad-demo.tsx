@@ -14,6 +14,7 @@ import '../app.css';
 import { decodeLilaArchive, processesOf, versionFileReader } from '@lila-modeler/engine/project';
 import { setLocale, strings } from '../i18n';
 import { temaDeLaDemo } from '../temaDemo';
+import { browserFiles } from './adjuntos';
 import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
 import type { QualityHost } from './host';
 import { Ventana } from '../versiones/Ventana';
@@ -42,7 +43,14 @@ function Demo(): ReactNode {
   async function load(file: File): Promise<void> {
     const { document: project, preserved } = decodeLilaArchive(new Uint8Array(await file.arrayBuffer()));
     const first = processesOf(project)[0]!.slug;
-    const made = memoryQualityHost(project, versionFileReader(preserved), {
+    // The staged bytes go to a map and are lost with the page.
+    const staged = new Map<string, Uint8Array>();
+    const made: MemoryQualityHost = memoryQualityHost(project, versionFileReader(preserved), {
+      files: browserFiles({
+        limits: () => made.document,
+        open: () => (entry, bytes) => { staged.set(entry, bytes); },
+        entries: () => Object.entries(preserved.entries).flatMap(([file, bytes]) => (file.startsWith('attachments/') ? [{ file, size: bytes.length }] : [])),
+      }),
       today: query.get('today') ?? TODAY, showIds: query.has('ids'), onChange: redraw,
     });
     window.quality = made;

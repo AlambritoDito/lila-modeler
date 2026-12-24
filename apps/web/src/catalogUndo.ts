@@ -19,7 +19,7 @@
  * after it, the catalog and the processes stay.
  */
 import type { ReferenceChanges, RewrittenProcess } from './catalogDelete';
-import { processesOf, QUALITY_SETTINGS_FILE, withCatalog, withMeasurements, withProcesses, withQualityRecords, type CatalogBatchResult, type CatalogChange, type CatalogOperationResult, type ProcessDocument, type ProjectDocument, type QualityRecord, type QualitySettings } from '@lila-modeler/engine/project';
+import { processesOf, QUALITY_SETTINGS_FILE, withCatalog, type CatalogObject, withMeasurements, withProcesses, withQualityRecords, type CatalogBatchResult, type CatalogChange, type CatalogOperationResult, type ProcessDocument, type ProjectDocument, type QualityRecord, type QualitySettings } from '@lila-modeler/engine/project';
 
 /** The one change that can be undone: the document before it and what it changed. */
 export interface CatalogUndoEntry {
@@ -51,6 +51,8 @@ export interface QualityChange {
   /** By `<type>/<id>`. */
   readonly records: ReadonlyMap<string, Touched<QualityRecord>>;
   readonly settings?: Touched<QualitySettings>;
+  /** #1306: the catalog objects the change created, the documents of the files added as evidence. */
+  readonly created?: readonly CatalogObject[];
 }
 
 const recordsByKey = (doc: ProjectDocument): Map<string, QualityRecord> => new Map((doc.qualityRecords ?? []).map((r) => [`${r.type}/${r.id}`, r]));
@@ -69,7 +71,9 @@ export function qualityUndo(before: ProjectDocument, after: ProjectDocument): Ca
   }
   const settings = before.quality === after.quality ? undefined : { was: before.quality, left: after.quality };
   if (records.size === 0 && settings === undefined) return null;
-  return { before, change: { created: [], updated: [], deleted: [], processes: [], wouldUpgrade: false }, quality: { records, ...(settings !== undefined ? { settings } : {}) } };
+  const had = new Set((before.catalog ?? []).map((object) => object.id));
+  const created = (after.catalog ?? []).filter((object) => !had.has(object.id));
+  return { before, change: { created: [], updated: [], deleted: [], processes: [], wouldUpgrade: false }, quality: { records, ...(settings !== undefined ? { settings } : {}), ...(created.length > 0 ? { created } : {}) } };
 }
 
 /**
@@ -80,6 +84,12 @@ export function qualityEditedSince(current: ProjectDocument, entry: CatalogUndoE
   if (entry.quality === undefined) return [];
   const now = recordsByKey(current);
   const edited = [...entry.quality.records].flatMap(([key, { was, left }]) => (now.get(key) === left ? [] : [(now.get(key) ?? left ?? was)!.name]));
+  const objects = new Map((current.catalog ?? []).map((object) => [object.id, object]));
+  for (const object of entry.quality.created ?? []) {
+    const held = objects.get(object.id);
+    // By content: a save may give the object back as another one with the same fields.
+    if (held !== undefined && JSON.stringify(held) !== JSON.stringify(object)) edited.push(held.name);
+  }
   const { settings } = entry.quality;
   return settings !== undefined && current.quality !== settings.left ? [...edited, QUALITY_SETTINGS_FILE] : edited;
 }
@@ -91,7 +101,12 @@ function undoQualityChange(current: ProjectDocument, change: QualityChange): Pro
     if (was === undefined) records.delete(key);
     else records.set(key, was);
   }
-  const restored = change.records.size === 0 ? current : withQualityRecords(current, [...records.values()]);
+  let restored = change.records.size === 0 ? current : withQualityRecords(current, [...records.values()]);
+  if (change.created !== undefined) {
+    // The documents nobody asked for leave with the records that named them; the bytes stay in the session (RM-04 § 4.3).
+    const ids = new Set(change.created.map((object) => object.id));
+    restored = withCatalog(restored, (restored.catalog ?? []).filter((object) => !ids.has(object.id)));
+  }
   if (change.settings === undefined) return restored;
   const { quality: _quality, ...rest } = restored;
   return change.settings.was === undefined ? rest : { ...rest, quality: change.settings.was };

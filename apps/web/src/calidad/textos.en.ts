@@ -146,6 +146,22 @@ export const calidadEn = {
     pistaNecesaria: (estado: string, campo: string): string => `"${estado}" needs «${campo}».`,
     caducada: 'expired',
   },
+  /** `Evidencias.tsx` and `PreguntaEvidencia.tsx` (#1306). */
+  evidencias: {
+    agregarArchivo: 'Add file…',
+    alGuardar: 'Files are added to the project when you save the record.',
+    porAgregar: 'added when you save',
+    leyendo: 'Reading the files…',
+    archivoInvalido: 'the attached file is not valid',
+    rechazado: (nombre: string, por: string): string => (nombre === '' ? `Not added: ${por}.` : `Not added, ${nombre}: ${por}.`),
+    limite: (tamano: string): string => `at most ${tamano}`,
+    repetido: (nombre: string): string => `${nombre} is already evidence of this record.`,
+    losDemas: 'The other files are in the list.',
+    otroProyecto: 'The project changed while the files were read: they were not added.',
+    pregunta: 'This file may be evidence',
+    seguir: 'Go on',
+    conservar: 'Cancel',
+  },
   /** `QualityState.tsx` (#1305): the transitions of § 4.1, their confirmations, and deleting. */
   cambios: {
     titulo: 'Change the state',
