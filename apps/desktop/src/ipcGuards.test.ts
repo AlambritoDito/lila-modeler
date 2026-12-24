@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { isTrustedSender, permiteVentanaHija } from './ipcGuards.js';
 
@@ -53,5 +54,14 @@ describe('isTrustedSender', () => {
   it('URL inválida en frameUrl o devUrl no lanza y se trata como no confiable', () => {
     expect(isTrustedSender('no-es-una-url', 'http://localhost:5174')).toBe(false);
     expect(isTrustedSender('http://localhost:5174/', 'no-es-una-url')).toBe(false);
+  });
+});
+
+describe('the channel that reads a version (#1234)', () => {
+  const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
+
+  it('answers an authorised window only: every request channel goes through guardedHandle', () => {
+    expect(main).toContain("guardedHandle(win, 'lila:readVersion'");
+    expect(main.match(/ipcMain\.handle\(/g)).toHaveLength(1);
   });
 });

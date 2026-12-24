@@ -10,6 +10,7 @@
  * `apps/desktop/src/projectTypes.ts`.
  */
 import type { RunResult } from '@lila-modeler/engine';
+import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { Scenario } from '@lila-modeler/engine/schema';
 import type { SaveOutcome, ImportedBpmn, LilaBridge, LilaProjectDocument, OpenPathRequest, Recent } from '../../../desktop/src/bridge.js';
 import type {
@@ -74,7 +75,7 @@ export class DesktopStore implements ProjectSessionStore {
   private activeLoose = false;
   /** Folders under `processes/` of the active folder, plus every slug saved there since (#498). */
   private occupied = new Set<string>();
-  /** `attachments` of the last read (#938); a new repository has none. */
+  /** `attachments` of the last read or save (#938, #948); a new repository has none. */
   private present: readonly AttachmentEntry[] = [];
 
   constructor(bridge: LilaBridge = requireWindowLila()) {
@@ -113,6 +114,7 @@ export class DesktopStore implements ProjectSessionStore {
     const raw = await this.bridge.readProject(dir);
     const { document, problems } = toProjectDocument(raw);
     this.anterior = this.estado();
+    this.lastVersion = null;
     this.occupied = new Set(raw.occupiedSlugs ?? []);
     this.present = raw.attachments ?? [];
     this.activeDir = dir;
@@ -132,7 +134,7 @@ export class DesktopStore implements ProjectSessionStore {
    */
   async saveProject(
     document: ProjectDocument,
-    options?: { saveAs?: boolean; overwrite?: boolean; asFolder?: boolean },
+    options?: { saveAs?: boolean; overwrite?: boolean; asFolder?: boolean; onReport?: (report: WriteReport) => void },
   ): Promise<ProjectDocument | null> {
     const explicitSaveAs = options?.saveAs === true;
     // Guardia de identidad (OP-14, revisión de A: "openProject no debe permitir guardar el
@@ -187,9 +189,10 @@ export class DesktopStore implements ProjectSessionStore {
     // diagrama de ventas y dejaba `ventas.bpmn` con la versión vieja. Un "destino nuevo"
     // («Guardar como», o el primer guardado) es siempre un proyecto completo con su `model.bpmn`,
     // así que ahí no se reenvía ni el archivo ni lo de "diagrama suelto".
+    let reply: Awaited<ReturnType<LilaBridge['writeProject']>> | undefined;
     const sobreSuPropiaCarpeta = explicitSaveAs && this.activeLoose && dir === this.activeDir;
     try {
-      await this.bridge.writeProject(dir, document, {
+      reply = await this.bridge.writeProject(dir, document, {
         saveAs: isNewDestination,
         overwrite: options?.overwrite === true,
         ...(isNewDestination || this.activeModelFile === undefined ? {} : { modelFile: this.activeModelFile }),
@@ -209,7 +212,10 @@ export class DesktopStore implements ProjectSessionStore {
       traducirOcupada(error, dir);
     }
     this.activeDir = dir;
-    this.activeDocument = document;
+    // The texts of a new version are on disk now (RM-09 § 2.5): they are not written again.
+    const { versionContents: _written, ...saved } = document;
+    this.activeDocument = saved;
+    this.lastVersion = null;
     if (isNewDestination) {
       this.activeModelFile = undefined;
       this.activeLoose = false;
@@ -217,6 +223,12 @@ export class DesktopStore implements ProjectSessionStore {
     }
     // What was just written is on disk now: those folders stay even if the process is deleted.
     if ((document.processes?.length ?? 0) > 0) for (const p of processesOf(document)) this.occupied.add(p.slug);
+    // What the container holds now; not known after the save of a loose diagram, which has none.
+    if (reply !== undefined) {
+      const { attachments, ...report } = reply;
+      if (attachments !== undefined) this.present = attachments;
+      options?.onReport?.(report);
+    }
     return document;
   }
 
@@ -267,13 +279,28 @@ export class DesktopStore implements ProjectSessionStore {
     this.activeLoose = false;
   }
 
-  /** #1233: the frozen files stay in the main process; no channel reads one yet (#1234). */
-  async readVersionFile(): Promise<null> {
-    return null;
+  /** The version last asked to main; a name asked twice is asked again, the disk may have changed. */
+  private lastVersion: { key: string; files: Promise<Map<string, Uint8Array>>; asked: Set<string> } | null = null;
+
+  /** #1234: main answers one whole version, so that reading it is one call and not one per file. */
+  async readVersionFile(id: string, version: string, name: string): Promise<Uint8Array | null> {
+    const key = JSON.stringify([id, version]);
+    if (this.lastVersion?.key !== key || this.lastVersion.asked.has(name)) {
+      const files = Promise.resolve(this.bridge.readVersion?.(id, version)).then((found) => new Map(found ?? []));
+      this.lastVersion = { key, files, asked: new Set() };
+    }
+    const { files, asked } = this.lastVersion;
+    asked.add(name);
+    return (await files).get(name) ?? null;
   }
 
   presentEntries(): readonly AttachmentEntry[] {
     return this.present;
+  }
+
+  /** The first save of a restored copy asks where, but what its source holds is known already (#948). */
+  restored(attachments: readonly AttachmentEntry[]): void {
+    this.present = attachments;
   }
 
   /** #938: `dir` is this store's, `null` while `project` was never saved. */
@@ -327,6 +354,7 @@ export class DesktopStore implements ProjectSessionStore {
     if (raw === null) return null;
     const { document, problems } = toProjectDocument(raw);
     this.anterior = this.estado();
+    this.lastVersion = null;
     this.occupied = new Set(raw.occupiedSlugs ?? []);
     this.present = raw.attachments ?? [];
     this.activeDir = dir;
@@ -467,6 +495,9 @@ export class DesktopStore implements ProjectSessionStore {
  * other error is rethrown as it came.
  */
 function traducirOcupada(error: unknown, dir: string): never {
+  // `E-ADJUNTO` (#948): main says it in the UI language already, with the file and its documents.
+  const adjunto = error instanceof Error ? /E-ADJUNTO \([^)]*\): (.+)$/s.exec(error.message)?.[1] : undefined;
+  if (adjunto !== undefined) throw new Error(adjunto);
   // `E-ARCHIVO-OCUPADO` (#466): another program held the `.lila`'s lock while it saved. Nothing
   // changed on disk and nothing was written; the user only has to try again.
   if (error instanceof Error && error.message.includes('E-ARCHIVO-OCUPADO')) {
