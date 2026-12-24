@@ -56,8 +56,8 @@ the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save over
 place of the same project writes none with the `model.id` of its manifest, what the old process
 leaves there and the new one does not hold moves to `processes/<slug>-old/` (then `-old-2`, …), byte
 for byte and in the same all-or-nothing commit: each scenario the session may delete (above) and each
-stored run that its last read or write of the folder found. The folder is never read back, and «Save
-as» and other copies do not carry it.
+stored run that it wrote, or found the first time it read the folder; a later read does not add to
+that. The side folder is never read back, and «Save as» and other copies do not carry it.
 
 - **What the new process writes under the same name is written over**, as `model.bpmn` is: its own
   `as-is.scenario.json` replaces the old one, which the person deleted with its process.

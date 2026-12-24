@@ -734,7 +734,7 @@ async function readOneSave(dir: string, modelFile: string): Promise<ProjectFolde
   /** The scenarios of the reading that is returned; a rejected one owns nothing (#1359). */
   let loaded = new Map<string, readonly string[]>();
   const done = (value: ProjectFolderRead): ProjectFolderRead => {
-    if (!isQuiet() && !value.loose) noteProcesses(dir, value.document, false);
+    if (!isQuiet() && !value.loose) noteProcesses(dir, value.document, false, true);
     noteScenarioRead(dir, loaded);
     return value;
   };

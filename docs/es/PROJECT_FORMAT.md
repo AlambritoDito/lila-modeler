@@ -61,8 +61,8 @@ guardado sobrescriba.
 guardado en el mismo sitio del mismo proyecto no escribe ninguno con el `model.id` de su manifiesto,
 lo que el proceso anterior deja allí y el nuevo no tiene se mueve a `processes/<slug>-old/` (luego
 `-old-2`, …), byte a byte y en el mismo commit de todo o nada: cada escenario que la sesión puede
-borrar (arriba) y cada corrida guardada que encontró su última lectura o escritura de la carpeta. Esa
-carpeta no se vuelve a leer, y «Guardar como» y las demás copias no la llevan.
+borrar (arriba) y cada corrida guardada que escribió, o que encontró la primera vez que leyó la carpeta;
+una lectura posterior no añade nada a eso. La carpeta aparte no se vuelve a leer, y «Guardar como» y las demás copias no la llevan.
 
 - **Lo que el proceso nuevo escribe con el mismo nombre se escribe encima**, igual que `model.bpmn`:
   su `as-is.scenario.json` sustituye al anterior, que la persona borró con su proceso.

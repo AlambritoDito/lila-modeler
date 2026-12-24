@@ -38,9 +38,17 @@ function keysOf(document: ProjectDocument, files: boolean): Map<string, string> 
   return keys;
 }
 
-/** After a read of `path` that succeeded, or a write of `document` to it. */
-export function noteProcesses(path: string, document: ProjectDocument, files: boolean): void {
-  known.set(resolve(path), { held: keysOf(document, files), informed: true });
+/**
+ * After a read of `path` that succeeded, or a write of `document` to it. `folderRead`: a read of a
+ * folder, which may take away what is known of its runs but, once something is known of the folder,
+ * never add to it: the document saved later may not be the one it found, as for scenarios (#1395).
+ */
+export function noteProcesses(path: string, document: ProjectDocument, files: boolean, folderRead = false): void {
+  const at = resolve(path);
+  const held = keysOf(document, files);
+  const before = known.get(at);
+  if (folderRead && before !== undefined) for (const key of held.keys()) if (key.startsWith('/runs/') && !before.held.has(key)) held.delete(key);
+  known.set(at, { held, informed: true });
 }
 
 /** What is known of the file or folder that `paths` name (a link and its target), or `null`. */

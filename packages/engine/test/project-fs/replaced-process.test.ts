@@ -300,6 +300,43 @@ describe('what the session knows, after a recovery or an undone read', () => {
   });
 });
 
+describe('a later read of the folder', () => {
+  const files = async (path: string): Promise<string[]> => (await aside(path)).filter((name) => !name.endsWith('/'));
+  const RUN_X = 'runs/run-x.result.json';
+  const add = (path: string): Promise<void> => writeFile(join(path, RUN_X), `${JSON.stringify(run('run-x'), null, 2)}\n`);
+
+  it('does not make known a run the document being saved may not hold', async () => {
+    const path = await opened();
+    const document = await read(path);
+    await add(path);
+    await read(path); // a reload that never became the open project
+    await writeProjectFolder(path, redrawn(document));
+    expect(await aside(path)).toEqual([]);
+    expect((await read(path)).runs.map((r) => r.id).sort()).toEqual(['run-a', 'run-x']);
+  });
+
+  it('goes on knowing those it found again, and knows one the session writes', async () => {
+    const path = await opened();
+    await add(path);
+    const reloaded = await read(path);
+    await writeProjectFolder(path, reloaded); // it holds run-x: written, so known
+    await read(path);
+    await writeProjectFolder(path, B());
+    expect(await files(path)).toEqual([ONLY_A, RUN_A, RUN_X].map((name) => `${OLD}/${name}`).sort());
+  });
+
+  it('forgets a run it no longer finds', async () => {
+    const path = await opened();
+    const bytes = await readFile(join(path, RUN_A));
+    await rm(join(path, RUN_A));
+    await read(path);
+    await writeFile(join(path, RUN_A), bytes); // another program's now
+    await read(path);
+    await writeProjectFolder(path, B());
+    expect(await files(path)).toEqual([`${OLD}/${ONLY_A}`]);
+  });
+});
+
 describe('what is noted of a folder', () => {
   const rows = (path: string): string[] => diskState(path).flatMap(([name]) => (name.startsWith('\0@') && name.includes('/') ? [name.slice(2, -1)] : []));
 
