@@ -3476,6 +3476,20 @@ export const en = {
     sinBloque: 'This element has no block in the textual view.',
   },
   /** The maps of a repository on the canvas (#791, RM-02), read-only for now. */
+  /** #1258: the panel of a product or data entity box, and the lists a box's panel shows (RM-07 § 4.4). */
+  panelObjeto: {
+    cambiaCatalogo: 'An edit here changes the catalog. «Undo last catalog change» undoes it.',
+    leyendo: 'Reading the processes…',
+    procesos: 'Processes',
+    relacionados: 'Related objects',
+    abrir: (nombre: string): string => `Open ${nombre}`,
+    ponerEnMapa: 'Put on the map',
+    ponerEnMapaDe: (nombre: string): string => `Put on the map: ${nombre}`,
+    enElMapa: 'On the map',
+    estaEnElMapa: (nombre: string): string => `On the map: ${nombre}`,
+    mostradas: (n: number, total: number): string => `${n} of ${total} shown`,
+    mas: (n: number): string => `Show ${n} more`,
+  },
   mapas: {
     /** The menu button at the start of the process tabs, and the name of its list. */
     boton: 'Maps',
