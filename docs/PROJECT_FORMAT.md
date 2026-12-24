@@ -367,6 +367,17 @@ Opening is tolerant where the format is loose and strict where it is not:
   process when the project becomes a repository or goes back to one process. Deleting the process
   that holds it is refused until you fix or remove it by hand, and so is any save that would put it
   where the project already writes an entry.
+- **No save writes over or deletes a file that could not be read** (#1441). A scenario or run whose
+  name a save needs (also in another letter case) stays as `<name>.unreadable.scenario.json` or
+  `<name>.unreadable.result.json` (`.unreadable-2`, … when taken), with its bytes, and the next open
+  reports it there; the saved one takes the name. When a version 1 folder becomes a repository, every
+  unreadable scenario and run at its root moves to `processes/<slug>/` of the first process; a
+  symbolic link among them, the `runs` folder included, refuses that save and is named. A tool that
+  names its target refuses instead: `patch_scenario` with `saveTo` and `lila scenario patch`. So does
+  a save that would write a catalog object or a map over a file that already could not be read when
+  the project was opened (one broken after that is replaced if you choose to overwrite), and, in a
+  folder that stays as it is, a save of a run with the id of an unreadable one (`E-RUN-DUPLICADO`). A
+  copy into another folder still replaces that folder whole, what it cannot read included.
 - A missing `lila-project.json` or a missing `model.bpmn` is **fatal**: there is no project.
 - A **byte order mark** at the start of a file (one, and only there) is not part of its text, in a
   `.lila` and in a folder alike (#1070). A save of a folder leaves a marked file that already says

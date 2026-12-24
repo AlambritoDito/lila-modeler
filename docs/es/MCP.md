@@ -112,7 +112,8 @@ motivo también se rechaza.
     (§ 6). Si `saveTo` apunta al propio `scenario` (o a `extendsFrom`), el archivo heredaría de sí
     mismo: es un ciclo de `extends` y la tool falla sin escribir — para parchear en sitio, se omite
     `saveTo`. Un archivo de destino existente se sobrescribe: «nuevo» describe el escenario
-    derivado, no una garantía de creación exclusiva.
+    derivado, no una garantía de creación exclusiva. Un destino que existe y no se puede leer sí se
+    rechaza (#1441).
 
   El patch soporta `add`/`replace`/`remove`/`test` (RFC 6902) con punteros RFC 6901
   (`/resources/cajero/capacity`); **no** soporta `move` ni `copy` — son las dos operaciones que
