@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { appendFile, chmod, link, lstat, mkdir, mkdtemp, open as openFile, readdir, readFile, readlink, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
+import { zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkKeptEntry } from '@lila-modeler/engine/project-fs';
 import { attachmentsHotel, attachmentsHotelEntries, ENTRY, FIELDS } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
@@ -274,6 +275,54 @@ describe.each<Form>(['.lila', 'folder'])('%s: the states of § 6.3 (#939)', (for
     await h.files.open(h.ask('document-txt', hashOf(ENTRY.txt)));
     expect(h.handed.map((file) => path.basename(file))).toEqual(['New.pdf', 'quiet-hours.txt']);
     await expect(h.files.open(h.ask(FORM, hashOf(ENTRY.pdf)))).rejects.toThrow(refusal('missing'));
+  });
+
+  it('finds an attachment that only a later read brought, which `baseline` leaves out (#948)', async () => {
+    const h = await open(form);
+    const entries = attachmentsHotelEntries({
+      ...documentFile('later', { ...(FIELDS.get('document-txt') as object), name: 'Later.txt' }),
+      ...documentFile('document-svg', { ...(FIELDS.get('document-svg') as object), name: 'Renamed.svg' }),
+      ...documentFile(FORM, FIELDS.get('document-png')),
+    });
+    if (form === 'folder') for (const [name, bytes] of Object.entries(entries)) await writeFile(join(h.dir, name), bytes);
+    else await writeFile(h.dir, zipSync(entries));
+    await readProjectKeeping(h.sources, h.dir);
+    expect(h.sources.get(h.document.id)!.baseline.catalog!.some((o) => o.id === FORM)).toBe(false);
+    await h.files.open(h.ask('later', hashOf(ENTRY.txt)));
+    await h.files.open(h.ask('document-svg', hashOf(ENTRY.svg)));
+    await h.files.open(h.ask(FORM, hashOf(ENTRY.png)));
+    expect(h.handed.map((file) => path.basename(file).replace(/\.png$/, ''))).toEqual(['Later.txt', 'Renamed.svg', (FIELDS.get('document-png') as { name: string }).name.replace(/\.png$/, '')]);
+    await expect(h.files.open(h.ask(FORM, hashOf(ENTRY.pdf)))).rejects.toThrow(refusal('missing'));
+  });
+
+  it('gives a removed file for the undo as a file of its own: neither the staged one nor the project changes', async () => {
+    const h = await open(form);
+    const name = ENTRY.pdf;
+    if (form === 'folder') await chmod(join(h.dir, name), 0o664);
+    const own = form === 'folder' ? await stat(join(h.dir, name)) : null;
+    const without = { ...h.document, catalog: h.document.catalog!.map((o) => { const { attachment, ...rest } = o as Record<string, any>; return attachment?.sha256 === hashOf(name) || attachment?.file === name ? rest : o; }) };
+    await writeProjectKeeping(h.sources, h.dir, without as never, {}, h.staging);
+    if (form === 'folder') await expect(stat(join(h.dir, name))).rejects.toThrow('ENOENT');
+    const staged = await stat(h.stagedAt(name));
+    // The staged one is the very file that was in the folder.
+    if (own !== null && posix) expect([staged.ino, staged.mode]).toEqual([own.ino, own.mode]);
+    for (const saved of [false, true]) {
+      if (saved) await writeProjectKeeping(h.sources, h.dir, h.document, {}, h.staging);
+      const files = async () => Promise.all([h.stagedAt(name), form === 'folder' ? (saved ? join(h.dir, name) : h.stagedAt(name)) : h.dir].map(async (file) => {
+        const { ino, mode, size } = await stat(file);
+        return [ino, mode, size, sha(await readFile(file))];
+      }));
+      const before = await files();
+      await h.files.open(h.ask(FORM, hashOf(name)));
+      await h.files.export(h.ask(FORM, hashOf(name)));
+      for (const copy of [h.handed.at(-1)!, join(tmp, 'copy.bin')]) {
+        const info = await stat(copy);
+        expect(before.map(([ino]) => ino)).not.toContain(info.ino);
+        expect(info.nlink).toBe(1);
+        expect(sha(await readFile(copy))).toBe(hashOf(name));
+      }
+      expect(await files()).toEqual(before);
+    }
   });
 
   it('refuses an image above the preview bound before reading it, and still opens it', async () => {

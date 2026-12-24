@@ -45,7 +45,10 @@ class NotOpenedError extends Error {}
 
 // -- Quitting --------------------------------------------------------------------------------------
 
-/** How long a quit waits for the operations it aborted: a disk that hangs must not keep the app open. */
+/**
+ * How long a quit waits for the operations it aborted to remove their files, before it goes on without
+ * them. It does not end a call the disk is holding: the process stays until that one is answered.
+ */
 export const STOP_MS = 2_000;
 
 /** `task`, or the reason of `signal` as soon as it is aborted, without waiting for `task`. */
@@ -367,15 +370,18 @@ export function createAttachmentFiles(deps: AttachmentFilesDeps) {
   const isRestored = async (source: Source): Promise<boolean> =>
     source.restored === true && deps.authorize(source.path).then(() => true, () => false);
 
-  /** The valid `attachment` of the document `id` in the open container; a folder is read again now. */
+  /**
+   * The valid `attachment` of the document `id` in the open container; a folder is read again now. Not
+   * from `baseline`, which leaves out what only a later read brought (`knownBaseline`).
+   */
   async function savedRef(source: Source, id: string): Promise<AttachmentRef | null> {
-    if (source.kind === 'lila') {
-      const object = source.baseline.catalog?.find((o) => o.type === 'document' && o.id === id);
-      return object === undefined ? null : attachmentOf(object);
+    const name = catalogObjectPath({ type: 'document', id });
+    let bytes: Uint8Array | null;
+    if (source.kind === 'lila') bytes = Object.hasOwn(source.preserved.objects, name) ? source.preserved.objects[name]! : null;
+    else {
+      const handle = await openInside(source.path, name);
+      bytes = handle === null ? null : await handle.readFile().catch(() => null).finally(() => handle.close());
     }
-    const handle = await openInside(source.path, catalogObjectPath({ type: 'document', id }));
-    if (handle === null) return null;
-    const bytes = await handle.readFile().catch(() => null).finally(() => handle.close());
     const text = bytes === null ? null : catalogTextOf(bytes);
     const read = text === null ? null : readCatalogObject('document', id, text);
     return read !== null && 'object' in read ? attachmentOf(read.object) : null;
