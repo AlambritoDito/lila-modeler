@@ -118,7 +118,7 @@ export function typedNodeName(row: SummaryMapTarget): void {
 }
 
 /**
- * @internal `shownName` for a picture and its text alternative: an object node says no person's id
+ * `shownName` for a picture, its text alternative and the canvas: an object node says no person's id
  * (§ 19). The name the user typed in the box stays; a process node is shown as always.
  */
 export function printedName(document: ProjectDocument, locale: Locale = 'en'): (node: MapNode) => ReturnType<typeof shownName> {

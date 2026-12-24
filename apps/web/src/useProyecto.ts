@@ -468,7 +468,7 @@ export function useOperacionesDeProyecto(de: {
     return procesos.length > 0 ? withProcesses(base, procesos) : base;
   }
   /**
-   * #795: the map's name or description from the node panel. Checked as `updateMap` checks it (RM-02
+   * #795: the map's name, description or kind from the node panel. Checked as `updateMap` checks it (RM-02
    * § 2.1) and stored at the revision it has, as a canvas edit: the save gives it `revision + 1`
    * once (`mapasAlGuardar`), however many edits came before. Not undoable, as #793's rename; the
    * canvas keeps its history (a change of the map's own fields only).
@@ -476,7 +476,7 @@ export function useOperacionesDeProyecto(de: {
   function escribirCamposDelMapa(nuevo: MapDocument): void {
     if (ioLock.current) return;
     const mapa = extrasDelRepositorio.current.maps?.find((m) => m.id === nuevo.id);
-    if (mapa === undefined || (mapa.name === nuevo.name && mapa.description === nuevo.description)) return;
+    if (mapa === undefined || (mapa.name === nuevo.name && mapa.description === nuevo.description && mapa.kind === nuevo.kind)) return;
     try {
       updateMap(documentoDelCatalogo(), nuevo, mapa.revision);
       escribirMapa({ ...nuevo, revision: mapa.revision });
@@ -507,12 +507,12 @@ export function useOperacionesDeProyecto(de: {
    * version 3 question first (RM-02 § 1.2); Cancel changes nothing. On yes `fijarExtras` gives every
    * process its id in the same update (#788). Not undoable, as the other map changes.
    */
-  async function nuevoMapa(nombre: string): Promise<void> {
+  async function nuevoMapa(nombre: string, kind?: string): Promise<void> {
     if (suelto || ioLock.current) return;
     const leidos = extrasDelRepositorio.current;
     try {
       // With the project's problems: a new id never takes the name of an excluded `maps/<id>.json`.
-      const resultado = await confirmUpgrade(createMap({ ...documentoDelCatalogo(leidos), problems: projectProblems }, { name: nombre }), __LILA_VERSION__, (p) => preguntarMejora({ ...p, mapa: true }));
+      const resultado = await confirmUpgrade(createMap({ ...documentoDelCatalogo(leidos), problems: projectProblems }, { name: nombre, kind }), __LILA_VERSION__, (p) => preguntarMejora({ ...p, mapa: true }));
       if (resultado === null || extrasDelRepositorio.current !== leidos) return;
       fijarExtras(extrasDe(resultado.document));
       abrirMapa(resultado.map.id);

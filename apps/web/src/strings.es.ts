@@ -3385,6 +3385,9 @@ export const es: Strings = {
     nuevo: 'Nuevo mapa…',
     tituloNuevo: 'Nuevo mapa',
     nombre: 'Nombre del mapa',
+    /** #1165: the kind of a map (RM-07 § 2); the other names come from the engine's registry. */
+    tipo: 'Tipo',
+    tipoProcesos: 'Mapa de procesos',
     crear: 'Crear',
     tituloRenombrar: 'Renombrar mapa',
     renombrar: 'Renombrar',
@@ -3435,6 +3438,13 @@ export const es: Strings = {
       mapaAusente: (id: string): string => `Falta el mapa ${id}`,
       elegirOtro: 'Elegir otro',
       separar: 'Desvincular',
+      /** #1165: what an object box stands for. */
+      muestra: 'Muestra',
+      abrirObjeto: 'Abrir',
+      elegir: 'Elegir',
+      objeto: 'Objeto mostrado',
+      pistaObjeto: 'Busca por nombre',
+      objetoAusente: (tipo: string, id: string): string => `Falta: ${tipo} ${id}`,
       color: 'Color',
       colorDesconocido: (token: string): string => `Color desconocido ${token}`,
       categoria: 'Categoría',
@@ -3445,6 +3455,7 @@ export const es: Strings = {
     destinoAusente: {
       proceso: (id: string): string => `Esta caja abre el proceso ${id}, que no está en este repositorio.`,
       mapa: (id: string): string => `Esta caja abre el mapa ${id}, que no está en este repositorio.`,
+      objeto: 'Esta caja muestra un objeto que no está en este repositorio.',
     },
     indice: {
       titulo: 'Esquema',
