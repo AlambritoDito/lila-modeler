@@ -275,6 +275,8 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
           return M.cicloPadre(nombreDe('unit', celda(r.sheet, r.row, 'parentRef') ?? ''));
         case 'component-cycle':
           return M.cicloComponentes;
+        case 'self-reference':
+          return S.tabla.motivo.dependeDeSi(`${type}/${celda(r.sheet, r.row, 'id') ?? ''}`);
         case 'read-only':
           // As in the panel (RM-03 § 12): a known type is read-only for a field it holds.
           return isKnownCatalogType(type) ? S.catalogo.panel.soloLecturaCampo(type, celda(r.sheet, r.row, 'id') ?? '') : M.soloLectura;
