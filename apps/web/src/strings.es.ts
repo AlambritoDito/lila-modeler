@@ -2446,7 +2446,7 @@ export const es: Strings = {
         relacionPalabras: (n: number | null): string => (n === null ? 'Palabras de la relación nueva' : `Palabras de la relación ${n}`),
         relacionQuitar: (n: number): string => `Quitar la relación ${n}`,
         palabras: 'Palabras',
-        descartada: (casilla: string): string => `Sin guardar: ${casilla} se escribió para una entrada que ya no está.`,
+        descartada: (casilla: string, texto: string): string => `Sin guardar: «${texto}», escrito en ${casilla}. Esa entrada cambió o ya no está; vuelve a escribirlo.`,
         entrantes: 'Relaciones de otras entidades con esta',
         notaCampos: 'Los campos de datos describen el dato. Este no es lugar para registros reales.',
         nombreLargo: 'Un nombre tiene como máximo 80 caracteres.',

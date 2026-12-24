@@ -19,6 +19,7 @@ afterEach(() => { for (const f of desmontar.splice(0)) f(); document.body.replac
 const entidad = (id: string, name: string): CatalogObject => ({ type: 'data-entity', id, name, revision: 1 });
 const OBJETOS = [entidad('booking', 'Booking'), entidad('guest', 'Guest'), entidad('constructor', 'Room')];
 let cambios: (readonly Entrada[] | null)[];
+let fijar: (lista: readonly Entrada[]) => void;
 
 async function montar(inicial: readonly Entrada[], entrantes: readonly Entrante[] = []): Promise<HTMLElement> {
   cambios = [];
@@ -28,6 +29,7 @@ async function montar(inicial: readonly Entrada[], entrantes: readonly Entrante[
   const catalogo = { objetos: OBJETOS, conCatalogo: true, crear: async () => null, adoptar: async () => null };
   function Arnes(): React.JSX.Element {
     const [lista, setLista] = useState(inicial);
+    fijar = setLista;
     return <EditorRelaciones entradas={lista} catalogo={catalogo} entrantes={entrantes} onCambiar={(nueva) => { cambios.push(nueva); setLista(nueva ?? []); }} />;
   }
   act(() => { raiz.render(<Arnes />); });
@@ -78,6 +80,24 @@ describe('EditorRelaciones (#1254)', () => {
     await salir(primera);
     expect(primera.value).toBe('w'.repeat(81));
     expect(d.textContent).toContain(E.palabrasLargas);
+    expect(cambios).toEqual([]);
+  });
+
+  it('of two relations to one entity, the words typed for one removed from outside are not put on the other', async () => {
+    const d = await montar([{ ref: 'guest', label: 'made by' }, { ref: 'guest', label: 'paid by' }]);
+    await teclear(control(d, E.relacionPalabras(1)), 'booked by');
+    await act(async () => { fijar([{ ref: 'guest', label: 'paid by' }]); });
+    expect(control(d, E.relacionPalabras(1)).value).toBe('paid by');
+    expect(d.querySelector('[role="alert"]')!.textContent).toBe(E.descartada(E.relacionPalabras(1), 'booked by'));
+    expect(cambios).toEqual([]);
+  });
+
+  it('an emptied picker over a relation replaced from outside removes nothing', async () => {
+    const d = await montar([{ ref: 'guest', label: 'made by' }]);
+    await teclear(control(d, E.relacionEntidad(1)), '');
+    await act(async () => { fijar([{ ref: 'booking', label: 'follows' }]); });
+    await salir(control(d, E.relacionEntidad(1)));
+    expect(control(d, E.relacionEntidad(1)).value).toBe('Booking');
     expect(cambios).toEqual([]);
   });
 

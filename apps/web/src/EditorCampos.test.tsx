@@ -173,8 +173,54 @@ describe('EditorCampos (#1254)', () => {
     const [a] = await montar(DOS);
     await teclear(control(a, E.campoNombre(2)), 'Guests');
     await act(async () => { fijar([DOS[0]!]); });
-    expect(a.querySelector('[role="alert"]')!.textContent).toBe(E.descartada(E.campoNombre(null)));
+    expect(a.querySelector('[role="alert"]')!.textContent).toBe(E.descartada(E.campoNombre(2), 'Guests'));
     expect(borradores[0]!.current!()).toBeNull();
+  });
+
+  const x = (name: string, description?: string): Entrada => (description === undefined ? { name } : { name, description });
+  const [A, C, Addr] = [x('A'), x('C'), x('Addr')];
+
+  // Row and text typed in its name, what the list becomes, and the row that keeps the text.
+  it.each<[string, Entrada[], number, Entrada[], number]>([
+    ['the first of two equal entries edited: the text stays on the second', [Addr, Addr], 2, [x('Addr', 'd'), Addr], 2],
+    ['equal entries, one inserted above: the second stays the second', [Addr, Addr], 2, [A, Addr, Addr], 3],
+    ['the only changed one, in its place, with its name', [A, x('Nights'), C], 2, [A, x('Nights', 'd'), C], 2],
+    ['the only changed one, renamed with the same description', [A, x('Nights', 'd'), C], 2, [A, x('Stays', 'd'), C], 2],
+  ])('after a change from outside, %s', async (_, antes, fila, despues, queda) => {
+    const [a] = await montar(antes);
+    await teclear(control(a, E.campoNombre(fila)), 'Typed');
+    await act(async () => { fijar(despues); });
+    expect(control(a, E.campoNombre(queda)).value).toBe('Typed');
+    expect([...a.querySelectorAll<HTMLInputElement>('[data-fila] .entradas-cabeza')].filter((i) => i.value === 'Typed')).toHaveLength(1);
+    expect(a.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it.each<[string, Entrada[], number, Entrada[]]>([
+    ['replaced by another', [A, x('Nights'), C], 2, [A, x('Price'), C]],
+    ['moved down and renamed under a new one', [A, x('Nights')], 2, [A, x('New'), x('Nights booked')]],
+    ['one of two equal entries, the other removed', [Addr, Addr], 2, [Addr]],
+    ['changed along with another', [x('A', 'a'), x('B', 'b')], 1, [x('A', 'z'), x('B', 'z')]],
+  ])('after a change from outside in doubt (%s) says the text was not saved, with the text', async (_, antes, fila, despues) => {
+    const [a] = await montar(antes);
+    await teclear(control(a, E.campoNombre(fila)), 'Typed');
+    await act(async () => { fijar(despues); });
+    expect([...a.querySelectorAll<HTMLInputElement>('[data-fila] input')].map((i) => i.value)).not.toContain('Typed');
+    expect(a.querySelector('[role="alert"]')!.textContent).toBe(E.descartada(E.campoNombre(fila), 'Typed'));
+    expect(borradores[0]!.current!()).toBeNull();
+    // The message stays while the text is typed again.
+    await teclear(control(a, E.campoNombre(1)), 'Typ');
+    expect(a.querySelector('[role="alert"]')).not.toBeNull();
+    expect(cambios).toEqual([]);
+  });
+
+  it('an entry goes past two equal ones by «Move down», the focus going with it', async () => {
+    const [a] = await montar([Addr, Addr, x('Q')]);
+    await pulsar(control(a, E.campoBajar(1)));
+    expect(document.activeElement).toBe(control(a, E.campoBajar(2)));
+    expect(cambios).toEqual([]);
+    await pulsar(document.activeElement as HTMLElement);
+    expect(nombres(a)).toEqual(['Addr', 'Q', 'Addr']);
+    expect(document.activeElement).toBe(control(a, E.campoSubir(3)));
   });
 
   it('text in the row to add makes the project unsaved', async () => {
