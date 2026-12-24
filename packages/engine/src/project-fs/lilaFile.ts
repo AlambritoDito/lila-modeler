@@ -53,6 +53,8 @@ import {
   type WriteProjectOptions,
   type WriteReport,
 } from './projectIO.js';
+import type { Locale } from '../messages/index.js';
+import { noteDamagedCarried } from './damaged-carried.js';
 
 /**
  * Traduce un error de formato del motor al `ProjectIOError` que el puente ya sabe reportar. El
@@ -289,6 +291,8 @@ export interface WriteLilaOptions extends WriteProjectOptions {
    * without knowing about them. `null` writes none.
    */
   readonly preserved?: LilaPreserved | null | undefined;
+  /** The language of the call, for what it says of the damaged entries it carried (#1367). */
+  readonly locale?: Locale | undefined;
 }
 
 export { withLilaLock };
@@ -470,9 +474,15 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   let bytes: Uint8Array;
   let report: WriteReport;
   try {
-    const settled = await settleArchive(document, options, preserved, existing?.id === document.id ? existing : null);
-    report = settled.report;
-    bytes = encodeLila(document, settled.preserved);
+    const there = existing?.id === document.id ? existing : null;
+    const settled = await settleArchive(document, options, preserved, there);
+    // #1367: a damaged entry is carried when its bytes are written as found, not replaced or removed.
+    const damaged = new Set(there?.damaged);
+    const carried: string[] = [];
+    bytes = encodeLila(document, settled.preserved, (name, source) => {
+      if (damaged.has(source) && settled.preserved!.entries[source] === there!.preserved.entries[source]) carried.push(name);
+    });
+    report = carried.length === 0 ? settled.report : { ...settled.report, damagedCarried: carried.sort() };
   } catch (error) {
     asProjectIOError(error);
   }
@@ -491,5 +501,6 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
     rememberLilaCards(name, lilaRecordPaths(document));
   }
   if (!(await held())) forgetSnapshots(names);
+  noteDamagedCarried(report.damagedCarried ?? [], options.locale);
   return report;
 }

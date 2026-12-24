@@ -41,6 +41,7 @@ import { deleteQualityLines } from './project-fs/quality.js';
 import { ENTRY_KEYS } from './project/catalog-cells.js';
 import { textForm } from './project/catalog-table.js';
 import { CATALOG_TYPES, parseEntryLine, REFERENCE_FIELDS, type CatalogObject, type CatalogUse } from './project/index.js';
+import { printJson } from './cli-shared.js';
 
 /** The subcommands of `lila catalog`, in the order the help lists them. */
 export const CATALOG_SUBCOMMANDS = ['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'assess', 'export', 'import', 'attach', 'detach', 'extract', 'attachments'] as const;
@@ -249,7 +250,7 @@ function printWrite(
 }
 
 function output(json: boolean, result: unknown, print: () => void): number {
-  if (json) console.log(JSON.stringify(result, null, 2));
+  if (json) printJson(result);
   else print();
   return 0;
 }
