@@ -1,6 +1,6 @@
 /**
- * The object card (#929, epic #910): one read view of a role, unit, system, document, risk or
- * control — what it refers to, where it is used, who holds a role and how a risk is assessed — each
+ * The object card (#929, epic #910): one read view of a role, unit, system, document, risk, control,
+ * product or data entity — its data fields, what it refers to, where it is used, who holds a role and how a risk is assessed — each
  * row opening its source. Read-only: nothing is written to the model or the catalog.
  *
  * A modal `<dialog>`, as `ProcessCard`. Nothing is computed here: the content is the engine's
@@ -11,7 +11,7 @@
  * mounted and closed, and reads the repository again when it comes back.
  */
 import {
-  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf,
+  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, readableField,
   type CardReference, type ObjectCard as Ficha, type ProjectDocument, type RiskAssessment,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -247,16 +247,16 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
     <BotonMas vistos={cuantas(seccion)} total={total} paso={FILAS_POR_TANDA} texto={C.mas} onMas={(n) => setLimites(new Map(limites).set(seccion, n))} />
   );
 
-  function seccion(nombre: keyof typeof F.secciones, total: number | null, contenido: React.ReactNode): React.JSX.Element {
+  function seccion(nombre: keyof typeof F.secciones | 'dataFields', total: number | null, contenido: React.ReactNode): React.JSX.Element {
     return (
       <section className="ficha-seccion" data-seccion={nombre} aria-labelledby={`${base}-${nombre}`}>
-        <h3 id={`${base}-${nombre}`}>{F.secciones[nombre]}{total !== null && total > 0 && <span className="ficha-conteo">{total}</span>}</h3>
+        <h3 id={`${base}-${nombre}`}>{nombre === 'dataFields' ? P.campos.dataFields : F.secciones[nombre]}{total !== null && total > 0 && <span className="ficha-conteo">{total}</span>}</h3>
         {total === 0 ? <p className="catalogo-vacio">{C.ninguno}</p> : contenido}
       </section>
     );
   }
 
-  function lista<T>(nombre: keyof typeof F.secciones, filas: readonly T[], fila: (f: T, i: number) => React.JSX.Element): React.JSX.Element {
+  function lista<T>(nombre: keyof typeof F.secciones | 'dataFields', filas: readonly T[], fila: (f: T, i: number) => React.JSX.Element): React.JSX.Element {
     return seccion(nombre, filas.length, <>
       <ul className="ficha-filas">{filas.slice(0, cuantas(nombre)).map(fila)}</ul>
       {mas(nombre, filas.length)}
@@ -264,9 +264,27 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
   }
 
   function referencia(r: CardReference, i: number): React.JSX.Element {
-    return par(`${r.field}/${r.id}`, <span className="ficha-campo">{campo(r.field)}</span>, r.resolved
-      ? enlaceObjeto(`ref/${i}`, { type: r.type, id: r.id }, r.name ?? r.id)
-      : <><span>{r.id}</span><span className="ficha-marca">{C.noEnCatalogo}</span></>);
+    return par(`${r.field}/${r.id}`, <span className="ficha-campo">{campo(r.field)}</span>, <>
+      {r.resolved
+        ? enlaceObjeto(`ref/${i}`, { type: r.type, id: r.id }, r.name ?? r.id)
+        : <><span>{r.id}</span><span className="ficha-marca">{C.noEnCatalogo}</span></>}
+      {r.labels !== undefined && <span className="ficha-campo">{r.labels.join('; ')}</span>}
+    </>);
+  }
+
+  /**
+   * RM-08 § 3.2: the data fields of the object as stored, one line each, in the author's order. A
+   * value the engine cannot read makes the object read-only: the card says so, as the panel does,
+   * and shows none of it.
+   */
+  function datos(object: Ficha['object']): React.JSX.Element | null {
+    if (object.type !== 'data-entity' || !Object.hasOwn(object, 'dataFields')) return null;
+    const legibles = readableField(object, 'dataFields') as readonly { readonly name: string; readonly description?: string }[] | undefined;
+    if (legibles === undefined) {
+      return seccion('dataFields', null, <p className="ficha-aviso">{P.soloLecturaCampo(object.type, object.id)}</p>);
+    }
+    const filas = legibles.map(({ name, description }) => (description === undefined ? name : `${name}: ${description}`));
+    return filas.length === 0 ? null : lista('dataFields', filas, (linea, i) => <li key={i}><div className="ficha-dato">{linea}</div></li>);
   }
 
   function estado(a: RiskAssessment): string {
@@ -343,6 +361,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
             : <p className="catalogo-vacio">{F.sinDescripcion}</p>}
         </div>
         {!usado && <p className="ficha-sin-uso">{f.unreadable.length === 0 ? F.sinUso : F.sinUsoLegible}</p>}
+        {datos(object)}
         {lista('references', f.references, referencia)}
         {f.inherent !== undefined && f.residual !== undefined && evaluacion(f.inherent, f.residual)}
         {quality !== undefined && <QualitySection {...quality} subject={{ object: { type: object.type, id: object.id } }} onLeave={cerrar} />}
@@ -366,7 +385,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
         {f.objectUses.length > 0 && lista('objectUses', f.objectUses, (use, i) => par(
           `${use.type}/${use.id}/${use.field}`,
           enlaceObjeto(`de/${i}`, use, use.name),
-          <span>{`${nombreTipo(use.type)} · ${campo(use.field)}`}</span>,
+          <span>{[nombreTipo(use.type), campo(use.field), ...(use.labels === undefined ? [] : [use.labels.join('; ')])].join(' · ')}</span>,
         ))}
         {f.unreadable.length > 0 && lista('unreadable', f.unreadable, (p) => par(p.slug, <span>{p.name || p.slug}</span>, <span className="ficha-marca">{F.noLegible}</span>))}
       </>

@@ -9,10 +9,9 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { failStartup, finishStartup } from './startup';
-import { parseBpmn, readAnnotations, readTextNotes, validateBpmnModel, type ValidatedBpmnModel } from '@lila-modeler/engine/bpmn';
+import { parseBpmn, readAnnotations, readTextNotes, type ValidatedBpmnModel } from '@lila-modeler/engine/bpmn';
 import { buildProcessDocument, DOCX_MIME_TYPE, toDocx, toHtml } from '@lila-modeler/engine/process-document';
-import { resolveExtends, resolveScenarioPath, type ResolvedScenario } from '@lila-modeler/engine/schema';
+import { resolveExtends, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
@@ -40,12 +39,11 @@ import { OrgChart } from './OrgChart';
 import { rolesByPool, buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
 import { PestanasProcesos } from './PestanasProcesos';
 import { mapasEnOrden, MapView } from './MapView';
-import type { MapCanvasHandle } from './mapa/MapCanvas';
 import { indiceDe, MapNodePanel } from './mapa/MapNodePanel';
 import { MapOutline, type DestinoDelIndice } from './mapa/MapOutline';
 import { cima, empujar, type Paso, type Rastro } from './trail';
 import type { ProcessIR, SimulationProgress } from '@lila-modeler/engine';
-import { Lienzo, type Alineacion, type EstadoLienzo, type EventoLienzo, type Modelador, type Servicios } from './Modeler';
+import { Lienzo, type Alineacion, type EventoLienzo } from './Modeler';
 import { Paleta } from './Paleta';
 import { PaletaComandos, type Comando } from './PaletaComandos';
 import { nombreDeTipo, PanelPropiedades, procesosLlamables } from './PropertiesPanel';
@@ -57,7 +55,7 @@ import { MenuComparar, VistaComparar, type OpcionComparar } from './VistaCompara
 import { ResultsView } from './ResultsView';
 import { graficasDelDocumento, type LogDeCorrida } from './GraficasResultados';
 import { TokenSim } from './TokenSim';
-import { erroresDeModeloEnVivo, problemasDeModelo, type ErrorDeModelo } from './modeloEnVivo';
+import { problemasDeModelo, type ErrorDeModelo } from './modeloEnVivo';
 import { prepareSimulation, sinHuerfanas } from './simulationGate';
 import type { ProjectDocument, StoredRun } from './store/ProjectStore';
 import type { MenuAction } from '../../desktop/src/bridge.js';
@@ -73,7 +71,6 @@ import type { TemaId } from './theme/temaPorDefecto';
 // `writeSettings`); this is the dialog body component of the same name (`settings/Ajustes.tsx`).
 import { Ajustes as AjustesDialogo } from './settings/Ajustes';
 import { About, Karaoke } from './About';
-import { flujosSalientes, marcarSalientes } from './flujosSalientes';
 import { abrirVentanaFlotante, geometriaDe, geometriaValida, VentanaFlotante, type Geometria } from './VentanaFlotante';
 import { Bienvenida } from './Bienvenida';
 import { LOCALES, getLocale, strings, useLocale, useStrings, type Locale } from './i18n';
@@ -82,10 +79,6 @@ import { aPng, descargar, imprimirSvg, nombreArchivo } from './exportarDiagrama'
 import { svgDelMapa } from './exportarMapa';
 import { MODO_IDS, PASO_IDS, PESTANA_IDS, type Densidad, type ModoId, type PasoId, type PestanaId } from './ids';
 import { datosVistaRapida } from './vistaRapida';
-import { construirEtiquetas } from './etiquetasPorcentaje';
-import { escribirPorcentaje } from './repartoRutas';
-import { esUnidadTiempo } from './scenarioFields';
-import { apply as aplicarCarriles, useCarriles } from './carrilClic';
 // Único punto de la SPA que conoce la implementación concreta (LILA-058, ADR-023): el resto
 // del shell habla con `store` solo por el tipo `ProjectStore`. Cambiar de modalidad —
 // `DesktopStore` (LILA-071), `RemoteStore` (LILA-086)— es cambiar esta línea.
@@ -105,12 +98,13 @@ import './theme/tokens.css';
 import './app.css';
 import './theme/montana.css';
 import { DialogoPerdido } from './confirmacion';
-import { confirmarEdicionEnCurso, guardadoRetenido } from './edicionEnCurso';
+import { guardadoRetenido } from './edicionEnCurso';
 import { abrirReporte } from './reportarProblema';
 import { storageKey } from './channel';
 import { recordar, useAplicarPreferencias, usePreferencias } from './usePreferencias';
 import { useAbrirDesdeFuera, useArchivo, useFaltantes, useGuardadoPendiente, useGuardarYAbrir } from './useArchivo';
 import { extrasDe, marcaDeMapas, useOperacionesDeProyecto, usePreguntaMejora, useProyecto, useSinGuardar, type ExtrasRepositorio } from './useProyecto';
+import { canvasLoadHandlers, serviciosDe, useCanvasLayers, useCanvasLoad, useCanvasMarks, useCanvasReparse, useLienzos, useMapCanvas } from './useLienzos';
 
 /**
  * Nombre del cuello de botella principal para el panel derecho (#226): antes se enseñaba el id
@@ -166,15 +160,6 @@ const CAMPO = 'input, textarea, select, [contenteditable]:not([contenteditable="
 const bloqueado = (): boolean => document.querySelector('dialog[open], .bienvenida, .karaoke') !== null;
 /** An open dropdown of the bar takes Esc for itself: it closes on it (QA of #436, M2). */
 const menuAbierto = (): boolean => document.querySelector('.menu-archivo[open], .menu-vista[open]') !== null;
-
-/**
- * Los servicios del lienzo para la paleta (LILA-207). El getter de `Modelador` lanza mientras no
- * haya un BPMN abierto; devolver `null` deja la paleta pintada pero inerte en vez de tumbar el
- * render.
- */
-function serviciosDe(modelador: Modelador | null): Servicios | null {
-  try { return modelador?.servicios ?? null; } catch { return null; }
-}
 
 /** Right panel width limits, in px (design 2a, `docs/design/COMPARACION-2026-09-07.md`). */
 const PANEL_MIN = 300;
@@ -408,31 +393,11 @@ function sinAutorepeticion(e: React.KeyboardEvent): void {
 
 export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bpmnFilesEnabled?: boolean }): React.JSX.Element {
   const S = useStrings();
-  const [modelador, setModelador] = useState<Modelador | null>(null);
-  // Re-render on every selection change: the align group (#453) counts the selected shapes.
-  const [, setCambioSeleccion] = useState(0);
-  useEffect(() => modelador?.suscribir(['selection.changed'], () => setCambioSeleccion((n) => n + 1)), [modelador]);
-  const alineable = modelador?.alineable?.() ?? { alinear: false, distribuir: false };
+  const {
+    modelador, setModelador, lienzoMapa, confirmarEdicion, alineable, datosPerdidos, setDatosPerdidos, hayCarriles, estado, setEstado,
+  } = useLienzos();
   /** Whether an align entry would move anything: only in Model, the one mode that edits the layout. */
   const puedeAlinear = (id: AtajoAlinear): boolean => modo === 'modelar' && alineable[id.startsWith('distribuir') ? 'distribuir' : 'alinear'];
-  useEffect(() => { if (modelador !== null) finishStartup(); }, [modelador]);
-  // #1030. `selection.changed` too: `abrir` fires it on the new diagram, which has nothing to undo.
-  const [datosPerdidos, setDatosPerdidos] = useState(false);
-  useEffect(() => modelador?.suscribir(['commandStack.changed', 'selection.changed'], () => setDatosPerdidos(modelador.datosPerdidos?.() ?? false)), [modelador]);
-  // Lote M, C2: a click on a lane's name in the Resources step picks it (carrilClic.ts), and the
-  // panel lists the lanes in their visual order with their names.
-  useEffect(() => (modelador === null ? undefined : aplicarCarriles(modelador)), [modelador]);
-  // Lote M, C7: the Resources hint names lanes only when there are some to click (C2); a pool never.
-  const hayCarriles = (useCarriles()?.length ?? 0) > 0;
-  const [estado, setEstado] = useState<EstadoLienzo>({
-    zoom: 1,
-    elementos: 0,
-    avisos: 0,
-    perdidas: [],
-    refsRotas: [],
-    error: null,
-  });
-  useEffect(() => { if (modelador === null && estado.error !== null) failStartup(); }, [modelador, estado.error]);
   const [procesoId, setProcesoId] = useState(PROCESO_INICIAL);
   const {
     projectId, setProjectId, aperturaActual, apertura, setApertura, projectName, setProjectName, savedToken, setSavedToken,
@@ -523,25 +488,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * sets the mode meanwhile (a run that ends lands in Results when the process comes back).
    */
   const modo: ModoId = bpmnEnLienzo ? modoElegido : 'modelar';
-  const [revision, setRevision] = useState(0);
-  const revisionRef = useRef(0);
-  /**
-   * #973: which load is on the canvas, one more each time a document or process is put on it. Two
-   * versions of a project share process id and model revision, so those cannot tell them apart: a
-   * read of the canvas that lands under another load is discarded. The ref changes with the canvas,
-   * the state with the render that follows, as `revisionRef` and `revision` do.
-   */
-  const [carga, setCarga] = useState(0);
-  const cargaRef = useRef(0);
-  /**
-   * #431: an edit is not settled until its deferred reparse and the #420 seeding it triggers have
-   * landed; a Run pressed before that waits (`ejecutarPendiente`) instead of running without the
-   * seeds and being cancelled by them a moment later. The ref is what Run reads: it is set in the
-   * canvas's own event, before React renders the edit; the state is what wakes the waiting Run.
-   */
-  const [reparseando, setReparseandoEstado] = useState(false);
-  const reparseandoRef = useRef(false);
-  const setReparseando = (valor: boolean): void => { reparseandoRef.current = valor; setReparseandoEstado(valor); };
+  const { revision, setRevision, revisionRef, carga, setCarga, cargaRef, reparseando, reparseandoRef, setReparseando } = useCanvasLoad();
   const [ejecutarPendiente, setEjecutarPendiente] = useState(false);
   const [runs, setRuns] = useState<StoredRun[]>([]);
   const [scenarioRevisions, setScenarioRevisions] = useState<Record<string, number>>({});
@@ -732,6 +679,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
 
   const { preguntaMejora, respuestaMejora, mejoraDialog, preguntarMejora, responderMejora } = usePreguntaMejora();
   const { faltantes, setFaltantes, respuestaFaltantes, faltantesDialog, faltantesCancelar, responderFaltantes } = useFaltantes();
+  const { alCambiarModelo, anunciarCarga } = canvasLoadHandlers({
+    revisionRef, cargaRef, setRevision, setCarga, setReparseando, setEjecutarPendiente, setCorrida, cancelarCorrida,
+  });
   const {
     documentoDelCatalogo, cambiarCatalogo, editarCeldaCatalogo, cambiarCatalogoEnProcesos, deshacerCambioCatalogo,
     borrarMedicionesSinKpi, documentoDeMediciones, escribirMediciones, medicionesDeProceso, escribirMapa,
@@ -745,25 +695,6 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     setDeshacerCatalogo, setRastro, fijarExtras, tomarIoLock, aceptaPerdida, preguntarMejora, alCambiarModelo,
     cargarProceso, volverAlProceso, abrirMapa, sembrar, sinRastro: SIN_RASTRO,
   });
-  /**
-   * The model on the canvas changed: its revision goes one up, the live reparse starts and the run
-   * in flight is dropped. From the command stack, and from a catalog change that rewrites the canvas
-   * process outside it (#675). A function declaration: the subscription below is made once per canvas.
-   */
-  function alCambiarModelo(): void {
-    revisionRef.current += 1;
-    setRevision(revisionRef.current);
-    setReparseando(true);
-    cancelarCorrida();
-    setCorrida(null);
-  }
-  /** #973: `modelador.abrir` has just put another document or process on the canvas; what was in flight belongs to the previous one. */
-  function anunciarCarga(modelo: ProcessDocument['model']): void {
-    cargaRef.current += 1; setCarga(cargaRef.current);
-    revisionRef.current = modelo.revision; setRevision(modelo.revision);
-    setEjecutarPendiente(false);
-    cancelarCorrida();
-  }
   /** #93: the catalog the properties panel picks from. A loose diagram is no repository: it has none. */
   const catalogoPanel: CatalogoPanel | undefined = suelto ? undefined : {
     objetos: extras.catalog ?? [],
@@ -985,28 +916,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     flushSync(() => setEnLienzo((actual) => { habiaMapa ||= actual.kind === 'map'; return EN_PROCESO; }));
     if (habiaMapa) modelador?.redimensionar?.();
   }
-  /**
-   * #794: the map canvas (`mapa/MapCanvas.tsx`), its own chunk, loaded the first time a map is shown;
-   * until then, and if it fails to load, the read-only `MapView` draws the map.
-   */
-  const [moduloMapa, setModuloMapa] = useState<typeof import('./mapa/MapCanvas') | 'fallo' | null>(null);
   const hayMapa = mapaEnLienzo !== undefined;
-  useEffect(() => {
-    if (hayMapa && moduloMapa === null) import('./mapa/MapCanvas').then(setModuloMapa, () => setModuloMapa('fallo'));
-  }, [hayMapa, moduloMapa]);
-  const lienzoMapa = useRef<MapCanvasHandle>(null);
-  const LienzoMapa = typeof moduloMapa === 'object' && moduloMapa !== null ? moduloMapa.MapCanvas : null;
-  const conLienzoMapa = hayMapa && LienzoMapa !== null;
-  // #794: the hidden BPMN canvas does not listen to keys while a map is shown.
-  useEffect(() => { modelador?.teclado?.(bpmnEnLienzo); }, [modelador, bpmnEnLienzo]);
+  const { LienzoMapa, conLienzoMapa } = useMapCanvas({ modelador, hayMapa, bpmnEnLienzo });
   // #796: a request for a map's canvas dies when that map is left.
   useEffect(() => {
     if (pedidoMapa !== null && mapaEnLienzo?.id !== pedidoMapa.mapa) setPedidoMapa(null);
   }, [pedidoMapa, mapaEnLienzo?.id]);
-  /** What is being typed on the canvas shown — a name on the map included (#1046) — or in a field goes into the model. */
-  function confirmarEdicion(): void {
-    confirmarEdicionEnCurso(lienzoMapa.current?.diagrama()?.get('directEditing') ?? serviciosDe(modelador)?.directEditing);
-  }
   /** #791: a BPMN-only action (`soloBpmn`) while a map is shown is ignored with a notice; `true` when it was. */
   function bloqueadaPorMapa(accion: MenuAction): boolean {
     if (bpmnEnLienzo || !soloBpmn(accion)) return false;
@@ -1420,61 +1335,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
 
   /** Task ids of the IR: the heat map tints and labels tasks only (the result has no node types). */
   const tareasIr = useMemo(() => (ir === null ? [] : Object.keys(ir.nodes).filter((id) => ir.nodes[id]!.type === 'task')), [ir]);
-  // Único punto donde se pinta o se limpia el overlay. Todo lo que puede cambiarlo —terminar una
-  // corrida, elegir otro escenario, abrir otro `.bpmn`, mover el interruptor, remontar el lienzo—
-  // pasa por aquí, y `cuellos` es idempotente, así que repetirlo no acumula nada. Lote M: it is the
-  // Results heat map, so it shows in Results only (the modelling canvas stays clean), and never
-  // under «Validate paths» (LILA-065), whose token walk does not mix with the tint.
-  useEffect(() => {
-    // El idioma está en las dependencias porque la etiqueta del overlay se escribe en el lienzo,
-    // fuera de React: sin esto se quedaría en el idioma en el que se pintó (LILA-210).
-    modelador?.cuellos(corrida === null ? null : { ...corrida, calor: { tareas: tareasIr } }, modo === 'resultados' && verCuellos && !rutasActivas);
-  }, [modelador, corrida, verCuellos, modo, locale, tareasIr, rutasActivas]);
-  // Lote M, C4 and C1: the Simulate layers of the canvas, from the panel's step on screen. The
-  // percentages of every splitting gateway's outgoing flows are fields in Routes and text in the
-  // other steps; under each element, the step's own parameter (`etiquetasPaso.ts`). Neither shows
-  // outside Simulate, so they never meet the Results heat map. Both are idempotent, like `cuellos`.
-  useEffect(() => {
-    if (modelador === null) return;
-    if (modo !== 'simular' || ir === null) {
-      modelador.porcentajes?.(null);
-      modelador.etiquetasPaso?.(null);
-      return;
-    }
-    const delta = escenarios[escenarioId] ?? {};
-    const { resuelto: r, error } = escenarioResuelto(escenarioId, escenarios);
-    const resuelto = (error === null ? r : delta) as Record<string, unknown>;
-    const referencia = delta['extends'];
-    const padre = typeof referencia === 'string'
-      ? (escenarioResuelto(resolveScenarioPath(escenarioId, referencia), escenarios).resuelto as Record<string, unknown>)
-      : null;
-    modelador.porcentajes?.(construirEtiquetas({
-      ir,
-      resuelto,
-      editable: pasoVisible === 'routes',
-      seleccion,
-      onCambiar: (flujo, porcentaje) => { cambiarEscenario(escenarioId, escribirPorcentaje(delta, padre, flujo, porcentaje)); },
-      // A field reports its flow, a text box outside Routes only its gateway (which opens Routes).
-      onEnfocar: (compuerta, flujo) => { modelador.seleccionar?.(flujo ?? compuerta); },
-    }));
-    const run = resuelto['run'];
-    const unidad = typeof run === 'object' && run !== null ? (run as Record<string, unknown>)['baseTimeUnit'] : undefined;
-    modelador.etiquetasPaso?.(pasoVisible === null ? null : {
-      paso: pasoVisible,
-      resuelto,
-      ir,
-      unidad: esUnidadTiempo(unidad) ? unidad : 's',
-      originalIds: ir.source.originalIds,
-    });
-    // `cambiarEscenario` is recreated every render and reads nothing stale that the deps miss.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelador, modo, ir, escenarios, escenarioId, seleccion, pasoVisible, locale]);
-  // Lote M, C6: in Routes, the selected gateway's outgoing flows in the accent colour (design 1b).
-  useEffect(() => {
-    const canvas = modelador?.servicios.canvas;
-    if (canvas === undefined) return;
-    marcarSalientes(canvas, modo === 'simular' && pasoVisible === 'routes' ? flujosSalientes(ir, seleccion) : []);
-  }, [modelador, modo, pasoVisible, ir, seleccion]);
+  useCanvasLayers({
+    modelador, modo, locale, corrida, verCuellos, tareasIr, rutasActivas, ir, escenarios, escenarioId, seleccion,
+    pasoVisible, escenarioResuelto, cambiarEscenario,
+  });
   // «Validate paths» is a Model tool: leaving Model switches it off.
   useEffect(() => { if (modo !== 'modelar') setRutasActivas(false); }, [modo]);
 
@@ -1520,51 +1384,14 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     [escenarioId, escenarios, ir, otrosProcesos, estado.avisos, estado.error, projectProblems, locale, problemasModelo],
   );
 
-  // Único punto donde se pintan o se quitan los marcadores. Cualquier cosa que cambie los
-  // problemas —editar el escenario en el panel, editar el diagrama (revision -> `ir` nuevo),
-  // abrir otro proyecto, cambiar de tema (lienzo remontado)— pasa por aquí, y
-  // `Modelador.validacion` es idempotente. En «Validar rutas» (LILA-065) se apaga: los discos de
-  // validación no se pintan sobre la animación de tokens.
-  useEffect(() => {
-    // Same reason as the overlay for carrying the locale: the `title` of the disc is written by
-    // `ValidationMarkers` onto the canvas DOM. The messages inside are the engine's, and since
-    // #280 `validacion` is already recomputed in the active locale (see the `useMemo` above).
-    modelador?.validacion(rutasActivas ? null : validacion);
-  }, [modelador, validacion, rutasActivas, locale]);
-
-  useEffect(() => {
-    if (modelador === null) return;
-    return modelador.suscribir(['commandStack.changed'], alCambiarModelo);
-  }, [modelador]);
+  useCanvasMarks({ modelador, validacion, rutasActivas, locale, alCambiarModelo });
 
   useEffect(() => () => { enVuelo.current?.abort(); }, []);
 
-  // Reparsear la revisión reciente, sin aceptar un parseo anterior que termine tarde.
-  useEffect(() => {
-    if (modelador === null) return;
-    let montado = true;
-    // The refs too (#973): the canvas changes before the render that cleans this effect up.
-    const vigente = (): boolean => montado && carga === cargaRef.current && revision === revisionRef.current;
-    const timer = setTimeout(() => {
-      // `validateBpmnModel` is `parseBpmn` plus the engine's `validate()`, and never throws for an
-      // invalid model: its `ir` is the same one `parseBpmn` returns (#455).
-      // #546: the process the scenarios target is the one shown and run, wherever its pool is.
-      const scenarios = Object.values(escenariosVivos.current);
-      void modelador.exportar().then((xml) => validateBpmnModel(xml, { locale, scenarios })).then((informe) => {
-        if (!vigente()) return;
-        setIr(informe.ir); setOtrosProcesos(informe.elsewhere);
-        // Unsupported elements never enter the IR, so the panel cannot read their name from it:
-        // it comes from the canvas (seams QA of #476, E2 × E5).
-        // #722: every error Run would raise for this model, not only `E-NOSOP`.
-        const errores = erroresDeModeloEnVivo(informe);
-        const ids = new Set(errores.filter((p) => p.code === 'E-NOSOP').map((p) => p.id));
-        const nombres = new Map(modelador.servicios.elementRegistry.filter((el) => el.id !== undefined && ids.has(el.id)).map((el) => [el.id, el.businessObject?.name]));
-        setErroresModelo(errores.map((p) => { const name = nombres.get(p.id); return name === undefined ? p : { ...p, name }; }));
-      }).catch(() => { if (vigente()) { setIr(null); setErroresModelo([]); setReparseando(false); } });
-    }, 150);
-    return () => { montado = false; clearTimeout(timer); };
-    // The locale reparses because the model's messages are the engine's, in the active language.
-  }, [modelador, carga, revision, locale]);
+  useCanvasReparse({
+    modelador, carga, revision, cargaRef, revisionRef, locale, escenariosVivos, setIr, setOtrosProcesos, setErroresModelo,
+    setReparseando,
+  });
 
   /** Seeds the scenarios for the nodes `ir` adds or drops; `ir` is the one seen from now on. */
   function sembrar(ir: ProcessIR): void {

@@ -20,6 +20,8 @@ import { qualityHotel, withoutQuality } from '../../../packages/engine/test/proj
 import { hotelPoolsRepository } from '../../../packages/engine/test/project/fixtures/hotel-pools.js';
 import { memoryQualityHost } from './calidad/fixture';
 import { formatDisplay, formatDisplayDurationWithUnit } from './formatDisplay';
+import { BOOKING, HOTEL_STAY, productsHotel, RELATED_BOOKING, withMakesAndUses } from '../../../packages/engine/test/project/fixtures/products-hotel.js';
+import { readWorkbook } from '../../../packages/engine/src/xlsx-read.js';
 import { setLocale } from './i18n';
 import { ProcessCard, type DestinoFicha } from './ProcessCard';
 import { en as T } from './strings.en';
@@ -266,6 +268,58 @@ describe('last run, export and keyboard', () => {
     await act(async () => { dialogo().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
     expect(dialogo()).toBeNull();
     expect(document.activeElement).toBe(antes);
+  });
+});
+
+describe('products and data (#1256)', () => {
+  const filasDe = (lista: string): [string, string][] => filas(lista).map((li) => [texto(li.querySelector('.ficha-objeto')), texto(li.querySelector('.ficha-usos'))]);
+  const conProductos = (mas = ''): ProjectDocument => withMakesAndUses(productsHotel(RELATED_BOOKING), mas);
+
+  it('Check-in uses Booking, makes Booking and Hotel stay, each with its type, and each opens its card', async () => {
+    const { ficha } = await montar(conProductos());
+    expect(texto(seccion('uses').querySelector('h3'))).toBe('Uses1');
+    expect(texto(seccion('makes').querySelector('h3'))).toBe('Makes2');
+    expect(filasDe('uses')).toEqual([['BookingData entity', 'Verify booking']]);
+    expect(filasDe('makes')).toEqual([['BookingData entity', 'Verify booking'], ['Hotel stayProduct', T.registroRiesgos.elProceso]]);
+    // After the controls and before the calls, as in the workbook.
+    const orden = [...dialogo().querySelectorAll('[data-seccion]')].map((s) => s.getAttribute('data-seccion'));
+    expect(orden.slice(orden.indexOf('controls'), orden.indexOf('calls') + 1)).toEqual(['controls', 'uses', 'makes', 'calls']);
+    await act(async () => boton('Booking', seccion('uses')).click());
+    await act(async () => boton('Hotel stay', seccion('makes')).click());
+    expect(ficha.mock.calls).toEqual([[{ type: 'data-entity', id: BOOKING }], [{ type: 'product', id: HOTEL_STAY }]]);
+  });
+
+  it('a process that uses and makes nothing has neither section', async () => {
+    await montar(productsHotel());
+    expect([seccion('uses'), seccion('makes')]).toEqual([null, null]);
+  });
+
+  it('one id under two types is two rows; an unknown type shows the text found; constructor is an id', async () => {
+    const { ficha } = await montar(conProductos(
+      `<lilaobjects:uses type="product" ref="${BOOKING}" /><lilaobjects:uses type="constructor" ref="constructor" /><lilaobjects:uses type="product" ref="__proto__" />`));
+    expect(filas('uses').map((li) => texto(li.querySelector('.ficha-objeto'))).sort()).toEqual([
+      '__proto__Product' + F.noEnCatalogo, 'BookingData entity', 'constructorconstructor' + F.noEnCatalogo, `${BOOKING}Product${F.noEnCatalogo}`,
+    ].sort());
+    await act(async () => boton('Booking', seccion('uses')).click());
+    expect(ficha).toHaveBeenCalledWith({ type: 'data-entity', id: BOOKING });
+  });
+
+  it('exports the engine’s bytes, without the id of a person named by hand', async () => {
+    const persona = { type: 'person', id: 'ben-carter', name: 'Ben Carter', revision: 1 };
+    const documento = withMakesAndUses(productsHotel(persona), '<lilaobjects:uses type="product" ref="ben-carter" />');
+    const { exportar } = await montar(documento);
+    await act(async () => boton(F.exportarXlsx).click());
+    const bytes = exportar.mock.calls[0]![0];
+    expect(bytes).toEqual(processCardWorkbook(await fichaDe(documento, 'check-in'), 'en').bytes);
+    expect(JSON.stringify(readWorkbook(bytes))).not.toContain('ben-carter');
+  });
+
+  it('reads in Spanish', async () => {
+    setLocale('es');
+    await montar(conProductos());
+    expect(texto(seccion('uses').querySelector('h3'))).toBe('Usa1');
+    expect(texto(seccion('makes').querySelector('h3'))).toBe('Produce2');
+    expect(texto(filas('makes')[0]!.querySelector('.ficha-campo'))).toBe('Entidad de datos');
   });
 });
 
