@@ -10,7 +10,7 @@ export const calidadEn = {
     /** The version 3 question, asked when records are turned on. */
     upgradeTitle: 'Upgrade this project for quality records?',
     upgradeText: (version: string): string =>
-      `Turning quality records on saves this project as a version 3 repository. Lila versions earlier than ${version} cannot open it after that. You are asked only once for this project.`,
+      `Turning quality records on saves this project as a version 3 repository. Versions of Lila Modeler earlier than ${version} cannot open it after that. You are asked only once for this project.`,
   },
   ventana: {
     titulo: 'Quality records',

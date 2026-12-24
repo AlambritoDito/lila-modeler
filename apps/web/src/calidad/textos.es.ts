@@ -9,7 +9,7 @@ export const calidadEs: Widen<typeof calidadEn> = {
     undoEdited: (names) => `${names.join(', ')} ${names.length === 1 ? 'cambió' : 'cambiaron'} después de ese cambio, así que no se puede deshacer sin perder lo editado.`,
     upgradeTitle: '¿Actualizar este proyecto para los registros de calidad?',
     upgradeText: (version) =>
-      `Activar los registros de calidad guarda este proyecto como repositorio de versión 3. Las versiones de Lila anteriores a ${version} ya no podrán abrirlo. Solo se pregunta una vez por proyecto.`,
+      `Activar los registros de calidad guarda este proyecto como repositorio de versión 3. Las versiones de Lila Modeler anteriores a ${version} ya no podrán abrirlo. Solo se pregunta una vez por proyecto.`,
   },
   ventana: {
     titulo: 'Registros de calidad',
