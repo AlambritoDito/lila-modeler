@@ -844,30 +844,45 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
     contexto.current.canvas = canvas;
     contexto.current.colores = coloresDelTema();
     repintar();
-    capa.current?.pintar(capa.current && { relaciones: contexto.current.relaciones, visibles: conLineas, colores: contexto.current.colores });
+    capa.current?.colorear(contexto.current.colores);
     // `tema` is only the repaint trigger: the tokens are read from the document.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canvas, tema]);
   const firma = useMemo(() => firmaDeNombres(documento), [documento]);
   // The language too: an object box says its type (#1165). One repaint for the two.
   useEffect(repintar, [firma, locale]);
-  // #1167: the lines, and the boxes whose numbers changed. After the canvas has the map they are of.
+  // #1167: the lines, then the boxes whose numbers changed. After the canvas has the map they are of.
   const numeros = useRef(new WeakMap<object, string>());
   useEffect(() => {
     const d = diagrama.current;
     if (d === null) return;
+    capa.current?.pintar({ relaciones: listas, visibles: conLineas, colores: contexto.current.colores });
     const registro = d.get<ElementRegistry>('elementRegistry');
-    const cambiadas = registro.filter((el) => {
-      if (!esFiguraMapa(el) || el.nodo.kind !== 'object' || el.nodo.target === undefined) return false;
+    const graficos = d.get<{ update(tipo: 'shape', el: unknown, gfx: unknown): void }>('graphicsFactory');
+    const cambiadas: [object, string][] = [];
+    for (const el of registro.getAll() as unknown[]) {
+      if (!esFiguraMapa(el) || el.nodo.kind !== 'object' || el.nodo.target === undefined) continue;
       const destino = resolveMapTarget(contexto.current.documento, el.nodo.target);
       const dice = listas === undefined || destino.kind !== 'object' ? ''
         : `${mapMadeBy(listas, destino.type, destino.id)} ${mapUsedBy(listas, destino.type, destino.id)} ${listas.partial}`;
-      const antes = numeros.current.get(el) ?? '';
-      numeros.current.set(el, dice);
-      return dice !== antes;
-    });
-    if (cambiadas.length > 0) d.get<EventBus>('eventBus').fire('elements.changed', { elements: cambiadas });
-    capa.current?.pintar({ relaciones: listas, visibles: conLineas, colores: contexto.current.colores });
+      if (dice !== (numeros.current.get(el) ?? '')) cambiadas.push([el, dice]);
+    }
+    // Drawn in turns: a map of 2,000 boxes would hold the page.
+    let i = 0;
+    let turno: ReturnType<typeof setTimeout> | undefined;
+    const dibujar = (): void => {
+      for (const hasta = performance.now() + 30; i < cambiadas.length && performance.now() < hasta; i++) {
+        const [el, dice] = cambiadas[i]!;
+        // Gone with its canvas, or deleted meanwhile.
+        const gfx = diagrama.current === d ? registro.getGraphics(el as never) : undefined;
+        if (gfx === undefined) continue;
+        graficos.update('shape', el, gfx);
+        numeros.current.set(el, dice);
+      }
+      if (i < cambiadas.length) turno = setTimeout(dibujar);
+    };
+    dibujar();
+    return () => clearTimeout(turno);
   }, [listas, conLineas]);
   useEffect(() => {
     const minimapa = contenedor.current?.querySelector('.djs-minimap');

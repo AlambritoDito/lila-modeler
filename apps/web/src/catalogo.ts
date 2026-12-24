@@ -276,8 +276,9 @@ export type ScanCache = Map<string, { readonly source: ProcessSource; readonly s
  * an empty catalog, which lists every reference as it is written. Slugs no longer listed are
  * forgotten. Throws what `usageIndex` throws when a model cannot be read without losing content;
  * with `unreadable` (#1167, RM-07 § 4.4: maps), such a process is listed there and the rest are read.
+ * `pause` is awaited after a process that was read, for a caller with a page to keep drawing.
  */
-export async function scanProcesses(processes: readonly ProcessSource[], cache: ScanCache, unreadable?: ProcessSource[]): Promise<ProcessScan[]> {
+export async function scanProcesses(processes: readonly ProcessSource[], cache: ScanCache, unreadable?: ProcessSource[], pause?: () => void | Promise<void>): Promise<ProcessScan[]> {
   const scans: ProcessScan[] = [];
   for (const source of processes) {
     const known = cache.get(source.slug);
@@ -295,6 +296,7 @@ export async function scanProcesses(processes: readonly ProcessSource[], cache: 
         read = { source, error };
       }
       cache.set(source.slug, read);
+      await pause?.();
     }
     if (read.scan !== undefined) scans.push(read.scan);
     else if (unreadable === undefined) throw read.error;

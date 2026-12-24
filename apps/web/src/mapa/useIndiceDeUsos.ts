@@ -42,7 +42,14 @@ async function leerProcesos({ procesos, activo, nombre, modelador }: Fuente, cac
   const lista: readonly { slug: string; name: string; id?: string | undefined; model?: { xml: string } }[] = procesos.length > 0 ? procesos : [{ slug: processSlug(nombre), name: nombre }];
   const fuentes = lista.map((p, i) => ({ slug: p.slug, id: p.id, xml: i === (procesos.length > 0 ? activo : 0) || p.model === undefined ? xml : p.model.xml }));
   const sinLeer: ProcessSource[] = [];
-  const scans = await scanProcesses(fuentes, cache, sinLeer);
+  // Reading is only microtasks: a large repository would hold the page for over a second.
+  let desde = performance.now();
+  const ceder = async (): Promise<void> => {
+    if (performance.now() - desde < 50) return;
+    await new Promise((r) => setTimeout(r));
+    desde = performance.now();
+  };
+  const scans = await scanProcesses(fuentes, cache, sinLeer, ceder);
   const nombres = new Map(lista.map((p) => [p.slug, p.name]));
   return { scans, ilegibles: sinLeer.map((p) => ({ slug: p.slug, name: nombres.get(p.slug)!, message: '' })) };
 }

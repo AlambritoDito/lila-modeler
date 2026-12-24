@@ -12,7 +12,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type Selection from 'diagram-js/lib/features/selection/Selection';
 import {
   withMapKind,
-  isFaultyMapItem, lintMaps, MAP_PALETTE, mapIndex, newProcessId, processesOf, withMaps, withProcesses,
+  isFaultyMapItem, mapRelations, usageIndex, lintMaps, MAP_PALETTE, mapIndex, newProcessId, processesOf, withMaps, withProcesses,
   type MapDocument, type MapLink, type MapNode, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { COLORES } from '../colores';
@@ -565,5 +565,28 @@ describe('kinds and object boxes (#1165)', () => {
     await m.seleccionar('plano');
     expect(panel().textContent).toContain('person person-ana');
     expect(boton(P.elegirOtro)).toBeUndefined();
+  });
+});
+
+describe('the numbers of an object box (#1167)', () => {
+  const doc = mapKindsHotel();
+  const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  const pintar = (seleccion: string[], relaciones: Parameters<typeof MapNodePanel>[0]['relaciones']): Promise<void> => act(async () => root.render(
+    <MapNodePanel documento={doc} mapa={mapa} seleccion={seleccion} relaciones={relaciones} onNodo={() => false} onSeleccionar={() => false} onMapa={() => {}} />));
+
+  it('are said in the panel; while reading, it says so; with unread processes, at least and how many', async () => {
+    const r = mapRelations(doc, mapa.id, await usageIndex(doc));
+    const numeros = (): string | undefined => container.querySelector('.panel-mapa-numeros')?.textContent ?? undefined;
+    await pintar(['node-pms000000001'], { estado: 'leyendo' });
+    expect(numeros()).toBeUndefined();
+    expect(container.textContent).toContain(en.mapas.relaciones.leyendo);
+    await pintar(['node-pms000000001'], { estado: 'listas', relaciones: r, ilegibles: [] });
+    expect(numeros()).toBe('Used by 1 process');
+    await pintar(['node-pay000000001'], { estado: 'listas', relaciones: { ...r, partial: true }, ilegibles: ['Billing'] });
+    expect(numeros()).toBe('Used by at least 0 processes');
+    expect(container.textContent).toContain('1 process cannot be read');
+    // A placeholder says no number.
+    await pintar(['node-l0yalty00001'], { estado: 'listas', relaciones: r, ilegibles: [] });
+    expect(numeros()).toBeUndefined();
   });
 });

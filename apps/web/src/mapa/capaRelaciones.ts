@@ -73,6 +73,11 @@ export class CapaRelaciones {
     this.fijas.innerHTML = this.lineas(estado.relaciones.relations, nodos);
   }
 
+  /** The same lines in another theme's colours. */
+  colorear(colores: PinturaDeRelaciones['colores']): void {
+    if (this.estado !== undefined) this.pintar({ ...this.estado, colores });
+  }
+
   private lineas(relaciones: readonly MapRelation[], nodos: ReadonlyMap<string, MapNode>): string {
     // Engine output whose text is escaped, as `MapView` inserts it.
     return mapRelationLines(relaciones, nodos, { look: 'theme', colors: this.estado!.colores }).join('');

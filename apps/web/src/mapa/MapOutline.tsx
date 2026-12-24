@@ -10,7 +10,7 @@
  * The outline is derived once per document object and map (`outlineDe`), not on every render or
  * selection change.
  */
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { agentToolMessages, messages } from '@lila-modeler/engine/messages';
 import { MAP_OBJECT_TYPES, MAP_RELATIONS, mapOutline, type MapOutlineItem, type MapOutlineLink, type MapOutlineNode, type MapOutlineRelation, type MapRelations, type ProjectDocument } from '@lila-modeler/engine/project';
 import { useLocale, useStrings } from '../i18n';
@@ -65,7 +65,9 @@ export function MapOutline(props: {
   const I = S.mapas.indice;
   const locale = useLocale();
   const [abierto, setAbierto] = useState(true);
-  const listas = props.relaciones?.estado === 'listas' ? props.relaciones.relaciones : undefined;
+  // Thousands of rows: they are rendered after the canvas has its lines.
+  const dadas = useDeferredValue(props.relaciones);
+  const listas = dadas?.estado === 'listas' ? dadas.relaciones : undefined;
   const items = outlineDe(props.documento, props.mapa, locale, listas);
   const nodos = items.filter(esNodo);
   const enlaces = items.filter(esEnlace);
@@ -118,7 +120,7 @@ export function MapOutline(props: {
   return (
     <details className="mapa-indice" open={abierto} onToggle={(e) => setAbierto(e.currentTarget.open)}>
       <summary>{I.titulo}</summary>
-      <AvisosRelaciones de={props.relaciones} />
+      <AvisosRelaciones de={dadas} />
       <ul aria-label={I.titulo}>{nodos.map(nodo)}</ul>
       {enlaces.length > 0 && <>
         <h3>{I.enlaces}</h3>
