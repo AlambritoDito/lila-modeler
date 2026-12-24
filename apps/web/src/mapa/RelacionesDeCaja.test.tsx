@@ -242,6 +242,32 @@ describe('what relates to an object box (#1168)', () => {
     }
   });
 
+  it('gives back what an undo restores where a new one is being typed, and says the text is gone', async () => {
+    const a = conPicker();
+    await pintar(PMS, a, depende(PAYMENT_GATEWAY));
+    await anadirFila();
+    await teclear('Zzz', 2);
+    await pintar(PMS, a, depende(PAYMENT_GATEWAY, 'booking-engine'));
+    expect(campo(2)!.value).toBe('Booking engine');
+    await tecla(campo(2)!, 'Enter');
+    expect(a.actualizar).not.toHaveBeenCalled();
+    expect(a.onDescartado).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not count as lost the name just chosen, typed again in the same field', async () => {
+    const a = conPicker();
+    await pintar(PMS, a, depende());
+    await anadirFila();
+    const entrada = await teclear('Booking');
+    await tecla(entrada, 'Enter');
+    const conReserva = depende('booking-engine');
+    await pintar(PMS, { ...a, catalogo: { ...a.catalogo, objetos: conReserva.catalog! } }, conReserva);
+    await teclear('Booking enginex');
+    await teclear('Booking engine');
+    await act(async () => entrada.blur());
+    expect(a.onDescartado).not.toHaveBeenCalled();
+  });
+
   it('tells whether what was lost is listed after all', async () => {
     const a = conPicker();
     await pintar(PMS, a, depende());

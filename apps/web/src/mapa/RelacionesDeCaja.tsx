@@ -109,7 +109,7 @@ function DelObjeto({ objeto, documento, mapa, nodos, relaciones, catalogo, actua
   return (
     <>
       {conEditor && (editable ? (
-        <SinPerderLoEscrito objeto={objeto} onDescartado={onDescartado}>
+        <SinPerderLoEscrito objeto={objeto} objetos={catalogo.objetos} onDescartado={onDescartado}>
           <p className="panel-mapa-nota">{P.cambiaCatalogo}</p>
           <Editor objeto={objeto} catalogo={catalogo} onCambiar={(campos) => { avisar(null); void actualizar(objeto, campos); }} />
         </SinPerderLoEscrito>
@@ -130,24 +130,27 @@ const loLista = (clave: string, texto: string) => (objetos: readonly CatalogObje
  * A catalog picker writes only what is chosen: other text typed in one goes when it is left, when its
  * row goes, or with the panel (another selection, another map). Either way it is said, once.
  */
-function SinPerderLoEscrito({ objeto, onDescartado, children }: {
+function SinPerderLoEscrito({ objeto, objetos, onDescartado, children }: {
   objeto: CatalogObject;
+  objetos: readonly CatalogObject[];
   onDescartado?: AccionesDeCaja['onDescartado'];
   children: React.ReactNode;
 }): React.JSX.Element {
   const raiz = useRef<HTMLDivElement>(null);
   const escrito = useRef<{ campo: HTMLInputElement; antes: string; texto: string } | null>(null);
   const alEntrar = useRef('');
-  const actual = useRef({ objeto, onDescartado });
-  actual.current = { objeto, onDescartado };
+  const actual = useRef({ objeto, objetos, onDescartado });
+  actual.current = { objeto, objetos, onDescartado };
   const soltar = (campo?: EventTarget): void => {
     const e = escrito.current;
     if (e === null || (campo !== undefined && campo !== e.campo)) return;
     escrito.current = null;
     // Still what was typed: nothing was chosen or taken back, which would have changed it.
     if (e.campo.value === e.texto && e.texto.trim() !== '' && e.texto !== e.antes) {
-      const { objeto: suyo, onDescartado: decir } = actual.current;
-      decir?.(e.campo.getAttribute('aria-label') ?? '', suyo.name, loLista(catalogKey(suyo), e.texto));
+      const { objeto: suyo, objetos: todos, onDescartado: decir } = actual.current;
+      const seAnadio = loLista(catalogKey(suyo), e.texto);
+      // The name of one it lists: nothing is missing, as when the name just chosen is typed again.
+      if (!seAnadio(todos)) decir?.(e.campo.getAttribute('aria-label') ?? '', suyo.name, seAnadio);
     }
   };
   useLayoutEffect(() => {

@@ -124,6 +124,42 @@ describe('ListaCatalogo (#789)', () => {
     expect(valores(raiz)).toEqual(['Receptionist']);
   });
 
+  it('never moves a typed text to the id another change puts in its row, and keeps it when the row is the same', () => {
+    const raiz = document.createElement('div');
+    document.body.append(raiz);
+    const react = createRoot(raiz);
+    const escrito = vi.fn();
+    const catalogo: CatalogoPanel = { objetos: OBJETOS, conCatalogo: true, crear: vi.fn(async () => null), adoptar: vi.fn(async () => null) };
+    const pintar = (ids: readonly string[]): void => act(() => { react.render(<ListaCatalogo campo="Roles" tipo="role" ids={ids} catalogo={catalogo} onCambiar={escrito} />); });
+    desmontar.push(() => { act(() => { react.unmount(); }); raiz.remove(); });
+    // An undo puts an id where the empty row was.
+    pintar(['receptionist']);
+    pulsar(boton(raiz, P.listaAnadirA('Roles')));
+    teclear(campos(raiz)[1]!, 'cash');
+    pintar(['receptionist', 'auditor']);
+    expect(valores(raiz)).toEqual(['Receptionist', 'Auditor']);
+    // And one before the row being changed.
+    teclear(campos(raiz)[0]!, 'cash');
+    pintar(['auditor', 'receptionist']);
+    expect(valores(raiz)).toEqual(['Auditor', 'Receptionist']);
+    // One after it moves nothing.
+    pintar(['receptionist']);
+    teclear(campos(raiz)[0]!, 'cash');
+    pintar(['receptionist', 'auditor']);
+    expect(valores(raiz)).toEqual(['cash', 'Auditor']);
+    expect(escrito).not.toHaveBeenCalled();
+  });
+
+  it('keeps the field and the focus of a row whose own choice was stored', () => {
+    const { raiz } = montar(['receptionist']);
+    pulsar(boton(raiz, P.listaAnadirA('Roles')));
+    const nueva = campos(raiz)[1]!;
+    teclear(nueva, 'cash');
+    tecla(nueva, 'Enter');
+    expect(campos(raiz)[1]).toBe(nueva);
+    expect(document.activeElement).toBe(nueva);
+  });
+
   it('describes the field of a repeated entry with its note', () => {
     const { raiz } = montar(['receptionist', 'receptionist']);
     const id = campos(raiz)[1]!.getAttribute('aria-describedby')!;
