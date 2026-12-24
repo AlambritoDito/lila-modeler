@@ -279,6 +279,11 @@ export class DesktopStore implements ProjectSessionStore {
     return this.present;
   }
 
+  /** The first save of a restored copy asks where, but what its source holds is known already (#948). */
+  restored(attachments: readonly AttachmentEntry[]): void {
+    this.present = attachments;
+  }
+
   /** #938: `dir` is this store's, `null` while `project` was never saved. */
   async stage(project: string, id: string): Promise<AttachmentRef | null> {
     if (this.bridge.stageAttachment === undefined) return null;

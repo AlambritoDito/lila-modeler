@@ -145,6 +145,8 @@ export interface ProjectSessionStore extends ProjectStore {
   stage?(project: string, id: string): Promise<AttachmentRef | null>;
   /** The entries under `attachments/` of the open container as last read or saved, names and sizes. */
   presentEntries?(): readonly AttachmentEntry[];
+  /** A recovery copy is on screen: the entries its source and the staging folder hold (#948). Only `DesktopStore`. */
+  restored?(attachments: readonly AttachmentEntry[]): void;
   /**
    * Hands the file of the document `id` to the operating system (§ 6.3). `project`, here and below:
    * the repository on screen, as for `stage`. A refusal of the three rejects with an

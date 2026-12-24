@@ -665,6 +665,9 @@ describe('DesktopStore — extensiones de OP-14 incremento 2 (recientes, apertur
         expect(error?.message).toMatch(/^E-CAMBIO-EXTERNO: pedido\.lila /);
       }
       expect(S.almacen.errorCambioExterno('x')).toMatch(/Save As/);
+      // #1401: said of a file another program added too.
+      expect(S.almacen.errorCambioExterno('x')).toMatch(/was added, changed or removed/);
+      expect(es.almacen.errorCambioExterno('x')).toMatch(/se añadió, cambió o quitó/);
       expect(es.almacen.errorCambioExterno('x')).toMatch(/vuelve a abrirlo/);
     } finally {
       setLocale('en');
@@ -996,6 +999,14 @@ describe('DesktopStore and attachments (#938)', () => {
     await expect(store.saveProject(document, { onReport: (given) => reports.push(given) })).rejects.toThrow();
     expect(reports).toHaveLength(1);
     expect(store.presentEntries()).toEqual([other]);
+  });
+
+  it('restored gives the entries of a recovery copy until the first save (#948)', () => {
+    const store = new DesktopStore(new FakeBridge());
+    store.restored(attachments);
+    expect(store.presentEntries()).toEqual(attachments);
+    store.forget();
+    expect(store.presentEntries()).toEqual([]);
   });
 
   it('shows the refusal of a save over a staged file that is gone without its code (#948)', async () => {

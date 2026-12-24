@@ -130,7 +130,7 @@ export const en = {
     perdido: (nombre: string, documentos: string) =>
       `The attached file ${nombre} can no longer be read (used by: ${documentos}). Nothing was saved. Attach the file again, or remove the attachment, and then save.`,
     noConservado:
-      'The attached files this save removes could not be copied first, and without that copy the removal could not be undone. Nothing was saved. Check the free disk space and save again.',
+      'The attached files this save removes could not be copied first, and without that copy the removal could not be undone. Nothing was saved. Check that the disk is not full and that Lila Modeler may write to its own data folder, then save again.',
     yMas: (n: number) => `and ${n} more`,
     /** Open, export and read (#939). No path in any of them. */
     falta: 'The attached file is not included in this project, or it cannot be read.',
@@ -140,6 +140,10 @@ export const en = {
     destino: 'The copy was not written: the chosen place is the open project, or is not a file. Choose another one.',
     noAbierto: (detalle: string) => `The system could not open the file: ${detalle}`,
     noEscrito: (codigo: string) => `The copy of the file could not be written (${codigo}).`,
+  },
+  /** #1099: the Help entry there while Studio is the stored interface. Its own group: `menu` is pinned to the letter. */
+  estudio: {
+    abrirClasica: 'Open in the classic interface',
   },
   /** Close-with-unsaved-changes dialogs (`closeGuard.ts`, shown by `main.ts`). */
   cierre: {
@@ -183,6 +187,7 @@ export const en = {
   /** #977: a write to a folder on Windows refused for its names; `list` is quoted names. */
   nombresWindows: (list: string, more: number) =>
     `Nothing was written. Windows cannot use these names in a folder: ${list}${more > 0 ? ` and ${more} more` : ''} (reserved names such as CON or NUL, a final dot or space, or < > : " | ? *). Rename them, or save the project as a .lila file, which keeps them.`,
+  noEsArchivo: (file: string) => `${file} is not a regular file (it is a folder, a device, a pipe or a socket), so it was not opened.`,
   /** #1172: the folder was moved or deleted while it was being saved; `wrote`: files had been replaced. */
   carpetaDesaparecida: (folder: string, wrote: boolean) =>
     `The folder was moved or deleted while it was being saved, so the save did not finish: ${folder}. ${wrote ? 'If it is elsewhere now, it may hold both new and old files.' : 'Nothing was saved.'} Use Save as to keep your work.`,

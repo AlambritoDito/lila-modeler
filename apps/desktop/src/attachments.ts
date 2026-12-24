@@ -10,7 +10,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, type FileHandle } from 'node:fs/promises';
+import { link, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import {
   ATTACHMENT_TYPES,
@@ -89,6 +89,28 @@ async function ownDirectory(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true });
 }
 
+/** `tmp` takes the place of `target`; also of a folder there, where Lila only puts files. */
+async function replace(tmp: string, target: string): Promise<void> {
+  await rename(tmp, target).catch(async (error: unknown) => {
+    if (!(await isFolder(target))) throw error;
+    await rm(target, { recursive: true });
+    await rename(tmp, target);
+  });
+}
+
+/** `task` over `items`, a few at a time. Rejects with the first error once none is running. */
+async function inParallel<T>(items: Iterable<T>, task: (item: T) => Promise<void>): Promise<void> {
+  const errors: unknown[] = [];
+  const next = items[Symbol.iterator]();
+  const worker = async (): Promise<void> => {
+    for (let item = next.next(); !item.done && errors.length === 0; item = next.next()) {
+      await task(item.value).catch((error: unknown) => void errors.push(error));
+    }
+  };
+  await Promise.all(Array.from({ length: 16 }, worker));
+  if (errors.length > 0) throw errors[0];
+}
+
 /** Temporary file, flushed, and `rename`, so a crash leaves the previous file or none. */
 async function writeAtomic(file: string, text: string): Promise<void> {
   const tmp = `${file}.tmp-${randomUUID()}`;
@@ -100,7 +122,7 @@ async function writeAtomic(file: string, text: string): Promise<void> {
     } finally {
       await out.close();
     }
-    await rename(tmp, file);
+    await replace(tmp, file);
   } finally {
     await rm(tmp, { force: true });
   }
@@ -119,10 +141,11 @@ async function pump(
 ): Promise<{ sha256: string; size: number }> {
   const { limit = Infinity, onRead } = limits;
   const hash = createHash('sha256');
-  const buffer = Buffer.alloc(CHUNK);
+  // No larger than the file: a save may read tens of thousands of small ones.
+  const buffer = Buffer.allocUnsafe(Math.min(CHUNK, Math.max((await from.stat()).size + 1, 65_536)));
   let size = 0;
   for (;;) {
-    const { bytesRead } = await from.read(buffer, 0, CHUNK, null).catch(unreadable);
+    const { bytesRead } = await from.read(buffer, 0, buffer.length, null).catch(unreadable);
     if (bytesRead === 0) return { sha256: hash.digest('hex'), size };
     onRead?.(bytesRead);
     size += bytesRead;
@@ -163,7 +186,33 @@ async function matches(entry: CheckedEntry | null): Promise<boolean> {
   }
 }
 
+/** Writes the bytes of `source` to a new file `target`; not flushed. */
+async function write(source: Uint8Array | CheckedEntry, target: string): Promise<void> {
+  const out = await open(target, 'wx');
+  try {
+    if (source instanceof Uint8Array) return await out.writeFile(source);
+    const from = await openChecked(source);
+    await pump(from, out).finally(() => from.close());
+  } finally {
+    await out.close();
+  }
+}
+
+/**
+ * Gives the very file `source` was checked as a second name, `target`: its own is about to go, so
+ * nothing is copied. `false`, and no `target`, on another disk or one without hard links.
+ */
+async function linked(source: CheckedEntry, target: string): Promise<boolean> {
+  if (!(await link(source.path, target).then(() => true, () => false))) return false;
+  const now = await checkOwn(source.name, target);
+  if (now !== null && now.dev === source.dev && now.ino === source.ino) return true;
+  await rm(target, { force: true });
+  return false;
+}
+
 const isFolder = (dir: string): Promise<boolean> => lstat(dir).then((info) => info.isDirectory(), () => false);
+/** The hash in an entry name. */
+const hashIn = (entry: string): string => entry.slice('attachments/'.length, 'attachments/'.length + 64);
 const keyOf = (id: string, sha256: string): string => JSON.stringify([id, sha256]);
 
 /**
@@ -182,7 +231,7 @@ export async function readStagingIndex(folder: string): Promise<Map<string, Stag
       const { id, sha256, file: entry, name } = (record ?? {}) as Record<string, unknown>;
       if (!isCatalogId(id) || typeof entry !== 'string' || !isAttachmentEntry(entry) || typeof name !== 'string') continue;
       // `isAttachmentEntry` puts 64 hexadecimal characters there, so this checks `sha256` too.
-      if (typeof sha256 !== 'string' || sha256 !== entry.slice('attachments/'.length, 'attachments/'.length + 64)) continue;
+      if (typeof sha256 !== 'string' || sha256 !== hashIn(entry)) continue;
       records.set(keyOf(id, sha256), { id, sha256, file: entry, name });
     }
   } catch {
@@ -194,6 +243,14 @@ export async function readStagingIndex(folder: string): Promise<Map<string, Stag
 export function createStaging(root: string, options: StagingOptions) {
   /** `limits.attachmentBytes` of each container, as last read or written, by its path. */
   const limits = new Map<string, number>();
+  /**
+   * The entries this session put in each staging folder: with its index gone too, a save must still
+   * refuse, not leave the file out.
+   */
+  const session = new Map<string, Set<string>>();
+  const remember = (folder: string, files: readonly string[]): void => {
+    session.set(folder, new Set([...(session.get(folder) ?? []), ...files]));
+  };
   const oneAtATime = () => {
     let queue: Promise<unknown> = Promise.resolve();
     return <T>(task: () => Promise<T>): Promise<T> => {
@@ -214,9 +271,13 @@ export function createStaging(root: string, options: StagingOptions) {
   /** Deletes every staging folder but the protected one and those in `keep`. Never throws. */
   const remove = (keep: ReadonlySet<string>): Promise<void> => exclusive(async () => {
     try {
+      const kept = await options.protectedProject();
+      for (const folder of [...session.keys()]) {
+        const name = path.basename(folder);
+        if (name !== kept && !keep.has(name)) session.delete(folder);
+      }
       // A linked root is left alone: nothing outside `root` is ever deleted.
       if (!(await lstat(root)).isDirectory()) return;
-      const kept = await options.protectedProject();
       for (const name of await readdir(root)) {
         if (!PROJECT_FOLDER.test(name) || name === kept || keep.has(name)) continue;
         // `rm` removes a link itself, at any depth, and does not follow it.
@@ -267,10 +328,11 @@ export function createStaging(root: string, options: StagingOptions) {
         await exclusive(async () => {
           // Over a staged copy of that name too (§ 6.1 step 4); a link there is replaced, not followed.
           const added = (await lstat(path.join(folder, file)).catch(() => null)) === null;
-          await rename(staged, path.join(folder, file));
+          await replace(staged, path.join(folder, file));
           try {
             const records = await readStagingIndex(folder);
             await writeIndex(folder, records.set(keyOf(id, sha256), record));
+            remember(folder, [file]);
           } catch (error) {
             // No record, no entry; one that was already staged may be another record's and stays.
             if (added) await rm(path.join(folder, file), { force: true });
@@ -295,14 +357,15 @@ export function createStaging(root: string, options: StagingOptions) {
   /** `StagingSession.staged` of `folder`. No link is followed, on the way or at the end. */
   async function stagedIn(folder: string): Promise<Map<string, CheckedEntry>> {
     const staged = new Map<string, CheckedEntry>();
-    if (!(await isFolder(root)) || !(await isFolder(folder))) return staged;
     const entries = path.join(folder, 'attachments');
-    for (const name of (await isFolder(entries)) ? await readdir(entries).catch(() => []) : []) {
+    const own = (await isFolder(root)) && (await isFolder(folder));
+    for (const name of own && (await isFolder(entries)) ? await readdir(entries).catch(() => []) : []) {
       const file = `attachments/${name}`;
       const entry = isAttachmentEntry(file) ? await checkOwn(file, path.join(entries, name)) : null;
       if (entry !== null) staged.set(file, entry);
     }
-    for (const { file } of (await readStagingIndex(folder)).values()) {
+    const indexed = own ? [...(await readStagingIndex(folder)).values()].map(({ file }) => file) : [];
+    for (const file of [...indexed, ...(session.get(folder) ?? [])]) {
       // No file has this identity, so the entry reads as gone even if something appears there.
       if (!staged.has(file)) staged.set(file, { name: file, path: path.join(folder, file), dev: -1n, ino: -1n });
     }
@@ -315,56 +378,58 @@ export function createStaging(root: string, options: StagingOptions) {
     let indexed = false;
     const keep = async (entries: ReadonlyMap<string, Uint8Array | CheckedEntry>, baseline: ProjectDocument | null): Promise<void> => {
       for (const dir of [root, folder, path.join(folder, 'attachments')]) await ownDirectory(dir);
-      const byHash = new Map<string, string[]>();
-      for (const [file, source] of entries) {
-        const hash = file.slice('attachments/'.length, 'attachments/'.length + 64);
-        byHash.set(hash, [...(byHash.get(hash) ?? []), file]);
+      const listed = new Set(await readdir(path.join(folder, 'attachments')));
+      const copied: string[] = [];
+      await inParallel(entries, async ([file, source]) => {
         const target = path.join(folder, file);
+        copied.push(target);
+        if (!listed.has(path.basename(file))) {
+          added.push(file);
+          if (source instanceof Uint8Array || !(await linked(source, target))) await write(source, target);
+          return;
+        }
         const there = await checkOwn(file, target);
-        if (await matches(there)) continue;
+        if (await matches(there)) return;
         const tmp = path.join(folder, 'attachments', `staging.tmp-${randomUUID()}`);
         try {
-          const out = await open(tmp, 'wx');
-          try {
-            if (source instanceof Uint8Array) await out.writeFile(source);
-            else {
-              const from = await openChecked(source);
-              await pump(from, out).finally(() => from.close());
-            }
-            await out.sync();
-          } finally {
-            await out.close();
-          }
-          await rename(tmp, target);
-          if (there === null) added.push(target);
-        } finally {
+          await write(source, tmp);
+          await replace(tmp, target);
+          if (there === null) added.push(file);
+        } catch (error) {
           await rm(tmp, { force: true });
+          throw error;
         }
-      }
+      });
+      // Flushed once all are written: the disk takes thousands together much faster than one by one.
+      await inParallel(copied, async (target) => {
+        // Windows flushes only a file open for writing; one linked from a repository may be read-only.
+        const handle = await open(target, READ_OWN | constants.O_RDWR).catch(() => open(target, READ_OWN));
+        await handle.sync().finally(() => handle.close());
+      });
+      const byHash = new Map([...entries.keys()].map((file) => [hashIn(file), file]));
       const records = await readStagingIndex(folder);
       for (const object of baseline?.catalog ?? []) {
         const field = object['attachment'] as Record<string, unknown> | null | undefined;
         if (object.type !== 'document' || typeof field !== 'object' || field === null) continue;
         const { sha256, file, name } = field;
-        const named = typeof file === 'string' ? file.slice('attachments/'.length, 'attachments/'.length + 64) : '';
-        // Looked up by hash so that many entries and documents stay cheap; the engine's rule decides.
-        const near = new Set([...(byHash.get(String(sha256)) ?? []), ...(byHash.get(named) ?? [])]);
-        const refers = referredEntries([object]);
-        for (const entry of near) {
-          const hash = entry.slice('attachments/'.length, 'attachments/'.length + 64);
-          const key = keyOf(object.id, hash);
+        // By its own entry name, else by its hash: never one by one over every entry.
+        for (const entry of [entries.has(String(file)) ? String(file) : undefined, byHash.get(String(sha256))]) {
+          if (entry === undefined) continue;
+          const key = keyOf(object.id, hashIn(entry));
           // One the session staged for this document stays, with the name it was given last.
-          if (!refers(entry) || records.has(key)) continue;
-          records.set(key, { id: object.id, sha256: hash, file: entry, name: typeof name === 'string' ? name : path.basename(entry) });
+          if (records.has(key) || !referredEntries([object])(entry)) continue;
+          records.set(key, { id: object.id, sha256: hashIn(entry), file: entry, name: typeof name === 'string' ? name : path.basename(entry) });
           recorded.push(key);
         }
       }
       indexed = true;
       await writeIndex(folder, records);
+      remember(folder, added);
     };
     const undo = async (): Promise<void> => {
       try {
-        for (const file of added) await rm(file, { force: true });
+        for (const file of added) await rm(path.join(folder, file), { force: true });
+        for (const file of added) session.get(folder)?.delete(file);
         if (!indexed) return;
         const records = await readStagingIndex(folder);
         for (const key of recorded) records.delete(key);

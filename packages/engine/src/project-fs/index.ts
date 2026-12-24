@@ -35,6 +35,7 @@ export {
   writeProjectFolder,
   FolderGoneError,
   LeftoverError,
+  NotRegularFileError,
   WindowsNamesError,
 } from './projectIO.js';
 export type { CheckedEntry, DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions, WriteReport } from './projectIO.js';

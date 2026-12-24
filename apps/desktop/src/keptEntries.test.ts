@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink,
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeLila, processesOf, readLilaPreserved, withProcesses, type ProjectDocument } from '@lila-modeler/engine/project';
 import { adoptDiskState, diskState, FolderGoneError, readLilaFile, writeProjectFolder, type NewerLilaError } from '@lila-modeler/engine/project-fs';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
@@ -30,6 +30,17 @@ import {
 } from './keptEntries.js';
 import { clearRecoveryFile, missingAttachments, readRecoveryFile, readRecoverySource, writeRecoveryCopy } from './recovery.js';
 import { desktopStrings } from './strings/index.js';
+
+/** When false, the disk has no hard links (exFAT, some network disks). */
+const disk = vi.hoisted(() => ({ links: true }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  const link: typeof fs.link = async (from, to) => {
+    if (!disk.links) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    await fs.link(from, to);
+  };
+  return { ...fs, link };
+});
 
 const XML = '<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"/>';
 
@@ -1237,8 +1248,9 @@ describe.each(['.lila', 'folder'] as const)('the attachments of a save, %s (#948
     document = withAttachment(document, 'document-txt', undefined);
     await save();
     expect(await shaAt(join(stagedFolder()), OLD)).toBe(sha256(damaged));
-    // The document and the right file come back from outside.
+    // The document and the right file come back from outside, and are opened in another session.
     document = good;
+    sources.clear();
     await put(at, attachmentsHotelEntries());
     ({ document } = await readProjectKeeping(sources, at));
     expect(await shaAt(at, OLD)).toBe(sha256(right));
@@ -1248,6 +1260,112 @@ describe.each(['.lila', 'folder'] as const)('the attachments of a save, %s (#948
     document = referring;
     await save();
     expect(await shaAt(at, OLD)).toBe(sha256(right));
+  });
+
+  it('a right staged copy is not replaced by a damaged entry that a save removes', async () => {
+    await attach();
+    await save();
+    const container = await entriesAt(at);
+    await put(at, { ...container, [FILE]: strToU8('damaged') });
+    await readProjectKeeping(sources, at);
+    const withFile = document;
+    document = withAttachment(document, ID, undefined);
+    await save();
+    expect(await shaAt(at, FILE)).toBeNull();
+    expect(await shaAt(stagedFolder(), FILE)).toBe(sha256(NEW));
+    document = withFile;
+    await save();
+    expect(await shaAt(at, FILE)).toBe(sha256(NEW));
+  });
+
+  it('a save that fails after copying what it removes leaves the staged copies and records of before', async () => {
+    await attach();
+    await save();
+    // The same content under the name another document gave it: its own record stays as it is.
+    document = withAttachment(document, ID, { ...(document.catalog!.find(({ id }) => id === ID)!['attachment'] as object), name: 'renamed.pdf' });
+    await save();
+    await staging.stage({ project: document.id, dir: at, id: 'document-svg', source: join(dir, 'new.pdf') });
+    // A staged copy with other bytes: the entry's take its place, and it does not go with the undo.
+    await writeFile(join(stagedFolder(), ENTRY.png), 'other bytes');
+    const [folder, container] = [await allAt(stagedFolder()), await allAt(at)];
+    const failing: Staging = {
+      ...staging,
+      saving: (project, task) => staging.saving(project, (session) => task({
+        ...session,
+        keep: async (...args) => {
+          await session.keep(...args);
+          expect([...(await readStagingIndex(stagedFolder())).values()]).toContainEqual({ id: ID, sha256: sha256(NEW), file: FILE, name: 'new.pdf' });
+          expect(await shaAt(stagedFolder(), OLD)).not.toBeNull();
+          throw new Error('cut');
+        },
+      })),
+    };
+    for (const id of [ID, 'document-txt', 'document-png']) document = withAttachment(document, id, undefined);
+    await expect(save(at, {}, failing)).rejects.toThrow('cut');
+    expect(await allAt(stagedFolder())).toEqual({ ...folder, [ENTRY.png]: container[ENTRY.png] });
+    expect(await allAt(at)).toEqual(container);
+  });
+
+  it('a read that was not shown never decides a removal; what a save wrote since does', async () => {
+    // Another program: a new document with its file, and one more reference to a file already there.
+    const container = await entriesAt(at);
+    const theirs = strToU8('%PDF-1.4 theirs\n');
+    const file = `attachments/${sha256(theirs)}.pdf`;
+    const object = (id: string, attachment: object) => json({ type: 'document', id, name: id, revision: 1, attachment });
+    const txt = document.catalog!.find(({ id }) => id === 'document-txt')!['attachment'] as object;
+    await put(at, {
+      ...container, [file]: theirs,
+      'catalog/document/colleague.json': object('colleague', { file, name: 'theirs.pdf', mediaType: 'application/pdf', size: theirs.length, sha256: sha256(theirs) }),
+      'catalog/document/second.json': object('second', txt),
+    });
+    const onScreen = document;
+    const read = (await readProjectKeeping(sources, at)).document;
+    document = withAttachment(withAttachment(onScreen, 'document-txt', undefined), 'document-png', undefined);
+    expect((await save()).attachmentsRemoved).toEqual([ENTRY.png]);
+    expect(await shaAt(at, file)).toBe(sha256(theirs));
+    expect(await shaAt(at, OLD)).not.toBeNull();
+    // Shown and saved: from here on it is this session's to remove.
+    document = read;
+    await save();
+    document = withAttachment(read, 'colleague', undefined);
+    expect((await save()).attachmentsRemoved).toEqual([file]);
+  });
+
+  it('the whole staging folder deleted by hand refuses the save, index and all', async () => {
+    await attach();
+    for (const gone of [stagedFolder(), root]) {
+      await rm(gone, { recursive: true, force: true });
+      const error = await save().catch((e: unknown) => e);
+      expect(saveRefusal(error, document, desktopStrings('en'))?.message, gone).toContain('"new.pdf"');
+      expect(await shaAt(at, FILE)).toBeNull();
+    }
+    await attach();
+    expect((await save()).attachmentsWritten).toEqual([FILE]);
+  });
+
+  it('a folder in place of a staged entry or of the index gives way', async () => {
+    for (const name of [OLD, 'index.json']) await mkdir(join(stagedFolder(), name, 'x'), { recursive: true });
+    const before = document;
+    document = withAttachment(document, 'document-txt', undefined);
+    await save();
+    expect(await shaAt(at, OLD)).toBeNull();
+    document = before;
+    expect((await save()).attachmentsWritten).toEqual([OLD]);
+    await rm(join(stagedFolder(), 'index.json'));
+    for (const name of [FILE, 'index.json']) await mkdir(join(stagedFolder(), name, 'x'), { recursive: true });
+    await attach();
+    expect((await save()).attachmentsWritten).toEqual([FILE]);
+  });
+
+  it('on a disk without hard links, what a save removes is copied, and comes back', async () => {
+    const before = document;
+    document = withAttachment(document, 'document-txt', undefined);
+    disk.links = false;
+    try { await save(); } finally { disk.links = true; }
+    expect(await shaAt(at, OLD)).toBeNull();
+    document = before;
+    expect((await save()).attachmentsWritten).toEqual([OLD]);
+    expect(await shaAt(at, OLD)).toBe(OLD.slice(12, 76));
   });
 
   it('an entry nothing refers to, pruned after an undo, comes back with the redo', async () => {
