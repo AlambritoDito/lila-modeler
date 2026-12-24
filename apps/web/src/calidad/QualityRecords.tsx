@@ -15,17 +15,21 @@ import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityF
 import { QualityList, type QualityListHandle, type QualityListProps, type RecordKey } from './QualityList';
 import './calidad.css';
 
-export interface QualityRecordsProps extends Pick<QualityListProps, 'onGoTo' | 'initialFilter' | 'handle'> {
+export interface QualityRecordsGuard {
+  readonly mayLeave: QualityFormHandle['mayLeave'];
+  /** `true` when a form took the Escape: the window stays. */
+  readonly escape: () => boolean;
+}
+
+export interface QualityRecordsProps extends Pick<QualityListProps, 'onGoTo' | 'onOpenVersion' | 'initialFilter' | 'handle'> {
   readonly host: QualityHost;
   /**
    * Opens a record, or a new one, somewhere else (the panel of Studio). Without it the view shows the
    * form over the list.
    */
   readonly onOpenRecord?: ((target: FormTarget) => void) | undefined;
-  /** Opens a saved version read-only (#1236). Without it, a target with a version goes to `onGoTo`, and the form offers no button for it. */
-  readonly onOpenVersion?: ((version: string, element?: string) => void) | undefined;
-  /** For a window around the view: whether it may close, asking about a form with typed text. */
-  readonly guard?: Ref<QualityFormHandle> | undefined;
+  /** For a window around the view: whether it may close, asking about a form with typed text, and its Escape. */
+  readonly guard?: Ref<QualityRecordsGuard> | undefined;
   /** A loose `.bpmn`: it has no switch (§ 3.2). The app does not offer the view then either. */
   readonly loose?: boolean | undefined;
   /** Told what the switch says each time it is read, for a window that has another size then. */
@@ -58,6 +62,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const control = useRef<HTMLInputElement>(null);
+  const question = useRef<HTMLDivElement>(null);
   const revision = useRef(host.revision);
   revision.current = host.revision;
   /** The forms open over the list: the one shown is the last, the others are what it goes back to. */
@@ -71,7 +76,14 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
   const back = useRef<RecordKey | 'new' | null>(null);
 
   useImperativeHandle(handle, () => ({ focusRecord: (key) => rows.current?.focusRecord(key) }));
-  useImperativeHandle(guard, () => ({ mayLeave: (then) => form.current?.mayLeave(then) ?? true }));
+  useImperativeHandle(guard, () => ({
+    mayLeave: (then) => form.current?.mayLeave(then) ?? true,
+    escape: () => {
+      if (form.current === null) return false;
+      form.current.escape();
+      return true;
+    },
+  }));
   useLayoutEffect(() => {
     if (forms.length > 0 || back.current === null) return;
     const to = back.current;
@@ -80,8 +92,9 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
     else rows.current?.focusRecord(to);
   }, [forms]);
 
+  /** From the form: a version is opened read-only or not at all, never its working draft in its place. */
   const goTo: QualityRecordsProps['onGoTo'] = (target) => {
-    if ('version' in target && target.version !== undefined && onOpenVersion !== undefined) onOpenVersion(target.version.id, target.element?.id);
+    if ('version' in target && target.version !== undefined) onOpenVersion?.(target);
     else onGoTo(target);
   };
   function open(target: FormTarget): void {
@@ -104,6 +117,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
     let live = true;
     const at = host.revision;
     // What was asked or refused was about another state of the project, perhaps another project.
+    if (question.current?.contains(document.activeElement) === true) control.current?.focus();
     setAsking(false);
     setError(null);
     host.current().then(
@@ -152,12 +166,22 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
   const blocked = busy || read.broken || read.revision !== host.revision;
 
   return (
-    <div className={read.enabled ? 'calidad-vista encendida' : 'calidad-vista'}>
+    <div
+      className={read.enabled ? 'calidad-vista encendida' : 'calidad-vista'}
+      onKeyDown={(e) => {
+        // Escape is the question's while it is asked: the window it may be in stays open.
+        if (!asking || e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!busy) answer(false);
+      }}
+    >
       {shown !== undefined && (
         <QualityForm
           key={shown.n} handle={form} host={host} target={shown.target} onClose={closeForm} onOpen={open} onGoTo={goTo}
           opensVersions={onOpenVersion !== undefined}
           backLabel={forms.length > 1 ? F.volver(forms.at(-2)!.name) : undefined}
+          notice={saved}
         />
       )}
       {/* Hidden under a form, not gone: the filters and the rows drawn are kept. */}
@@ -169,30 +193,36 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
             <span role="status" className="calidad-nota">{saved}</span>
           </div>
         )}
-        {read.enabled ? <QualityList {...list} handle={rows} onOpenRecord={open} onGoTo={goTo} host={host} document={read.document} /> : read.count > 0 && <p className="calidad-ocultos">{texts.qualityHidden(read.count)}</p>}
+        {read.enabled
+          ? <QualityList {...list} handle={rows} onOpenRecord={open} onGoTo={onGoTo} onOpenVersion={onOpenVersion} host={host} document={read.document} />
+          : read.count > 0 && <p className="calidad-ocultos">{texts.qualityHidden(read.count)}</p>}
       </div>
       <div className="calidad-pie" hidden={shown !== undefined}>
-        <label className="calidad-interruptor">
-          <input
-            ref={control} type="checkbox" role="switch" checked={read.enabled}
-            aria-disabled={blocked} aria-describedby={read.enabled ? `${id}-notas` : `${id}-recomendacion ${id}-notas`}
-            onChange={() => {
-              if (blocked || asking) return;
-              if (read.enabled && read.count > 0) setAsking(true);
-              else void write(!read.enabled);
-            }}
-          />
-          <span>{V.interruptor}</span>
-        </label>
+        {/* The question hangs over the switch and takes no room: nothing moves under the pointer, so the
+            second click of a double click lands on the switch again and answers nothing. */}
+        <div className="calidad-mando">
+          <label className="calidad-interruptor">
+            <input
+              ref={control} type="checkbox" role="switch" checked={read.enabled}
+              aria-disabled={blocked} aria-describedby={read.enabled ? `${id}-notas` : `${id}-recomendacion ${id}-notas`}
+              onChange={() => {
+                if (blocked || asking) return;
+                if (read.enabled && read.count > 0) setAsking(true);
+                else void write(!read.enabled);
+              }}
+            />
+            <span>{V.interruptor}</span>
+          </label>
+          {asking && (
+            <div ref={question} className="calidad-confirmar" role="group" aria-labelledby={`${id}-apagar`}>
+              <p id={`${id}-apagar`}>{texts.qualityTurningOff(read.count)}</p>
+              <button type="button" className="boton primario" aria-disabled={busy} onClick={() => answer(true)}>{V.apagar}</button>
+              <button type="button" className="boton" autoFocus onClick={() => answer(false)}>{V.cancelar}</button>
+            </div>
+          )}
+        </div>
         <p className="calidad-nota" id={`${id}-notas`}>{texts.qualityOwnNotes()}</p>
         {read.broken && <p className="catalogo-error" role="status">{reason(new RecordError({ reason: 'settings-unreadable' }), locale)}</p>}
-        {asking && (
-          <div className="calidad-confirmar" role="group" aria-labelledby={`${id}-apagar`}>
-            <p id={`${id}-apagar`}>{texts.qualityTurningOff(read.count)}</p>
-            <button type="button" className="boton primario" aria-disabled={busy} onClick={() => answer(true)}>{V.apagar}</button>
-            <button type="button" className="boton" autoFocus onClick={() => answer(false)}>{V.cancelar}</button>
-          </div>
-        )}
         {error !== null && <p className="catalogo-error" role="alert">{error}</p>}
       </div>
     </div>
@@ -203,7 +233,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
 export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & { readonly onClose: () => void }): React.JSX.Element {
   const S = useStrings();
   const [enabled, setEnabled] = useState(false);
-  const view = useRef<QualityFormHandle>(null);
+  const view = useRef<QualityRecordsGuard>(null);
   const body = useRef<HTMLDivElement>(null);
   /** The person has just discarded what was typed: the close goes on. */
   const leaving = useRef(false);
@@ -217,6 +247,7 @@ export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props 
     <Ventana
       title={S.calidad.ventana.titulo} size={enabled ? 'ancha' : 'estrecha'} onClose={onClose}
       canClose={() => leaving.current || view.current === null || view.current.mayLeave(closeAgain)}
+      onEscape={() => view.current?.escape() ?? false}
     >
       <div ref={body}>
         <QualityRecords {...props} guard={view} onGoTo={gone(onGoTo)} onOpenVersion={onOpenVersion && gone(onOpenVersion)} onEnabled={setEnabled} />

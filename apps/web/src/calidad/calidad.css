@@ -18,7 +18,8 @@
 .calidad-interruptor input:checked::before { background: var(--bg-elevated); left: 19px; }
 .calidad-interruptor input[aria-disabled='true'] { cursor: not-allowed; opacity: 0.5; }
 .calidad-interruptor input:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: 2px; }
-.calidad-confirmar { align-items: center; border: 1px solid var(--border-strong); display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; padding: 10px 12px; }
+.calidad-mando { position: relative; }
+.calidad-confirmar { align-items: center; background: var(--bg-elevated); border: 1px solid var(--border-strong); bottom: calc(100% + 8px); box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 8px; left: 0; padding: 10px 12px; position: absolute; width: 100%; z-index: 2; }
 .calidad-confirmar p { flex: 1 1 100%; }
 
 /* QualityList (#1303). The filters that are always there, the ones behind "More filters", what is set, and the rows. */
@@ -43,7 +44,7 @@
 .calidad-oculto { height: 1px; overflow: hidden; position: absolute; clip-path: inset(50%); white-space: nowrap; width: 1px; }
 /* The head of the table stays in sight while the window scrolls; its padding is 14px. */
 .registro-tabla.calidad-tabla thead th { top: -14px; }
-.registro-tabla.calidad-tabla th, .registro-tabla.calidad-tabla td { border-width: 1px 0; overflow-wrap: break-word; padding: 8px 10px; }
+.registro-tabla.calidad-tabla th, .registro-tabla.calidad-tabla td { border-width: 1px 0; padding: 8px 10px; }
 .calidad-tabla tbody th { min-width: 14rem; }
 .calidad-tipo { color: var(--fg-muted); display: block; font-size: 11px; }
 .calidad-nombre { font-weight: 600; overflow-wrap: anywhere; }
@@ -118,7 +119,7 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-vinculados > ul > li > button { flex: 1 1 14rem; min-width: 0; }
 /* The window scrolls; its padding is 14px. */
 .calidad-acciones { align-items: center; background: var(--bg-elevated); border-top: 1px solid var(--border-strong); bottom: -14px; display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: -14px; padding: 10px 0 14px; position: sticky; z-index: 2; }
-.calidad-acciones > p { flex: 1 1 100%; }
+.calidad-acciones p { flex: 1 1 100%; }
 .calidad-acciones .calidad-confirmar { border: 0; margin: 0; padding: 0; width: 100%; }
 
 /* QualityState (#1305): the state, its transitions, the panel that confirms one, and Delete. */
@@ -136,3 +137,7 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-salidas > li > .calidad-nombre { flex: 1 1 12rem; min-width: 0; }
 .calidad-salidas .calidad-sobre-botones { flex-wrap: wrap; }
 .calidad-borrar { border-top: 1px solid var(--border); display: flex; justify-content: flex-end; padding-top: 10px; }
+.calidad-botones { display: contents; }
+.calidad-botones[hidden] { display: none; }
+/* A placeholder says something here ("No owner", "The whole process"): it is read like any note. */
+.calidad-formulario input::placeholder { color: var(--fg-muted); opacity: 1; }

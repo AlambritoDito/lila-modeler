@@ -127,9 +127,20 @@ describe('the first view', () => {
     act(() => root.unmount());
     root = createRoot(box);
     const { qualityRecords: _records, ...none } = HOTEL;
-    await mount({}, none);
-    expect(box.textContent).toContain(L.vacio);
-    expect(box.querySelector('table')).toBeNull();
+    await mount({ initialFilter: { overdue: true } }, none);
+    // The sentence, and nothing else: no filter, no count of nothing.
+    expect(box.textContent).toBe(L.vacio);
+    expect(box.querySelector('button, select, table')).toBeNull();
+  });
+
+  it('its page counts both halves: 150 pending and 150 done actions draw 200 rows of 300', async () => {
+    const actions = (state: 'open' | 'done') => Array.from({ length: 150 }, (_, i): QualityRecord => ({
+      formatVersion: 1, type: 'quality-action', id: `quality-action-${state}-${String(i).padStart(3, '0')}`, name: `${state} ${i}`, state,
+      ...(state === 'done' ? { doneOn: '2026-12-01' } : {}),
+    }));
+    await mount({}, { ...HOTEL, qualityRecords: [...actions('open'), ...actions('done')] });
+    expect(rows()).toHaveLength(200);
+    expect(box.querySelector('.calidad-resumen p')!.textContent).toBe('300 records');
   });
 });
 
@@ -166,6 +177,7 @@ describe('the filters of § 7.1', () => {
     await choose(L.tipo, 'quality-audit');
     // A state the type has not is let go.
     expect(select(L.mostrar).value).toBe('unfinished');
+    expect(ids()).toEqual([AUDIT_PLANNED]);
     await click(button(L.limpiar));
 
     await click(button('Overdue'));
@@ -242,23 +254,88 @@ describe('what is not there', () => {
     expect(block.compareDocumentPosition(box.querySelector('table')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('a filter on a record that was deleted is let go', async () => {
-    await mount({ initialFilter: { finding: F } });
-    await revise({ ...HOTEL, qualityRecords: QUALITY_RECORDS.filter((r) => r.id !== F) }, () => ids().length === 6);
-    expect(box.querySelector('[role="alert"]')).toBeNull();
+  it.each([['audit', A, 'quality-audit'], ['finding', F, 'quality-finding']] as const)(
+    'a filter on an %s that was deleted is let go, and an undo does not set it again', async (name, id, type) => {
+      await mount({ initialFilter: { [name]: id } });
+      expect(chips()).toHaveLength(1);
+      await revise({ ...HOTEL, qualityRecords: HOTEL.qualityRecords!.filter((r) => !(r.type === type && r.id === id)) }, () => ids().length === 6);
+      expect(chips()).toEqual([]);
+      expect(box.querySelector('[role="alert"]')).toBeNull();
+      await revise(HOTEL, () => ids().length === 7);
+      expect(chips()).toEqual([]);
+    });
+
+  it('a filter given on a record the project does not have is not shown, since it does not filter', async () => {
+    await mount({ initialFilter: { audit: 'quality-audit-nowhere', finding: 'quality-finding-nowhere' } });
+    expect(ids()).toEqual(ORDER);
+    expect(chips()).toEqual([]);
+    await click(button(L.masFiltros));
+    expect([select(L.auditoria).value, select(L.hallazgo).value]).toEqual(['', '']);
+  });
+
+  it('names that arrive late, of a project that is no longer shown, do not replace those of this one', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    // The frozen files of the version are asked of the host, which here takes its time.
+    const { versionContents: _held, ...slow } = HOTEL;
+    const host = memoryQualityHost(slow, async () => { await held; return null; });
+    shown = { host, document: slow, onGoTo: () => {} };
+    await draw({});
+    await revise({ ...slow, qualityRecords: QUALITY_RECORDS.filter((r) => r.id === A) }, () => box.querySelector('.calidad-resumen') !== null);
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 50)); });
+    expect(box.querySelector('.calidad-resumen p')!.textContent).toBe('0 records');
+    await click(button(L.verTodos));
+    expect(ids()).toEqual([A]);
   });
 });
 
+describe('today', () => {
+  it('is asked each time the list is worked out, and again when the window gets the focus back', async () => {
+    let day = '2026-12-15';
+    const host = await mount();
+    act(() => root.unmount());
+    root = createRoot(box);
+    await draw({ host: { ...host, today: () => day, revision: host.revision, current: host.current } });
+    await until(() => box.querySelector('table') !== null);
+    expect(button('Overdue')!.textContent).toBe('Overdue: 0');
+    day = '2027-01-05';
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(button('Overdue')!.textContent).toBe('Overdue: 2');
+    expect(row(OVERDUE).querySelector('.calidad-vencido')).not.toBeNull();
+    day = '2026-12-15';
+    await click(button('Overdue'));
+    expect(button('Overdue')!.textContent).toBe('Overdue: 0');
+    expect(ids()).toEqual([]);
+  });
+});
+
+it('counts the overdue among what the other filters keep', async () => {
+  await mount();
+  await choose(L.tipo, 'quality-action');
+  expect(button('Overdue')!.textContent).toBe('Overdue: 1');
+  await choose(L.mostrar, 'verified');
+  expect(button('Overdue')!.textContent).toBe('Overdue: 0');
+});
+
 describe('ways out and focus', () => {
-  it('a name opens the record and what it is about goes there', async () => {
+  it('without a way to open a version, what is about one is text', async () => {
+    await mount({ initialFilter: {} });
+    expect([...row(F).querySelectorAll('li button')].map((b) => b.textContent)).toEqual(['Control: Daily booking reconciliation']);
+    expect(row(F).textContent).toContain('Check-in · version 1.0 · Verify booking');
+    expect(row(F).querySelector('.no-resuelto')).toBeNull();
+  });
+
+  it('a name opens the record and what it is about goes there, a version by its own way', async () => {
     const onOpenRecord = vi.fn();
     const onGoTo = vi.fn();
-    await mount({ onOpenRecord, onGoTo });
+    const onOpenVersion = vi.fn();
+    await mount({ onOpenRecord, onGoTo, onOpenVersion });
     await click(row(F).querySelector('th button'));
     expect(onOpenRecord).toHaveBeenCalledWith({ type: 'quality-finding', id: F });
     const [version, control] = row(F).querySelectorAll('li button');
     await click(version);
-    expect(onGoTo.mock.lastCall![0]).toMatchObject({ process: { id: CHECK_IN, slug: 'check-in' }, version: { id: VERSION }, element: { id: 'Task_Verify' } });
+    expect(onOpenVersion.mock.lastCall![0]).toMatchObject({ process: { id: CHECK_IN, slug: 'check-in' }, version: { id: VERSION }, element: { id: 'Task_Verify' } });
+    expect(onGoTo).not.toHaveBeenCalled();
     await click(control);
     expect(onGoTo.mock.lastCall![0]).toMatchObject({ object: { type: 'control', id: RECONCILIATION } });
   });
@@ -300,6 +377,20 @@ describe('ways out and focus', () => {
     expect(document.activeElement).toBe(rows()[200]!.querySelector('button'));
     await choose(L.mostrar, 'all');
     expect(rows()).toHaveLength(200);
+  });
+
+  it('tells apart two audits or findings of the same name in their filters', async () => {
+    const audit = (id: string, dueOn: string): QualityRecord => ({ formatVersion: 1, type: 'quality-audit', id, name: 'Yearly', state: 'planned', dueOn });
+    const project = { ...HOTEL, qualityRecords: [audit('quality-audit-a', '2026-01-10'), audit('quality-audit-b', '2027-01-10'), audit('quality-audit-c', '2027-01-10'), audit('quality-audit-d', '2027-01-10')] };
+    const labels = (): string[] => [...select(L.auditoria).options].slice(1).map((o) => o.textContent!).sort();
+    await mount({}, project);
+    await click(button(L.masFiltros));
+    expect(labels()).toEqual(['Yearly · 2026-01-10', 'Yearly · 2027-01-10 (1)', 'Yearly · 2027-01-10 (2)', 'Yearly · 2027-01-10 (3)']);
+    act(() => root.unmount());
+    root = createRoot(box);
+    await mount({ showIds: true }, project);
+    await click(button(L.masFiltros));
+    expect(labels()).toEqual(['a', 'b', 'c', 'd'].map((x) => `Yearly · quality-audit-${x}`));
   });
 
   it('shows ids when the settings ask for them', async () => {

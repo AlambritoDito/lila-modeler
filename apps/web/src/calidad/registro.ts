@@ -9,12 +9,6 @@ export const FIELDS: Readonly<Record<RecordType, readonly string[]>> = {
   'quality-finding': ['name', 'state', 'kind', 'description', 'cause', 'about', 'auditRef', 'ownerRef', 'evidenceRefs', 'foundOn', 'dueOn', 'closedOn'],
   'quality-action': ['name', 'state', 'kind', 'description', 'about', 'findingRefs', 'ownerRef', 'evidenceRefs', 'dueOn', 'doneOn', 'verifiedOn', 'effective'],
 };
-/** The states of each type; the first is the pending one (§ 4.1). */
-export const STATES: Readonly<Record<RecordType, readonly string[]>> = {
-  'quality-audit': ['planned', 'done', 'cancelled'],
-  'quality-finding': ['open', 'closed', 'dismissed'],
-  'quality-action': ['open', 'done', 'verified', 'cancelled'],
-};
 /** Where each state may go (§ 4.1). A test holds it against what the engine accepts. */
 export const NEXT: Readonly<Record<RecordType, Readonly<Record<string, readonly string[]>>>> = {
   'quality-audit': { planned: ['done', 'cancelled'], done: ['planned'], cancelled: ['planned'] },
@@ -28,4 +22,7 @@ export const REQUIRED: Readonly<Record<RecordType, Readonly<Record<string, reado
   'quality-action': { done: ['doneOn'], verified: ['doneOn', 'verifiedOn', 'effective'] },
 };
 export const STATE_FIELDS: readonly string[] = ['doneOn', 'closedOn', 'verifiedOn', 'effective'];
-export const KINDS = { 'quality-finding': ['nonconformity', 'observation'], 'quality-action': ['corrective', 'preventive'] } as const;
+/** The pairs of dates of § 4.2: the first is not after the second. */
+export const PAIRS = [['foundOn', 'closedOn'], ['doneOn', 'verifiedOn']] as const;
+/** The fields that are lists: what two people add to one is kept. */
+export const LISTS: readonly string[] = ['about', 'findingRefs', 'evidenceRefs'];
