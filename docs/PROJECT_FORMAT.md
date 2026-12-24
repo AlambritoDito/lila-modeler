@@ -426,13 +426,14 @@ Opening is tolerant where the format is loose and strict where it is not:
   the project was opened (one broken after that is replaced if you choose to overwrite), and, in a
   folder that stays as it is, a save of a run with the id of an unreadable one (`E-RUN-DUPLICADO`). A
   copy into another folder still replaces that folder whole, what it cannot read included.
-- **A copy takes nothing unseen from a folder the session knows** (#1401). In a folder this session
-  has read or written, a copy removes, or writes over, only the files it saw there as they are now.
+- **A copy takes nothing unseen from a folder the session knows** (#1401). In a folder whose project
+  this session has read, or written with a copy or «Save as», a copy removes, or writes over, only
+  the files it saw there as they are now.
   One that another program added or changed since refuses the copy (`E-CAMBIO-EXTERNO`, naming it)
   and nothing is written, unless it already holds what the copy writes, or the save overwrites. This
   covers the files of the layout: the process files at the root and under `processes/`,
-  `catalog/<type>/*.json` and the reserved folders. A folder the session never read or wrote is
-  replaced whole.
+  `catalog/<type>/*.json` and the reserved folders. Any other folder is replaced whole, one known
+  only through a loose diagram, or through a recovery record of an earlier build, included.
 - A missing `lila-project.json` or a missing `model.bpmn` is **fatal**: there is no project.
 - A **byte order mark** at the start of a file (one, and only there) is not part of its text, in a
   `.lila` and in a folder alike (#1070). A save of a folder leaves a marked file that already says

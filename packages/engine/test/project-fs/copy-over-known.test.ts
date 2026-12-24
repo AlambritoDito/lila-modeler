@@ -240,6 +240,41 @@ describe.each(LAYOUTS)('a copy over a folder this process knows, $layout (#1401)
     expect(await text(again, file)).toBeNull();
   });
 
+  it.each(['«Save as»', 'a copy'])('a folder it only wrote with %s is a known one', async (how) => {
+    const to = join(tmp, 'to');
+    await mkdir(to);
+    await copy(to, how === 'a copy' ? from : { saveAs: true }); // without `kept`, so only `saveAs` says it
+    await put('to', { [THEIRS]: 'theirs' });
+    await expect(copy(to, { ...from, saveAs: true })).rejects.toMatchObject(refused);
+    expect(await text(to, THEIRS)).toBe('theirs');
+  });
+
+  it('a copy of the diagram alone does not make the folder a known one', async () => {
+    if (at !== '') return; // only a version 1 folder saves a diagram alone
+    const to = await put('to', files());
+    await copy(to, { ...from, diagramOnly: true }); // an engine caller: the app copies no diagram alone
+    await put('to', { [ATTACHMENT]: 'theirs' });
+    await copy(to);
+    expect(await text(to, ATTACHMENT)).toBeNull();
+  });
+
+  it('an attachment a save in place wrote is one it knows', async () => {
+    const bytes = strToU8('staged');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const file = `attachments/${sha256}.txt`;
+    const attached = {
+      ...document,
+      formatVersion: 3 as const,
+      catalog: [{ type: 'document', id: 'document-7k2m9q4x1pzd', name: 'D', revision: 1, attachment: { file, name: 'd.txt', mediaType: 'text/plain', size: bytes.length, sha256 } }],
+    } as unknown as ProjectDocument;
+    const to = await put('to', files());
+    await readProjectFolder(to);
+    await writeProjectFolder(to, attached, { staged: new Map([[file, bytes]]) });
+    expect(await text(to, file)).toBe('staged');
+    await copy(to);
+    expect(await text(to, file)).toBeNull();
+  });
+
   it('a save of the diagram alone records none of the other files', async () => {
     const theirs = `${at}theirs.scenario.json`;
     if (at !== '') return; // only a version 1 folder saves a diagram alone

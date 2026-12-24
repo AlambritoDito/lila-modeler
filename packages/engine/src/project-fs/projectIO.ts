@@ -2907,7 +2907,7 @@ const WHOLE: FileSnapshot = { mtimeMs: 0, size: 0 };
 /** The `ownedFiles` of `dir` with what each holds now; none when a folder of it cannot be listed. */
 async function snapshotsOf(dir: string): Promise<(readonly [string, FileSnapshot])[]> {
   const found: (readonly [string, FileSnapshot])[] = [];
-  for (const name of [MANIFEST_FILE, ...(await ownedFiles(dir).catch(() => []))]) {
+  for (const name of await ownedFiles(dir).catch(() => [])) {
     const path = join(dir, ...name.split('/'));
     const snapshot = await currentSnapshot(path);
     if (snapshot !== null) found.push([path, snapshot]);
