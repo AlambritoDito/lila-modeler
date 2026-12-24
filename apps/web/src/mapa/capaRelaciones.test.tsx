@@ -150,15 +150,24 @@ describe('the relations on the canvas', () => {
     const doc = hotel();
     const m = await montar(doc, listas(await relaciones(doc)));
     const antes = lineas();
-    const figura = m.registro.get('n:node-pay000000001');
-    await act(async () => { m.eventos.fire('shape.move.move', { context: { shapes: [figura] }, dx: 0, dy: 300 }); });
+    const figura = m.registro.get('n:node-pay000000001')!;
+    // A real drag of diagram-js, driven by hand.
+    const dragging = m.d.get<{ setOptions(o: object): void; move(e: object): void; hover(e: object): void; end(): void; cancel(): void }>('dragging');
+    dragging.setOptions({ manual: true });
+    const evento = (x: number, y: number) => ({ x, y, clientX: x, clientY: y, button: 0, type: 'mousemove', target: container, preventDefault() {}, stopPropagation() {} });
+    await act(async () => {
+      m.d.get<{ start(e: object, s: unknown): void }>('move').start(evento(600, 80), figura);
+      dragging.move(evento(600, 90));
+      dragging.hover({ element: figura.parent, gfx: container.querySelector('.djs-container svg')! });
+      dragging.move(evento(600, 380));
+    });
     expect(container.querySelectorAll('.lila-relaciones-movidas [data-map-relation]')).toHaveLength(1);
     expect(lineas()).toHaveLength(2);
     expect(lineas()).toContain(antes[1]);
     expect(lineas()).not.toContain(antes[0]);
-    await act(async () => { m.eventos.fire('shape.move.cleanup', { context: { shapes: [figura] } }); });
+    await act(async () => { dragging.cancel(); });
     expect(lineas()).toEqual(antes);
-    await act(async () => { m.eventos.fire('resize.move', { context: { shape: figura, newBounds: { x: 560, y: 300, width: 180, height: 72 } }, dx: 0, dy: 0 }); });
+    await act(async () => { m.eventos.fire('resize.move', { context: { shape: figura, direction: 's' }, dx: 0, dy: 300 }); });
     expect(lineas()).not.toContain(antes[0]);
     await act(async () => { m.eventos.fire('resize.cleanup', { context: { shape: figura } }); });
     expect(lineas()).toEqual(antes);

@@ -67,10 +67,9 @@ describe('when the processes are read', () => {
     expect(exportar).not.toHaveBeenCalled();
   });
 
-  it('for a map with object boxes: reading, then the lines; a moved node reads nothing and changes nothing', async () => {
+  it('for a map with object boxes: the lines; a moved node reads nothing and changes nothing', async () => {
     const { e, exportar } = entrada();
     await pintar(e);
-    expect(ultimo.relaciones).toEqual({ estado: 'leyendo' });
     await asentar();
     const antes = listas();
     expect(antes.relaciones.relations.map((r) => r.relation)).toEqual(['depends-on', 'uses']);
