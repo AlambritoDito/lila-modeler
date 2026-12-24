@@ -27,7 +27,7 @@ document.documentElement.dataset.esquema = temaDeLaDemo();
 /** One entry per screen, in the order of the issues. Each branch adds its own. */
 const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: () => void) => ReactNode>> = {
   // What the app would open or go to is only written to the console.
-  Records: (host, _slug, close) => <QualityRecordsWindow host={host} onClose={close} onOpenRecord={(key) => console.log('open', key)} onGoTo={(target) => console.log('go to', target)} />,
+  Records: (host, _slug, close) => <QualityRecordsWindow host={host} onClose={close} onOpenVersion={(version, element) => console.log('open version', version, element)} onGoTo={(target) => console.log('go to', target)} />,
   Window: (_host, slug, close) => <Ventana title={strings().calidad.ventana.titulo} onClose={close}><p>{slug}</p></Ventana>,
 };
 
