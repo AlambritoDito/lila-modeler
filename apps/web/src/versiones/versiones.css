@@ -43,7 +43,9 @@
 .versiones-lienzo-caja .djs-container svg:focus { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
 .versiones-lienzo-caja .bjs-powered-by path { fill: var(--fg-muted); }
 /* The viewer draws no outline of its own. Dashed and thick: not by colour alone, nor like the thick border of a call activity. Over the inline style. */
-.versiones-lienzo-caja .djs-element.selected .djs-visual > :first-child { stroke: var(--accent-tertiary) !important; stroke-dasharray: 6 3 !important; stroke-width: 4px !important; }
+/* A connection starts with the <defs> of its arrow: its line is the next one. */
+.versiones-lienzo-caja .djs-element.selected .djs-visual > :first-child:not(defs),
+.versiones-lienzo-caja .djs-element.selected .djs-visual > defs + * { stroke: var(--accent-tertiary) !important; stroke-dasharray: 6 3 !important; stroke-width: 4px !important; }
 /* bpmn-js's breadcrumbs take no theme, write ids and take no keyboard: the button over the canvas leaves a sub-process. */
 .versiones-lienzo-caja .bjs-breadcrumbs { display: none; }
 .versiones-lienzo-ayuda { color: var(--fg-muted); font-size: 11.5px; margin: 4px 0 0; }
