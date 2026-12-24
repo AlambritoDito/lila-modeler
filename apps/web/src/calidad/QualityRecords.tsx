@@ -44,6 +44,7 @@ export function QualityRecords({ host, loose, onEnabled, ...list }: QualityRecor
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const control = useRef<HTMLInputElement>(null);
+  const question = useRef<HTMLDivElement>(null);
   const revision = useRef(host.revision);
   revision.current = host.revision;
 
@@ -51,6 +52,7 @@ export function QualityRecords({ host, loose, onEnabled, ...list }: QualityRecor
     let live = true;
     const at = host.revision;
     // What was asked or refused was about another state of the project, perhaps another project.
+    if (question.current?.contains(document.activeElement) === true) control.current?.focus();
     setAsking(false);
     setError(null);
     host.current().then(
@@ -98,31 +100,44 @@ export function QualityRecords({ host, loose, onEnabled, ...list }: QualityRecor
   const blocked = busy || read.broken || read.revision !== host.revision;
 
   return (
-    <div className={read.enabled ? 'calidad-vista encendida' : 'calidad-vista'}>
+    <div
+      className={read.enabled ? 'calidad-vista encendida' : 'calidad-vista'}
+      onKeyDown={(e) => {
+        // Escape is the question's while it is asked: the window it may be in stays open.
+        if (!asking || e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!busy) answer(false);
+      }}
+    >
       <p className="calidad-aviso" id={`${id}-recomendacion`}>{texts.qualityNotRecommended()}</p>
       {read.enabled ? <QualityList {...list} host={host} document={read.document} /> : read.count > 0 && <p className="calidad-ocultos">{texts.qualityHidden(read.count)}</p>}
       <div className="calidad-pie">
-        <label className="calidad-interruptor">
-          <input
-            ref={control} type="checkbox" role="switch" checked={read.enabled}
-            aria-disabled={blocked} aria-describedby={read.enabled ? `${id}-notas` : `${id}-recomendacion ${id}-notas`}
-            onChange={() => {
-              if (blocked || asking) return;
-              if (read.enabled && read.count > 0) setAsking(true);
-              else void write(!read.enabled);
-            }}
-          />
-          <span>{V.interruptor}</span>
-        </label>
+        {/* The question hangs over the switch and takes no room: nothing moves under the pointer, so the
+            second click of a double click lands on the switch again and answers nothing. */}
+        <div className="calidad-mando">
+          <label className="calidad-interruptor">
+            <input
+              ref={control} type="checkbox" role="switch" checked={read.enabled}
+              aria-disabled={blocked} aria-describedby={read.enabled ? `${id}-notas` : `${id}-recomendacion ${id}-notas`}
+              onChange={() => {
+                if (blocked || asking) return;
+                if (read.enabled && read.count > 0) setAsking(true);
+                else void write(!read.enabled);
+              }}
+            />
+            <span>{V.interruptor}</span>
+          </label>
+          {asking && (
+            <div ref={question} className="calidad-confirmar" role="group" aria-labelledby={`${id}-apagar`}>
+              <p id={`${id}-apagar`}>{texts.qualityTurningOff(read.count)}</p>
+              <button type="button" className="boton primario" aria-disabled={busy} onClick={() => answer(true)}>{V.apagar}</button>
+              <button type="button" className="boton" autoFocus onClick={() => answer(false)}>{V.cancelar}</button>
+            </div>
+          )}
+        </div>
         <p className="calidad-nota" id={`${id}-notas`}>{texts.qualityOwnNotes()}</p>
         {read.broken && <p className="catalogo-error" role="status">{reason(new RecordError({ reason: 'settings-unreadable' }), locale)}</p>}
-        {asking && (
-          <div className="calidad-confirmar" role="group" aria-labelledby={`${id}-apagar`}>
-            <p id={`${id}-apagar`}>{texts.qualityTurningOff(read.count)}</p>
-            <button type="button" className="boton primario" aria-disabled={busy} onClick={() => answer(true)}>{V.apagar}</button>
-            <button type="button" className="boton" autoFocus onClick={() => answer(false)}>{V.cancelar}</button>
-          </div>
-        )}
         {error !== null && <p className="catalogo-error" role="alert">{error}</p>}
       </div>
     </div>

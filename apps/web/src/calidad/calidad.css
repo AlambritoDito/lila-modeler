@@ -18,7 +18,8 @@
 .calidad-interruptor input:checked::before { background: var(--bg-elevated); left: 19px; }
 .calidad-interruptor input[aria-disabled='true'] { cursor: not-allowed; opacity: 0.5; }
 .calidad-interruptor input:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: 2px; }
-.calidad-confirmar { align-items: center; border: 1px solid var(--border-strong); display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; padding: 10px 12px; }
+.calidad-mando { position: relative; }
+.calidad-confirmar { align-items: center; background: var(--bg-elevated); border: 1px solid var(--border-strong); bottom: calc(100% + 8px); box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 8px; left: 0; padding: 10px 12px; position: absolute; width: 100%; z-index: 2; }
 .calidad-confirmar p { flex: 1 1 100%; }
 
 /* QualityList (#1303). The filters that are always there, the ones behind "More filters", what is set, and the rows. */
