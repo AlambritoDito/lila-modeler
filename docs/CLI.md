@@ -1361,8 +1361,10 @@ This holds for the commands and MCP tools that write a BPMN model. The output is
 what the reader took from the file, not edited as text.
 
 - A tab or carriage return written as a reference (`&#9;`, `&#13;`, `&#xD;`) in an attribute or in
-  the text of an element stays a reference, unless the change sets that value anew. White space around
-  an id is not part of the id and goes.
+  the text of an element stays a reference, also when the change moves or copies the value. A value
+  the change sets anew is written with the characters, unless the file has that same text with
+  references. Where a file has one text both ways, each is told by its place, and a copy of it to
+  another place is written with the characters. White space around an id is not part of the id and goes.
 - A write is refused, naming the element, when a BPMN element has twice a child of which only one is
   read (two conditions on a flow, two `targetRef` in a data association) and the one that would be
   left out has an attribute or content. Two `conversationAssociation` are the exception: the format
@@ -1375,6 +1377,8 @@ These are not kept, and nothing warns of it:
   together, before `<b/>`.
 - Text that is only white space, references included, also next to a CDATA section:
   `<documentation>&#9;</documentation>` comes out empty.
+- A character above U+FFFF written as a reference (`&#x1F600;`): it comes out as another character, and
+  a tab or carriage return written as a reference in the same value comes out as the character.
 - The layout: indentation, the order of attributes and declarations, and CDATA sections, which may
   come out as escaped text.
 

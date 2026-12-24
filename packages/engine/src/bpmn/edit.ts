@@ -29,7 +29,7 @@ import { z } from 'zod';
 
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { isNCName, marcarExportador } from './ids.js';
-import { listAttributeIssues, ContentLossError, describeContentLoss, foreignPrefixUse, namespacesKept, readLossless, shield, assertNamespacesKept, referencesOf, serialise } from './preserve.js';
+import { listAttributeIssues, ContentLossError, describeContentLoss, foreignPrefixUse, namespacesKept, readLossless, shield, assertNamespacesKept, serialise } from './preserve.js';
 import {
   associationsOf,
   attachData,
@@ -1856,10 +1856,9 @@ export async function drawMissingDiagram(
   if (warnings.length > 0) return { gap: { kind: 'unreadable', detail: warnings.map((w) => w.message).join('; ') } };
   if (missing.length < nodes.length) return { gap: { kind: 'partial', missing } };
   const editor = new Editor(moddle, definitions, process, messages(options.locale ?? 'en').cli, undefined, 'as-is.scenario.json');
-  const references = await referencesOf(moddle, iris.xml, rootElement);
   await relayout({ definitions, process, participant: editor.participant, pool: editor.pool, diagram: editor.diagram });
   try {
-    const out = await namespacesKept(moddle, iris.restore(await serialise(moddle, rootElement, { format: true }, references)), rootElement);
+    const out = await namespacesKept(moddle, iris.restore(await serialise(moddle, rootElement, { format: true }, iris.xml)), rootElement);
     assertNamespacesKept(moddle, xml, out);
     return { xml: marcarExportador(out) };
   } catch (error) {

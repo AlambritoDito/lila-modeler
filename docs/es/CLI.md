@@ -1380,8 +1380,11 @@ Vale para los comandos y las herramientas MCP que escriben un modelo BPMN. La sa
 nuevo a partir de lo que el lector tomó del archivo; no se edita como texto.
 
 - Una tabulación o un retorno de carro escritos como referencia (`&#9;`, `&#13;`, `&#xD;`) en un
-  atributo o en el texto de un elemento siguen siendo una referencia, salvo que el cambio dé a ese
-  valor uno nuevo. El espacio en blanco alrededor de un id no es parte del id y se va.
+  atributo o en el texto de un elemento siguen siendo una referencia, también cuando el cambio mueve o
+  copia el valor. Un valor nuevo que pone el cambio se escribe con los caracteres, salvo que el archivo
+  tenga ese mismo texto con referencias. Si un archivo tiene un texto de las dos maneras, cada uno se
+  distingue por su lugar, y una copia en otro lugar se escribe con los caracteres. El espacio en blanco
+  alrededor de un id no es parte del id y se va.
 - Una escritura se rechaza, nombrando el elemento, cuando un elemento BPMN tiene dos veces un hijo
   del que solo se lee uno (dos condiciones en un flujo, dos `targetRef` en una asociación de datos) y
   el que quedaría fuera tiene un atributo o contenido. Dos `conversationAssociation` son la
@@ -1395,6 +1398,8 @@ Esto no se conserva y nada lo avisa:
   `dos` salen juntos, antes de `<b/>`.
 - El texto que es solo espacio en blanco, referencias incluidas, también junto a una sección CDATA:
   `<documentation>&#9;</documentation>` sale vacío.
+- Un carácter por encima de U+FFFF escrito como referencia (`&#x1F600;`): sale como otro carácter, y
+  una tabulación o un retorno escritos como referencia en el mismo valor salen como el carácter.
 - La forma: la sangría, el orden de atributos y declaraciones y las secciones CDATA, que pueden salir
   como texto escapado.
 
