@@ -69,7 +69,12 @@ import type { Strings } from './strings/index.js';
  * `baseline`: the document last read from it, or last written to it (RM-04 § 4.3): what a save there
  * may remove an attachment by. Never the document of a recovery copy. See `knownBaseline`.
  */
-export type Source = { readonly path: string; readonly baseline: ProjectDocument } & (
+export type Source = {
+  readonly path: string;
+  readonly baseline: ProjectDocument;
+  /** Set by `restoreSource`: until a save, the project on screen has no container of its own (RM-04 § 5.2). */
+  readonly restored?: true;
+} & (
   | { readonly kind: 'lila'; readonly preserved: LilaPreserved }
   | { readonly kind: 'folder'; readonly kept: FolderKept }
 );
@@ -504,7 +509,7 @@ export async function restoreSource(
       const seen = new Set([...held, ...versions.map((card) => versionPath(card.id))]);
       adoptDiskState(path, files ?? []);
       rememberLilaCards(path, new Set([...seenLilaCards(path), ...seen]));
-      const source: Source = { kind: 'lila', path, preserved: keepUnseenVersions(preserved, seen), baseline: document };
+      const source: Source = { kind: 'lila', path, preserved: keepUnseenVersions(preserved, seen), baseline: document, restored: true };
       registry.set(id, source);
       setOnScreen(registry, id);
       return { kind: 'registered', path, container: 'lila', problems: ofRecords(problems), attachments: attachmentsOf(source), ...(versions.length > 0 ? { versions } : {}) };
@@ -523,7 +528,7 @@ export async function restoreSource(
       adopted.push([name, info.mtimeMs, info.size, true]);
     }
     adoptDiskState(path, adopted);
-    const source: Source = { kind: 'folder', path, kept, baseline: document };
+    const source: Source = { kind: 'folder', path, kept, baseline: document, restored: true };
     registry.set(id, source);
     setOnScreen(registry, id);
     return { kind: 'registered', path, container: 'folder', problems: ofRecords(problems), attachments: attachmentsOf(source), ...(versions.length > 0 ? { versions } : {}) };
