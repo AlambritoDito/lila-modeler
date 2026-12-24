@@ -296,9 +296,6 @@ function noteScenarioRead(root: string, loaded: ReadonlyMap<string, readonly str
  */
 const lilaRecords = new Map<string, ReadonlySet<string>>();
 
-/** What `adoptDiskState` brought from another session, until the file is next read or written. */
-const adoptedRecords = new Map<string, readonly string[]>();
-
 /** Whether the reader is only listing (`readQuietly`): nothing is recorded. */
 export function isQuiet(): boolean {
   return quiet.getStore() === true;
@@ -306,12 +303,11 @@ export function isQuiet(): boolean {
 
 export function rememberLilaCards(file: string, records: ReadonlySet<string>): void {
   if (quiet.getStore() === true) return;
-  lilaRecords.set(file, new Set([...records, ...(adoptedRecords.get(file) ?? [])]));
-  adoptedRecords.delete(file);
+  lilaRecords.set(file, new Set(records));
 }
 
 export function seenLilaCards(file: string): ReadonlySet<string> {
-  return new Set([...(lilaRecords.get(file) ?? []), ...(adoptedRecords.get(file) ?? [])]);
+  return lilaRecords.get(file) ?? new Set();
 }
 
 /**
@@ -422,8 +418,7 @@ export function adoptDiskState(root: string, state: DiskState): void {
     if (owned && path.endsWith(SCENARIO_SUFFIX)) ownScenario(path);
     else if (owned) catalogObjectFiles.add(path);
   }
-  lilaRecords.delete(root);
-  adoptedRecords.set(root, records);
+  lilaRecords.set(root, new Set(records));
 }
 
 /**
@@ -434,7 +429,7 @@ export function adoptDiskState(root: string, state: DiskState): void {
 export function rememberState(root: string): (doubt?: boolean) => void {
   const at = resolve(root);
   const inside = (path: string): boolean => under(at, resolve(path));
-  const maps = [lastSeen, ownedScenarios, lilaRecords, adoptedRecords, known] as Map<string, unknown>[];
+  const maps = [lastSeen, ownedScenarios, lilaRecords, known] as Map<string, unknown>[];
   const sets = [catalogObjectFiles, knownFolders];
   const entries = maps.map((map) => [...map].filter(([path]) => inside(path)));
   const members = sets.map((set) => [...set].filter(inside));

@@ -18,6 +18,7 @@ export {
   keptFromFolder,
   keptFromPreserved,
   rememberLilaCards,
+  seenLilaCards,
   listKeptEntries,
   occupiedSlugs,
   preservedFromFolder,
