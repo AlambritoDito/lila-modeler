@@ -601,8 +601,11 @@ same rules. Every subcommand takes the `.lila` as its first positional:
 
 - `lila catalog list <project.lila>` lists the objects, by type then id (`--type t` for one type),
   with the file's format version. `--json` prints `list_catalog`'s `{ file, formatVersion, objects }`.
+  Catalog files that could not be loaded are not listed: a warning on stderr says how many, and
+  `--json` adds `filesNotLoaded` (`lila project show` says which and why).
 - `lila catalog show <project.lila> <id>` prints one object whole, with its revision (pass it as
-  `--base-revision` to `update`). `--json` prints `get_catalog_object`'s `{ file, object }`.
+  `--base-revision` to `update`). `--json` prints `get_catalog_object`'s `{ file, object }`. When the
+  object's file could not be loaded, the command says so, names the file and exits `1`.
 - `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity --name <name>` creates an
   object with a generated id (`<type>-` and 12 characters) and revision 1. `--description text`,
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),

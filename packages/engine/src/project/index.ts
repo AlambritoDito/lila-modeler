@@ -236,7 +236,7 @@ export {
   updateCatalogObject,
 } from './catalog-ops.js';
 export type { AssessRiskRequest, CatalogChange, CatalogErrorCode, CatalogFields, CatalogOperationResult, CatalogProblem, DefaultScaleLabels } from './catalog-ops.js';
-export { CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogCsv, catalogTable, catalogTableCsv, catalogTableWorkbook, catalogWorkbook, isTableCatalogType } from './catalog-table.js';
+export { CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogCsv, catalogTable, catalogTableCsv, catalogTableWorkbook, catalogWorkbook, isTableCatalogType, unloadedCatalogFiles } from './catalog-table.js';
 export type { CatalogTable, CatalogTableInput, CatalogTableReport, TableColumn, TableColumnKind, TableCatalogType, TableExportReport } from './catalog-table.js';
 export { applyCatalogBatch, parseCatalogCell, planCatalogImport, readCatalogSheets } from './catalog-import.js';
 export type {
