@@ -115,6 +115,9 @@ class FakeBridge implements LilaBridge {
   onExternalChange?: (cb: (dir: string) => void) => () => void;
   forgetProject?: () => void;
   stageAttachment?: NonNullable<LilaBridge['stageAttachment']>;
+  openAttachment?: NonNullable<LilaBridge['openAttachment']>;
+  exportAttachment?: NonNullable<LilaBridge['exportAttachment']>;
+  readAttachment?: NonNullable<LilaBridge['readAttachment']>;
   private openPathCb: ((path: OpenPathRequest) => void) | null = null;
   pendingOpenPathQueue: (OpenPathRequest | null)[] = [];
 
@@ -1056,5 +1059,47 @@ describe('DesktopStore and attachments (#938)', () => {
     await expect(store.stage('p', 'd')).rejects.toMatchObject({ code: 'LILA-ATTACHMENT', problem: { reason: 'too-large', limit: 10 } });
     bridge.stageAttachment = remote('ENOSPC: The file could not be copied; nothing was attached.');
     await expect(store.stage('p', 'd')).rejects.toThrow('ENOSPC');
+  });
+
+  it('open, export and read send the document, the hash and the open container, never a name (#939)', async () => {
+    const bridge = new FakeBridge();
+    const sent: unknown[] = [];
+    const bytes = new Uint8Array([1, 2]);
+    bridge.openAttachment = async (target) => { sent.push(target); };
+    let saved: { path: string; marked: boolean } | null = { path: '/x/a.pdf', marked: false };
+    bridge.exportAttachment = async (target) => (sent.push(target), saved);
+    bridge.readAttachment = async (target) => (sent.push(target), bytes);
+    bridge.openRecentImpl = async () => reply();
+    const store = new DesktopStore(bridge);
+    const sha256 = 'a'.repeat(64);
+    // Never saved: no container.
+    await store.open('document-a', sha256, 'proyecto-1');
+    await store.openRecent('/a.lila');
+    await store.open('document-a', sha256, 'proyecto-1');
+    expect(await store.export('document-a', sha256, 'proyecto-1')).toEqual({ marked: false });
+    saved = null;
+    expect(await store.export('document-a', sha256, 'proyecto-1')).toBeNull();
+    expect(await store.read('document-a', sha256, 'proyecto-1')).toBe(bytes);
+    const target = { project: 'proyecto-1', dir: '/a.lila', id: 'document-a', sha256 };
+    expect(sent).toEqual([{ ...target, dir: null }, target, target, target, target]);
+  });
+
+  it('their refusals are AttachmentErrors again, and the rest comes with its text alone (#939)', async () => {
+    const bridge = new FakeBridge();
+    const store = new DesktopStore(bridge);
+    const remote = (message: string) => async () => { throw new Error(`Error invoking remote method 'lila:x': Error: ${message}`); };
+    const calls = {
+      openAttachment: () => store.open('d', 'a', 'p'), exportAttachment: () => store.export('d', 'a', 'p'), readAttachment: () => store.read('d', 'a', 'p'),
+    };
+    for (const [channel, call] of Object.entries(calls) as [keyof typeof calls, () => Promise<unknown>][]) {
+      bridge[channel] = remote('E-ADJUNTO (not-marked): The file could not be marked.') as never;
+      await expect(call()).rejects.toMatchObject({ code: 'LILA-ATTACHMENT', problem: { reason: 'not-marked' } });
+      for (const code of ['E-DESTINO-INVALIDO', 'E-APERTURA', 'E-ADJUNTO']) {
+        bridge[channel] = remote(`${code}: Choose another place.`) as never;
+        await expect(call()).rejects.toThrow(/^Choose another place\.$/);
+      }
+      bridge[channel] = remote('E-NO-AUTORIZADO: x') as never;
+      await expect(call()).rejects.toThrow('E-NO-AUTORIZADO');
+    }
   });
 });

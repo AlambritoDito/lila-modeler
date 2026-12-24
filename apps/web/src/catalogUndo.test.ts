@@ -7,6 +7,7 @@ import {
   adoptReference,
   createCatalogObject,
   createQualityRecord,
+  createVersion,
   deleteCatalogObject,
   deleteQualityRecord,
   setQualityEnabled,
@@ -22,7 +23,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
 import { rewrittenProcesses } from './catalogDelete';
-import { editedMapsSince, editedSince, measurementUndo, nextCatalogUndo, qualityEditedSince, qualityUndo, recordCatalogChange, undoCatalogChange, undoRefusal, withoutUndoRefusal } from './catalogUndo';
+import { editedMapsSince, editedSince, measurementUndo, nextCatalogUndo, qualityEditedSince, qualityUndo, recordCatalogChange, sinProcesosReemplazados, undoCatalogChange, undoRefusal, withoutUndoRefusal } from './catalogUndo';
 import { marcarBorradorDeMapa } from './edicionEnCurso';
 import { en } from './strings.en';
 import { es } from './strings.es';
@@ -50,6 +51,27 @@ describe('catalog undo', () => {
     expect(formatVersionOf(deshecho)).toBe(3);
     // The processes keep the ids the upgrade gave them.
     expect(processesOf(deshecho).map((p) => p.id)).toEqual(processesOf(resultado.document).map((p) => p.id));
+  });
+
+  it('#1233: undoing after a version was created keeps the version and its texts', async () => {
+    const resultado = createCatalogObject(V2, { type: 'role', name: 'Temp' });
+    const entrada = recordCatalogChange(V2, resultado)!;
+    const proceso = processesOf(resultado.document)[0]!;
+    const conVersion = await createVersion(resultado.document, async () => null, proceso.id!, { name: '1.0', createdAt: '2026-12-10T10:00:00.000Z' });
+    const deshecho = undoCatalogChange(conVersion.document, entrada);
+    expect(deshecho.catalog).toEqual([]);
+    expect(deshecho.versions).toEqual(conVersion.document.versions);
+    expect(deshecho.versionContents).toEqual(conVersion.document.versionContents);
+  });
+
+  it('#1233: an entry that rewrote a process whose draft was replaced is dropped; another one stays', () => {
+    const resultado = createCatalogObject(V2, { type: 'role', name: 'Temp' });
+    const entrada = { ...recordCatalogChange(V2, resultado)! };
+    const conProceso = { ...entrada, change: { ...entrada.change, processes: [{ slug: 'b' }] as unknown as typeof entrada.change.processes } };
+    expect(sinProcesosReemplazados(conProceso, new Set(['b']))).toBeNull();
+    expect(sinProcesosReemplazados(conProceso, new Set(['a']))).toBe(conProceso);
+    expect(sinProcesosReemplazados(entrada, new Set(['a']))).toBe(entrada);
+    expect(sinProcesosReemplazados(null, new Set(['a']))).toBeNull();
   });
 
   it('restores the catalog as it was, other objects included', () => {
