@@ -55,12 +55,10 @@ guardado sobrescriba.
   (mayúsculas, forma Unicode) y uno que una lectura posterior encontró cambiado o ausente. «Guardar
   como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran ninguno (la carpeta
   de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)), y las corridas guardadas de un
-  escenario quitado se quedan en `runs/`.
-- **Tras restaurar una copia de recuperación** (#1402), el primer guardado en la carpeta de la que
-  salió borra los escenarios quitados antes del cierre, aunque la aplicación lo envíe como «Guardar
-  como»; uno cambiado o añadido desde entonces se queda, sin ningún mensaje. Se quedan todos cuando
-  el registro de la copia es de una versión anterior o no se escribió con esa copia, cuando la carpeta
-  no se pudo leer al restaurar, o cuando la carpeta se volvió a abrir antes de ese guardado.
+  escenario quitado se quedan en `runs/`. Tras restaurar una copia de recuperación, el primer guardado
+  en la carpeta de origen es un «Guardar como», así que el archivo de un escenario quitado antes del
+  cierre se queda y se vuelve a leer en la siguiente apertura (#1402). Para borrarlo, cierra la
+  aplicación, abre la carpeta, quita el escenario y guarda en el mismo sitio.
 
 **Un proceso sustituido** (#1399). Una carpeta versión 1 guarda un solo proceso en su raíz. Cuando un
 guardado en el mismo sitio del mismo proyecto no escribe ninguno con el `model.id` de su manifiesto,
@@ -581,8 +579,7 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   proyecto, la restauración lo dice y el proyecto restaurado solo tiene el documento.
   El registro también lista lo que la sesión sabía de los archivos de ese origen, así que una
   restauración no borra ningún archivo añadido desde entonces, y trata un archivo cambiado o borrado
-  desde entonces como un cambio externo (#1002). Nombra su copia por su hash, para los escenarios
-  quitados de [una carpeta](#disposición) (#1402).
+  desde entonces como un cambio externo (#1002).
 - **La app web** las guarda en memoria para el archivo que abrió y las escribe en cada guardado a un
   archivo. La copia en `localStorage` que recupera la sesión tras recargar no puede tenerlas, así que
   al abrir un archivo así se muestra un aviso de que la recuperación automática no las incluirá.

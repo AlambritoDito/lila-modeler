@@ -16,6 +16,7 @@ import { INSIGHTS_CATALOG, insightsHotelRepository } from '../../../packages/eng
 import { BACK_OFFICE_MAP, HOTEL_MAP } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { readWorkbook } from '../../../packages/engine/src/xlsx-read.js';
 import { entity, productsHotel, RELATED_BOOKING, withMakesAndUses } from '../../../packages/engine/test/project/fixtures/products-hotel.js';
+import { mapKindsHotel, PROPERTY_SYSTEM } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { setLocale } from './i18n';
 import type { ObjetoFicha } from './ObjectCard';
 import type { DestinoFicha } from './ProcessCard';
@@ -276,4 +277,20 @@ describe('products and data (#1256)', () => {
     expect(bytes).toEqual(repositorySummaryWorkbook(await repositorySummary(documento(), { locale: 'en' }), { locale: 'en' }).bytes);
     expect(JSON.stringify(readWorkbook(bytes))).not.toContain('ben-carter');
   });
+});
+
+it('#1164: an unused object that a map shows says on how many maps it is', async () => {
+  const hotel = mapKindsHotel();
+  // Without the dependency of the Property system, the gateway is only on a map.
+  const documento = { ...hotel, catalog: hotel.catalog!.map((o) => (o.id === PROPERTY_SYSTEM ? { ...o, dependsOnRefs: [] } : o)) };
+  for (const [idioma, textos] of [['en', T], ['es', ES]] as const) {
+    setLocale(idioma);
+    await montar(documento);
+    await abrir('unusedObjects');
+    const fila = filas('unusedObjects').find((li) => li.textContent!.includes('Payment gateway'))!;
+    expect(fila.textContent).toContain(textos.resumenRepositorio.enMapas(1));
+    expect(filas('unusedObjects').filter((li) => li.textContent!.includes(textos.resumenRepositorio.enMapas(1)))).toHaveLength(1);
+    for (const d of desmontar.splice(0)) d();
+    document.body.replaceChildren();
+  }
 });

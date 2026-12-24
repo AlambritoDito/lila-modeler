@@ -478,7 +478,6 @@ describe('a restored recovery copy finds its source again (#817, RM-04 § 11)', 
       version: 1,
       project: createHash('sha256').update('qa-project').digest('hex'),
       source: src,
-      copy: sha256((await readRecoveryFile(recovery))!.bytes),
     });
   });
 
@@ -550,7 +549,7 @@ describe('a restored recovery copy finds its source again (#817, RM-04 § 11)', 
   it('a never-saved repository records `source: null`, and its restore registers nothing', async () => {
     const bytes = encodeLila(documento());
     await writeRecoveryCopy(recovery, bytes, { version: 1, project: projectHash('p1'), source: null });
-    expect(await readRecoverySource(recovery)).toEqual({ version: 1, project: projectHash('p1'), source: null, copy: sha256(bytes) });
+    expect(await readRecoverySource(recovery)).toEqual({ version: 1, project: projectHash('p1'), source: null });
     expect(await restoreSource(sources, bytes, await readRecoverySource(recovery))).toEqual({ kind: 'none' });
     expect(sources.size).toBe(0);
   });
@@ -1070,92 +1069,4 @@ describe('a stored run formatted by another tool', () => {
     await expect(writeProjectKeeping(sources, path, other, {})).rejects.toMatchObject({ code: 'E-RUN-DUPLICADO' });
     expect((await readFile(join(path, entry))).equals(bytes)).toBe(true);
   });
-});
-
-describe('a scenario removed before a crash, in a project folder (#1402)', () => {
-  const scenario = (name: string) => ({ version: 1 as const, name });
-  let folder: string;
-  let recovery: string;
-  /** Where the scenario files of the process are, from `folder`. */
-  let at: string;
-
-  beforeEach(() => {
-    folder = join(dir, 'pedido');
-    recovery = join(dir, 'userData', 'recovery.lila');
-  });
-
-  /** A folder with two scenarios; open it, remove one, autosave, crash. */
-  async function crash(layout: 'version 1' | 'repository'): Promise<void> {
-    let document: ProjectDocument = { ...documento(), scenarios: { 'as-is.scenario.json': scenario('AS-IS'), 'gone.scenario.json': scenario('Gone') } };
-    if (layout === 'repository') {
-      const first = { ...processesOf(document)[0]!, slug: 'uno', name: 'Uno' };
-      const second = { ...first, slug: 'dos', name: 'Dos', model: { ...first.model, id: 'Process_2' }, scenarios: {} };
-      document = withProcesses(document, [first, second], { repository: true });
-    }
-    at = layout === 'repository' ? 'processes/uno/' : '';
-    await mkdir(`${folder}.new`);
-    await writeProjectFolder(`${folder}.new`, document);
-    await rename(`${folder}.new`, folder); // the session that opens it did not write it
-    const before: SourceRegistry = new Map();
-    const read = (await readProjectKeeping(before, folder)).document;
-    const [mine, ...others] = processesOf(read);
-    const { 'gone.scenario.json': _, ...scenarios } = mine!.scenarios;
-    const edited =
-      layout === 'repository' ? withProcesses(read, [{ ...mine!, scenarios }, ...others], { repository: true }) : { ...read, scenarios };
-    await writeRecoveryCopy(recovery, encodeLila(edited), { version: 1, project: projectHash(edited.id), source: folder, files: diskState(folder) });
-    adoptDiskState(folder, []); // the next launch knows nothing of it
-  }
-
-  /** «Restore» on the next launch. */
-  async function restore(): Promise<ProjectDocument> {
-    const bytes = (await readRecoveryFile(recovery))!.bytes;
-    expect((await restoreSource(sources, bytes, await readRecoverySource(recovery))).kind).toBe('registered');
-    return (await readLilaFile(recovery)).document;
-  }
-
-  const files = async (): Promise<string[]> => (await readdir(join(folder, at))).filter((name) => name.endsWith('.scenario.json')).sort();
-
-  it.each(['version 1', 'repository'] as const)('the first save after the restore deletes it, and it stays deleted (%s)', async (layout) => {
-    await crash(layout);
-    const document = await restore();
-    await writeProjectKeeping(sources, folder, document, { saveAs: true });
-    expect(await files()).toEqual(['as-is.scenario.json']);
-    await writeProjectKeeping(sources, folder, document, {});
-    const again = (await readProjectKeeping(new Map(), folder)).document;
-    expect(Object.keys(processesOf(again)[0]!.scenarios)).toEqual(['as-is.scenario.json']);
-  });
-
-  it.each(['version 1', 'repository'] as const)('one that another program changed or added after the crash stays (%s)', async (layout) => {
-    await crash(layout);
-    const changed = `${JSON.stringify(scenario('Changed by another program'))}\n`;
-    await writeFile(join(folder, at, 'gone.scenario.json'), changed);
-    await writeFile(join(folder, at, 'added.scenario.json'), changed);
-    const document = await restore();
-    for (const options of [{ saveAs: true, overwrite: true }, {}]) {
-      await writeProjectKeeping(sources, folder, document, options);
-      expect(await files()).toEqual(['added.scenario.json', 'as-is.scenario.json', 'gone.scenario.json']);
-      expect(await readFile(join(folder, at, 'gone.scenario.json'), 'utf8')).toBe(changed);
-    }
-  });
-
-  it.each(['version 1', 'repository'] as const)('a plain save after the restore still refuses a changed one (%s)', async (layout) => {
-    await crash(layout);
-    await writeFile(join(folder, at, 'gone.scenario.json'), JSON.stringify(scenario('Changed by another program')));
-    const document = await restore();
-    await expect(writeProjectKeeping(sources, folder, document, {})).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
-  });
-
-  it.each([
-    ['an earlier build', undefined],
-    ['another copy', sha256(strToU8('another copy'))],
-  ])('a record of %s keeps the file, as before', async (_, copy) => {
-    await crash('version 1');
-    const record = (await readRecoverySource(recovery))!;
-    const { copy: __, ...rest } = record;
-    const bytes = (await readRecoveryFile(recovery))!.bytes;
-    await restoreSource(sources, bytes, copy === undefined ? rest : { ...rest, copy });
-    await writeProjectKeeping(sources, folder, (await readLilaFile(recovery)).document, { saveAs: true });
-    expect(await files()).toEqual(['as-is.scenario.json', 'gone.scenario.json']);
-  });
-
 });

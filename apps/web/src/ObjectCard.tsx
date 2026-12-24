@@ -43,6 +43,8 @@ interface Props {
   onExportar: (datos: Uint8Array, nombre: string) => Promise<string | null>;
   /** An element of a process. The card has closed by then. */
   onIr: (destino: DestinoFicha) => void;
+  /** RM-07 § 11.2: a node of a map. The card has closed by then. Without it no «On maps» is shown. */
+  onMapa?: ((mapa: string, nodo: string) => void) | undefined;
   /**
    * The catalog panel on an object: `'esperar'` when it opened over the card (which comes back when
    * it closes), `'cerrar'` when it was already under the card, `'no'` when it did not open.
@@ -58,7 +60,7 @@ interface Paso {
   readonly limites?: ReadonlyMap<string, number>;
 }
 
-export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExportar, onIr, onCatalogo, onCerrar }: Props): React.JSX.Element {
+export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExportar, onIr, onMapa, onCatalogo, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaObjeto;
   const C = S.fichaProceso;
@@ -383,6 +385,14 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
           enlaceObjeto(`de/${i}`, use, use.name),
           <span>{[nombreTipo(use.type), campo(use.field), ...(use.labels === undefined ? [] : [use.labels.join('; ')])].join(' · ')}</span>,
         ))}
+        {onMapa !== undefined && f.mapUses !== undefined && lista('mapUses', f.mapUses, (use, i) => {
+          const nombre = use.nodeName || use.node;
+          return par(
+            `${use.map}/${use.node}`,
+            boton(`mapa/${i}`, `${use.mapName} › ${nombre}`, S.resumenRepositorio.abrirNodo(nombre, use.mapName), () => { dialogo.current?.close(); onMapa(use.map, use.node); }),
+            <span>{use.group === undefined ? '' : F.grupo(use.group)}</span>,
+          );
+        })}
         {f.unreadable.length > 0 && lista('unreadable', f.unreadable, (p) => par(p.slug, <span>{p.name || p.slug}</span>, <span className="ficha-marca">{F.noLegible}</span>))}
       </>
     );

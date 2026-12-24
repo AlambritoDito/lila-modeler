@@ -24,7 +24,7 @@ import {
   type MapColorToken, type MapDocument, type MapIndex, type MapNode, type MapTarget, type MapUse, type MapWarning, type ProcessDocument, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { COLORES } from '../colores';
-import { marcarBorrador } from '../edicionEnCurso';
+import { marcarBorradorDeMapa } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
 import { mapasEnOrden } from '../MapView';
 import { mapasQueCierranCiclo } from './cyclePicker';
@@ -177,8 +177,8 @@ function CampoTexto({ etiqueta, valor, placeholder, multilinea, confirmar }: {
   if (previo !== valor) { setPrevio(valor); setBorrador(valor); }
   // A draft not written yet makes the project unsaved, as a name typed on the canvas (#1046).
   const [campo] = useState(() => ({}));
-  useEffect(() => marcarBorrador(campo, borrador !== valor), [campo, borrador, valor]);
-  useEffect(() => () => marcarBorrador(campo, false), [campo]);
+  useEffect(() => marcarBorradorDeMapa(campo, borrador !== valor), [campo, borrador, valor]);
+  useEffect(() => () => marcarBorradorDeMapa(campo, false), [campo]);
   const fijar = (): void => { if (borrador !== valor && !confirmar(borrador)) setBorrador(valor); };
   const teclas = (e: React.KeyboardEvent): void => {
     if (e.key === 'Escape') { e.stopPropagation(); setBorrador(valor); }

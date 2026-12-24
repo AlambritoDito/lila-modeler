@@ -50,12 +50,10 @@ the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save over
   spelled otherwise (letter case, Unicode form) and one that a later read found changed or missing
   stay too. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete none (a
   deleted process's folder stays, [below](#version-2-the-repository)), and the stored runs of a
-  removed scenario stay in `runs/`.
-- **After a restored recovery copy** (#1402), the first save to the folder it came from deletes the
-  scenarios removed before the crash, though the app sends it as «Save as»; one changed or added since
-  stays, with no message. It keeps them all when the record of the copy is of an earlier build or was
-  not written with that copy, when the folder could not be read at the restore, or when the folder was
-  opened again before that save.
+  removed scenario stay in `runs/`. After a recovery copy is restored, the first save onto the source
+  folder is a «Save as», so the file of a scenario removed before the crash stays and is read again at
+  the next opening (#1402). To delete it, close the app, open the folder, remove the scenario and save
+  in place.
 
 **A replaced process** (#1399). A version 1 folder holds one process at its root. When a save in
 place of the same project writes none with the `model.id` of its manifest, what the old process
@@ -543,8 +541,7 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   to that same path is in place. If that source is gone or is now another project, the restore says
   so and the restored project holds the document only.
   The record also lists what the session knew about the files of that source, so a restore removes
-  no file added since, and reports a file changed or removed since as an external change (#1002). It
-  names its copy by hash, for the removed scenarios of [a folder](#layout) (#1402).
+  no file added since, and reports a file changed or removed since as an external change (#1002).
 - **The web app** keeps them in memory for the file it opened and writes them on every save to a
   file. The `localStorage` copy that brings the session back after a reload cannot hold them, so
   opening such a file shows a warning that automatic recovery will not include them. After a reload

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,10 +62,9 @@ describe('recovery-source.json beside the copy (#817, RM-04 § 11)', () => {
     const dir = await mkdtemp(join(tmpdir(), 'lila-recovery-'));
     const file = join(dir, 'userData', 'recovery.lila');
     await writeRecoveryCopy(file, new Uint8Array([1]), { version: 1, project, source: '/work/src.lila' });
-    const copy = createHash('sha256').update(new Uint8Array([1])).digest('hex');
     expect((await readdir(join(dir, 'userData'))).sort()).toEqual(['recovery-source.json', 'recovery.lila']);
-    expect(JSON.parse(await readFile(join(dir, 'userData', 'recovery-source.json'), 'utf8'))).toEqual({ version: 1, project, source: '/work/src.lila', copy });
-    expect(await readRecoverySource(file)).toEqual({ version: 1, project, source: '/work/src.lila', copy });
+    expect(JSON.parse(await readFile(join(dir, 'userData', 'recovery-source.json'), 'utf8'))).toEqual({ version: 1, project, source: '/work/src.lila' });
+    expect(await readRecoverySource(file)).toEqual({ version: 1, project, source: '/work/src.lila' });
     await clearRecoveryFile(file);
     expect(await readdir(join(dir, 'userData'))).toEqual([]);
     expect(await readRecoverySource(file)).toBeNull();

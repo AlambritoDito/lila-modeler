@@ -1931,12 +1931,6 @@ export interface WriteProjectOptions {
    */
   readonly diagramOnly?: boolean;
   /**
-   * #1402: this folder is the source of a restored recovery copy, adopted with `adoptDiskState`. A
-   * «Save as» onto it then deletes the removed scenarios, as the crashed session would have; one
-   * changed on disk since stays.
-   */
-  readonly restored?: boolean;
-  /**
    * The kept entries of the source a copy carries (RM-04 § 9.1, § 14): every one is written as a
    * file, placed as `placeKeptEntries` places it in an archive, and every catalog object that was not
    * changed is written with the bytes it was read from (`objects`). A write that passes `kept` is a
@@ -2995,14 +2989,12 @@ async function copyRemovals(
  * `removals` are those the save deletes: none unless `inPlaceOfTheSame`, and only a file not read
  * since as something else, that the folder still lists as a regular file under that exact name, and
  * that is not the same file on disk as one of `scenarios` (a name that differs in letter case only,
- * where the disk takes both for one). With `unchanged`, only one that is still what is known of it.
- * Without any owned, the disk is not looked at.
+ * where the disk takes both for one). Without any owned, the disk is not looked at.
  */
 async function scenarioRemovals(
   folder: string,
   scenarios: Readonly<Record<string, unknown>>,
   inPlaceOfTheSame: () => Promise<boolean> | boolean,
-  unchanged: boolean,
 ): Promise<{ readonly gone: readonly string[]; readonly removals: PendingWrite[] }> {
   const gone = ownedIn(folder).filter((path) => !Object.hasOwn(scenarios, basename(path)));
   if (gone.length === 0 || !(await inPlaceOfTheSame())) return { gone, removals: [] };
@@ -3012,8 +3004,7 @@ async function scenarioRemovals(
   const written = new Set(await Promise.all(Object.keys(scenarios).map((name) => identity(join(folder, name)))));
   const removals: PendingWrite[] = [];
   for (const dest of gone) {
-    if (!ownsScenario(dest) || !listed.has(dest) || written.has(await identity(dest))) continue;
-    if (!unchanged || (await isOwnSnapshot(dest))) removals.push({ dest, content: null });
+    if (ownsScenario(dest) && listed.has(dest) && !written.has(await identity(dest))) removals.push({ dest, content: null });
   }
   return { gone, removals };
 }
@@ -3754,12 +3745,10 @@ async function writeFolder(
   ];
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, []);
   const removals = [...early, ...late];
-  // #1359. «Save as» and «New» delete no scenario, but for a restored copy onto its source (#1402); a
-  // loose diagram writes none.
-  const resumed = options.saveAs === true && options.restored === true;
+  // #1359. «Save as» and «New» delete no scenario; a loose diagram writes none.
   const dropped = diagramOnly
     ? { gone: [], removals: [] }
-    : await scenarioRemovals(dir, document.scenarios, async () => (options.saveAs !== true || resumed) && (await isRootProcess(dir, document.model.id)), resumed);
+    : await scenarioRemovals(dir, document.scenarios, async () => options.saveAs !== true && (await isRootProcess(dir, document.model.id)));
   // #1399. A copy replaces the folder whole, and «Save as» moves nothing.
   const left = copy !== null || diagramOnly || options.saveAs === true ? NOTHING_RETIRED : await replacedRoot(dir, document.id, [document]);
   const retired = [...dropped.removals, ...left.removals];
@@ -4212,10 +4201,9 @@ async function writeRepositoryFolder(
       ? [{ folder: dir, scenarios: processes[0]!.scenarios, same: () => isRootProcess(dir, processes[0]!.model.id) }]
       : []),
   ];
-  const resumed = options.saveAs === true && options.restored === true;
   for (const { folder, scenarios, same } of scan) {
-    // «Save as» and «New» delete no scenario, but for a restored copy onto its source (#1402).
-    const found = await scenarioRemovals(folder, scenarios, async () => (options.saveAs !== true || resumed) && (await same()), resumed);
+    // «Save as» and «New» delete no scenario.
+    const found = await scenarioRemovals(folder, scenarios, async () => options.saveAs !== true && (await same()));
     dropped.push(...found.gone);
     for (const removal of found.removals) removals.push(removal);
   }

@@ -13,6 +13,7 @@ import type ElementRegistry from 'diagram-js/lib/core/ElementRegistry';
 import { mapGeometry, renderMapSvg, serializeMap, type MapDocument, type MapNode, type ProjectDocument } from '@lila-modeler/engine/project';
 import { BACK_OFFICE_MAP_ID, HOTEL_MAP, HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture';
 import { BACK_OFFICE_CANONICAL } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { exportMap } from './exportMap';
 import { geometriaDelLienzo, MapCanvas, type MapCanvasHandle } from './MapCanvas';
 
@@ -410,4 +411,14 @@ describe('the clean point after an undo past a save or a rename (QA of #854)', (
       await act(async () => root.render(<></>));
     }
   }, 60_000);
+});
+
+it('#1164: an object renamed while its map is on the canvas is drawn with the new name', async () => {
+  const doc = mapKindsHotel();
+  await montar(doc, APPLICATIONS_MAP_ID);
+  const texto = (): string => container.querySelector('[data-element-id="n:node-pay000000001"] .djs-visual')!.textContent!.replaceAll(/\s/g, '');
+  expect(texto()).toContain('Paymentgateway');
+  const renombrado = { ...doc, catalog: doc.catalog!.map((o) => (o.id === PAYMENT_GATEWAY ? { ...o, name: 'Payments' } : o)) };
+  await act(async () => root.render(<MapCanvas documento={renombrado} mapa={mapaDe(renombrado, APPLICATIONS_MAP_ID)} canvas="light" tema={1} onCambio={() => {}} />));
+  expect(texto()).toContain('Payments');
 });

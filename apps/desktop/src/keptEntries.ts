@@ -15,6 +15,7 @@
  * Kept apart from `main.ts`, like `authorizedPaths.ts`, so that the handlers' path can be tested
  * with real files and no Electron.
  */
+import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { sep } from 'node:path';
 import {
@@ -50,14 +51,12 @@ import {
   type WriteLilaOptions,
   type DiskState,
 } from '@lila-modeler/engine/project-fs';
-import { sha256 } from './recovery.js';
 import type { Strings } from './strings/index.js';
 
 /** The container a project was last read from or written to, and what it keeps beside the document. */
 export type Source =
   | { readonly kind: 'lila'; readonly path: string; readonly preserved: LilaPreserved }
-  /** `restored`: registered by `restoreSource` and not saved since (#1402). */
-  | { readonly kind: 'folder'; readonly path: string; readonly kept: FolderKept; readonly restored?: boolean };
+  | { readonly kind: 'folder'; readonly path: string; readonly kept: FolderKept };
 
 /** The registered source of each open project, by project id. */
 export type SourceRegistry = Map<string, Source>;
@@ -176,9 +175,7 @@ export async function writeProjectKeeping(
     } else {
       const kept =
         copy === undefined ? undefined : copy.kind === 'lila' ? keptFromPreserved(copy.preserved) : keptFromFolder(copy.path, folderKept ?? copy.kept);
-      // #1402: the first save of a restored project onto its folder, which the app sends as «Save as».
-      const restored = source?.kind === 'folder' && source.restored === true;
-      await writeProjectFolder(dir, document, kept !== undefined ? { ...options, kept } : restored ? { ...options, restored } : options);
+      await writeProjectFolder(dir, document, kept === undefined ? options : { ...options, kept });
     }
   } catch (error) {
     // `keptFromFolder` throws and `preservedFromFolder` rejects before anything is written.
@@ -278,7 +275,7 @@ export function diskErrorMessage(strings: Strings, error: ProjectIOError): strin
 
 /** The `project` of `recovery-source.json`: the sha256 of the project id, never the id (RM-04 § 11, § 16). */
 export function projectHash(id: string): string {
-  return sha256(Buffer.from(id, 'utf8'));
+  return createHash('sha256').update(id, 'utf8').digest('hex');
 }
 
 type ProjectProblems = Awaited<ReturnType<typeof readProjectFolder>>['problems'];
@@ -308,13 +305,12 @@ export type RestoredSource =
  *
  * The source is read without recording it, and `record.files` (`diskState`, taken with the copy)
  * is adopted instead (#1002): the first save removes only what the crashed session owned, and sees
- * what changed since as an external change. A record without `files` owns nothing. Its scenario
- * files leave with that save only when the record was written with these very bytes (#1402).
+ * what changed since as an external change. A record without `files` owns nothing.
  */
 export async function restoreSource(
   registry: SourceRegistry,
   recoveryBytes: Uint8Array,
-  record: { readonly project: string; readonly source: string | null; readonly files?: DiskState; readonly copy?: string } | null,
+  record: { readonly project: string; readonly source: string | null; readonly files?: DiskState } | null,
 ): Promise<RestoredSource> {
   if (record === null || record.source === null) return { kind: 'none' };
   lastRead.delete(registry); // What is adopted below is not to be taken back.
@@ -354,7 +350,7 @@ export async function restoreSource(
     if (loose) return unread();
     if (document.id !== id) return { kind: 'gone', path: record.source };
     adoptDiskState(path, files ?? []);
-    registry.set(id, { kind: 'folder', path, kept, restored: record.copy === sha256(recoveryBytes) });
+    registry.set(id, { kind: 'folder', path, kept });
     return { kind: 'registered', path, container: 'folder', problems: ofRecords(problems) };
   } catch {
     return unread();

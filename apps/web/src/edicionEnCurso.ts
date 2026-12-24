@@ -46,6 +46,15 @@ export function marcarBorrador(campo: object, pendiente: boolean): void {
 
 export const hayBorradorPendiente = (): boolean => pendientes.size > 0;
 
+/** #1164: the drafts of a map (a name on its canvas, a field of its panel), which drawing that map again would drop. */
+const deMapa = new Set<object>();
+export function marcarBorradorDeMapa(campo: object, pendiente: boolean): void {
+  if (pendiente) deMapa.add(campo);
+  else deMapa.delete(campo);
+  marcarBorrador(campo, pendiente);
+}
+export const hayBorradorDeMapa = (): boolean => deMapa.size > 0;
+
 export function useBorradorPendiente(): boolean {
   return useSyncExternalStore((oyente) => {
     oyentes.add(oyente);
