@@ -2318,6 +2318,15 @@ export const en = {
     /** The end of the replay on the time bar: one word, with the whole sentence in its title. */
     finCorto: 'End',
   },
+  /** #1099: Studio's empty frame, the screen when it fails and the notices of a start that fell back to Classic. */
+  estudio: {
+    titulo: 'Studio (preview)',
+    volver: 'Go to the classic interface',
+    fallo: 'Studio could not go on. Your work is still here',
+    noArranco: 'Studio did not finish opening last time, so this is the classic interface.',
+    noCargo: 'Studio could not be loaded, so this is the classic interface.',
+    cerrar: 'Close',
+  },
   /** #704: the band over the beta build on Pages (`AvisoBeta.tsx`). */
   canal: {
     betaTexto: 'Beta: what comes after version 1.0, starting with the organization repository, built from the latest code on main. Projects here are kept apart from the stable app.',
@@ -3213,6 +3222,7 @@ export const en = {
       noEsId: (tipo: string, columna: string): string => `Not an id: pick the ${tipo} by name in the ${columna} column.`,
       sinReferencia: (tipo: string, id: string): string => `No ${tipo} has the id ${id}.`,
       cicloComponentes: 'A component of this product is the product itself or contains it: it would close a loop of components.',
+      dependeDeSi: (sistema: string): string => `${sistema} cannot depend on itself.`,
       ciclo: (unidad: string, padre: string): string => `${padre} is ${unidad} or under it: as its parent it would close a cycle.`,
       sinOpcion: (texto: string): string => `Nothing matches «${texto}»: pick an option from the list.`,
       noExiste: 'This object is no longer in the catalog.',

@@ -11,8 +11,8 @@ import { applyCatalogEdits, createMap, deleteMap, detachProcess, mapIndex, updat
 import type { ProcessIR } from '@lila-modeler/engine';
 import { attemptDeleteOrphan, motivoDelModelo, rewrittenProcesses, type OrphanAttempt, type OrphanStatement, type ReferenceChanges } from './catalogDelete';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
-import { editedSince, measurementUndo, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
-import { useBorradorPendiente } from './edicionEnCurso';
+import { editedMapsSince, editedSince, measurementUndo, nextCatalogUndo, undoCatalogChange, undoRefusal, withoutUndoRefusal, type CatalogUndoEntry } from './catalogUndo';
+import { useBorradorPendiente, hayBorradorDeMapa } from './edicionEnCurso';
 import { getLocale, type Locale } from './i18n';
 import type { VerboPerdida } from './ids';
 import type { Busy } from './kpiWrite';
@@ -226,6 +226,7 @@ export function useOperacionesDeProyecto(de: {
   readonly aceptaPerdida: (verbo: VerboPerdida) => Promise<boolean>;
   readonly preguntarMejora: (pregunta: UpgradeQuestion & { readonly mapa?: true }) => Promise<boolean>;
   readonly alCambiarModelo: () => void;
+  readonly confirmarEdicion: () => void;
   readonly cargarProceso: (lista: readonly ProcessDocument[], indice: number, conExtras?: ExtrasRepositorio) => Promise<boolean>;
   readonly volverAlProceso: () => void;
   readonly abrirMapa: (id: string) => boolean;
@@ -238,7 +239,7 @@ export function useOperacionesDeProyecto(de: {
     revisionRef, cargaRef, ioLock, respuestaPerdida, extrasDelRepositorio, aperturaActual, idSinLista, slugsBorrados,
     slugsEnDisco, escenariosVivos, setIoError, setErrorCatalogo, setProcesos, setActivo, setSavedToken,
     setDeshacerCatalogo, setRastro, fijarExtras, tomarIoLock, aceptaPerdida, preguntarMejora, alCambiarModelo,
-    cargarProceso, volverAlProceso, abrirMapa, sembrar, sinRastro: SIN_RASTRO,
+    cargarProceso, volverAlProceso, abrirMapa, sembrar, sinRastro: SIN_RASTRO, confirmarEdicion,
   } = de;
   const slugsOcupados = (): string[] => [...(adapter?.occupiedSlugs?.() ?? []), ...slugsBorrados.current];
   /**
@@ -362,12 +363,20 @@ export function useOperacionesDeProyecto(de: {
   async function deshacerCambioCatalogo(): Promise<boolean> {
     const entrada = deshacerCatalogo;
     if (entrada === null) return false;
+    // #1164: a name still being typed on a map (the native menu takes no focus) is an edit: written first.
+    if (hayBorradorDeMapa()) confirmarEdicion();
+    const avisar = catalogoAbierto ? setErrorCatalogo : setIoError;
+    const rechazar = (texto: string): false => { avisar(undoRefusal(S.catalogo.error(texto))); return false; };
+    const retirarRechazo = (): void => { setIoError(withoutUndoRefusal); setErrorCatalogo(withoutUndoRefusal); };
+    // RM-07 § 10.4: a map the change rewrote and edited since would lose that edit.
+    const mapas = editedMapsSince(documentoDelCatalogo(), entrada);
+    if (mapas.length > 0) return rechazar(S.catalogo.deshacerMapaEditado(mapas.map((m) => m.name)));
     if (entrada.change.processes.length === 0) {
       fijarExtras(extrasDe(undoCatalogChange(documentoDelCatalogo(), entrada)));
       setDeshacerCatalogo(null);
+      retirarRechazo();
       return true;
     }
-    const avisar = catalogoAbierto ? setErrorCatalogo : setIoError;
     if (modelador === null) return false;
     const soltar = tomarIoLock();
     if (soltar === null) { avisar(S.catalogo.error(S.app.guardadoOcupado)); return false; }
@@ -376,7 +385,7 @@ export function useOperacionesDeProyecto(de: {
       const slugEnLienzo = processesOf(actual)[enLienzo]?.slug;
       // A process edited since, and not on the canvas, would lose that edit to the snapshot.
       const editados = editedSince(actual, entrada, slugEnLienzo);
-      if (editados.length > 0) { avisar(S.catalogo.error(S.catalogo.deshacerEditado(editados.map((p) => p.name).join(', ')))); return false; }
+      if (editados.length > 0) return rechazar(S.catalogo.deshacerEditado(editados.map((p) => p.name).join(', ')));
       const restaurado = undoCatalogChange(actual, entrada);
       const previos = new Map(processesOf(restaurado).map((p) => [p.slug, p]));
       let lista = procesos;
@@ -389,6 +398,7 @@ export function useOperacionesDeProyecto(de: {
       if (lista !== procesos) setProcesos(lista);
       fijarExtras(extrasDe(restaurado));
       setDeshacerCatalogo(null);
+      retirarRechazo();
       return true;
     } catch (e) {
       avisar(S.catalogo.error(e instanceof Error ? e.message : String(e)));
