@@ -14,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, createQualityRecord, deleteQualityRecord, setQualityEnabled, updateQualityRecord } from '@lila-modeler/engine/project';
+import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, createQualityRecord, deleteQualityRecord, setQualityEnabled, updateQualityRecord, processSipoc, type ProcessSipoc } from '@lila-modeler/engine/project';
 import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
@@ -31,6 +31,7 @@ import { hotelArchive, QUALITY_FILES, QUALITY_RECORDS } from '../../../packages/
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { insightsHotelRepository, SYSTEM_MISSING } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
+import { sipocHotelRepository } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
 import { applyTheme } from './theme/applyTheme';
 // The app boots in English (jsdom's `navigator.language` is `en-US`), so the texts this suite
 // clicks and reads come from the base catalog instead of being written by hand: a literal here
@@ -1691,7 +1692,7 @@ it('un diagrama suelto lo advierte en el pie, y «Guardar como» deja de adverti
   expect(T.app.diagramaSuelto).toContain(T.app.guardarComo);
 
   await act(async () => { puente.menu('guardarComo'); });
-  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: true });
+  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: true, onReport: expect.any(Function) });
   expect(pie.textContent).not.toContain(T.app.diagramaSuelto);
 });
 
@@ -1779,7 +1780,7 @@ it.each([
   else await act(async () => { if (que === 'modelo') mocks.changed(); else mocks.scenarioChange(); });
   expect(container.textContent).toContain(T.app.sinGuardar);
   await act(async () => { puente.menu('guardar'); });
-  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: false });
+  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: false, onReport: expect.any(Function) });
   expect(container.textContent).toContain(esperado);
   expect(session.setDirty).toHaveBeenLastCalledWith(esperado === T.app.sinGuardar);
 
@@ -3615,6 +3616,19 @@ it('takeRecovery opens the copy dirty, without the welcome screen (#459)', async
   expect(container.textContent).toContain('Recuperado');
   expect(container.textContent).toContain(T.app.sinGuardar);
   expect(container.querySelector('.bienvenida')).toBeNull();
+});
+
+it('#948: a restored copy tells the store which attached files its source holds; one that does not open says nothing', async () => {
+  const attachments = [{ file: `attachments/${'a'.repeat(64)}.pdf`, size: 3 }];
+  const copia = encodeLila(proyecto('p9', 'Recuperado') as ProjectDocument);
+  for (const [bytes, veces] of [[copia, 1], [new Uint8Array([1, 2, 3]), 0]] as const) {
+    const restored = vi.fn();
+    Object.assign(session, { restored });
+    puenteRecuperacion(bytes, { takeRecovery: vi.fn().mockResolvedValue({ bytes, attachments }) });
+    await montar();
+    expect(restored).toHaveBeenCalledTimes(veces);
+    if (veces === 1) expect(restored).toHaveBeenCalledWith(attachments);
+  }
 });
 
 it('saving a restored copy goes through «Save as», never back to a file (#459)', async () => {
@@ -6451,6 +6465,41 @@ it('a change on disk with nothing unsaved reloads, keeping the mode, the process
   expect(modoActivo()).toBe(T.app.modos.simular); // Still in Simulate.
   // Reloaded is saved: nothing asks before closing.
   expect(vi.mocked(session.setDirty!).mock.calls.at(-1)).toEqual([false]);
+});
+
+it('#948: a reload that does not draw is taken back, and one that does is not', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  const undoOpen = vi.fn();
+  Object.assign(session, { undoOpen });
+  const doc = proyecto('p2', 'Outside') as ProjectDocument;
+  const [setDirty, dibujado] = [vi.mocked(session.setDirty!), mocks.abrir.mock.calls.length];
+  reload.mockResolvedValueOnce({ ...doc, model: { ...doc.model, xml: '<broken' } });
+  await avisar();
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(undoOpen).toHaveBeenCalledOnce(); });
+  expect(container.querySelector('[role="alert"].error')).not.toBeNull();
+  expect(container.textContent).not.toContain('Outside');
+  expect(setDirty.mock.calls.at(-1)).toEqual([false]);
+  reload.mockResolvedValueOnce(doc);
+  await avisar();
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(container.textContent).toContain('Outside'); });
+  expect(mocks.abrir.mock.calls.length).toBeGreaterThan(dibujado);
+  expect(undoOpen).toHaveBeenCalledOnce();
+});
+
+it('#948: a save says once which attached file it could not write, by its name and its document', async () => {
+  const [bytes, entry] = ['a'.repeat(64), `attachments/${'a'.repeat(64)}.pdf`];
+  const doc = { ...hotelTables(), catalog: [{ type: 'document', id: 'constructor', name: 'Check-in form', revision: 1,
+    attachment: { file: entry, name: 'form.pdf', mediaType: 'application/pdf', size: 1, sha256: bytes } }] } as ProjectDocument;
+  const report = { attachmentsWritten: [], attachmentsRemoved: [], attachmentsNotIncluded: [entry], attachmentsDamaged: [] };
+  await abrirRepositorio(doc);
+  await esperarReparse();
+  vi.mocked(session.saveProject).mockImplementation(async (saved, options) => { options?.onReport?.(report); return saved; });
+  const alerta = () => container.querySelector('[role="alert"].error')?.textContent ?? '';
+  await click(T.app.guardar);
+  expect(alerta()).toContain(T.app.adjuntosNoIncluidos('"form.pdf" ("Check-in form")'));
+  expect(container.textContent).toContain(T.app.guardado);
+  await click(T.app.guardar);
+  expect(alerta()).toBe('');
 });
 
 it('#1043: a reload with the tables open reads their rows again', async () => {
@@ -9450,7 +9499,7 @@ it('a map row of the summary opens that map at its node; a loose diagram has the
 // ---------- the native menu's views (#994) ----------
 
 describe.each(['en', 'es'] as const)('native menu views (%s, #994)', (idioma) => {
-  it('lists every view of the window File menu, under the same condition, and opens each of the three', async () => {
+  it('lists every view of the window File menu, under the same condition, and opens each of the four', async () => {
     const W = idioma === 'en' ? T : ES;
     lienzoQueRecuerda();
     const setMenuState = vi.fn();
@@ -9473,6 +9522,7 @@ describe.each(['en', 'es'] as const)('native menu views (%s, #994)', (idioma) =>
       ['organigrama', W.organigrama.abrir, 'dialog[open]'],
       ['fichaProceso', W.fichaProceso.abrir, 'dialog.ficha[open]'],
       ['resumenRepositorio', W.resumenRepositorio.abrir, 'dialog.resumen-repositorio[open]'],
+      ['sipoc', W.sipoc.abrir, 'dialog.sipoc[open]'],
     ] as const) {
       expect(botones().map((b) => b.textContent)).toContain(rotulo);
       await act(async () => { menu(accion); });
@@ -10272,6 +10322,176 @@ it('the panel reads the canvas process live, the detail opens over it and over t
   expect(document.activeElement).toBe(nombre);
 }, 30000);
 
+// ---------- SIPOC view: entry points, the live canvas, rows and the way back (#1015) ----------
+
+const sipoc = () => container.querySelector<HTMLDialogElement>('dialog.sipoc');
+const botonSipoc = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.sipoc.abrir)!;
+const tablaSipoc = (): HTMLElement | null => sipoc()!.querySelector<HTMLElement>('.sipoc-tabla');
+const columnaSipoc = (nombre: string): HTMLElement => tablaSipoc()!.querySelector<HTMLElement>(`[data-seccion="${nombre}"]`)!;
+async function sipocListo(): Promise<void> {
+  await vi.waitFor(() => { expect(tablaSipoc()).not.toBeNull(); });
+  expect(sipoc()!.open).toBe(true);
+  expect(abiertos()).toBe(1);
+}
+async function abrirSipocDe(slug?: string): Promise<void> {
+  await act(async () => { botonSipoc().click(); });
+  await sipocListo();
+  if (slug === undefined) return;
+  const select = sipoc()!.querySelector('select')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, slug);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await sipocListo();
+}
+const nombreDelSipoc = (): string => sipoc()!.querySelector('select')!.selectedOptions[0]!.textContent!;
+
+it('the SIPOC view opens from the File menu and ⌘K on the canvas process; Esc returns the focus; not over a dialog, nor on a loose diagram (#1015)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await sipocHotelRepository());
+  await asentarReparse();
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  menu.open = true;
+  botonSipoc().focus();
+  await abrirSipocDe();
+  expect(menu.open).toBe(false);
+  expect(nombreDelSipoc()).toBe(pestanasProceso()[0]!.textContent);
+  await escapar(sipoc()!);
+  expect(sipoc()).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+
+  await abrirConTeclado();
+  await escribir(T.sipoc.titulo);
+  expect(opciones()).toEqual([T.sipoc.titulo]);
+  await teclaPaleta('Enter');
+  await sipocListo();
+  await escapar(sipoc()!);
+
+  await click(T.catalogo.panel.abrir);
+  await act(async () => { botonSipoc().click(); });
+  expect([sipoc(), abiertos()]).toEqual([null, 1]);
+  await escapar(panelCatalogo()!);
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p1015s', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect([botonSipoc().disabled, botonSipoc().title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await abrirConTeclado();
+  await escribir(T.sipoc.titulo);
+  expect(opciones()).toEqual([]);
+});
+
+it('the SIPOC view reads the canvas unsaved, its rows lead to the canvas and the export downloads what is shown (#1015)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = await sipocHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  const primera = (await processSipoc(doc, processesOf(doc)[0]!.id!)) as Extract<ProcessSipoc, { tables: unknown }>;
+  const tarea = primera.tables[0]!.tasks[0]!;
+  // Renamed on the canvas and not saved.
+  const sinGuardar = doc.model.xml.replace(`name="${tarea.name}"`, 'name="Renamed under it"');
+  expect(sinGuardar).not.toBe(doc.model.xml);
+  mocks.exportXml.mockImplementation(async () => sinGuardar);
+  await abrirSipocDe();
+  expect(columnaSipoc('tasks').textContent).toContain('Renamed under it');
+
+  mocks.descargar.mockClear();
+  await activar(botonDe(sipoc()!, T.sipoc.exportarCsv));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+  expect(mocks.descargar.mock.calls[0]![1]).toBe(`HotelCheck-in SIPOC ${nombreDelSipoc()}.csv`.replace('HotelCheck-in', doc.name));
+  await activar(botonDe(sipoc()!, T.fichaProceso.exportarXlsx));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledTimes(2));
+  expect(mocks.descargar.mock.calls[1]![1]).toBe(`${doc.name} SIPOC ${nombreDelSipoc()}.xlsx`);
+  mocks.exportXml.mockImplementation(async () => lienzo.xml());
+  await escapar(sipoc()!);
+  await abrirSipocDe();
+
+  mocks.seleccionar.mockClear();
+  await activar(botonDe(columnaSipoc('tasks'), tarea.name));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith(tarea.element, { centrar: true }); });
+  expect([sipoc(), abiertos(), pestanaActual()]).toEqual([null, 0, 0]);
+
+  // A row of another process switches to it.
+  const billing = processesOf(doc).findIndex((p) => p.slug === 'billing');
+  const otra = (await processSipoc(doc, processesOf(doc)[billing]!.id!)) as Extract<ProcessSipoc, { tables: unknown }>;
+  await abrirSipocDe('billing');
+  await activar(botonDe(columnaSipoc('tasks'), otra.tables[0]!.tasks[0]!.name));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith(otra.tables[0]!.tasks[0]!.element, { centrar: true }); });
+  expect([sipoc(), pestanaActual()]).toEqual([null, billing]);
+});
+
+it('an empty column of the SIPOC leads to the process panel of that process, with its pool selected if it has one (#1015)', async () => {
+  lienzoQueRecuerda();
+  const doc = await sipocHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  const billing = processesOf(doc).findIndex((p) => p.slug === 'billing');
+  // Simulate with the right panel hidden: both give way.
+  await click(T.app.modos.simular);
+  await abrirSipocDe('billing');
+  mocks.seleccionar.mockClear();
+  await activar(botonDe(columnaSipoc('suppliers'), T.sipoc.alPanel));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith([]); });
+  expect([sipoc(), abiertos(), pestanaActual(), modoActivo()]).toEqual([null, 0, billing, T.app.modos.modelar]);
+  expect(container.querySelector('.app')!.classList.contains('sin-panel')).toBe(false);
+  expect(container.querySelector('nav.pestanas .pestana.activa')!.textContent).toBe(T.app.pestanas.documentacion);
+
+  const tablas = (await processSipoc(doc, processesOf(doc)[billing]!.id!)) as Extract<ProcessSipoc, { tables: unknown }>;
+  const piscina = { id: 'Pool_1', type: 'bpmn:Participant', businessObject: { processRef: { id: tablas.tables[0]!.bpmnProcess } } };
+  ELEMENTOS.push(piscina as never);
+  try {
+    await abrirSipocDe('billing');
+    await activar(botonDe(columnaSipoc('suppliers'), T.sipoc.alPanel));
+    await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith('Pool_1', { centrar: true }); });
+  } finally {
+    ELEMENTOS.pop();
+  }
+});
+
+it('the SIPOC view over the process card and under the object card: one dialog, back to the row, and typed text kept (#1015)', async () => {
+  lienzoQueRecuerda();
+  const doc = await sipocHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  await abrirFichaDe('billing');
+  const boton = botonDe(ficha()!, T.sipoc.abrir);
+  await activar(boton);
+  await sipocListo();
+  expect(sipoc()!.querySelector('select')!.value).toBe('billing');
+  await escapar(sipoc()!);
+  expect([sipoc(), ficha()!.open, abiertos()]).toEqual([null, true, 1]);
+  expect(document.activeElement).toBe(boton);
+
+  // An object card over it, the catalog panel over that card, and back to the row.
+  await activar(boton);
+  await sipocListo();
+  const fila = columnaSipoc('customers').querySelector<HTMLButtonElement>('.sipoc-filas button')!;
+  const nombre = fila.textContent!;
+  await activar(fila);
+  await fichaObjetoLista(nombre);
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  expect(abiertos()).toBe(1);
+  await escapar(panelCatalogo()!);
+  await fichaObjetoLista(nombre);
+  await escapar(fichaObjeto()!);
+  expect([sipoc()!.open, abiertos()]).toEqual([true, 1]);
+  expect(document.activeElement).toBe(fila);
+
+  // A row to the canvas takes the card under the view with it.
+  await activar(columnaSipoc('tasks').querySelector<HTMLButtonElement>('.sipoc-filas button')!);
+  await vi.waitFor(() => { expect([ficha(), sipoc(), abiertos()]).toEqual([null, null, 0]); });
+
+  // Text typed in the catalog panel stays while the views open over it.
+  await click(T.catalogo.panel.abrir);
+  const nuevo = panelCatalogo()!.querySelector<HTMLInputElement>(`input[aria-label="${T.catalogo.panel.nuevoNombre}"]`)!;
+  teclear(nuevo, 'Half typed');
+  await act(async () => { [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].find((b) => b.textContent!.startsWith('Receptionist'))!.click(); });
+  await activar(botonDe(panelCatalogo()!, T.fichaObjeto.abrir));
+  await fichaObjetoLista('Receptionist');
+  await escapar(fichaObjeto()!);
+  expect(nuevo.value).toBe('Half typed');
+});
+
 describe('a catalog delete and its undo keep the maps consistent (#1164)', () => {
   const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
   const caja = () => guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.nodes.find((n) => !('faulty' in n) && n.id === 'node-pay000000001');
@@ -10412,5 +10632,24 @@ describe('kinds of map and object boxes (#1165)', () => {
     await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.mapa-indice-item')].find((b) => b.textContent!.startsWith('Payment gateway'))!.click());
     await asentarReparse();
     expect([...container.querySelectorAll('dialog')].some((d) => d.textContent!.includes('Payment gateway'))).toBe(true);
+  });
+});
+
+describe('the object tools of a map (#1166)', () => {
+  it('the canvas is given the catalog, and what it creates is a catalog change with its undo', async () => {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith('Applications'))!.click());
+    await asentarReparse();
+    const catalogo = () => (mocks.mapaCanvas as unknown as { catalogo: import('./SelectorCatalogo').CatalogoPanel }).catalogo;
+    expect(catalogo().objetos.map((o) => o.name)).toContain('Payment gateway');
+    await act(async () => { await catalogo().crear('system', 'Booking portal'); });
+    expect(catalogo().objetos.map((o) => o.name)).toContain('Booking portal');
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(catalogo().objetos.map((o) => o.name)).not.toContain('Booking portal');
   });
 });

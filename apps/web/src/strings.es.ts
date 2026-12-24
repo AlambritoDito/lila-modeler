@@ -284,6 +284,10 @@ export const es: Strings = {
       : `${archivo} tiene bytes que no son ${leido} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     avisoEntradasSinRecuperacion: (archivos: string): string =>
       `Este archivo tiene entradas que Lila no interpreta (${archivos}). Se conservan al guardar en un archivo, pero la recuperación automática de este navegador no las incluirá.`,
+    adjuntosNoIncluidos: (archivos: string): string =>
+      `Se guardó sin estos archivos adjuntos, que no se encontraron: ${archivos}. Vuelve a adjuntarlos, o quita los adjuntos.`,
+    adjuntosDanados: (archivos: string): string =>
+      `Estos archivos adjuntos están dañados en el proyecto guardado: ${archivos}. Vuelve a adjuntar los archivos correctos.`,
     faltantesTitulo: 'A esta copia le faltarán archivos',
     faltantesTexto: (lista: string): string =>
       `El proyecto se recargó y no se pudieron recuperar los archivos que guardaba junto al documento: ${lista}. El archivo que guardes ahora no los incluirá. Para conservarlos, cancela y vuelve a abrir el .lila original.`,
@@ -2784,6 +2788,35 @@ export const es: Strings = {
     exportarCsv: 'Exportar CSV',
     exportarXlsx: 'Exportar XLSX',
   },
+  /** #1015: la vista SIPOC de un proceso. */
+  sipoc: {
+    abrir: 'SIPOC…',
+    titulo: 'SIPOC',
+    pendiente: 'Leyendo el proceso…',
+    columnas: { suppliers: 'Proveedores', inputs: 'Entradas', tasks: 'Proceso', outputs: 'Salidas', customers: 'Clientes' },
+    vacias: { suppliers: 'Sin proveedores', inputs: 'Sin entradas', tasks: 'Sin tareas', outputs: 'Sin salidas', customers: 'Sin clientes' },
+    sinRelacion: 'Cada columna es una lista aparte: las entradas de columnas distintas no se corresponden entre sí.',
+    sinCatalogo: 'Este proyecto no tiene catálogo, así que los id no se buscaron.',
+    sinProcesos: 'Este archivo no contiene ningún proceso.',
+    tipoAjeno: (tipo: string): string => (tipo === '' ? 'sin tipo: ni rol ni unidad' : `tipo ${tipo}: ni rol ni unidad`),
+    tipoDesconocido: (tipo: string): string => (tipo === '' ? 'sin tipo' : `tipo desconocido ${tipo}`),
+    dentroDe: (subproceso: string): string => `Dentro de ${subproceso}`,
+    nombradoPor: (nombre: string): string => `Dónde se nombra ${nombre}`,
+    irA: (elemento: string, proceso: string): string => `Ir a ${elemento} en ${proceso}`,
+    abrirSipoc: (proceso: string): string => `Abrir el SIPOC de ${proceso}`,
+    alPanel: 'Abrir el panel del proceso',
+    alPanelDe: (proceso: string): string => `Abrir el panel del proceso ${proceso}`,
+    objetosDeDatos: (n: number): string => `Objetos y almacenes de datos dibujados que no se listan: ${n}.`,
+    fuera: (n: number): string => `Referencias fuera de todo proceso, sin listar: ${n}.`,
+    exportarCsv: 'Exportar CSV',
+    csvOmite: (omitido: string): string => `Exportado. El CSV omite: ${omitido}.`,
+    csvFuera: (n: number): string => `referencias fuera de todo proceso: ${n}`,
+    csvDatos: (datos: string): string => `objetos y almacenes de datos sin listar: ${datos}`,
+    ilegible: (motivo: string): string => `No se pudo leer este proceso, así que no hay tabla: ${motivo}`,
+    error: (detalle: string): string => `No se pudo generar el SIPOC: ${detalle}`,
+    errorExportar: (detalle: string): string => `No se pudo exportar el SIPOC: ${detalle}`,
+    incompleto: (celdas: number): string => `Exportado, pero ${celdas} celda(s) no se pudieron escribir completas.`,
+  },
   fichaProceso: {
     abrir: 'Ficha del proceso…',
     titulo: 'Ficha del proceso',
@@ -3451,6 +3484,18 @@ export const es: Strings = {
       categorias: { ninguna: 'Ninguna', management: 'Estratégico', core: 'Clave', support: 'Apoyo' },
       otraCategoria: (valor: string): string => `Otra (${valor})`,
       noCabe: 'El mapa pasaría de 2 MiB: no se hizo el cambio.',
+    },
+    varios: {
+      titulo: (tipo: string): string => `Añadir al mapa: ${tipo}`,
+      buscar: 'Busca por nombre',
+      enElMapa: 'en el mapa',
+      elegidos: (n: number, maximo: number): string => `${n} de ${maximo} elegidos`,
+      limite: (maximo: number): string => `No puedes añadir más de ${maximo} objetos a la vez.`,
+      sinSitio: (maximo: number, hay: number): string =>
+        `Un mapa admite como máximo ${maximo.toLocaleString('es')} nodos y este tiene ${hay.toLocaleString('es')}: no se ha colocado nada.`,
+      fuera: 'No queda sitio dentro de las coordenadas del mapa: no se ha colocado nada.',
+      anadir: 'Añadir al mapa',
+      noCreado: 'No se ha creado el objeto.',
     },
     destinoAusente: {
       proceso: (id: string): string => `Esta caja abre el proceso ${id}, que no está en este repositorio.`,

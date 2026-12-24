@@ -119,7 +119,7 @@ function catalogo(S: Strings, estado: Estado): Fila[] {
   return [
     fila(S.catalogo.panel.abrir), fila(S.raci.abrir), fila(S.tablas.abrir), fila(S.texto.abrir, true), fila(S.arbolProcesos.abrir),
     fila(S.organigrama.abrir), fila(S.registroRiesgos.abrir), fila(S.mapaRiesgos.abrir), fila(S.matrizRiesgos.abrir), fila(S.tableroKpi.abrir),
-    fila(S.fichaProceso.abrir), fila(S.resumenRepositorio.abrir),
+    fila(S.fichaProceso.abrir), fila(S.sipoc.abrir), fila(S.resumenRepositorio.abrir),
     [S.catalogo.deshacer, '', true],
   ];
 }
@@ -187,7 +187,7 @@ function filasPaleta(S: Strings, estado: Estado, escritorio: boolean): string[] 
     ...si(proceso, accion(M.exportarDocx), accion(M.exportarHtml)),
     accion(S.app.importarBpmn), accion(S.app.acercaDe), accion(S.app.reportarProblema),
     ...si(repositorio, accion(S.mapas.abrirElMapa), accion(S.mapas.abrir('Back office')), accion(S.mapas.abrir('Hotel'))),
-    ...si(repositorio, accion(S.resumenRepositorio.abrir)),
+    ...si(repositorio, accion(S.resumenRepositorio.abrir), accion(S.sipoc.titulo)),
   ];
 }
 describe.each([['browser', false], ['desktop', true]] as const)('the commands of the %s app (#1097)', (_nombre, escritorio) => {
