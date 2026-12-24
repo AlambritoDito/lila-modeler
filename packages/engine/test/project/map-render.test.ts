@@ -33,6 +33,8 @@ import {
   type MapRelationRow,
   type MapRelations,
   type ProjectDocument,
+  mapRelationLines,
+  mapGeometry,
 } from '../../src/project/index.js';
 import { BEN_CARTER, INSIGHTS_CATALOG } from './fixtures/insights-hotel.js';
 import { leakyHotelRepository } from './fixtures/insights-leaky.js';
@@ -588,5 +590,17 @@ describe('wrapText, made linear, wraps exactly as before', () => {
       const max = Math.max(random() * 120, size);
       expect(wrapText(text, max, size), JSON.stringify([text, max, size])).toEqual(wrapTextBefore(text, max, size));
     }
+  });
+});
+
+describe('mapRelationLines (#1167)', () => {
+  it('are the lines `renderMapSvg` draws, in its order and colours', async () => {
+    const hotel = mapKindsHotel();
+    const map = hotel.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+    const relations = mapRelations(hotel, map.id, await usageIndex(hotel));
+    const options = { look: 'theme', colors: { fill: '#111111', stroke: '#222222', label: '#333333' } } as const;
+    const lines = mapRelationLines(relations.relations, mapGeometry(map).nodes, options);
+    expect(lines).toHaveLength(2);
+    expect(renderMapSvg(hotel, map.id, { ...options, relations })).toContain(lines.join(''));
   });
 });
