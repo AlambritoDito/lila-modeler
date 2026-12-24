@@ -6,7 +6,10 @@
  */
 import { orgChart, usageIndex, withCatalog, withProcesses, type CatalogObject, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
-import { buildIndex, groupCatalog, isProcessUse, orgRows, repeatsName, REPORTS_TO_SHOWN, scanProcesses, unitDescendants, unitRows, usesOf, type ScanCache } from './catalogo';
+import { buildIndex, groupCatalog, isProcessUse, orgRows, repeatsName, REPORTS_TO_SHOWN, externalText, scanProcesses, unitDescendants, unitRows, usesOf, type ScanCache } from './catalogo';
+import { BOOKING_DESK, GUEST, GUESTS, NIGHT_CLEANING, SIPOC_CATALOG, TRAVEL_AGENCY } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
+import { en } from './strings.en';
+import { es } from './strings.es';
 import { FINANCE, FRONT_OFFICE, HOTEL_CATALOG, HOTEL_CYCLIC_CATALOG, OPERATIONS, RECEPTION_DESK } from './RaciView.fixture';
 
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-rec', name: 'Receptionist', revision: 1, unitRef: 'unit-front' };
@@ -225,5 +228,40 @@ describe('orgRows (#790)', () => {
     const { tree } = orgRows(orgChart([unit(0), ...heads, { ...leaf, unitRef: 'u0' }]));
     const fila = tree.at(-1)!;
     expect(fila).toMatchObject({ moreReportsTo: 30, reportsTo: heads.slice(0, REPORTS_TO_SHOWN).map((h) => h.name).join(', ') });
+  });
+});
+
+describe('externalText (#1014, RM-06 § 3)', () => {
+  const marca = (catalog: readonly CatalogObject[], type: string, id: string, words: Parameters<typeof externalText>[0] = en.externas): string | undefined => externalText(words, catalog, type, id);
+  const leidas = (words: Parameters<typeof externalText>[0] = en.externas): (string | undefined)[] => [
+    ...[TRAVEL_AGENCY, BOOKING_DESK, GUESTS, NIGHT_CLEANING].map((id) => marca(SIPOC_CATALOG, 'unit', id, words)),
+    marca(SIPOC_CATALOG, 'role', GUEST, words),
+  ];
+
+  it('the SIPOC Hotel: its own mark, an inherited one, a role by its unit, and nothing for a malformed value', () => {
+    expect(leidas()).toEqual(['External', 'External (from Travel agency)', 'External', undefined, 'External (from Guests)']);
+    expect(leidas(es.externas)).toEqual(['Externa', 'Externa (por Travel agency)', 'Externa', undefined, 'Externo (por Guests)']);
+    expect(SIPOC_CATALOG.filter((o) => marca(SIPOC_CATALOG, o.type, o.id) !== undefined).map((o) => o.id).sort())
+      .toEqual([TRAVEL_AGENCY, BOOKING_DESK, GUESTS, GUEST].sort());
+  });
+
+  it('a loop, the ids `constructor` and `__proto__`, and no mark on positions, persons or other types', () => {
+    const loop: CatalogObject[] = [
+      { type: 'unit', id: 'constructor', name: 'A', revision: 1, parentRef: '__proto__' },
+      { type: 'unit', id: '__proto__', name: 'B', revision: 1, parentRef: 'constructor', external: true },
+      { type: 'role', id: 'toString', name: 'R', revision: 1, unitRef: 'constructor' },
+      { type: 'position', id: 'p', name: 'P', revision: 1, unitRef: 'constructor' },
+      { type: 'person', id: 'x', name: 'X', revision: 1, positionRefs: ['p'] },
+    ];
+    expect(loop.map((o) => marca(loop, o.type, o.id))).toEqual(['External (from B)', 'External', 'External (from B)', undefined, undefined]);
+    expect(marca(loop, 'role', 'gone')).toBeUndefined();
+    expect(marca(loop, 'unit', 'hasOwnProperty')).toBeUndefined();
+  });
+
+  it('5,000 units deep, asked once per object, in under five seconds', () => {
+    const chain: CatalogObject[] = Array.from({ length: 5000 }, (_, i) => ({ type: 'unit', id: `u${i}`, name: `U${i}`, revision: 1, ...(i > 0 ? { parentRef: `u${i - 1}` } : { external: true }) }));
+    const inicio = performance.now();
+    for (const unit of chain) expect(marca(chain, 'unit', unit.id)).toBeDefined();
+    expect(performance.now() - inicio).toBeLessThan(5000);
   });
 });

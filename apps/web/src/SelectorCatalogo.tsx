@@ -22,7 +22,7 @@
 import type { CatalogFields, CatalogObject, KnownCatalogType } from '@lila-modeler/engine/project';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { createName, isNamed, pickerOptionsOf, resolveReference } from './catalogPicker';
-import type { PanelType } from './catalogo';
+import { externalText, type PanelType } from './catalogo';
 import { useStrings } from './i18n';
 
 /**
@@ -31,6 +31,8 @@ import { useStrings } from './i18n';
  */
 export interface CatalogoPanel {
   readonly objetos: readonly CatalogObject[];
+  /** #1014: the whole catalog, when `objetos` is a part of it: who is external is read from the whole. */
+  readonly completo?: readonly CatalogObject[] | undefined;
   /** `true` in a version 3 repository: only there is an unresolved value flagged (RM-01 § 3.4). */
   readonly conCatalogo: boolean;
   /** `campos`: what a type needs besides its name (#773: the levels of a new risk scale). */
@@ -133,7 +135,13 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
     ? [
       ...opciones.slice(0, agrupado ? opciones.length : opciones.length - sobran).map((o): Fila => {
         const de = o.object.type as KnownCatalogType;
+<<<<<<< HEAD
         return { clave: `o:${de}:${o.object.id}`, texto: varios ? `${o.label} · ${nombreDeTipo(de)}` : o.label, elegir: () => elegir(o.object.id, de), ...(agrupado && { grupo: de }) };
+=======
+        const mark = externalText(S.externas, catalogo.completo ?? catalogo.objetos, de, o.object.id);
+        const texto = varios ? `${o.label} · ${nombreDeTipo(de)}` : o.label;
+        return { clave: `o:${de}:${o.object.id}`, texto: mark === undefined ? texto : `${texto} · ${mark}`, elegir: () => elegir(o.object.id, de) };
+>>>>>>> d56a5dcd
       }),
       ...(yaEsta ? [] : tipos).flatMap((de): Fila[] => {
         const nombre = createName(catalogo.objetos, de, texto);

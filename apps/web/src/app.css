@@ -3402,6 +3402,20 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-anadir { align-self: center; }
 .catalogo-casilla { align-items: center; flex-direction: row; gap: 8px; justify-content: center; }
 .catalogo .catalogo-casilla input { flex: none; padding: 0; width: 14px; }
+/* #1014: the mark of an external unit or role is muted words with no box, so that a long one wraps as
+   text. After a name on the same line it takes a separator. */
+.marca-externa { color: var(--fg-muted); font-size: 11px; font-weight: 400; overflow-wrap: break-word; }
+.catalogo-objeto .marca-externa::before, [role='option'] > .marca-externa::before { content: '·\00a0'; }
+.con-marca { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+/* A marked row wraps before it squeezes the words of the mark; its counts stay at the right. */
+.catalogo-objeto:has(> .con-marca) { flex-wrap: wrap; }
+.con-marca + .conteo { margin-left: auto; }
+.campo > label.catalogo-casilla { display: flex; }
+.organigrama .con-marca { flex: 0 1 auto; }
+.raci-tabla thead th .marca-externa { display: block; max-width: 20em; }
+/* The mark lengthens the options of the unit filter, which must not push the buttons to a second row. */
+.raci-unidad { max-width: 100%; min-width: 0; }
+.raci-unidad select { max-width: 12.5em; min-width: 0; }
 .catalogo-atributo > input, .catalogo-atributo > span { flex: 1 1 0; }
 /* #1254: the rows of the data fields and relations of a data entity; inside the details and outside. */
 .entradas-fila { align-items: center; align-self: stretch; display: flex; flex-wrap: wrap; gap: 6px; }
