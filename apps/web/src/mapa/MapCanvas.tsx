@@ -622,7 +622,9 @@ const coloresDelTema = (): ContextoDelMapa['colores'] => ({ fill: token('--diagr
 
 /** The names the canvas shows from the document: a change repaints it. */
 function firmaDeNombres(documento: ProjectDocument): string {
-  return JSON.stringify([processesOf(documento).map((p) => [p.id ?? '', p.name]), (documento.maps ?? []).map((m) => [m.id, m.name])]);
+  return JSON.stringify([processesOf(documento).map((p) => [p.id ?? '', p.name]), (documento.maps ?? []).map((m) => [m.id, m.name]),
+    // #1164: an object node shows its object's name, which the catalog panel changes over the canvas.
+    (documento.catalog ?? []).map((o) => [o.id, o.name])]);
 }
 
 /** Where the history stands against the map it was given: back at `posicionLimpia` the canvas is `limpio`. */
