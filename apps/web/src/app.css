@@ -1562,14 +1562,12 @@ body {
 
 .partes li {
   align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  column-gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
 .partes-nombre {
-  flex: 1;
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
@@ -1584,12 +1582,17 @@ body {
   color: var(--fg-muted);
 }
 
-.partes-nota {
-  flex-basis: 100%;
+.partes .quitar {
+  grid-column: 3;
 }
 
-.partes li .boton {
-  flex: none;
+/* What is wrong with an entry, and its way out, stay under its name. */
+.partes-nota {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  grid-column: 1 / -1;
 }
 
 /* #734: lane → role, in a lane's Documentation tab. */
@@ -1661,6 +1664,12 @@ body {
 .selector-catalogo-lista [role='option'][aria-selected='true'] {
   background: var(--bg-hover);
   box-shadow: inset 2px 0 0 var(--accent-primary);
+}
+
+.selector-catalogo-lista .selector-catalogo-aviso {
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  padding: calc(5px * var(--espacio, 1)) 8px;
 }
 
 .selector-catalogo-lista .vacio {

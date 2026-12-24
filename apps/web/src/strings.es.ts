@@ -2266,8 +2266,10 @@ export const es: Strings = {
   partes: {
     titulo: { suppliers: 'Proveedores', customers: 'Clientes' },
     anadir: { suppliers: 'Añadir proveedor', customers: 'Añadir cliente' },
-    quitar: { suppliers: (nombre: string): string => `Quitar el proveedor ${nombre}`, customers: (nombre: string): string => `Quitar el cliente ${nombre}` },
+    quitar: { suppliers: (nombre: string, tipo: string): string => `Quitar el proveedor ${nombre}${tipo === '' ? '' : ` (${tipo})`}`, customers: (nombre: string, tipo: string): string => `Quitar el cliente ${nombre}${tipo === '' ? '' : ` (${tipo})`}` },
     pista: 'Añade un rol o una unidad',
+    noEnCatalogo: 'No está en el catálogo',
+    yaEsta: (nombre: string): string => `«${nombre}» ya está en la lista`,
     tipoDesconocido: 'Su tipo no es ni un rol ni una unidad',
     enElPool: 'Algunos están en el pool. El siguiente cambio de esta lista los mueve a su proceso.',
   },
