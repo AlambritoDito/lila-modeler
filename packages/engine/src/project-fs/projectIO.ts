@@ -202,6 +202,17 @@ export class LeftoverError extends ProjectIOError {
   }
 }
 
+/**
+ * `E-NO-REGULAR` (#1504): something that is not a regular file is where a file is read; it was not
+ * opened. Its own class so that each front end can say it in its language.
+ */
+export class NotRegularFileError extends ProjectIOError {
+  constructor(readonly path: string) {
+    super('E-NO-REGULAR', `"${path}" is not a regular file (a folder, a device, a pipe or a socket), so it was not opened.`);
+    this.name = 'NotRegularFileError';
+  }
+}
+
 interface Manifest {
   readonly version: 1;
   readonly id: string;
@@ -550,7 +561,7 @@ async function readScenarios(
     // vez de quedar excluido con su motivo en `problems` (OP-14, revisión de A: "sigue symlinks
     // fuera de la carpeta autorizada", issue #71).
     entries = (await readdir(dir, { withFileTypes: true }))
-      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(SCENARIO_SUFFIX))
+      .filter((entry) => !entry.isDirectory() && entry.name.endsWith(SCENARIO_SUFFIX))
       .map((entry) => entry.name);
   } catch (error) {
     if (isNotFound(error)) return {};
@@ -573,7 +584,7 @@ async function readScenarios(
       scenarios[name] = parsed;
       read.set(name, bytes);
     } catch (error) {
-      problems.push({ file: name, message: (error as Error).message });
+      problems.push({ file: name, message: problemText(error) });
     }
   }
   return scenarios;
@@ -597,7 +608,7 @@ async function readRuns(dir: string, problems: ProjectProblem[], read: Map<strin
   let entries: string[];
   try {
     entries = (await readdir(runsDir, { withFileTypes: true }))
-      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(RUN_SUFFIX))
+      .filter((entry) => !entry.isDirectory() && entry.name.endsWith(RUN_SUFFIX))
       .map((entry) => entry.name);
   } catch (error) {
     if (isNotFound(error)) return [];
@@ -624,7 +635,7 @@ async function readRuns(dir: string, problems: ProjectProblem[], read: Map<strin
       runs.push(parsed as unknown as StoredRun);
       read.set(file, bytes);
     } catch (error) {
-      problems.push({ file, message: (error as Error).message });
+      problems.push({ file, message: problemText(error) });
     }
   }
   return runs;
@@ -649,6 +660,20 @@ async function assertNotMiscasedInProject(dir: string, modelFile: string): Promi
     `"${modelFile}" solo se diferencia de "model.bpmn" en las mayúsculas; renómbralo antes de abrirlo (en macOS y Windows serían el mismo archivo y se guardaría a medias).`,
   );
 }
+
+/** What a problem line says of `error`, with its code when the file was not opened (#1504). */
+const problemText = (error: unknown): string =>
+  error instanceof NotRegularFileError ? `${error.code}: ${error.message}` : (error as Error).message;
+
+/** A pipe, a socket or a device: not a file, a folder or a link. */
+const isSpecial = (entry: Pick<Dirent, 'isFile' | 'isDirectory' | 'isSymbolicLink'>): boolean =>
+  !entry.isFile() && !entry.isDirectory() && !entry.isSymbolicLink();
+
+/** #1504: the problem line of a special file where a file of `dir` would be read; it is not opened. */
+const specialFile = (dir: string, file: string): ProjectProblem => ({
+  file,
+  message: `${problemText(new NotRegularFileError(join(dir, ...file.split('/'))))} Not loaded; kept as is.`,
+});
 
 /** #1070: the model of a folder reads as the one of a `.lila`, which is read without the mark. */
 const withoutMark = (xml: string): string => xml.replace(/^\uFEFF/, '');
@@ -988,6 +1013,7 @@ async function keptOf(
       return;
     }
     if (info.isSymbolicLink()) problems.push({ file, message: SYMLINK_EXCLUDED });
+    else if (isSpecial(info)) problems.push(specialFile(dir, file));
     else if (!info.isFile() || objects.has(file)) return;
     else if (file.includes('\\')) {
       // Legal in a macOS or Linux file name, never in an entry name (RM-01 § 1.4): no copy can carry it.
@@ -1014,6 +1040,7 @@ async function keptOf(
       if (entry.isSymbolicLink()) problems.push({ file, message: SYMLINK_EXCLUDED });
       else if (entry.isDirectory()) await tree(file);
       else if (entry.isFile()) await add(file);
+      else problems.push(specialFile(dir, file));
     }
   };
   for (const reserved of RESERVED_DIRS) {
@@ -1086,12 +1113,17 @@ async function readCatalog(
       continue;
     }
     const files = (await listDir(typeDir))
-      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(JSON_SUFFIX))
-      .map((entry) => entry.name)
-      .sort();
-    for (const name of files) {
-      found = true;
+      .filter((entry) => !entry.isDirectory() && entry.name.endsWith(JSON_SUFFIX))
+      .sort((a, b) => (a.name < b.name ? -1 : 1));
+    for (const entry of files) {
+      const { name } = entry;
       const file = `${CATALOG_DIR}/${type.name}/${name}`;
+      // Said and passed over: it makes no version 3 project of a folder, as before.
+      if (isSpecial(entry)) {
+        problems.push(specialFile(dir, file));
+        continue;
+      }
+      found = true;
       const path = join(typeDir, name);
       if (await isSymlink(path)) {
         problems.push({ file, message: 'es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).' });
@@ -1352,13 +1384,19 @@ async function listDir(path: string): Promise<Dirent[]> {
  */
 async function readRepositoryManifestOf(dir: string): Promise<Record<string, unknown> | null> {
   const target = join(dir, MANIFEST_FILE);
-  if (await isSymlink(target)) return null;
+  if (await isSymlink(target)) {
+    // Not followed, but a link to a pipe or a device is said as what it is (#1504).
+    await assertNotSpecialTarget(target);
+    return null;
+  }
   let parsed: unknown;
   try {
     parsed = parseProjectJson(await readFile(target, 'utf8'));
   } catch (error) {
     // Not rebuilt like a broken one: a save would write over what it holds (#1080).
     if (error instanceof JsonBoundsError) throw new ProjectIOError('E-MANIFEST', `"${MANIFEST_FILE}": ${localizedReason(error.message, 'es')}`);
+    // Nor is one that was not opened: a repository would read as a folder without its model (#1504).
+    if (error instanceof NotRegularFileError) throw error;
     return null;
   }
   if (!isPlainObject(parsed) || typeof parsed.version !== 'number' || parsed.version === 1) return null;
@@ -1603,6 +1641,12 @@ export async function hasProjectModel(dir: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** `NotRegularFileError` when `path`, or what it links to, is there and is not a regular file. */
+export async function assertNotSpecialTarget(path: string): Promise<void> {
+  const info = await stat(path).catch(() => null);
+  if (info !== null && !info.isFile()) throw new NotRegularFileError(path);
 }
 
 /** `true` si `path` es un archivo regular (no un symlink, no una carpeta). */

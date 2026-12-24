@@ -654,6 +654,23 @@ to no file is refused with `E-ENLACE-ROTO`. A file with no write permission (the
 on Windows) is refused with `E-SOLO-LECTURA`, also when the caller asked to overwrite. Neither
 writes anything.
 
+### Only regular files are read
+
+A file of a folder, a `.lila`, a lock and a path a scenario names are read only when they are regular
+files, directly or through a symbolic link that is otherwise accepted. Anything else (a named pipe, a
+socket, a folder, a device) is not opened. A read that needs it is refused with `E-NO-REGULAR`, naming
+it; a manifest that is a link to one is refused the same way. A pipe, a socket or a device where a
+folder's files are only listed (a scenario, a run, `process.json`, a catalog object, a map, a file
+under `records/` or `attachments/`) is passed over and reported in the problems with `E-NO-REGULAR`; no
+save replaces or removes it, and a copy does not carry it. A folder under such a name is passed over in
+silence, as before.
+
+The one exception is what the user types for `lila`: a path on its command line, however the argument
+holds it (`path`, `--option=path`, `name=path`), and `/dev/stdin` or `/dev/fd/N` wherever it is
+written, `extends` included, may be a pipe, so that `lila run model.bpmn <(…)` and `--ops /dev/stdin`
+keep working. A `.lila`, the files of a folder that is opened, an attachment and the sheets of a
+catalog or of measurements must be regular files.
+
 ### More than one writer of a folder
 
 Every writer of a project folder (the desktop's save, `patch_scenario`) holds
