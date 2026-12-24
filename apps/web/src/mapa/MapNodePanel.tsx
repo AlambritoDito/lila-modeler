@@ -5,7 +5,7 @@
  * - **One node selected:** its name; for a process box **Opens** (nothing, a process, a map: always
  *   an id, § 2.3) and, for a target that resolves to nothing, what is missing with *Pick another*
  *   and *Detach* (§ 8.2: only when asked); the colour (`MAP_PALETTE`, § 2.6) of a group or process;
- *   the category of a group. An object box (RM-07 § 3): its name, what it shows (`ObjectField.tsx`)
+ *   the category of a group. An object box (RM-07 § 3): its name, what it shows (`CampoObjeto.tsx`)
  *   and its colour.
  *   An unknown colour token or category is shown and kept until changed.
  * - **Nothing selected:** the map's name and description (`onMapa`) and its problems (`lintMaps`),

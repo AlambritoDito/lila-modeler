@@ -1054,6 +1054,26 @@ describe('object boxes are modelled as process boxes, without links (#1165)', ()
     expect(ids(m.actual())).toContain(PAY);
   });
 
+  it('F2, Enter and double-click on a box whose object is unknown or a person open an empty name: never its id (§ 19)', async () => {
+    for (const target of [{ type: 'person', object: 'person-ana' }, { type: 'ship', object: 'ship-1' }, { type: 'system', object: 'system-gone' }]) {
+      const base = mapKindsHotel();
+      const caja = { id: 'constructor', kind: 'object', x: 0, y: 300, width: 180, height: 72, target } as const;
+      const doc = { ...base, maps: base.maps!.map((mapa) => (mapa.id === APPLICATIONS_MAP_ID ? { ...mapa, nodes: [...mapa.nodes, caja] } : mapa)) };
+      const m = await montar(doc, APPLICATIONS_MAP_ID);
+      await un(() => m.seleccion.select(m.el('constructor')));
+      const abrirCon = [() => tecla(m, 'F2'), () => tecla(m, 'Enter'), () => un(() => m.eventos.fire('element.dblclick', { element: m.el('constructor') }))];
+      for (const abre of abrirCon) {
+        await abre();
+        const editor = container.querySelector<HTMLElement>('.djs-direct-editing-content')!;
+        expect(editor.innerText ?? editor.textContent, target.type).toBe('');
+        await escribir('', 'Escape');
+      }
+      expect(m.cambios).toEqual([]);
+      await act(async () => root.unmount());
+      root = createRoot(container);
+    }
+  });
+
   it('Enter and double-click hand up the target; F2 renames; without the handler they edit the name', async () => {
     const abiertos: unknown[] = [];
     const m = await abrir((d) => abiertos.push(d));

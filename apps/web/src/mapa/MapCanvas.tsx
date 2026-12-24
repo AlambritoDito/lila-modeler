@@ -509,7 +509,8 @@ class EdicionDeNombres {
     const zoom = this.canvas.zoom();
     const centrado = nodo.kind === 'process' || nodo.kind === 'object';
     const mostrado = centrado && nodo.target !== undefined ? shownName(this.config.contexto.documento, nodo) : undefined;
-    const texto = nodo.name ?? (mostrado !== undefined && !mostrado.broken ? mostrado.name : '');
+    // Only a name that resolves is offered: an id typed over would be stored, and a person's shown (RM-07 § 19).
+    const texto = nodo.name ?? (mostrado?.target?.resolved === true ? mostrado.name : '');
     const margen = nodo.kind === 'label' ? 0 : 8 * zoom;
     return {
       bounds: this.canvas.getAbsoluteBBox(el as never),
