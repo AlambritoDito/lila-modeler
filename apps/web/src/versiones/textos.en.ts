@@ -7,6 +7,13 @@ export const versionesEn = {
   ventana: {
     cerrar: 'Close',
   },
+  diagram: {
+    side: 'Side shown',
+    visual: 'Show visual changes',
+    of: (side: string): string => `Diagram: ${side}`,
+    go: 'Go to it on the diagram',
+    off: 'not on the diagram',
+  },
   compare: {
     title: 'Compare versions',
     before: 'Before',

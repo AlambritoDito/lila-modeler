@@ -6,6 +6,13 @@ export const versionesEs: Widen<typeof versionesEn> = {
   ventana: {
     cerrar: 'Cerrar',
   },
+  diagram: {
+    side: 'Lado mostrado',
+    visual: 'Mostrar cambios visuales',
+    of: (side: string): string => `Diagrama: ${side}`,
+    go: 'Ir a él en el diagrama',
+    off: 'no está en el diagrama',
+  },
   compare: {
     title: 'Comparar versiones',
     before: 'Antes',

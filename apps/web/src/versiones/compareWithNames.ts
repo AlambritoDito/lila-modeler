@@ -16,6 +16,8 @@ export interface SideNames {
   readonly attributes: ReadonlyMap<string, string>;
   /** Resource pools the scenarios name, by `"<entry> <id>"` and, the first of them, by `"<id>"`. */
   readonly resources: ReadonlyMap<string, string>;
+  /** The ids the viewer draws a shape or an edge for. */
+  readonly drawn: ReadonlySet<string>;
 }
 
 export interface Comparison {
@@ -44,6 +46,23 @@ async function attributeNames(model: string): Promise<Map<string, string>> {
   return names;
 }
 
+/**
+ * The ids with a shape or an edge on a diagram the viewer draws: the first one, and the planes of the
+ * sub-processes drawn in it. The other side is not on screen to be asked.
+ */
+function drawnIds(model: string): Set<string> {
+  const referred = (tag: string): string | undefined => /\sbpmnElement\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(tag)?.slice(1).find((v) => v !== undefined);
+  const diagrams = model.replace(/<!--[\s\S]*?-->/g, '').split(/<(?:[\w.-]+:)?BPMNDiagram\b/).slice(1).map((text) => ({
+    plane: referred(/<(?:[\w.-]+:)?BPMNPlane\b[^>]*>/.exec(text)?.[0] ?? ''),
+    shapes: (text.match(/<(?:[\w.-]+:)?BPMN(?:Shape|Edge)\b(?:"[^"]*"|'[^']*'|[^>"'])*>/g) ?? []).flatMap((tag) => referred(tag) ?? []),
+  }));
+  const drawn = new Set<string>(diagrams[0]?.shapes);
+  const left = new Map(diagrams.slice(1).map((d) => [d.plane, d.shapes]));
+  // A set grows while it is walked: a plane inside a plane is reached too.
+  for (const id of drawn) for (const inner of left.get(id) ?? []) drawn.add(inner);
+  return drawn;
+}
+
 /** A name that cannot be read is one the screen does without: the comparison has already been made. */
 async function namesOf(model: string, scenarios: readonly (readonly [string, unknown])[]): Promise<SideNames> {
   const elements = await readElementLabels(model).catch(() => new Map<string, ElementLabel>());
@@ -57,7 +76,7 @@ async function namesOf(model: string, scenarios: readonly (readonly [string, unk
       if (!resources.has(id)) resources.set(id, name);
     }
   }
-  return { elements, attributes, resources };
+  return { elements, attributes, resources, drawn: drawnIds(model) };
 }
 
 function parsed(text: string): unknown {
