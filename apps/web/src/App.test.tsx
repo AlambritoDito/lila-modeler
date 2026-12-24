@@ -49,6 +49,7 @@ import { marcarBorrador } from './edicionEnCurso';
 import { setLocale } from './i18n';
 import { menuTemplate } from '../../desktop/src/menu';
 import { desktopStrings } from '../../desktop/src/strings';
+import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID, hotelWithMaps, hotelWithMapsDocument } from './maps.fixture';
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
@@ -10270,3 +10271,89 @@ it('the panel reads the canvas process live, the detail opens over it and over t
   await esperarTexto('3.1 min');
   expect(document.activeElement).toBe(nombre);
 }, 30000);
+
+describe('a catalog delete and its undo keep the maps consistent (#1164)', () => {
+  const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const caja = () => guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.nodes.find((n) => !('faulty' in n) && n.id === 'node-pay000000001');
+  const fila = () => [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-uso')].find((b) => b.textContent === 'Applications › Payment gateway')!;
+  async function abrirYBorrar(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    await abrirCatalogo();
+    await borrarEnCatalogo('Payment gateway');
+    await pulsarEnCatalogo(botonEnCatalogo(T.catalogo.panel.quitarYBorrar));
+    await escapeEnCatalogo();
+  }
+  const abrirMapaDesdeElPanel = async (): Promise<void> => {
+    await abrirCatalogo();
+    await elegirEnCatalogo('Property system');
+    await act(async () => { [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-uso')].find((b) => b.textContent === 'Applications › Property system')!.click(); });
+    expect(panelCatalogo()).toBeNull();
+  };
+
+  it('undo restores the node; «On maps» of the panel opens the map', async () => {
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => botonDeshacerCatalogo().click());
+    await click(T.app.guardar);
+    expect(caja()).toMatchObject({ target: { object: 'system-h0pay00000b2' } });
+    expect(caja()).not.toHaveProperty('name');
+    await abrirCatalogo();
+    await elegirEnCatalogo('Payment gateway');
+    expect(fila()).toBeDefined();
+  });
+
+  it('a map edited since refuses the undo, named, and nothing changes', async () => {
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => porEtiqueta(T.mapas.renombrarMapa('Applications')).click());
+    const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+    teclear(dialogo.querySelector('input')!, 'Apps');
+    await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(container.textContent).toContain(T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps'])));
+    await click(T.app.guardar);
+    expect(caja()).not.toHaveProperty('target');
+    expect(guardado().catalog!.map((o) => o.name)).not.toContain('Payment gateway');
+  });
+
+  it('the native menu undo writes the name being typed first, and is refused', async () => {
+    const menu = await remontarConMenu();
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => mocks.mapaCanvas!.onSeleccion!([]));
+    const nombre = () => [...container.querySelectorAll<HTMLLabelElement>('.panel-mapa label.campo')]
+      .find((l) => l.querySelector('span')?.textContent === T.mapas.panel.nombreMapa)!.querySelector('input')!;
+    await act(async () => nombre().focus());
+    teclear(nombre(), 'Apps typed');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).toContain(T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps typed'])));
+    await click(T.app.guardar);
+    expect(guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.name).toBe('Apps typed');
+    expect(caja()).not.toHaveProperty('target');
+  });
+
+  it('the undo that works takes the refusal back', async () => {
+    const menu = await remontarConMenu();
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    const renombrar = async (de: string, a: string): Promise<void> => {
+      await act(async () => porEtiqueta(T.mapas.renombrarMapa(de)).click());
+      const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+      teclear(dialogo.querySelector('input')!, a);
+      await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    };
+    const rechazo = T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps']));
+    await renombrar('Applications', 'Apps');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).toContain(rechazo);
+    await renombrar('Apps', 'Applications');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).not.toContain(rechazo);
+    await click(T.app.guardar);
+    expect(caja()).toHaveProperty('target');
+  });
+});

@@ -206,7 +206,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     revisionRef, cargaRef, ioLock, respuestaPerdida, extrasDelRepositorio, aperturaActual, idSinLista, slugsBorrados,
     slugsEnDisco, escenariosVivos, setIoError, setErrorCatalogo, setProcesos, setActivo, setSavedToken,
     setDeshacerCatalogo, setRastro, fijarExtras, tomarIoLock, aceptaPerdida, preguntarMejora, alCambiarModelo,
-    cargarProceso, volverAlProceso, abrirMapa, sembrar, sinRastro: SIN_RASTRO,
+    cargarProceso, volverAlProceso, abrirMapa, sembrar, sinRastro: SIN_RASTRO, confirmarEdicion,
   });
   /** #1300: what the screens of quality records take from the app (RM-10). A new `revision` when what they show may have changed. */
   const qualityHost = useQualityHost({
@@ -225,11 +225,11 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   const documentoDeMapas = useMemo((): ProjectDocument | undefined => {
     if (extras.maps === undefined) return undefined;
     const base: ProjectDocument = { version: 1, id: projectId, name: projectName, model: { id: '', name: archivo, xml: '', revision: 0 },
-      scenarios: {}, scenarioRevisions: {}, runs: [], maps: extras.maps };
+      scenarios: {}, scenarioRevisions: {}, runs: [], maps: extras.maps, ...(extras.catalog === undefined ? {} : { catalog: extras.catalog }) };
     const uno: ProcessDocument = { ...(idSinLista.current !== undefined ? { id: idSinLista.current } : {}), slug: processSlug(projectName), name: projectName,
       model: base.model, scenarios: {}, scenarioRevisions: {}, runs: [] };
     return withProcesses(base, procesos.length > 0 ? procesos : [uno]);
-  }, [extras.maps, procesos, projectId, projectName, archivo]);
+  }, [extras.maps, extras.catalog, procesos, projectId, projectName, archivo]);
   /**
    * #795: `documentoConProcesos()` for the map node panel, one object per change of the extras or
    * the processes: the panel derives its index, lint and lists once per object, not per selection.

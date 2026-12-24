@@ -602,13 +602,19 @@ lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reas
 motor) y un mensaje que dice que el archivo no se modificó, que según él ocuparía tanto y que se
 puede descomprimir y abrir la carpeta como proyecto; el escritor se niega a escribir uno.
 
-Un archivo JSON de un proyecto (manifiesto, objeto del catálogo, escenario, corrida, archivo de
-mediciones, ficha de versión) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100
-niveles, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres (#1080): un archivo comprimido pequeño puede inflarse
-hasta un texto así, que costaría gigabytes. Un manifiesto se rechaza con `LILA-MANIFEST`
-(`E-MANIFEST`, también en una carpeta); cualquier otro archivo queda fuera, se explica en `problems`
-y se conserva byte a byte. Un mapa está acotado por sus 2 MiB ([mapas](MAPS_FORMAT.md) § 8.1). Las
-cotas son por archivo, no sobre el proyecto entero.
+Un objeto del catálogo, escenario, corrida, archivo de mediciones o ficha de versión que anida listas
+y objetos a más de 100 niveles no se analiza, por corto que sea (#1414): un guardado lo sangra, y un
+archivo corto y profundo crecería hasta que la siguiente apertura lo rechazara. Un escritor rechaza
+asimismo un escenario así de profundo (un borrador, por ejemplo) antes de escribir nada. Un archivo
+JSON de un proyecto de más de 1 000 000 de caracteres, el manifiesto incluido, no se analiza si es así
+de profundo, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres
+(#1080): un archivo comprimido pequeño puede inflarse hasta un texto así, que costaría gigabytes. Un
+manifiesto se rechaza con `LILA-MANIFEST` (`E-MANIFEST`, también en una carpeta); cualquier otro
+archivo queda fuera, se explica en `problems` y se conserva como todo archivo que no se pudo leer
+([arriba](#qué-se-tolera-y-qué-no)). Un manifiesto más corto se lee a cualquier profundidad: cuando un
+guardado lo sangraría más allá de estas cotas se escribe compacto, y cuando eso tampoco es posible, el
+guardado se rechaza antes de escribir nada. Un mapa está acotado por sus 2 MiB
+([mapas](MAPS_FORMAT.md) § 8.1). Las cotas son por archivo, no sobre el proyecto entero.
 
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla

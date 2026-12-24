@@ -20,7 +20,7 @@ import {
   isFaultyMapItem, lintMaps, mapGeometry, readMap, renderMapSvg, serializeMap,
   type MapDocument, type MapLink, type MapNode, type MapWarning, type ProjectDocument,
 } from '@lila-modeler/engine/project';
-import { hayBorradorPendiente } from '../edicionEnCurso';
+import { hayBorradorDeMapa, hayBorradorPendiente } from '../edicionEnCurso';
 import { setLocale } from '../i18n';
 import { HOTEL_MAP, HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture';
 import { CONSTRUCTOR_MAP } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
@@ -539,6 +539,7 @@ describe('names in place (#808, RM-02 § 2.2)', () => {
     };
     await teclear('node-pl4nn1ng0001', 'Plan the season TYPED');
     expect(hayBorradorPendiente()).toBe(true);
+    expect(hayBorradorDeMapa(), 'an undo must not draw the map over it (#1164)').toBe(true);
     await reescribir('Plan the season');
     expect(hayBorradorPendiente(), 'typed back').toBe(false);
     await escribir('Other', 'Escape');
