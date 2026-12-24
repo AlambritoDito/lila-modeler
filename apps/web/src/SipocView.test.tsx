@@ -27,7 +27,20 @@ import { es as ES } from './strings.es';
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const F = T.sipoc;
+/** What `ceder` waits for before the model is read; open unless a test closes it. */
+const paso = vi.hoisted(() => ({ abierto: Promise.resolve() as Promise<void> }));
+vi.mock('./RiskRegister', async (original) => ({
+  ...await original<typeof import('./RiskRegister')>(),
+  ceder: () => paso.abierto,
+}));
+function cerrarPaso(): () => void {
+  let abrir = (): void => {};
+  paso.abierto = new Promise((r) => { abrir = r; });
+  return () => { abrir(); paso.abierto = Promise.resolve(); };
+}
 const desmontar: Array<() => void> = [];
+/** What `leer` waits for. */
+let lectura: Promise<void> = Promise.resolve();
 let hotel: ProjectDocument;
 beforeAll(async () => { hotel = await sipocHotelRepository(); });
 beforeEach(() => {
@@ -35,7 +48,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
 });
-afterEach(() => { for (const d of desmontar.splice(0)) d(); document.body.replaceChildren(); setLocale('en'); });
+afterEach(() => { paso.abierto = lectura = Promise.resolve(); for (const d of desmontar.splice(0)) d(); document.body.replaceChildren(); setLocale('en'); });
 
 const dialogo = (): HTMLDialogElement => document.querySelector<HTMLDialogElement>('dialog.sipoc')!;
 const leido = (): Promise<void> => vi.waitFor(() => {
@@ -76,7 +89,7 @@ async function montar(documento: ProjectDocument, { enLienzo = 'check-in', inici
   document.body.append(previo, contenedor);
   previo.focus();
   const raiz = createRoot(contenedor);
-  const actual = { documento, revision: {} };
+  const actual: { documento: ProjectDocument | null; revision: object; apertura: number } = { documento, revision: {}, apertura: 0 };
   const exportar = vi.fn<(tipo: 'csv' | 'xlsx', datos: string | Uint8Array, proceso: string) => Promise<string | null>>(async () => null);
   const ir = vi.fn<(destino: DestinoFicha) => void>();
   const ficha = vi.fn<(objeto: { type: string; id: string }) => void>();
@@ -86,9 +99,13 @@ async function montar(documento: ProjectDocument, { enLienzo = 'check-in', inici
     const [abierto, setAbierto] = useState(true);
     const [objeto, setObjeto] = useState<{ type: string; id: string } | null>(null);
     abierta.poner = setAbierto;
-    const leer = async () => ({ documento: actual.documento, enLienzo });
+    const leer = async () => {
+      await lectura;
+      if (actual.documento === null) throw new Error('gone');
+      return { documento: actual.documento, enLienzo };
+    };
     return <>
-      {abierto && <SipocView leer={leer} revision={actual.revision} mostrarIds={false} inicial={inicial} onExportar={exportar} onIr={ir}
+      {abierto && <SipocView leer={leer} revision={actual.revision} apertura={actual.apertura} mostrarIds={false} inicial={inicial} onExportar={exportar} onIr={ir}
         onFicha={(o) => { ficha(o); if (conFicha) setObjeto(o); }} onPanelProceso={panel} onCerrar={() => setAbierto(false)} />}
       {objeto !== null && <ObjectCard leer={leer} pedido={objeto} mostrarIds={false} tapada={false} onExportar={async () => null}
         onIr={ir} onCatalogo={() => 'no'} onCerrar={() => setObjeto(null)} />}
@@ -99,10 +116,11 @@ async function montar(documento: ProjectDocument, { enLienzo = 'check-in', inici
   await leido();
   return {
     previo, exportar, ir, ficha, panel,
-    /** The repository changes under the view, as after a canvas or catalog edit. */
-    async cambiar(nuevo: ProjectDocument): Promise<void> {
+    /** The repository changes under the view, as after an edit, or another one is opened (`apertura`); `null` cannot be read. */
+    async cambiar(nuevo: ProjectDocument | null, apertura = actual.apertura): Promise<void> {
       actual.documento = nuevo;
       actual.revision = {};
+      actual.apertura = apertura;
       await act(async () => { abierta.poner(true); raiz.render(<Arnes />); });
     },
     async reabrir(): Promise<void> {
@@ -158,7 +176,7 @@ describe('content', () => {
     for (const documento of [hotel, conPersona]) {
       await montar(documento);
       const fila = (id: string): HTMLElement => filas('suppliers').find((li) => texto(entrada(li)) === id)!;
-      for (const [id, marca] of [[PERSON_SUPPLIER, F.tipoAjeno('person')], [UNIT_MISSING, F.noEnCatalogo]] as const) {
+      for (const [id, marca] of [[PERSON_SUPPLIER, F.tipoAjeno('person')], [UNIT_MISSING, T.fichaProceso.noEnCatalogo]] as const) {
         expect(fila(id).querySelector('button')).toBeNull();
         expect(texto(fila(id).querySelector('.ficha-marca'))).toBe(marca);
       }
@@ -350,16 +368,171 @@ describe('export', () => {
     }
   });
 
-  it('after a CSV says what the file does not hold, and says why a file was not saved', async () => {
-    const vista = await montar(hotel);
-    const aviso = (): string => texto(dialogo().querySelector('.sipoc-aviso'));
+  const aviso = (): string => texto(dialogo().querySelector('.sipoc-aviso'));
+
+  it('after a CSV says what the file leaves out, only when it leaves something out', async () => {
+    // A data object in check-in and a document named outside any process.
+    const conResto = conProceso(hotel, 'check-in', (xml) => xml
+      .replace(/(<bpmn:process [^>]*>\s*<bpmn:extensionElements>[\s\S]*?<\/bpmn:extensionElements>)/, '$1<bpmn:dataObjectReference id="Datos"/>')
+      .replace('</bpmn:definitions>', '<bpmn:collaboration id="C"><bpmn:extensionElements><lila:input ref="x"/></bpmn:extensionElements></bpmn:collaboration></bpmn:definitions>'));
+    await montar(hotel);
     await pulsar(boton(F.exportarCsv));
-    expect(aviso()).toBe(F.csvSinResumen(0, `${tablasDe(await deLaHoja(hotel, 'check-in'))[0]!.name}: 0`));
+    expect(aviso()).toBe('');
+    for (const d of desmontar.splice(0)) d();
+    document.body.replaceChildren();
+
+    const vista = await montar(conResto);
+    const sipoc = await deLaHoja(conResto, 'check-in');
+    const nombre = tablasDe(sipoc)[0]!.name;
+    await pulsar(boton(F.exportarCsv));
+    expect(aviso()).toBe(F.csvOmite(`${F.csvFuera(1)}; ${F.csvDatos(`${nombre} (1)`)}`));
     await pulsar(boton(T.fichaProceso.exportarXlsx));
     expect(aviso()).toBe('');
     vista.exportar.mockResolvedValueOnce('disk full');
     await pulsar(boton(F.exportarCsv));
     expect(aviso()).toBe(F.errorExportar('disk full'));
+  });
+
+  it('a double click, or a click while a file is being saved, saves one file', async () => {
+    const vista = await montar(hotel);
+    const xlsx = boton(T.fichaProceso.exportarXlsx);
+    for (const detail of [1, 2]) await act(async () => { xlsx.dispatchEvent(new MouseEvent('click', { bubbles: true, detail })); });
+    expect(vista.exportar).toHaveBeenCalledTimes(1);
+    let guardar = (_: string | null): void => {};
+    vista.exportar.mockImplementationOnce(() => new Promise((r) => { guardar = r; }));
+    await pulsar(xlsx);
+    await pulsar(boton(F.exportarCsv));
+    expect(vista.exportar).toHaveBeenCalledTimes(2);
+    await act(async () => guardar(null));
+    await pulsar(xlsx);
+    expect(vista.exportar).toHaveBeenCalledTimes(3);
+  });
+
+  it('the notice of an export that ends under another process or document is not shown', async () => {
+    const vista = await montar(hotel);
+    for (const cambio of [() => elegir('billing'), () => vista.cambiar(hotel, 1)]) {
+      let guardar = (_: string | null): void => {};
+      vista.exportar.mockImplementationOnce(() => new Promise((r) => { guardar = r; }));
+      await pulsar(boton(F.exportarCsv));
+      await cambio();
+      await leido();
+      await act(async () => guardar('disk full'));
+      expect(aviso()).toBe('');
+    }
+  });
+});
+
+describe('when what is shown changes', () => {
+  const marcar = async (): Promise<void> => { await pulsar(casilla()); expect(casilla().checked).toBe(true); };
+
+  it('by the selector, the box is off again', async () => {
+    await montar(hotel);
+    await marcar();
+    await elegir('billing');
+    expect(casilla().checked).toBe(false);
+  });
+
+  it('by a new apertura or a process that goes, the box, the notice, the rows asked for and the way back are reset', async () => {
+    const tareas = Array.from({ length: 250 }, (_, i) => `<bpmn:task id="X${i}" name="Task ${i}"/>`).join('');
+    const conTareas = (documento: ProjectDocument, slug: string): ProjectDocument =>
+      conProceso(documento, slug, (xml) => xml.replace('</bpmn:process>', `${tareas}</bpmn:process>`));
+    const largo = conTareas(conTareas(hotel, 'billing'), 'check-in');
+    const sinBilling = withProcesses(largo, processesOf(largo).filter((p) => p.slug !== 'billing'), { repository: true });
+    for (const [nuevo, apertura, slug] of [[largo, 1, 'check-in'], [sinBilling, 0, 'check-in']] as const) {
+      const vista = await montar(largo);
+      // The call comes after the added tasks, in the second batch.
+      await pulsar(columna('tasks').querySelector<HTMLButtonElement>('.ficha-mas')!);
+      await pulsar(boton('Billing', columna('tasks')));
+      await vi.waitFor(() => expect(filas('tasks')).toHaveLength(200));
+      await pulsar(columna('tasks').querySelector<HTMLButtonElement>('.ficha-mas')!);
+      await marcar();
+      vista.exportar.mockResolvedValueOnce('disk full');
+      await pulsar(boton(F.exportarCsv));
+      expect(texto(dialogo().querySelector('.sipoc-aviso'))).not.toBe('');
+      await vista.cambiar(nuevo, apertura);
+      await vi.waitFor(() => expect(select().value).toBe(slug));
+      await leido();
+      expect(casilla().checked).toBe(false);
+      expect(texto(dialogo().querySelector('.sipoc-aviso'))).toBe('');
+      expect(boton(T.fichaObjeto.volver)).toBeUndefined();
+      // The rows asked for are those of the table shown before.
+      expect(filas('tasks')).toHaveLength(200);
+      for (const d of desmontar.splice(0)) d();
+      document.body.replaceChildren();
+    }
+  });
+
+  it('never shows the table of the process before while the one asked for is read', async () => {
+    await montar(hotel);
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select(), 'billing');
+      select().dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(tablas()).toHaveLength(0);
+    expect(boton(T.fichaProceso.exportarXlsx).disabled).toBe(true);
+    await leido();
+  });
+
+  it('nor that of another document, also once it has been read and its table has not', async () => {
+    const vista = await montar(hotel);
+    // Not even its list of processes while the new one is still being read.
+    let leida = (): void => {};
+    lectura = new Promise((r) => { leida = r; });
+    const soltar = cerrarPaso();
+    await vista.cambiar(conProceso(hotel, 'check-in', (xml) => xml.replace('name="Greet guest"', 'name="Other document"')), 1);
+    expect(select().options).toHaveLength(0);
+    expect(tablas()).toHaveLength(0);
+    await act(async () => leida());
+    expect(select().options).toHaveLength(4);
+    expect(tablas()).toHaveLength(0);
+    await act(async () => soltar());
+    await vi.waitFor(() => expect(filas('tasks').map((li) => texto(entrada(li)))).toContain('Other document'));
+  });
+
+  it('does not export a table older than the repository', async () => {
+    const vista = await montar(hotel);
+    const soltar = cerrarPaso();
+    await vista.cambiar(hotel);
+    expect(tablas()).toHaveLength(1);
+    expect(boton(T.fichaProceso.exportarXlsx).disabled).toBe(true);
+    expect(boton(F.exportarCsv).disabled).toBe(true);
+    await act(async () => soltar());
+    await vi.waitFor(() => expect(boton(F.exportarCsv).disabled).toBe(false));
+  });
+
+  it('a repository that cannot be read leaves neither the old table nor its processes under the error', async () => {
+    const vista = await montar(hotel);
+    await vista.cambiar(null);
+    expect(texto(dialogo().querySelector('[role="alert"]'))).toBe(F.error('gone'));
+    expect(tablas()).toHaveLength(0);
+    expect(select().options).toHaveLength(0);
+    expect(boton(F.exportarCsv).disabled).toBe(true);
+  });
+
+  it('back draws again the rows that had been asked for', async () => {
+    const tareas = Array.from({ length: 250 }, (_, i) => `<bpmn:task id="X${i}" name="Task ${i}"/>`).join('');
+    await montar(conProceso(hotel, 'check-in', (xml) => xml.replace(/(<bpmn:process [^>]*>)/, `$1${tareas}`)));
+    await pulsar(columna('tasks').querySelector<HTMLButtonElement>('.ficha-mas')!);
+    const antes = filas('tasks').length;
+    expect(antes).toBeGreaterThan(200);
+    await pulsar(boton('Billing', columna('tasks')));
+    await vi.waitFor(() => expect(select().value).toBe('billing'));
+    await leido();
+    await pulsar(boton(T.fichaObjeto.volver));
+    await vi.waitFor(() => expect(filas('tasks')).toHaveLength(antes));
+  });
+
+  it('a process that calls itself keeps no way back, and a later change moves no focus', async () => {
+    const propio = conProceso(hotel, 'archive', (xml) => xml.replace(/(<bpmn:process id="([^"]*)"[^>]*>)/, '$1<bpmn:callActivity id="Again" name="Again" calledElement="$2"/>'));
+    const vista = await montar(propio, { inicial: 'archive' });
+    await pulsar(columna('tasks').querySelector<HTMLButtonElement>('.sipoc-llamada button')!);
+    expect(boton(T.fichaObjeto.volver)).toBeUndefined();
+    expect(document.activeElement).toBe(select());
+    const cerrar = boton(T.fichaProceso.cerrar);
+    cerrar.focus();
+    await vista.cambiar(propio);
+    await vi.waitFor(() => expect(boton(F.exportarCsv).disabled).toBe(false));
+    expect(document.activeElement).toBe(cerrar);
   });
 });
 

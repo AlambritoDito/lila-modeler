@@ -5871,6 +5871,11 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .sipoc-filas > li { border-bottom: 1px solid var(--border); padding: calc(5px * var(--espacio, 1)) 0; }
 .sipoc-detalle { color: var(--fg-muted); font-size: 11px; }
 .sipoc-usos { font-size: 12px; padding-left: 10px; }
+/* The arrow stays beside the start of the called name, however long. */
+.sipoc-llamada { align-items: baseline; display: flex; gap: 6px; }
+.sipoc-llamada > div { min-width: 0; }
+.sipoc-columnas section > .catalogo-vacio { margin-bottom: 4px; }
+.sipoc .sipoc-motivo { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 860px) { .sipoc-columnas { grid-template-columns: minmax(0, 1fr); } }
 
 /* #1016: the impact view. */
