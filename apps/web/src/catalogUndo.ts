@@ -15,6 +15,7 @@
  * rather than lose that edit to the snapshot.
  */
 import type { ReferenceChanges, RewrittenProcess } from './catalogDelete';
+import { hayBorradorDeMapa } from './edicionEnCurso';
 import { processesOf, serializeMap, withCatalog, withMaps, withMeasurements, withProcesses, type CatalogBatchResult, type CatalogChange, type CatalogOperationResult, type MapDocument, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
 
 /** The one change that can be undone: the document before it and what it changed. */
@@ -89,6 +90,11 @@ export function editedSince(current: ProjectDocument, entry: CatalogUndoEntry, c
   });
 }
 
+/** The last refusal of an undo, as it was shown: the undo that works later takes that message back, and no other. */
+let refusal: string | null = null;
+export const undoRefusal = (text: string): string => (refusal = text);
+export const withoutUndoRefusal = (shown: string | null): string | null => (shown === refusal ? null : shown);
+
 /**
  * The maps of `current` that `entry` rewrote and that were edited after it: the caller refuses the
  * undo and names them. A map is compared by what it says, its revision aside: an edit on the canvas
@@ -103,10 +109,12 @@ export function editedMapsSince(current: Pick<ProjectDocument, 'maps'>, entry: C
 
 /**
  * The maps `entry` rewrote back as they were, one revision up. One edited since is left as it is, so
- * that no caller can overwrite the edit, and one deleted since stays deleted.
+ * that no caller can overwrite the edit, and one deleted since stays deleted. While something is being
+ * typed on a map no map is put back: drawing it again would drop the text, and the caller that commits
+ * it first has nothing pending here.
  */
 function restoreMaps(current: ProjectDocument, entry: CatalogUndoEntry): ProjectDocument {
-  if (entry.maps === undefined) return current;
+  if (entry.maps === undefined || hayBorradorDeMapa()) return current;
   const edited = new Set(editedMapsSince(current, entry).map((m) => m.id));
   const previous = new Map((entry.before.maps ?? []).map((m) => [m.id, m]));
   return withMaps(current, (current.maps ?? []).map((map) => {

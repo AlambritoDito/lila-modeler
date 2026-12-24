@@ -16,7 +16,7 @@ import {
   type MapDocument, type MapLink, type MapNode, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { COLORES } from '../colores';
-import { confirmarEdicionEnCurso, hayBorradorPendiente } from '../edicionEnCurso';
+import { confirmarEdicionEnCurso, hayBorradorDeMapa, hayBorradorPendiente } from '../edicionEnCurso';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
 import { BACK_OFFICE_MAP_ID, CHECK_IN, HOTEL_MAP_ID, hotelWithMapsDocument, type HotelMapsVariant } from '../maps.fixture';
@@ -461,6 +461,7 @@ it('a text typed in a field and not written yet counts as pending; Esc and leavi
   const nombreDelMapa = panel().querySelector<HTMLInputElement>('input[type="text"]')!;
   await escribirYSalir(nombreDelMapa, 'Hotel TYPED', 'nada');
   expect(hayBorradorPendiente()).toBe(true);
+  expect(hayBorradorDeMapa(), 'an undo must not draw the map over it (#1164)').toBe(true);
   await escribirYSalir(nombreDelMapa, 'Hotel TYPED', 'Escape');
   expect(hayBorradorPendiente()).toBe(false);
   await escribirYSalir(nombreDelMapa, 'Hotel TYPED', 'nada');
