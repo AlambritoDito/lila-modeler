@@ -1666,6 +1666,13 @@ body {
   box-shadow: inset 2px 0 0 var(--accent-primary);
 }
 
+/* #1255: the heading over the rows of one type. */
+.selector-catalogo-lista .selector-catalogo-grupo {
+  color: var(--fg-muted);
+  font-weight: 600;
+  padding: 6px 8px 2px;
+}
+
 .selector-catalogo-lista .selector-catalogo-aviso {
   border-top: 1px solid var(--border);
   color: var(--fg-muted);

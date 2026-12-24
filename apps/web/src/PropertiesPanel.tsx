@@ -32,6 +32,7 @@ import { COLORES, colorComun, pintable, type ColorId, type ElementoColoreable } 
 import { iconoDeTipo } from './Paleta';
 import { corridaSinLeer, KpiDato, serieDeLectura, useLecturasKpi, type FuenteKpi } from './KpiList';
 import { LaneRole } from './LaneRole';
+import { MakesUses, OBJECT_ELEMENT, objectPlace, SIN_OBJETOS, type ObjectList } from './MakesUses';
 import { PARTY_LISTS, ProcessParties, type PartyEntry, type PartyList } from './ProcessParties';
 import { pickerKindOf, resolveReference } from './catalogPicker';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
@@ -332,6 +333,76 @@ function PartesDelProceso({ proceso, escritor, refrescar, catalogo }: {
       catalog={catalogo}
       onChange={(lista, siguiente) => {
         escribirPartes(escritor, proceso, lista, siguiente);
+        refrescar();
+      }}
+    />
+  );
+}
+
+/** The `lilaobjects:` elements of one list of `titular`, by `type` and `ref`, without those that have no `ref` (#1255). */
+function objetosDe(titular: ElementoLienzo, lista: ObjectList): Map<string, { entrada: PartyEntry; hijo: ElementoModdle }> {
+  const objetos = new Map<string, { entrada: PartyEntry; hijo: ElementoModdle }>();
+  for (const hijo of leerExtensiones(titular, OBJECT_ELEMENT[lista])) {
+    const entrada = { type: hijo.type ?? '', ref: trimSpace(hijo.ref ?? '') };
+    const clave = JSON.stringify([entrada.type, entrada.ref]);
+    if (entrada.ref !== '' && !objetos.has(clave)) objetos.set(clave, { entrada, hijo });
+  }
+  return objetos;
+}
+
+/**
+ * Writes `siguiente` as the list `lista` of `titular` alone (RM-08 § 5.3), as `annotateElement` does:
+ * an entry that was there goes as found, each `type` and `ref` once, where the engine puts the list.
+ */
+export function escribirObjetos(escritor: Escritor, titular: ElementoLienzo, lista: ObjectList, siguiente: readonly PartyEntry[]): void {
+  const tipo = OBJECT_ELEMENT[lista];
+  const habia = objetosDe(titular, lista);
+  const nuevos = new Map<string, ElementoModdle>();
+  for (const { type, ref } of siguiente) {
+    const clave = JSON.stringify([type, ref]);
+    nuevos.set(clave, habia.get(clave)?.hijo ?? escritor.bpmnFactory.create(tipo, { type, ref }));
+  }
+  const otros = (titular.businessObject.extensionElements?.values ?? []).filter((v) => v.$type !== tipo);
+  const en = objectPlace(otros, lista);
+  ponerValores(escritor, titular, [...otros.slice(0, en), ...nuevos.values(), ...otros.slice(en)]);
+}
+
+/**
+ * What a selected element uses and makes (#1255). They are written where its inputs and outputs are:
+ * on the element, a pool included; a process that has pools is written on the first, as the engine
+ * reads it (`poolOfProcess`). What the process of a pool holds counts for it too, so it is shown:
+ * it is never moved, and removing a row takes it from whoever has it. One undo step.
+ */
+function ObjetosDelElemento({ elemento, escritor, refrescar, catalogo }: {
+  elemento: ElementoLienzo;
+  escritor: Escritor;
+  refrescar: () => void;
+  catalogo: CatalogoPanel;
+}): React.JSX.Element {
+  const proceso = procesoRelacionado(elemento);
+  const titular = (elemento.businessObject.$type === 'bpmn:Process' ? poolsDe(elemento)[0] : undefined) ?? elemento;
+  const titulares = proceso === undefined || proceso === titular ? [titular] : [proceso, titular];
+  const leer = (lista: ObjectList): PartyEntry[] =>
+    [...new Map(titulares.flatMap((t) => [...objetosDe(t, lista)])).values()].map((objeto) => objeto.entrada);
+  return (
+    <MakesUses
+      entries={{ uses: leer('uses'), makes: leer('makes') }}
+      catalog={catalogo}
+      onChange={(lista, siguiente) => {
+        const clave = ({ type, ref }: PartyEntry): string => JSON.stringify([type, ref]);
+        const quedan = new Set(siguiente.map(clave));
+        const habia = new Set(leer(lista).map(clave));
+        const nuevas = siguiente.filter((entrada) => !habia.has(clave(entrada)));
+        const hacer = (): void => {
+          for (const quien of titulares) {
+            const suyas = [...objetosDe(quien, lista).values()].map((objeto) => objeto.entrada);
+            const resto = suyas.filter((entrada) => quedan.has(clave(entrada)));
+            const mas = quien === titular ? nuevas : [];
+            if (resto.length < suyas.length || mas.length > 0) escribirObjetos(escritor, quien, lista, [...resto, ...mas]);
+          }
+        };
+        if (escritor.lote === undefined) hacer();
+        else escritor.lote(hacer);
         refrescar();
       }}
     />
@@ -1381,6 +1452,11 @@ function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol, kpi
           </Fragment>
         );
       })}
+
+      {/* #1255: beside inputs and outputs; not in a loose diagram, not on data objects and stores. */}
+      {catalogo !== undefined && !SIN_OBJETOS.has(elemento.businessObject.$type) && (
+        <ObjetosDelElemento key={`objetos:${elemento.id}`} elemento={elemento} escritor={escritor} refrescar={refrescar} catalogo={catalogo} />
+      )}
 
       {/* #1013: nothing selected (the process) or a pool with a process. */}
       {proceso !== undefined && <PartesDelProceso key={proceso.id} proceso={proceso} escritor={escritor} refrescar={refrescar} catalogo={catalogo} />}
