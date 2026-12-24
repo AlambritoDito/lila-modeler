@@ -85,6 +85,10 @@ interface Props {
   onKpi?: ((kpi: string, lugar: KpiPlace | null) => void) | undefined;
   /** #1015: the SIPOC of the process shown, over this card; no button without it. */
   onSipoc?: ((slug: string) => void) | undefined;
+  /** #1016: the impact report of the process shown, over this card; no button without it. */
+  onImpacto?: ((slug: string) => void) | undefined;
+  /** #1016: a new value while mounted shows that process (a row of the impact report, over this card). */
+  pedido?: { readonly slug: string } | undefined;
   /** Which opened document this is: the card of another one is never shown. */
   apertura?: number | undefined;
   onCerrar: () => void;
@@ -95,7 +99,7 @@ const LISTAS = [
   ['outputs', 'document'], ['risks', 'risk'], ['controls', 'control'],
 ] as const;
 
-export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onKpi, onSipoc, apertura = 0, onCerrar }: Props): React.JSX.Element {
+export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onKpi, onSipoc, onImpacto, pedido, apertura = 0, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaProceso;
   const locale = useLocale();
@@ -145,7 +149,21 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
     return () => { vigente = false; };
   }, [leido, slug, locale]);
 
+  const pedidoVisto = useRef(pedido);
+  useEffect(() => {
+    if (pedidoVisto.current === pedido) return;
+    pedidoVisto.current = pedido;
+    if (pedido !== undefined && pedido.slug !== slug) mostrar(pedido.slug);
+  }, [pedido]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useFocoDentro(dialogo, primero, [ficha]);
+
+  function mostrar(proceso: string): void {
+    setSlug(proceso);
+    setCalculada(null);
+    setAviso(null);
+    setLimites(new Map());
+  }
 
   function cerrar(): void {
     dialogo.current?.close();
@@ -338,6 +356,7 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
     <dialog
       ref={dialogo}
       className="catalogo ficha"
+      data-ficha="proceso"
       aria-labelledby={`${base}-titulo`}
       onCancel={(e) => { e.preventDefault(); cerrar(); }}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); cerrar(); } }}
@@ -347,12 +366,13 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
         <label className="ficha-proceso">
           {F.proceso}
           {/* Never `disabled` while it reads: the focus is here from the first moment. */}
-          <select ref={primero} value={slug ?? ''} onChange={(e) => { if (e.target.value === slug) return; setSlug(e.target.value); setCalculada(null); setAviso(null); setLimites(new Map()); }}>
+          <select ref={primero} value={slug ?? ''} onChange={(e) => { if (e.target.value !== slug) mostrar(e.target.value); }}>
             {procesos.map((p) => <option key={p.slug} value={p.slug}>{p.name || p.slug}</option>)}
           </select>
         </label>
         <div className="ficha-acciones">
           {onSipoc !== undefined && <button type="button" className="boton" disabled={slug === null} onClick={() => { if (slug !== null) onSipoc(slug); }}>{S.sipoc.abrir}</button>}
+          {onImpacto !== undefined && <button type="button" className="boton" disabled={slug === null} onClick={() => { if (slug !== null) onImpacto(slug); }}>{S.impacto.abrir}</button>}
           <button type="button" className="boton" disabled={ficha === null || vieja} onClick={() => { if (ficha !== null) void exportar(ficha); }}>{F.exportarXlsx}</button>
           <button type="button" className="boton" onClick={cerrar}>{F.cerrar}</button>
         </div>

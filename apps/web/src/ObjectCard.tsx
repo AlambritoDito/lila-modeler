@@ -48,6 +48,8 @@ interface Props {
    * it closes), `'cerrar'` when it was already under the card, `'no'` when it did not open.
    */
   onCatalogo: (objeto: ObjetoFicha) => 'esperar' | 'cerrar' | 'no';
+  /** #1016: the impact report of the object shown, over this card; no button without it. */
+  onImpacto?: ((objeto: ObjetoFicha) => void) | undefined;
   onCerrar: () => void;
 }
 
@@ -58,7 +60,7 @@ interface Paso {
   readonly limites?: ReadonlyMap<string, number>;
 }
 
-export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExportar, onIr, onCatalogo, onCerrar }: Props): React.JSX.Element {
+export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExportar, onIr, onCatalogo, onImpacto, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaObjeto;
   const C = S.fichaProceso;
@@ -386,6 +388,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
             {F.incluirPersonas}
           </label>}
           <button type="button" className="boton" disabled={ficha === null || vieja} onClick={() => { if (ficha !== null) void exportar(ficha); }}>{C.exportarXlsx}</button>
+          {onImpacto !== undefined && <button type="button" className="boton" disabled={objeto === undefined} onClick={() => onImpacto(actual.objeto)}>{S.impacto.abrir}</button>}
           <button type="button" className="boton" disabled={objeto === undefined} onClick={() => alCatalogo(actual.objeto)}>{F.editar}</button>
           <button type="button" className="boton" onClick={cerrar}>{C.cerrar}</button>
         </div>
