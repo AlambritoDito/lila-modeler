@@ -52,5 +52,9 @@ export const versionesEs: Widen<typeof versionesEn> = {
     none: 'Sin corrida guardada',
     why: 'Una corrida guardada cuenta para una versión solo si simuló exactamente ese diagrama y ese escenario, nombres incluidos. Simula esta versión para ver sus resultados.',
     simulate: 'Simular esta versión',
+    notRun: 'No se pudo hacer la simulación.',
+    stopped: 'Se detuvo la simulación porque la comparación cambió.',
+    sheetNotSaved: (side: string, name: string): string => `${side}, sin guardar (${name})`,
+    units: (unit: string): string => `Unidad de tiempo ${unit} · Utilización en %`,
   },
 };

@@ -99,12 +99,18 @@ interface Outcome {
   readonly onCanvas: string;
   readonly answer?: Comparison;
   readonly error?: unknown;
+  /** The results went, and with them a simulation that was running. */
+  readonly stopped?: boolean;
 }
 
 function Screen({ host, before, after, compare = compareInWorker, diagram, results, session, loadResults }: CompareVersionsProps & { readonly session: SessionResults }): React.JSX.Element {
-  const ofResults = results ?? ((shown: CompareShown) => <VersionResults {...shown} host={host} session={session} load={loadResults} />);
+  const simulating = useRef(false);
+  const ofResults = results ?? ((shown: CompareShown) => (
+    <VersionResults {...shown} host={host} session={session} load={loadResults} onRunning={(running) => { simulating.current = running; }} />
+  ));
   const S = useStrings();
-  const T = S.versiones.compare;
+  const { versiones } = S;
+  const T = versiones.compare;
   const locale = useLocale();
   const base = useId();
   const [pair, setPair] = useState<Pair | null>(null);
@@ -141,6 +147,9 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
         }
       }
       if (!live) return;
+      const comparison = next.answer?.comparison;
+      // Without a readable comparison there are no results, and no Cancel.
+      if (simulating.current && (comparison === undefined || 'unreadable' in comparison)) next = { ...next, stopped: true };
       hadFocus.current = root.current?.contains(globalThis.document.activeElement) === true;
       setOutcome(next);
       setBusy(false);
@@ -229,6 +238,7 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
           </button>
         </div>
       ))}
+      {current?.stopped === true && <p role="status" className="versiones-aviso">{versiones.results.stopped}</p>}
       {current?.answer !== undefined && (
         <Compared
           key={JSON.stringify(current.pair)} answer={current.answer} document={current.document!}

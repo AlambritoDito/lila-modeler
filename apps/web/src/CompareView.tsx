@@ -582,11 +582,9 @@ export function CompareView({
 
   return (
     <div style={{ color: 'var(--fg-primary)', font: 'var(--font-size-base) var(--font-ui)' }}>
-      {!noBase && (
-        <p style={{ color: 'var(--fg-muted)', margin: '0 0 12px' }}>
-          {S.comparar.cabecera(baseTimeUnit)}
-        </p>
-      )}
+      <p style={{ color: 'var(--fg-muted)', margin: '0 0 12px' }}>
+        {noBase ? S.versiones.results.units(baseTimeUnit) : S.comparar.cabecera(baseTimeUnit)}
+      </p>
 
       <div style={selectorRowStyle}>
         {scenarioNames.map((name, index) => (

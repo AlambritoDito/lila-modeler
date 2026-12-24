@@ -53,5 +53,9 @@ export const versionesEn = {
     none: 'No saved run',
     why: 'A saved run counts for a version only when it ran exactly that diagram and that scenario, names included. Simulate this version to see its results.',
     simulate: 'Simulate this version',
+    notRun: 'The simulation could not be run.',
+    stopped: 'The simulation was stopped because the comparison changed.',
+    sheetNotSaved: (side: string, name: string): string => `${side}, not saved (${name})`,
+    units: (unit: string): string => `Time unit ${unit} · Utilization in %`,
   },
 } as const;

@@ -6,7 +6,7 @@
 import type { ProcessIR } from '@lila-modeler/engine';
 import { LILA_MODDLE, parseBpmn, readAnnotations, readElementLabels, type ElementLabel } from '@lila-modeler/engine/bpmn';
 import {
-  compareVersions, processesOf, readVersion,
+  compareVersions, processesOf, readVersion, sha256Hex,
   type ProjectDocument, type ReadVersionFile, type ScenarioResults, type VersionComparison,
 } from '@lila-modeler/engine/project';
 
@@ -104,6 +104,16 @@ export async function compareWithNames(
 export interface SideFiles {
   readonly model: string;
   readonly scenarios: Readonly<Record<string, Record<string, unknown>>>;
+  /**
+   * Of all of the above, which is all a simulation of this side is given: the process it simulates
+   * depends on every scenario, not only on the one that runs.
+   */
+  readonly digest: string;
+}
+
+async function filesOf(model: string, scenarios: SideFiles['scenarios']): Promise<SideFiles> {
+  const all = Object.keys(scenarios).sort().map((name) => [name, scenarios[name]]);
+  return { model, scenarios, digest: await sha256Hex(new TextEncoder().encode(JSON.stringify([model, all]))) };
 }
 
 export interface SideResults {
@@ -127,14 +137,14 @@ export async function resultsOfSides(
   const side = async (version: string | null): Promise<SideFiles> => {
     if (version === null) {
       const process = processesOf(document).find((p) => p.id === comparison.process)!;
-      return { model: process.model.xml, scenarios: process.scenarios };
+      return filesOf(process.model.xml, process.scenarios);
     }
     const { content } = await readVersion(document, once, version);
     const scenarios = Object.entries(content!.scenarios).flatMap(([name, text]) => {
       const scenario = parsed(text);
       return typeof scenario === 'object' && scenario !== null ? [[name, scenario as Record<string, unknown>] as const] : [];
     });
-    return { model: content!.model, scenarios: Object.fromEntries(scenarios) };
+    return filesOf(content!.model, Object.fromEntries(scenarios));
   };
   const files = [await side(before), await side(after)] as const;
   const [was, is] = await Promise.all(files.map(({ model, scenarios }) =>

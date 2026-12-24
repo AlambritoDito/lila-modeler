@@ -29,8 +29,8 @@ export interface SessionResult {
 }
 
 /**
- * The results simulated here, by what was simulated (diagram and resolved scenario), so that an
- * edited draft has none. The owner of the screen holds one per open project.
+ * The results simulated here, by what was simulated (the diagram and every scenario of the side, and
+ * which one ran), so that an edited draft has none. The owner of the screen holds one per open project.
  */
 export type SessionResults = Map<string, SessionResult>;
 
@@ -38,19 +38,14 @@ export interface VersionResultsProps extends Pick<CompareShown, 'comparison' | '
   readonly host: VersionsHost;
   readonly session: SessionResults;
   readonly load?: LoadResults | undefined;
+  /** Told when a simulation starts and ends, this view leaving included. */
+  readonly onRunning?: ((running: boolean) => void) | undefined;
 }
 
 type Index = 0 | 1;
 const SIDES = [0, 1] as const;
 
-function keyOf({ model, scenarios }: SideFiles, entry: string): string {
-  try {
-    return JSON.stringify([resolveExtends(entry, (path) => scenarios[path]!), model]);
-  } catch {
-    // It cannot be simulated: the key only says which files the refusal was about.
-    return JSON.stringify([entry, scenarios, model]);
-  }
-}
+const keyOf = (files: SideFiles, entry: string): string => JSON.stringify([files.digest, entry]);
 
 interface Running {
   readonly side: Index;
@@ -70,6 +65,8 @@ interface Loaded {
 interface Column {
   readonly side: Index;
   readonly name: string;
+  /** What the workbook calls it: it has room for 31 characters of a tab, so the version name goes last. */
+  readonly sheet: string;
   readonly result: RunResult;
   readonly scenario: ResolvedScenario;
 }
@@ -83,7 +80,8 @@ interface FiguresProps {
 
 /** Not drawn again for each step of a simulation: its tables can have thousands of rows. */
 const Figures = memo(function Figures({ ir, entry, columns, locale }: FiguresProps): React.JSX.Element {
-  const entries = columns.map((c) => ({ file: entry, scenario: c.scenario, result: c.result }));
+  // The workbook names its tabs and columns by the scenario's name: here, by the side.
+  const entries = columns.map((c) => ({ file: entry, scenario: { ...c.scenario, name: c.sheet }, result: c.result }));
   return (
     <CompareView
       ir={ir}
@@ -101,7 +99,7 @@ const Figures = memo(function Figures({ ir, entry, columns, locale }: FiguresPro
 }, (a, b) => a.ir === b.ir && a.locale === b.locale && a.columns.length === b.columns.length &&
   a.columns.every((c, i) => c.result === b.columns[i]!.result && c.name === b.columns[i]!.name));
 
-export function VersionResults({ comparison, document: project, host, session, load = resultsInWorker }: VersionResultsProps): React.JSX.Element {
+export function VersionResults({ comparison, document: project, host, session, load = resultsInWorker, onRunning }: VersionResultsProps): React.JSX.Element {
   const S = useStrings();
   const T = S.versiones.results;
   const C = S.versiones.compare;
@@ -112,6 +110,8 @@ export function VersionResults({ comparison, document: project, host, session, l
   const [running, setRunning] = useState<Running | null>(null);
   /** Refusals of a simulation, by the key of what was refused. */
   const [refused, setRefused] = useState<ReadonlyMap<string, string>>(new Map());
+  /** A simulation was stopped because what it was asked for is no longer what is shown. */
+  const [stopped, setStopped] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
   /** The button or section that gets the focus back once the progress is gone. */
   const [focus, setFocus] = useState<string | null>(null);
@@ -133,7 +133,7 @@ export function VersionResults({ comparison, document: project, host, session, l
   }, [comparison, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The screen closed, or other sides chosen.
-  useEffect(() => () => inFlight.current?.abort(), []);
+  useEffect(() => () => { inFlight.current?.abort(); onRunning?.(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const answer = loaded?.answer;
   const stale = loaded?.of !== comparison;
@@ -142,14 +142,21 @@ export function VersionResults({ comparison, document: project, host, session, l
     if (running === null) return;
     running.abort.abort();
     inFlight.current = null;
+    onRunning?.(false);
     setFocus(`${running.side} ${running.entry}`);
     setRunning(null);
   }
 
-  // The draft was edited under a running simulation: what it would give is no longer asked for.
+  // New results, or none, under a running simulation: it goes on only while its own place, with its
+  // Cancel, is still there and is of the same files.
   useEffect(() => {
-    if (running !== null && answer?.files !== undefined && keyOf(answer.files[running.side], running.entry) !== running.key) cancel();
-  }, [answer]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (running === null || loaded === null) return;
+    const row = loaded.answer?.results.find((r) => r.scenario === running.entry);
+    const files = loaded.answer?.files?.[running.side];
+    if (row !== undefined && files !== undefined && keyOf(files, running.entry) === running.key && (running.side === 0 ? row.before : row.after) === null) return;
+    cancel();
+    setStopped(true);
+  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (focus === null) return;
@@ -166,6 +173,8 @@ export function VersionResults({ comparison, document: project, host, session, l
     inFlight.current = abort;
     const key = keyOf(files, entry);
     setRunning({ side, entry, key, abort, progress: null });
+    setStopped(false);
+    onRunning?.(true);
     setRefused((all) => new Map([...all].filter(([other]) => other !== key)));
     try {
       const language = getLocale();
@@ -189,14 +198,16 @@ export function VersionResults({ comparison, document: project, host, session, l
       setRefused((all) => new Map(all).set(key, error instanceof Error ? error.message : String(error)));
     }
     inFlight.current = null;
+    onRunning?.(false);
     setFocus(`${side} ${entry}`);
     setRunning(null);
   }
 
-  const sideName = (side: Index): string => {
+  const versionName = (side: Index): string => {
     const of = sides[side];
-    return `${side === 0 ? C.before : C.after} (${'draft' in of ? C.draft : of.name})`;
+    return 'draft' in of ? C.draft : of.name;
   };
+  const sideName = (side: Index): string => `${side === 0 ? C.before : C.after} (${versionName(side)})`;
   const runs = new Map(processesOf(project).find((p) => p.id === comparison.process)?.runs.map((run) => [run.id, run]));
 
   function scenarioPart(entry: string, saved: readonly [string | null, string | null], files: readonly [SideFiles, SideFiles], at: number): React.JSX.Element {
@@ -213,8 +224,11 @@ export function VersionResults({ comparison, document: project, host, session, l
       return { side, saved: false, result: kept?.result, scenario: kept?.scenario, key };
     });
     const shown = columns.flatMap(({ side, saved: stored, result, scenario }) =>
-      result === undefined ? [] : [{ side, name: stored ? sideName(side) : T.notSaved(sideName(side)), result, scenario: scenario! }]);
-    const entries = shown.map((c) => ({ file: entry, scenario: c.scenario, result: c.result }));
+      result === undefined ? [] : [{
+        side, result, scenario: scenario!,
+        name: stored ? sideName(side) : T.notSaved(sideName(side)),
+        sheet: stored ? sideName(side) : T.sheetNotSaved(side === 0 ? C.before : C.after, versionName(side)),
+      }]);
     return (
       <section key={entry} className="versiones-escenario" aria-labelledby={`${id}-${at}`}>
         <h4 id={`${id}-${at}`}>{texto(title)}</h4>
@@ -230,7 +244,12 @@ export function VersionResults({ comparison, document: project, host, session, l
                   <>
                     <p>{T.none}</p>
                     {version && <p className="versiones-nota">{T.why}</p>}
-                    {refused.has(key) && <p role="alert" className="versiones-aviso versiones-valor">{refused.get(key)}</p>}
+                    {refused.has(key) && (
+                      <div role="alert" className="versiones-aviso">
+                        <p>{T.notRun}</p>
+                        {refused.get(key) !== '' && <p className="versiones-valor">{refused.get(key)}</p>}
+                      </div>
+                    )}
                     {mine === null ? (
                       <button
                         type="button" className="boton" data-simulate={`${side} ${entry}`} aria-describedby={label}
@@ -269,6 +288,7 @@ export function VersionResults({ comparison, document: project, host, session, l
     <section className="versiones-resultados" ref={root} aria-labelledby={id} aria-busy={stale}>
       <h3 id={id}>{T.title}</h3>
       {loaded === null && <p role="status">{T.loading}</p>}
+      {stopped && <p role="status" className="versiones-aviso">{T.stopped}</p>}
       {loaded?.error !== undefined && (
         <div role="alert">
           <p>

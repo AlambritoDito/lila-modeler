@@ -18,10 +18,11 @@ import { memoryHost, type MemoryHost } from './fixture';
 import type { SessionResults } from './VersionResults';
 
 /** The simulation worker on this thread; `held` keeps a run until the test lets it go or cancels it. */
-const sim = vi.hoisted(() => ({ held: false, runs: [] as { signal: AbortSignal; release: () => void }[] }));
+const sim = vi.hoisted(() => ({ held: false, fails: null as string | null, runs: [] as { signal: AbortSignal; release: () => void }[] }));
 vi.mock('../simulationClient', () => ({
   runInWorker: (ir: never, scenario: never, options: { signal: AbortSignal; locale: 'en' | 'es'; onProgress: (p: unknown) => void }) =>
     new Promise((resolve, reject) => {
+      if (sim.fails !== null) { reject(new Error(sim.fails)); return; }
       const run = (): void => handleMessage((message) => {
         if (message.type === 'done') resolve(message);
         else if (message.type === 'error') reject(new Error(message.message));
@@ -32,6 +33,19 @@ vi.mock('../simulationClient', () => ({
       else run();
     }),
 }));
+
+/** What *Export XLSX* hands to the engine. */
+const workbook = vi.hoisted(() => ({ entries: [] as string[] }));
+vi.mock('@lila-modeler/engine/xlsx-report', async (original) => {
+  const module = await original<typeof import('@lila-modeler/engine/xlsx-report')>();
+  return {
+    ...module,
+    compareWorkbook: (...args: Parameters<typeof module.compareWorkbook>) => {
+      workbook.entries.push(...args[1].map((e) => e.scenario.name));
+      return module.compareWorkbook(...args);
+    },
+  };
+});
 
 // The engine's fixture, loaded without bringing it into this project's type check, which it does not pass.
 const [load] = Object.values(import.meta.glob<{
@@ -89,6 +103,8 @@ let shown: HTMLDivElement;
 beforeEach(() => {
   setLocale('en');
   sim.held = false;
+  sim.fails = null;
+  workbook.entries.length = 0;
   sim.runs.length = 0;
   document.body.innerHTML = '<div id="root"></div>';
   shown = document.querySelector('#root')!;
@@ -200,6 +216,7 @@ it('labels no column as the base when only the draft has a result', async () => 
   expect(headers('TO-BE').join('|')).toContain('After (Working draft), not saved');
   expect(scenario('TO-BE').textContent).not.toContain('(base');
   expect(scenario('TO-BE').textContent).toContain('Receptionists');
+  expect(scenario('TO-BE').textContent).toContain('Time unit s · Utilization in %');
 });
 
 it('goes back to No saved run when cancelled', async () => {
@@ -316,4 +333,113 @@ it('says that the saved runs could not be read, and tries again', async () => {
   press(buttonOf(results()!, 'Try again'));
   await until(ready);
   expect(results()!.querySelector('[role="alert"]')).toBeNull();
+});
+
+const AS_IS_ELEMENTS = (text: string): Record<string, unknown> => (JSON.parse(text) as { elements: Record<string, unknown> }).elements;
+
+it('does not show the result of one side on another with the same diagram and scenario and other scenarios beside it', async () => {
+  // The draft is 1.0, but for AS-IS: what else the side holds can change which process is simulated.
+  const frozen = frozenScenarios(RELEASED, [AS_IS, TO_BE]);
+  const [first, ...rest] = processesOf(lila.document);
+  const asIs = { ...frozen[AS_IS]!, elements: { ...AS_IS_ELEMENTS(files[frozenEntry(RELEASED, AS_IS)]!), Task_Other: {} } };
+  const from: Opened = { read: lila.read, document: withProcesses(lila.document, [{ ...first!, model: { ...first!.model, xml: files[frozenEntry(RELEASED, 'model.bpmn')]! }, scenarios: { ...frozen, [AS_IS]: asIs } }, ...rest]) };
+  await mount({ host: host(from) });
+  press(buttonOf(side('TO-BE', 0), 'Simulate this version'));
+  await until(() => side('TO-BE', 0).textContent!.includes('Not saved'));
+  expect(side('TO-BE', 1).textContent).toContain('No saved run');
+});
+
+it.each([['en', 'The simulation could not be run.', 'Simulate this version'], ['es', 'No se pudo hacer la simulación.', 'Simular esta versión']] as const)(
+  'says that the simulation could not be run, with the reason when there is one (%s)', async (locale, sentence, label) => {
+    setLocale(locale);
+    await mount();
+    for (const why of ['', 'Out of memory']) {
+      sim.fails = why;
+      press(buttonOf(side('TO-BE', 0), label));
+      await until(() => side('TO-BE', 0).querySelector('[role="alert"]') !== null);
+      expect([...side('TO-BE', 0).querySelectorAll('[role="alert"] p')].map((p) => p.textContent)).toEqual(why === '' ? [sentence] : [sentence, why]);
+    }
+  });
+
+const STOPPED = 'The simulation was stopped because the comparison changed.';
+
+/** A screen with a simulation of 1.0 TO-BE running, and a way to draw it again after the project changes. */
+async function simulating(props: Partial<CompareVersionsProps> = {}): Promise<(change?: (document: ProjectDocument) => ProjectDocument) => Promise<void>> {
+  const shownHost = host();
+  let revision = 0;
+  const render = async (change?: (document: ProjectDocument) => ProjectDocument): Promise<void> => {
+    if (change !== undefined) shownHost.document = change(shownHost.document);
+    await act(async () => root.render(
+      <CompareVersions host={{ ...shownHost, revision: ++revision, current: shownHost.current }} before={RELEASED} after={null} {...real} {...props} />));
+  };
+  await render();
+  await until(ready);
+  sim.held = true;
+  press(buttonOf(side('TO-BE', 0), 'Simulate this version'));
+  await until(() => sim.runs.length === 1);
+  return render;
+}
+
+const editDraft = (document: ProjectDocument): ProjectDocument => {
+  const [checkIn, ...others] = processesOf(document);
+  const { [TO_BE]: _gone, ...scenarios } = checkIn!.scenarios;
+  return withProcesses(document, [{ ...checkIn!, scenarios }, ...others]);
+};
+
+it('stops, and says so, when the scenario that runs is no longer on both sides', async () => {
+  const render = await simulating();
+  await render(editDraft);
+  await until(() => sim.runs[0]!.signal.aborted);
+  expect(results()!.textContent).toContain(STOPPED);
+});
+
+it('stops, and says so, when the results cannot be read again', async () => {
+  let fails = false;
+  const loadResults: LoadResults = (d, r, b, a) => (fails ? Promise.reject(new Error('Out of memory')) : resultsOfSides(d, r, b, a));
+  const render = await simulating({ loadResults });
+  fails = true;
+  await render((document) => ({ ...document }));
+  await until(() => sim.runs[0]!.signal.aborted);
+  expect(results()!.textContent).toContain(STOPPED);
+});
+
+it('says so when the comparison itself cannot be made again', async () => {
+  let fails = false;
+  const compare: typeof compareWithNames = (d, r, b, a) => (fails ? Promise.reject(new Error('Out of memory')) : compareWithNames(d, r, b, a));
+  const render = await simulating({ compare });
+  fails = true;
+  await render((document) => ({ ...document }));
+  await until(() => sim.runs[0]!.signal.aborted);
+  expect(shown.textContent).toContain(STOPPED);
+});
+
+it('names the sides in the workbook, with the version and whether it is saved', async () => {
+  globalThis.URL.createObjectURL = () => 'blob:x';
+  globalThis.URL.revokeObjectURL = () => {};
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  await mount();
+  press(buttonOf(scenario('AS-IS'), 'Export XLSX'));
+  expect(workbook.entries).toEqual(['Before (1.0)', 'After (Working draft)']);
+  workbook.entries.length = 0;
+  press(buttonOf(side('TO-BE', 0), 'Simulate this version'));
+  await until(() => side('TO-BE', 0).textContent!.includes('Not saved'));
+  press(buttonOf(side('TO-BE', 1), 'Simulate this version'));
+  await until(() => side('TO-BE', 1).textContent!.includes('Not saved'));
+  press(buttonOf(scenario('TO-BE'), 'Export XLSX'));
+  expect(workbook.entries).toEqual(['Before, not saved (1.0)', 'After, not saved (Working draft)']);
+  click.mockRestore();
+});
+
+it('keeps the validation warnings of what was simulated with its result', async () => {
+  const name = frozenEntry(RELEASED, AS_IS);
+  // Without a seed: a warning of the validation, which the simulation itself does not give.
+  const base = JSON.parse(files[name]!) as { run: Record<string, unknown> };
+  delete base.run['seed'];
+  const from = await opened({ [name]: JSON.stringify(base) });
+  const session: SessionResults = new Map();
+  await mount({ host: host(from), session });
+  press(buttonOf(side('TO-BE', 0), 'Simulate this version'));
+  await until(() => session.size === 1);
+  expect([...session.values()][0]!.result.warnings.filter((w) => w.startsWith('W-SIN-SEED'))).toHaveLength(1);
+  expect(scenario('TO-BE').textContent).toContain('W-SIN-SEED');
 });
