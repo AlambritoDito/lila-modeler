@@ -199,6 +199,18 @@ describe('deleting a version', () => {
     expect(button('Delete', question())).toBeUndefined();
   });
 
+  it('keeps the focus in the question when the version goes or is released under it', async () => {
+    const host = await show();
+    await ask(ARCHIVED);
+    act(() => button('Delete', question()).focus());
+    await elsewhere(host, (d) => ({ ...d, versions: d.versions!.map((c) => (c.id === ARCHIVED ? { ...c, state: 'released' as const } : c)) }));
+    await until(() => expect(button('Delete', question())).toBeUndefined());
+    expect(document.activeElement).toBe(button('Cancel', question()));
+    await elsewhere(host, (d) => ({ ...d, versions: d.versions!.filter((c) => c.id !== ARCHIVED) }));
+    await until(() => expect(question().textContent).toContain('there is no version constructor.'));
+    expect(document.activeElement).toBe(button('Cancel', question()));
+  });
+
   it('keeps the version and says why when the change is rejected or not accepted', async () => {
     const host = await show();
     Object.assign(host, { change: async () => { throw new Error('A save is running.'); } });

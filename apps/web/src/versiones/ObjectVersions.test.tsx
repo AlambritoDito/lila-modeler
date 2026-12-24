@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import {
-  createCatalogObject, type CatalogObject, type ProjectDocument, type ReadVersionFile, type VersionCard,
+  createCatalogObject, processesOf, withProcesses, type CatalogObject, type ProjectDocument, type ReadVersionFile, type VersionCard,
 } from '@lila-modeler/engine/project';
+import { annotateElement } from '@lila-modeler/engine/bpmn';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CatalogPanel } from '../CatalogPanel';
 import { attemptDelete, versionsStatement } from '../catalogDelete';
 import { setLocale } from '../i18n';
-import type { VersionsHost } from './host';
+import { anyVersion, type ObjectVersionsSource } from './ObjectVersions';
 
 const [load] = Object.values(import.meta.glob<{ versionsHotel: () => Promise<VersionsHotel> }>(
   '../../../../packages/engine/test/project/fixtures/versions-hotel.ts',
@@ -65,7 +66,7 @@ async function show(initial: ProjectDocument, select: string, reader: ReadVersio
   let now = initial;
   let set!: (next: ProjectDocument) => void;
   let deletes = 0;
-  const source: Pick<VersionsHost, 'current' | 'read'> = { current: async () => ({ document: now, onCanvas: '' }), read: reader };
+  const source: ObjectVersionsSource = { current: async () => ({ document: now, onCanvas: '' }), read: reader, any: () => anyVersion(now) };
   function App(): React.JSX.Element {
     const [doc, setDoc] = useState(initial);
     set = (next) => { now = next; setDoc(next); };
@@ -134,13 +135,6 @@ describe('deleting a catalog object that versions use', () => {
 
   it('is as before without a source', async () => {
     const shown = await show(project(), `system/${PROPERTY_SYSTEM}`, read, false);
-    press('Property system');
-    await until(() => expect(exists(shown, PROPERTY_SYSTEM)).toBe(false));
-    expect(page()).not.toContain('version');
-  });
-
-  it('reads nothing in a project without versions', async () => {
-    const shown = await show({ ...project(), versions: [] }, `system/${PROPERTY_SYSTEM}`, async () => { throw new Error('nothing to read'); });
     press('Property system');
     await until(() => expect(exists(shown, PROPERTY_SYSTEM)).toBe(false));
     expect(page()).not.toContain('version');
@@ -232,15 +226,174 @@ describe('deleting a catalog object that versions use', () => {
     expect(page()).toContain(`"${used!.name}" deleted. It appears in`);
   });
 
+  /** A reader that waits to be let through; `true` while `hold` is on. */
+  function gated(): { reader: ReadVersionFile; hold: () => void; release: () => Promise<void> } {
+    let wait: Promise<void> | null = null;
+    let open = (): void => {};
+    return {
+      reader: async (id, name) => { await wait; return read(id, name); },
+      hold: () => { wait = new Promise<void>((done) => { open = done; }); },
+      release: async () => { await act(async () => { open(); }); await until(() => expect(page()).not.toContain('Reading the saved versions…')); await until(() => {}); },
+    };
+  }
+  const REMOVE = 'Remove references and delete';
+  const cancels = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('.catalogo-detalle button')].filter((b) => b.textContent === 'Cancel');
+  /** The panel's question about Receptionist, with what is said of its versions; then another version goes. */
+  async function inUse(): Promise<Shown & ReturnType<typeof gated> & { id: string }> {
+    const gate = gated();
+    const d = project();
+    const id = objectNamed(d, 'Receptionist').id;
+    const shown = await show(d, `role/${id}`, gate.reader);
+    press('Receptionist');
+    await until(() => expect(page()).toContain('"Receptionist" appears in 2 versions.'));
+    await until(() => expect(button(REMOVE)).toBeDefined());
+    return { ...shown, ...gate, id };
+  }
+  /** Changes the cards, so that the next press reads again, and keeps it waiting. */
+  function again(shown: Awaited<ReturnType<typeof inUse>>, keep: (card: VersionCard) => boolean = (c) => c.files.length > 1): void {
+    shown.change({ ...shown.document(), versions: hotel.cards.filter(keep) });
+    shown.hold();
+  }
+  const pick = async (name: string): Promise<void> => {
+    const input = document.querySelector<HTMLInputElement>('.catalogo-en-uso input')!;
+    act(() => {
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, name);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await until(() => expect(input.value).toBe(name));
+  };
+  const BILLING_ONLY = (c: VersionCard): boolean => c.name !== 'Billing 2026';
+
+  it('keeps one Cancel while it reads for an answer, and that Cancel stops the delete', async () => {
+    const shown = await inUse();
+    again(shown, BILLING_ONLY);
+    click(button(REMOVE));
+    await until(() => expect(page()).toContain('Reading the saved versions…'));
+    expect(cancels()).toHaveLength(1);
+    click(cancels()[0]!);
+    await shown.release();
+    expect(shown.deletes()).toBe(0);
+    expect(exists(shown, shown.id)).toBe(true);
+    expect(button(REMOVE)).toBeUndefined();
+  });
+
+  it('stops when the replacement is changed while it reads, and then replaces with what is on screen', async () => {
+    const shown = await inUse();
+    await pick('Auditor');
+    again(shown, BILLING_ONLY);
+    click(button('Replace and delete'));
+    await until(() => expect(page()).toContain('Reading the saved versions…'));
+    await pick('Billing clerk');
+    await shown.release();
+    expect(shown.deletes()).toBe(0);
+    click(button('Replace and delete'));
+    await until(() => expect(exists(shown, shown.id)).toBe(false));
+    const xml = processesOf(shown.document())[0]!.model.xml;
+    expect(xml).toContain(objectNamed(shown.document(), 'Billing clerk').id);
+    expect(xml).not.toContain(objectNamed(shown.document(), 'Auditor').id);
+    await until(() => expect(page()).toContain('"Receptionist" deleted. It appears in 2 versions'));
+  });
+
+  it('says after the delete the number of the turn that ran', async () => {
+    const shown = await inUse();
+    // Same cards for what is said, other cards in the project: it reads again and goes on.
+    shown.change({ ...shown.document(), versions: hotel.cards.filter(BILLING_ONLY) });
+    click(button(REMOVE));
+    await until(() => expect(exists(shown, shown.id)).toBe(false));
+    expect(page()).toContain('"Receptionist" deleted. It appears in 2 versions');
+  });
+
+  it('runs the last button pressed while it reads', async () => {
+    const shown = await inUse();
+    await pick('Auditor');
+    again(shown, BILLING_ONLY);
+    click(button('Replace and delete'));
+    await until(() => expect(page()).toContain('Reading the saved versions…'));
+    click(button(REMOVE));
+    await shown.release();
+    await until(() => expect(exists(shown, shown.id)).toBe(false));
+    expect(shown.deletes()).toBe(1);
+    expect(processesOf(shown.document())[0]!.model.xml).not.toContain(objectNamed(shown.document(), 'Auditor').id);
+  });
+
+  it('stops when the same object is chosen again while the first press waits for the project', async () => {
+    let release!: () => void;
+    const wait = new Promise<void>((done) => { release = done; });
+    const d = project();
+    const eliminar = vi.fn();
+    act(() => root.render(<CatalogPanel
+      catalogo={{ objetos: d.catalog!, conCatalogo: true, crear: async () => null, adoptar: async () => null }}
+      indice="unavailable" procesos={[]} actualizar={async () => null} eliminar={eliminar}
+      versiones={{ current: async () => { await wait; return { document: d, onCanvas: '' }; }, read, any: () => true }}
+      objeto={`system/${PROPERTY_SYSTEM}`} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={() => {}} />));
+    press('Property system');
+    const row = (name: string): HTMLButtonElement => [...document.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].find((b) => b.textContent!.includes(name))!;
+    click(row('Auditor'));
+    click(row('Property system'));
+    await act(async () => { release(); });
+    await until(() => {});
+    expect(page()).not.toContain('appears in');
+    expect(eliminar).not.toHaveBeenCalled();
+  });
+
+  it('shows what was read before the first answer to the panel, and deletes on the next press', async () => {
+    const d = { ...project(), versions: [] };
+    const id = objectNamed(d, 'Receptionist').id;
+    const shown = await show(d, `role/${id}`);
+    press('Receptionist');
+    await until(() => expect(button(REMOVE)).toBeDefined());
+    shown.change({ ...shown.document(), versions: hotel.cards });
+    click(button(REMOVE));
+    await until(() => expect(page()).toContain('"Receptionist" appears in 2 versions.'));
+    expect(page()).toContain('Nothing was deleted.');
+    expect(exists(shown, id)).toBe(true);
+    click(button(REMOVE));
+    await until(() => expect(exists(shown, id)).toBe(false));
+  });
+
+  it('asks the panel\'s question when the object is now used in a draft too and the versions changed', async () => {
+    const shown = await show(project(), `system/${PROPERTY_SYSTEM}`);
+    press('Property system');
+    await until(() => expect(page()).toContain(APPEARS));
+    const [checkIn, ...others] = processesOf(shown.document());
+    const used = await annotateElement(checkIn!.model.xml, 'Task_Verify', { refs: { systemRef: [PROPERTY_SYSTEM] } });
+    shown.change({
+      ...withProcesses(shown.document(), [{ ...checkIn!, model: { ...checkIn!.model, xml: used } }, ...others], { repository: true }),
+      versions: hotel.cards.filter((c) => c.id !== ARCHIVED),
+    });
+    click(confirmButton());
+    await until(() => expect(button(REMOVE)).toBeDefined());
+    expect(page()).toContain('The versions changed while this was open. Nothing was deleted.');
+    expect(shown.deletes()).toBe(0);
+  });
+
+  it('does not wait for the project when it has no versions', async () => {
+    const d = { ...project(), versions: [] };
+    const eliminar = vi.fn(async () => 'deleted' as const);
+    const current = vi.fn(async (): Promise<never> => { throw new Error('The canvas is busy.'); });
+    act(() => root.render(<CatalogPanel
+      catalogo={{ objetos: d.catalog!, conCatalogo: true, crear: async () => null, adoptar: async () => null }}
+      indice="unavailable" procesos={[]} actualizar={async () => null} eliminar={eliminar}
+      versiones={{ current, read, any: () => anyVersion(d) }}
+      objeto={`system/${PROPERTY_SYSTEM}`} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={() => {}} />));
+    press('Property system');
+    // At once, as before.
+    expect(eliminar).toHaveBeenCalledTimes(1);
+    expect(current).not.toHaveBeenCalled();
+    await until(() => {});
+  });
+
   it('says why when the versions cannot be read, and deletes nothing', async () => {
     const eliminar = vi.fn();
     act(() => root.render(<CatalogPanel
       catalogo={{ objetos: project().catalog!, conCatalogo: true, crear: async () => null, adoptar: async () => null }}
       indice="unavailable" procesos={[]} actualizar={async () => null} eliminar={eliminar}
-      versiones={{ current: async () => { throw new Error('The canvas is busy.'); }, read }}
+      versiones={{ current: async () => { throw new Error('The canvas is busy.'); }, read, any: () => true }}
       objeto={`system/${PROPERTY_SYSTEM}`} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={() => {}} />));
     press('Property system');
-    await until(() => expect(page()).toContain('The versions could not be read, and nothing was deleted. The canvas is busy.'));
+    await until(() => expect(page()).toContain('It could not be checked which saved versions use it, and nothing was deleted. The canvas is busy.'));
     expect(eliminar).not.toHaveBeenCalled();
   });
 

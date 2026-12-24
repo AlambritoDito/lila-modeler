@@ -2,10 +2,14 @@
  * The saved versions in the confirmation of deleting a catalog object (#1238, VERSIONS § 3.4), for
  * `CatalogPanel`. They are read before the delete is run: a delete that would go without a question
  * gets one when a version uses the object, and one the panel asks about says it above. Nothing here
- * refuses a delete. Without `source`, nothing is held.
+ * refuses a delete. Without `source`, or without versions, nothing is held.
+ *
+ * A press is one turn: the object, the choice and the panel's question as they were then. Any change
+ * or cancel of them, another object or the panel closing aborts it, so that what runs is what was on
+ * screen when the button was pressed.
  */
 import { catalogKey, type CatalogObject, type ProjectDocument } from '@lila-modeler/engine/project';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { attemptDelete, versionsStatement, type DeleteChoice, type VersionsStatement } from '../catalogDelete';
 import { sinDobleClic } from '../confirmacion';
 import { useLocale, useStrings } from '../i18n';
@@ -15,6 +19,9 @@ import type { VersionsHost } from './host';
 import './versiones.css';
 
 const CARD_FILE = /^records\/process-version\/[^/]+\.json$/;
+/** `true` when the project has a version, loaded or not. */
+export const anyVersion = (document: Pick<ProjectDocument, 'versions' | 'problems'>): boolean =>
+  (document.versions?.length ?? 0) > 0 || (document.problems ?? []).some((p) => CARD_FILE.test(p.file));
 /** A frozen file does not change under its card: the same cards say the same. */
 const markOf = (document: ProjectDocument): string => JSON.stringify([
   document.id,
@@ -22,115 +29,128 @@ const markOf = (document: ProjectDocument): string => JSON.stringify([
   (document.problems ?? []).filter((p) => CARD_FILE.test(p.file)).map((p) => p.file),
 ]);
 
-type State = { readonly key: string } & (
-  | { readonly phase: 'reading' }
-  | { readonly phase: 'failed'; readonly why: string }
-  /** `own`: the panel would not ask, so this does. */
-  | { readonly phase: 'found'; readonly says: VersionsStatement | null; readonly mark: string; readonly own: boolean; readonly changed: boolean }
-);
+export type ObjectVersionsSource = Pick<VersionsHost, 'current' | 'read'> & {
+  /** `anyVersion` of the project, known at once: a project without versions deletes as ever. */
+  readonly any: () => boolean;
+};
 
-export function useObjectVersions({ source, selected, objects, run }: {
-  readonly source: Pick<VersionsHost, 'current' | 'read'> | undefined;
+/** What is said of the versions, and of which cards it was read. */
+interface Found {
+  readonly phase: 'found';
+  readonly key: string;
+  readonly says: VersionsStatement | null;
+  readonly mark: string;
+  /** The panel would not ask, so this does. */
+  readonly own: boolean;
+  /** A press did not go: what it answered had changed. */
+  readonly changed: boolean;
+}
+
+type State = Found
+  /** `before`: what was on screen when the button was pressed; `choice`: that button. */
+  | { readonly phase: 'reading'; readonly key: string; readonly choice: string; readonly before: Found | null }
+  | { readonly phase: 'failed'; readonly key: string; readonly why: string };
+
+export function useObjectVersions({ source, selected, question, objects, run }: {
+  readonly source: ObjectVersionsSource | undefined;
   /** The `catalogKey` on screen. */
   readonly selected: string | null;
+  /** The panel's question as it is on screen, its replacement included; `null` without one. */
+  readonly question: unknown;
   readonly objects: readonly CatalogObject[];
-  /** The panel's delete: asked again once the versions are read. */
-  readonly run: (object: CatalogObject, choice?: DeleteChoice) => void;
+  /** The panel's delete, once the versions are read: `said` is what to say after it. */
+  readonly run: (object: CatalogObject, choice: DeleteChoice | undefined, said: string | null) => void;
 }) {
   const S = useStrings();
   const T = S.versiones.deleteObject;
   const locale = useLocale();
   const [state, setState] = useState<State | null>(null);
   const turn = useRef<AbortController | null>(null);
-  const passing = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
-  const latest = useRef({ selected, objects, run });
-  latest.current = { selected, objects, run };
+  const latest = useRef({ objects, run });
+  latest.current = { objects, run };
 
-  const stop = (): void => { turn.current?.abort(); turn.current = null; setState(null); };
-  useEffect(() => { if (state !== null && state.key !== selected) stop(); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => turn.current?.abort(), []);
+  // A layout effect: before a read that is waiting can go on.
+  useLayoutEffect(() => {
+    setState((s) => (s === null || s.key !== selected ? null : s.phase === 'reading' ? s.before : s));
+    return () => turn.current?.abort();
+  }, [selected, question]);
   // Not the delete button: a second press of it is ignored, and Cancel is what there is to press.
   const asks = state !== null && (state.phase !== 'found' || state.own);
   useEffect(() => { if (asks) cancelButton.current?.focus(); }, [asks, state?.phase]);
 
-  function go(object: CatalogObject, choice?: DeleteChoice): void {
-    const { objects: now, run: remove } = latest.current;
-    passing.current = true;
-    // As it is now: a field written on the way here has a new revision.
-    try { remove(now.find((o) => catalogKey(o) === catalogKey(object)) ?? object, choice); } finally { passing.current = false; }
-  }
-
-  async function check(object: CatalogObject, choice: DeleteChoice | undefined, before: State | null): Promise<void> {
+  async function check(object: CatalogObject, choice: DeleteChoice | undefined, answered: Found | null): Promise<void> {
     const key = catalogKey(object);
     turn.current?.abort();
     const mine = new AbortController();
     turn.current = mine;
-    const over = (): boolean => mine.signal.aborted || latest.current.selected !== key;
-    const answered = before?.phase === 'found' && before.key === key ? before : null;
+    const over = (): boolean => mine.signal.aborted;
+    const go = (says: VersionsStatement | null): void => {
+      const { objects: now, run: remove } = latest.current;
+      // As it is now: a field written on the way here has a new revision.
+      remove(now.find((o) => catalogKey(o) === key) ?? object, choice, says === null ? null : T.deleted(object.name, says.versions, says.unreadable));
+    };
     try {
       const { document } = await source!.current();
       if (over()) return;
-      // A project without versions has nothing to read.
-      if (answered === null && (document.versions?.length ?? 0) === 0 && !(document.problems ?? []).some((p) => CARD_FILE.test(p.file))) {
-        go(object, choice);
+      const mark = markOf(document);
+      if (answered?.mark === mark) {
+        setState({ ...answered, own: false });
+        go(answered.says);
         return;
       }
-      const mark = markOf(document);
-      if (answered?.mark !== mark) {
-        setState({ key, phase: 'reading' });
-        let files = 0;
-        const says = await versionsStatement(document, async (id, name) => {
-          mine.signal.throwIfAborted();
-          // A turn for the page now and then, so that Cancel can be pressed.
-          if (++files % 20 === 0) await new Promise((done) => setTimeout(done));
-          return source!.read(id, name);
-        }, object);
-        if (over()) return;
-        const same = answered !== null && JSON.stringify(answered.says) === JSON.stringify(says);
-        if (!same) {
-          // With an answer, or a delete it cannot run, the panel is asking: the line goes above its question.
-          const asked = choice !== undefined || await attemptDelete(document, object).then((a) => a.state !== 'deleted', () => true);
-          if (over()) return;
-          // What was confirmed is not what there is now, or was not read: nothing goes yet.
-          const held = answered !== null || (choice !== undefined && says !== null);
-          const own = !asked && (says !== null || held);
-          setState({ key, phase: 'found', says, mark, own, changed: answered !== null });
-          if (own || held) return;
-        } else setState({ ...answered, mark, own: false, changed: false });
-      } else setState({ ...answered, own: false });
-      go(object, choice);
+      setState({ phase: 'reading', key, choice: JSON.stringify(choice ?? null), before: answered });
+      let files = 0;
+      const says = await versionsStatement(document, async (id, name) => {
+        mine.signal.throwIfAborted();
+        // A turn for the page now and then, so that Cancel can be pressed.
+        if (++files % 20 === 0) await new Promise((done) => setTimeout(done));
+        return source!.read(id, name);
+      }, object);
+      if (over()) return;
+      const same = answered !== null && JSON.stringify(answered.says) === JSON.stringify(says);
+      // With an answer the panel is asking already. Without one it may ask, or delete at once.
+      const asked = choice !== undefined || await attemptDelete(document, object).then((a) => a.state !== 'deleted', () => true);
+      if (over()) return;
+      const changed = !same && (answered !== null || (choice !== undefined && says !== null));
+      const own = !asked && !same && (says !== null || answered !== null);
+      setState({ phase: 'found', key, says, mark, own, changed });
+      // A press with an answer that no longer holds waits. One without can go: it only gets the panel's question.
+      if (own || (choice !== undefined && changed)) return;
+      go(says);
     } catch (e) {
-      if (!over()) setState({ key, phase: 'failed', why: reason(e, locale) });
+      if (!over()) setState({ phase: 'failed', key, why: reason(e, locale) });
     }
   }
 
   return {
-    /** `true`: the panel waits; `run` is called again when it may go on. */
+    /** `true`: the panel waits; `run` is called when it may go on. */
     holds(object: CatalogObject, choice?: DeleteChoice): boolean {
-      if (source === undefined || passing.current) return false;
+      if (source === undefined) return false;
       const key = catalogKey(object);
-      // A second press while it reads.
-      if (state?.phase === 'reading' && state.key === key) return true;
+      const shown = state?.phase === 'reading' ? state.before : state?.phase === 'found' ? state : null;
+      // No version, and nothing said of one that was there.
+      if (!source.any() && (shown?.key !== key || shown.says === null)) return false;
+      // A second press of the same button while it reads.
+      if (state?.phase === 'reading' && state.key === key && state.choice === JSON.stringify(choice ?? null)) return true;
       if (choice === undefined) opener.current = window.document.activeElement as HTMLElement | null;
-      void check(object, choice, choice === undefined ? null : state);
+      // The rest of a double click must not answer what this press brings up.
+      swallowRestOfClick();
+      void check(object, choice, choice === undefined || shown?.key !== key ? null : shown);
       return true;
     },
-    /** What to say once `object` is gone, if versions use it or could not be read. */
-    answer(object: CatalogObject): string | null {
-      return state?.phase === 'found' && state.says !== null && state.key === catalogKey(object) ? T.deleted(object.name, state.says.versions, state.says.unreadable) : null;
-    },
-    /** `asking`: the panel shows a question of its own about the object. */
+    /** `asking`: the panel shows a question of its own about the object, with its Cancel. */
     view(object: CatalogObject, asking: boolean): React.JSX.Element | null {
       if (state === null || state.key !== catalogKey(object)) return null;
       if (state.phase === 'found' && !state.own && (!asking || (state.says === null && !state.changed))) return null;
-      const cancel = <button ref={cancelButton} type="button" className="boton" onClick={() => { stop(); opener.current?.focus(); }}>{S.app.cancelar}</button>;
-      if (state.phase === 'reading') return (
-        <div className="campo catalogo-en-uso"><p role="status">{T.reading}</p><div className="acciones">{cancel}</div></div>
-      );
-      if (state.phase === 'failed') return (
-        <div className="campo catalogo-en-uso"><p className="catalogo-aviso" role="alert">{T.failed(state.why)}</p><div className="acciones">{cancel}</div></div>
+      const cancel = <button ref={cancelButton} type="button" className="boton"
+        onClick={() => { turn.current?.abort(); setState(null); opener.current?.focus(); }}>{S.app.cancelar}</button>;
+      if (state.phase !== 'found') return (
+        <div className="campo catalogo-en-uso">
+          {state.phase === 'reading' ? <p role="status">{T.reading}</p> : <p className="catalogo-aviso" role="alert">{T.failed(state.why)}</p>}
+          {!asking && <div className="acciones">{cancel}</div>}
+        </div>
       );
       const { says, own, changed } = state;
       const lines = <>
