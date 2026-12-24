@@ -281,6 +281,16 @@ describe('links', () => {
     expect(document.activeElement).toBe(enlace);
   });
 
+  it('a rename that re-sorts a column leaves the focus on the same entry', async () => {
+    const vista = await montar(hotel);
+    const fila = boton('Booking desk', columna('suppliers'));
+    fila.focus();
+    await vista.cambiar({ ...hotel, catalog: hotel.catalog!.map((o) => (o.name === 'Booking desk' ? { ...o, name: 'Reservations' } : o)) });
+    await vi.waitFor(() => expect(boton('Reservations', columna('suppliers'))).toBeDefined());
+    expect(document.activeElement).toBe(fila);
+    expect(fila.textContent).toBe('Reservations');
+  });
+
   it('Esc closes and gives the focus back', async () => {
     const { previo } = await montar(hotel);
     await act(async () => { select().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });

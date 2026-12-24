@@ -12,7 +12,7 @@
  */
 import {
   processesOf, processSipoc, processSipocCsv, processSipocWorkbook,
-  type ProcessSipoc, type ProjectDocument, type SipocDocument, type SipocParty, type SipocTable,
+  type ProcessSipoc, type ProjectDocument, type SipocDocument, type SipocParty, type SipocTable, type SipocTask,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useStrings } from './i18n';
@@ -261,7 +261,7 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
   }
 
   /** One column: its heading, how many entries it has and the entries, or why there are none. */
-  function columna<T>(tabla: SipocTable, ti: number, nombre: Columna, filas: readonly T[], fila: (f: T, clave: string) => React.JSX.Element): React.JSX.Element {
+  function columna<T extends SipocParty | SipocDocument | SipocTask>(tabla: SipocTable, ti: number, nombre: Columna, filas: readonly T[], fila: (f: T, clave: string) => React.JSX.Element): React.JSX.Element {
     const clave = `${ti}-${nombre}`;
     const vistas = limites.get(clave) ?? FILAS_POR_TANDA;
     const alPanel = nombre === 'suppliers' || nombre === 'customers';
@@ -272,7 +272,8 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
           <p className="catalogo-vacio">{F.vacias[nombre]}</p>
           {alPanel && boton(F.alPanel, F.alPanelDe(tabla.name || tabla.bpmnProcess), () => { cerrar(); onPanelProceso(sipoc!.slug, tabla.bpmnProcess); })}
         </> : <ul className="sipoc-filas">
-          {filas.slice(0, vistas).map((f, i) => <li key={i}>{fila(f, `${clave}-${i}`)}</li>)}
+          {/* By what the row is, not where: a rename re-sorts a column, and the focus goes with its row. */}
+          {filas.slice(0, vistas).map((f, i) => <li key={'element' in f ? f.element : `${f.type} ${f.id}`}>{fila(f, `${clave}-${i}`)}</li>)}
         </ul>}
         <BotonMas vistos={vistas} total={filas.length} paso={FILAS_POR_TANDA} texto={S.fichaProceso.mas} onMas={(n) => setLimites(new Map(limites).set(clave, n))} />
       </section>
