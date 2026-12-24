@@ -501,19 +501,21 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
    * #1015: a process without suppliers or customers leads to its panel, where they are added: the
    * pool selected, or nothing, which shows the process of the diagram.
    */
-  async function irAPanelDeProceso(slug: string, bpmnProcess: string): Promise<void> {
+  async function irAPanelDeProceso(slug: string, { bpmnProcess, name }: { bpmnProcess: string; name: string }, lista: 'suppliers' | 'customers'): Promise<void> {
     soltarVistas();
     await irAUso({ slug, element: '' }, true);
     // A switch of process that was refused has said why itself.
     if (procesos.length > 1 && procesoEnLienzo.current !== slug) return;
     elegirModo('modelar');
-    setPestana('propiedades');
+    setPestana('documentacion');
     fijarRegion('modelar', 'derecha', true);
     const pool = serviciosDe(modelador)?.elementRegistry.filter((el) =>
       el.type === 'bpmn:Participant' && (el.businessObject as { processRef?: { id?: string } } | undefined)?.processRef?.id === bpmnProcess)[0];
     if (pool?.id !== undefined) modelador?.seleccionar?.(pool.id, { centrar: true });
-    // Another process of the same file, without a pool: the canvas does not draw it.
-    else if (modelador?.elemento !== undefined && modelador.elemento(bpmnProcess) === undefined) setIoError(S.registroRiesgos.sinDibujo(bpmnProcess));
+    // Another process of the same file, without a pool: the canvas does not draw it, and the panel shows the first.
+    else if (modelador?.elemento !== undefined && modelador.elemento(bpmnProcess) === undefined) { setIoError(S.registroRiesgos.sinDibujo(name)); return; }
+    // The lists are far down the tab: its add button takes the focus, which brings it into view, once the panel is drawn.
+    requestAnimationFrame(() => document.getElementById(ID_REGION.derecha)?.querySelector<HTMLElement>(`section.partes[aria-label="${S.partes.titulo[lista]}"] .anadir`)?.focus());
   }
   /** #785: the risk heatmap, under the same conditions as the catalog panel. */
   function abrirMapaRiesgos(): void {
@@ -1396,7 +1398,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onExportar={(tipo, datos, proceso) => exportarRaci(tipo, datos, `${S.sipoc.titulo} ${proceso}`)}
         onIr={irDesdeFichaObjeto}
         onFicha={setFichaObjeto}
-        onPanelProceso={(slug, bpmnProcess) => void irAPanelDeProceso(slug, bpmnProcess)}
+        onPanelProceso={(slug, proceso, lista) => void irAPanelDeProceso(slug, proceso, lista)}
         onCerrar={() => setSipocDe(null)}
       />}
       {resumenAbierto && <RepositorySummary

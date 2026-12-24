@@ -93,7 +93,7 @@ async function montar(documento: ProjectDocument, { enLienzo = 'check-in', inici
   const exportar = vi.fn<(tipo: 'csv' | 'xlsx', datos: string | Uint8Array, proceso: string) => Promise<string | null>>(async () => null);
   const ir = vi.fn<(destino: DestinoFicha) => void>();
   const ficha = vi.fn<(objeto: { type: string; id: string }) => void>();
-  const panel = vi.fn<(slug: string, bpmnProcess: string) => void>();
+  const panel = vi.fn<(slug: string, process: { bpmnProcess: string; name: string }, list: 'suppliers' | 'customers') => void>();
   const abierta = { poner: (_: boolean): void => {} };
   function Arnes(): React.JSX.Element | null {
     const [abierto, setAbierto] = useState(true);
@@ -204,7 +204,7 @@ describe('content', () => {
     // Only suppliers and customers lead to the process panel.
     expect(columna('inputs').querySelector('button')).toBeNull();
     await pulsar(boton(F.alPanel, columna('customers')));
-    expect(panel).toHaveBeenCalledWith('archive', 'Vacio');
+    expect(panel).toHaveBeenCalledWith('archive', { bpmnProcess: 'Vacio', name: 'Empty' }, 'customers');
     expect(dialogo()).toBeNull();
   });
 

@@ -36,8 +36,8 @@ interface Props {
   onIr: (destino: DestinoFicha) => void;
   /** The object card, over this one; the view stays and comes back when that closes. */
   onFicha: (objeto: { readonly type: string; readonly id: string }) => void;
-  /** The process panel of one `bpmn:process`, to add suppliers or customers. The view has closed by then. */
-  onPanelProceso: (slug: string, bpmnProcess: string) => void;
+  /** The process panel of one `bpmn:process`, on the list to add to. The view has closed by then. */
+  onPanelProceso: (slug: string, process: { readonly bpmnProcess: string; readonly name: string }, list: 'suppliers' | 'customers') => void;
   onCerrar: () => void;
 }
 
@@ -264,13 +264,12 @@ export function SipocView({ leer, revision, apertura = 0, mostrarIds, inicial, o
   function columna<T extends SipocParty | SipocDocument | SipocTask>(tabla: SipocTable, ti: number, nombre: Columna, filas: readonly T[], fila: (f: T, clave: string) => React.JSX.Element): React.JSX.Element {
     const clave = `${ti}-${nombre}`;
     const vistas = limites.get(clave) ?? FILAS_POR_TANDA;
-    const alPanel = nombre === 'suppliers' || nombre === 'customers';
     return (
       <section className="ficha-seccion" data-seccion={nombre} aria-labelledby={`${base}-${clave}`}>
         <h4 id={`${base}-${clave}`}>{F.columnas[nombre]}{filas.length > 0 && <span className="ficha-conteo">{filas.length}</span>}</h4>
         {filas.length === 0 ? <>
           <p className="catalogo-vacio">{F.vacias[nombre]}</p>
-          {alPanel && boton(F.alPanel, F.alPanelDe(tabla.name || tabla.bpmnProcess), () => { cerrar(); onPanelProceso(sipoc!.slug, tabla.bpmnProcess); })}
+          {(nombre === 'suppliers' || nombre === 'customers') && boton(F.alPanel, F.alPanelDe(tabla.name || tabla.bpmnProcess), () => { cerrar(); onPanelProceso(sipoc!.slug, { bpmnProcess: tabla.bpmnProcess, name: tabla.name || tabla.bpmnProcess }, nombre); })}
         </> : <ul className="sipoc-filas">
           {/* By what the row is, not where: a rename re-sorts a column, and the focus goes with its row. */}
           {filas.slice(0, vistas).map((f, i) => <li key={'element' in f ? f.element : `${f.type} ${f.id}`}>{fila(f, `${clave}-${i}`)}</li>)}

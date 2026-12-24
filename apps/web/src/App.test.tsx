@@ -10320,7 +10320,7 @@ it('an empty column of the SIPOC leads to the process panel of that process, wit
   await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith([]); });
   expect([sipoc(), abiertos(), pestanaActual(), modoActivo()]).toEqual([null, 0, billing, T.app.modos.modelar]);
   expect(container.querySelector('.app')!.classList.contains('sin-panel')).toBe(false);
-  expect(container.querySelector('nav.pestanas .pestana.activa')!.textContent).toBe(T.app.pestanas.propiedades);
+  expect(container.querySelector('nav.pestanas .pestana.activa')!.textContent).toBe(T.app.pestanas.documentacion);
 
   const tablas = (await processSipoc(doc, processesOf(doc)[billing]!.id!)) as Extract<ProcessSipoc, { tables: unknown }>;
   const piscina = { id: 'Pool_1', type: 'bpmn:Participant', businessObject: { processRef: { id: tablas.tables[0]!.bpmnProcess } } };
