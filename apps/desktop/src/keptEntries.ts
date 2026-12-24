@@ -163,7 +163,7 @@ async function carry(source: Source, document: ProjectDocument, was: Source): Pr
     const { preserved, ...found } = await carryFromLila(source.path, document, source.preserved);
     return { ...found, from: { ...source, preserved } };
   }
-  const { kept, ...found } = await carryFromFolder(source.path, document, source.kept, was.kind === 'folder' ? was.kept.slugs : undefined);
+  const { kept, ...found } = await carryFromFolder(source.path, document, source.kept, was.kind === 'folder' ? was.kept : undefined);
   return { ...found, from: { ...source, kept } };
 }
 

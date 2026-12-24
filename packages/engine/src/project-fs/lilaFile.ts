@@ -548,14 +548,23 @@ function wasRead(slug: string, document: ProjectDocument, listed: readonly strin
 
 /**
  * #1393: `disk` with the document's ids. A project without process ids gets new ones from each program
- * that reads it, so another program's save gives a process this session read an id of its own.
+ * that reads it, so another program's save gives a process this session read an id of its own. One the
+ * document no longer has under that slug, deleted or renamed here, gets the id it was read with: `models`,
+ * the model id of each slug the session read.
  */
-function withOwnIds(disk: readonly ProcessManifest[], document: ProjectDocument, known: Known | null): readonly ProcessManifest[] {
+function withOwnIds(
+  disk: readonly ProcessManifest[],
+  document: ProjectDocument,
+  known: Known | null,
+  models: Readonly<Record<string, string>> = {},
+): readonly ProcessManifest[] {
   const ids = new Set(disk.map((m) => m.id));
+  const mine = processesOf(document);
   return disk.map((m) => {
-    const mine = processesOf(document).find((p) => p.slug === m.slug && p.model.id === m.model.id);
-    if (mine?.id === undefined || ids.has(mine.id) || known?.held.has(`p:${mine.id}`) !== true) return m;
-    return { ...m, id: mine.id };
+    const at = mine.find((p) => p.slug === m.slug);
+    const read = Object.hasOwn(models, m.slug) ? models[m.slug] : undefined;
+    const id = at === undefined ? (read === m.model.id ? known?.held.get(`s:${m.slug}`) : undefined) : at.model.id === m.model.id ? at.id : undefined;
+    return !id || ids.has(id) || known?.held.has(`p:${id}`) !== true ? m : { ...m, id };
   });
 }
 
@@ -575,7 +584,7 @@ export async function carryFromLila(
   if (there.id !== document.id) return { document, held: document, preserved };
   const leftOut = new Set<string>();
   const names = target === file ? [file] : [file, target];
-  const source = { ...there, processes: withOwnIds(there.processes, document, knownAt(names)) };
+  const source = { ...there, processes: withOwnIds(there.processes, document, knownAt(names), preserved.models) };
   const kept = keepUnseen(names, document, {}, source, undefined, leftOut);
   // What was read and what the file holds now may be laid out differently, one process against a
   // repository: both are brought to the layout of the copy, as the writer does with one of them (#725).
@@ -619,13 +628,13 @@ export async function carryFromLila(
  * `carryFromLila` for the folder `dir` read as `kept` (`readProjectFolder`, now): what a save in place
  * would leave on disk that `document` does not hold becomes a kept entry of the copy. The folders of
  * processes the manifest no longer lists (`<slug>-old`, a deleted process) are not looked into.
- * `listed`: the processes it listed when this session read or wrote it (none for a project of one).
+ * `read`: the processes it listed when this session read or wrote it (none for a project of one).
  */
 export async function carryFromFolder(
   dir: string,
   document: ProjectDocument,
   kept: FolderKept,
-  listed: readonly string[] = kept.slugs,
+  read: Pick<FolderKept, 'slugs' | 'models'> = kept,
 ): Promise<{ document: ProjectDocument; held: ProjectDocument; kept: FolderKept }> {
   // Only a regular file is ever opened: a FIFO would wait for a writer.
   const regular = (path: string): Promise<boolean> => lstat(path).then((info) => info.isFile(), () => false);
@@ -666,7 +675,7 @@ export async function carryFromFolder(
     const prefix = folder.map((segment) => `${segment}/`).join('');
     if (await linked(folder)) continue;
     // Another program may have moved what the session knew at the root to the process of the same model.
-    const root = m !== undefined && (known?.held.has(`r:${m.model.id}`) === true || wasRead(m.slug, document, listed));
+    const root = m !== undefined && (known?.held.has(`r:${m.model.id}`) === true || wasRead(m.slug, document, read.slugs));
     for (const name of await list(...folder)) {
       // One whose model cannot be read is left out, with its files.
       const model = name === MODEL_FILE && m !== undefined ? await bytesOf(join(dir, prefix, name)) : undefined;
@@ -695,7 +704,7 @@ export async function carryFromFolder(
       id: document.id,
       files,
       manifest,
-      processes: withOwnIds(disk, document, known),
+      processes: withOwnIds(disk, document, known, read.models),
       damaged: [],
       preserved: { entries: placeholders, objects: Object.fromEntries(kept.objects), slugs: kept.slugs, models: kept.models },
     },
@@ -709,7 +718,7 @@ export async function carryFromFolder(
   // this build cannot read goes with the document's, as in any copy.
   const entries = kept.entries.filter(({ file }) => {
     const slug = [...leftOut].find((one) => file.startsWith(`${PROCESSES_DIR}/${one}/`));
-    return slug === undefined || wasRead(slug, document, listed);
+    return slug === undefined || wasRead(slug, document, read.slugs);
   });
   const can = addable(out.document, entries.map((entry) => entry.file), leftOut);
   const added = await Promise.all(

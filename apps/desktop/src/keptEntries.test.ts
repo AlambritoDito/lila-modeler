@@ -1719,6 +1719,33 @@ describe('«Save as» after another program added to the source (#1393)', () => 
     expect(got[`processes/${home}/model.bpmn`]).toBe(sha256(model));
   });
 
+  it.each(
+    DIRECTIONS.flatMap(([from, to]) => ['deleted', 'renamed', 'deleted, and replaced outside'].map((how) => ({ from, to, how }))),
+  )('$from → $to: a process of a repository without ids, $how, and another program\'s save: only what is not this session\'s comes along', async ({ from, to, how }) => {
+    const [orders] = processesOf(ONE);
+    const billing = { ...orders!, slug: 'billing', name: 'Billing', model: { ...orders!.model, id: 'Process_Billing' } };
+    const src = sources_(from);
+    const more = { 'attachments/contract.pdf': PDF }; // with it, each reading gives the processes new ids
+    await put(src, { ...unzipSync(encodeLila(withProcesses(ONE, [{ ...orders!, slug: 'orders' }, billing], { repository: true }))), ...more });
+    const { document } = await readProjectKeeping(sources, src);
+    const [first, second] = processesOf(document);
+    expect(second!.id).toBeDefined();
+    const night = { ...first!, id: 'process-n1ght0000001', slug: 'night', name: 'Night', model: { ...first!.model, id: 'Process_Night' } };
+    const other = how === 'deleted, and replaced outside' ? { ...second!, model: { ...second!.model, id: 'Process_Other' } } : second!;
+    const theirs = withProcesses(document, [
+      { ...first!, id: 'process-0ther0000001' },
+      { ...other, id: 'process-0ther0000002', scenarios: { 'theirs.scenario.json': { version: 1, name: 'Theirs' } as never } },
+      night,
+    ]);
+    if (!isLila(src)) await rm(src, { recursive: true });
+    await put(src, { ...unzipSync(encodeLila(theirs)), ...more });
+    const copy = copies(to);
+    await saveAs(copy, withProcesses(document, how === 'renamed' ? [first!, { ...second!, slug: 'invoices' }] : [first!], { repository: true }));
+    const models = Object.keys(await hashes(copy)).filter((name) => name.endsWith('/model.bpmn')).map((name) => name.split('/')[1]);
+    const expected = { deleted: [], renamed: ['invoices'], 'deleted, and replaced outside': ['billing'] }[how]!;
+    expect(models.sort()).toEqual([...expected, 'night', 'orders']);
+  });
+
   it.each(['.lila', 'folder'])('.lila → %s: a document still of one process keeps its damaged files at the root', async (to) => {
     const src = sources_('.lila');
     await put(src, { ...unzipSync(encodeLila(ONE)), ...DAMAGED });

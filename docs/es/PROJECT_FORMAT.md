@@ -542,7 +542,9 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   rechaza por lo que añadiría.** Un proceso que la sesión leyó sigue siendo el del proyecto cuando el
   guardado de otro programa le dio un id nuevo (a uno sin id se lo da cada lectura): con el mismo slug
   y el mismo id de modelo, se lleva lo que se le añadió, y sus escenarios y corridas dañados van con
-  él. Lo que no puede ir en la copia se queda fuera, solo en el origen: el
+  él. Uno que borraste en la sesión, o al que le diste otro slug, tampoco vuelve con el anterior; lo
+  que se le añadió después se queda solo en el origen. Lo que no puede ir en la copia se queda fuera,
+  solo en el origen: el
   proceso de otro programa que tiene el slug de uno de los del proyecto (entero, con sus archivos),
   un proceso cuyo modelo no se puede leer, un archivo o carpeta que no se puede leer o que no es un
   archivo normal, un segundo archivo de un nombre que la copia ya escribe, y las carpetas de procesos
