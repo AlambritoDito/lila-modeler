@@ -8,8 +8,8 @@
  * checked that `file` is an authorized path before getting here. Nothing in this module decides
  * whether a path may be touched. Moved from `apps/desktop/src/` with `projectIO.ts` (#466).
  */
-import { lstat, open, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname } from 'node:path';
+import { lstat, open, readdir, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
 import { readFile } from './read-file.js';
 import {
@@ -21,13 +21,19 @@ import {
   encodeLila,
   isAttachmentEntry,
   isQualityEntry,
+  isLitter,
+  folderNameKey,
+  formatVersionOf,
+  isUtf8,
   keepUnseenRecords,
+  readRepositoryManifest,
   lilaRecordPaths,
   ProjectFormatError,
   pruneAttachments,
   readLilaPreserved,
   referredEntries,
   settleAttachments,
+  survivorOf,
   sha256Hex,
   unsupportedLilaVersion,
   processesOf,
@@ -36,7 +42,7 @@ import {
   withAttachments,
 } from '../project/index.js';
 import { agentToolMessages } from '../messages/agent-tools.js';
-import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
+import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProcessManifest, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
@@ -47,6 +53,15 @@ import {
   forgetSnapshots,
   isQuiet,
   matchesName,
+  MANIFEST_FILE,
+  MODEL_FILE,
+  ownsFile,
+  ownsScenario,
+  PROCESSES_DIR,
+  RUN_SUFFIX,
+  RUNS_DIR,
+  SCENARIO_SUFFIX,
+  type FolderKept,
   readChecked,
   rememberLilaCards,
   rememberSnapshot,
@@ -59,8 +74,14 @@ import {
   type WriteReport,
 } from './projectIO.js';
 import type { Locale } from '../messages/index.js';
-import { fileKeys, knownAt, matchProcesses, noteProcesses } from './unseen.js';
+import { fileKeys, knownAt, matchProcesses, noteProcesses, type Known } from './unseen.js';
+import { isSymlink } from './paths.js';
+import { decodeBpmnBytes } from '../bpmn/decode.js';
+import { parseProjectJson } from '../project/json-bounds.js';
 import { noteDamagedCarried } from './damaged-carried.js';
+
+/** A scenario or a run of one process, as its folder names it. */
+const LAYOUT = /^(?:[^/]+\.scenario|runs\/[^/]+\.result)\.json$/;
 
 /**
  * Traduce un error de formato del motor al `ProjectIOError` que el puente ya sabe reportar. El
@@ -383,12 +404,22 @@ function keepUnseen(
   document: ProjectDocument,
   options: WriteLilaOptions,
   there: ReturnType<typeof readLilaPreserved>,
+  /** For a source folder, which keeps what this process knows elsewhere (`carryFromFolder`). */
+  seen: { readonly records: Iterable<string>; readonly known: Known | null } = {
+    records: names.flatMap((name) => [...seenLilaCards(name)]),
+    known: knownAt(names),
+  },
+  /**
+   * For a copy (#1393): a process that cannot be kept beside one of the document's is not refused but
+   * left out, and its slug is added here.
+   */
+  leftOut?: Set<string>,
 ): { document: ProjectDocument; written: ProjectDocument; preserved: LilaPreserved } {
   // Read from the disk now, it may hold records of another program: those stay (#1338, RM-09 § 3.3).
-  const seenRecords = [...lilaRecordPaths(document), ...names.flatMap((name) => [...seenLilaCards(name)])];
+  const seenRecords = [...lilaRecordPaths(document), ...seen.records];
   const preserved = keepUnseenRecords(there.preserved, new Set(seenRecords));
   const unchanged = { document, written: document, preserved };
-  const known = knownAt(names);
+  const known = seen.known;
   // «Save as» onto a file never seen here is a new destination, as before.
   if (options.asRead === true || (options.saveAs === true && known === null)) return unchanged;
   const { files, manifest, processes: disk } = there;
@@ -448,8 +479,14 @@ function keepUnseen(
   for (const { disk: m, mine, unseen } of pairs) {
     const prefix = `processes/${m.slug}/`;
     const model = files[`${prefix}model.bpmn`];
-    if (informed && unseen && model !== undefined && (m.name !== mine.name || textOf(model) !== mine.model.xml)) clash(`processes/${m.slug}`);
-    revise(mine, keepFiles(prefix, m === disk[0] ? '' : undefined, mine, m.scenarioRevisions));
+    if (informed && unseen && model !== undefined && (m.name !== mine.name || textOf(model) !== mine.model.xml)) {
+      if (leftOut === undefined) clash(`processes/${m.slug}`);
+      leftOut!.add(m.slug);
+      continue;
+    }
+    // What was known at the root is the process's of the same model, wherever another program moved it.
+    const root = m === disk[0] || known?.held.has(`r:${m.model.id}`) === true;
+    revise(mine, keepFiles(prefix, root ? '' : undefined, mine, m.scenarioRevisions));
   }
   const added: ProcessDocument[] = [];
   for (const m of foreign) {
@@ -457,11 +494,13 @@ function keepUnseen(
     const model = files[`${prefix}model.bpmn`];
     if (model === undefined) continue; // a process this build cannot read stays as before
     if (own.some((p) => p.slug === m.slug)) {
-      if (informed) clash(`processes/${m.slug}`);
+      if (leftOut !== undefined) leftOut.add(m.slug);
+      else if (informed) clash(`processes/${m.slug}`);
       continue;
     }
     objects[`${prefix}model.bpmn`] = model; // written back with its own bytes
-    added.push({ ...m, model: { ...m.model, xml: textOf(model) }, scenarios: {}, runs: [] });
+    const xml = isUtf8(model) ? textOf(model) : decodeBpmnBytes(model).xml; // a folder's may be Windows-1252
+    added.push({ ...m, model: { ...m.model, xml }, scenarios: {}, runs: [] });
     keepFiles(prefix, undefined, { slug: m.slug, scenarios: {}, runs: [] });
   }
   const withOwn = withProcesses(document, list, { repository: true });
@@ -482,6 +521,224 @@ function keepUnseen(
     merged = { ...merged, formatVersion: 3, catalog: merged.catalog ?? [], ...(limits === undefined ? {} : { limits }) };
   }
   return { document: merged, written: withOwn, preserved: next };
+}
+
+/**
+ * #1393: whether the file `name` the source holds beyond what was read can go in a copy of `document`:
+ * not one of a name the copy already writes (`taken`, a record of the document, or one added before it),
+ * however it is cased, nor one of a process that is not in the copy.
+ */
+function addable(document: ProjectDocument, taken: readonly string[], leftOut: ReadonlySet<string>): (name: string) => boolean {
+  const keys = new Set([...lilaRecordPaths(document), ...taken].map(folderNameKey));
+  const slugs = new Set(processesOf(document).map((p) => p.slug));
+  return (name) => {
+    const slug = name.startsWith(`${PROCESSES_DIR}/`) ? name.split('/')[1]! : undefined;
+    const key = folderNameKey(name);
+    if (keys.has(key) || (slug !== undefined && (!slugs.has(slug) || leftOut.has(slug)))) return false;
+    keys.add(key);
+    return true;
+  };
+}
+
+/**
+ * #1393: whether the source held a process under `slug` when this session read it: one it listed
+ * (`listed`), or the only one of a project of one process, which is the document's first.
+ */
+function wasRead(slug: string, document: ProjectDocument, listed: readonly string[]): boolean {
+  return listed.length === 0 ? processesOf(document)[0]!.slug === slug : listed.includes(slug);
+}
+
+/**
+ * #1393: `disk` with the document's ids. A project without process ids gets new ones from each program
+ * that reads it, so another program's save gives a process this session read an id of its own. One the
+ * document no longer has under that slug, deleted or renamed here, gets the id it was read with: `models`,
+ * the model id of each slug the session read.
+ */
+function withOwnIds(
+  disk: readonly ProcessManifest[],
+  document: ProjectDocument,
+  known: Known | null,
+  models: Readonly<Record<string, string>> = {},
+): readonly ProcessManifest[] {
+  const ids = new Set(disk.map((m) => m.id));
+  const mine = processesOf(document);
+  return disk.map((m) => {
+    const at = mine.find((p) => p.slug === m.slug);
+    const read = Object.hasOwn(models, m.slug) ? models[m.slug] : undefined;
+    const id = at === undefined ? (read === m.model.id ? known?.held.get(`s:${m.slug}`) : undefined) : at.model.id === m.model.id ? at.id : undefined;
+    return !id || ids.has(id) || known?.held.has(`p:${id}`) !== true ? m : { ...m, id };
+  });
+}
+
+/**
+ * #1393: what a copy of `document` takes from the `.lila` `file` it was read from: `preserved`, what was
+ * last read there, as it is, and beside it what a save in place over the file as it is now would keep, so
+ * that another program's records, processes, scenarios and runs go along. `held`: the part of `document`
+ * this process holds (`WriteProjectOptions.held`). Throws when the file does not read.
+ */
+export async function carryFromLila(
+  file: string,
+  document: ProjectDocument,
+  preserved: LilaPreserved,
+): Promise<{ document: ProjectDocument; held: ProjectDocument; preserved: LilaPreserved }> {
+  const target = await linkTarget(file);
+  const there = readLilaPreserved(await readLilaBytes(target));
+  if (there.id !== document.id) return { document, held: document, preserved };
+  const leftOut = new Set<string>();
+  const names = target === file ? [file] : [file, target];
+  const source = { ...there, processes: withOwnIds(there.processes, document, knownAt(names), preserved.models) };
+  const kept = keepUnseen(names, document, {}, source, undefined, leftOut);
+  // What was read and what the file holds now may be laid out differently, one process against a
+  // repository: both are brought to the layout of the copy, as the writer does with one of them (#725).
+  const repository = formatVersionOf(kept.document) !== 1;
+  const wasOne = preserved.slugs.length === 0;
+  const first = processesOf(kept.document)[0]!.slug;
+  const survivor = repository || !wasOne ? undefined : survivorOf(kept.document, kept.preserved);
+  const place = (from: Readonly<Record<string, Uint8Array>>, listed: readonly string[]): (readonly [string, Uint8Array])[] =>
+    Object.entries(from).map(([name, bytes]) => {
+      const own = (rest: string): boolean => rest === MODEL_FILE || LAYOUT.test(rest);
+      if (repository && listed.length === 0 && own(name)) return [`${PROCESSES_DIR}/${first}/${name}`, bytes];
+      const folder = `${PROCESSES_DIR}/${survivor}/`;
+      if (survivor !== undefined && name.startsWith(folder) && own(name.slice(folder.length))) return [name.slice(folder.length), bytes];
+      return [name, bytes];
+    });
+  const read = place(preserved.entries, preserved.slugs);
+  // A file the other program moved or renamed is carried once, where it was read.
+  const lost = Object.entries(preserved.entries).filter(([name]) => !Object.hasOwn(there.files, name));
+  const moved = (name: string, bytes: Uint8Array): boolean =>
+    lost.some(([old, was]) => folderNameKey(basename(old)) === folderNameKey(basename(name)) && Buffer.compare(was, bytes) === 0);
+  const can = addable(kept.document, read.map(([name]) => name), leftOut);
+  const added = place(kept.preserved.entries, there.preserved.slugs).filter(([name, bytes]) => can(name) && !moved(name, bytes));
+  return {
+    document: kept.document,
+    held: kept.written,
+    preserved: {
+      entries: Object.assign(Object.create(null), Object.fromEntries([...added, ...read])) as Record<string, Uint8Array>,
+      // The bytes this session read stay the original ones of what the document still says (RM-04 § 9.1).
+      objects: Object.assign(
+        Object.create(null),
+        kept.preserved.objects,
+        Object.fromEntries(place(preserved.objects, preserved.slugs)),
+      ) as Record<string, Uint8Array>,
+      slugs: wasOne && !repository ? [] : [...new Set([...preserved.slugs, ...(wasOne ? [first] : []), ...kept.preserved.slugs])],
+      models: { ...kept.preserved.models, ...preserved.models },
+    },
+  };
+}
+
+/**
+ * `carryFromLila` for the folder `dir` read as `kept` (`readProjectFolder`, now): what a save in place
+ * would leave on disk that `document` does not hold becomes a kept entry of the copy. The folders of
+ * processes the manifest no longer lists (`<slug>-old`, a deleted process) are not looked into.
+ * `read`: the processes it listed when this session read or wrote it (none for a project of one).
+ */
+export async function carryFromFolder(
+  dir: string,
+  document: ProjectDocument,
+  kept: FolderKept,
+  read: Pick<FolderKept, 'slugs' | 'models'> = kept,
+): Promise<{ document: ProjectDocument; held: ProjectDocument; kept: FolderKept }> {
+  // Only a regular file is ever opened: a FIFO would wait for a writer.
+  const regular = (path: string): Promise<boolean> => lstat(path).then((info) => info.isFile(), () => false);
+  const bytesOf = async (path: string): Promise<Buffer | undefined> => ((await regular(path)) ? readFile(path).catch(() => undefined) : undefined);
+  const jsonOf = async (path: string): Promise<Record<string, unknown>> => {
+    try {
+      const value: unknown = parseProjectJson((await bytesOf(path))!.toString('utf8').replace(/^\uFEFF/, ''));
+      return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+    } catch {
+      return {}; // missing, unreadable or not JSON: it says nothing
+    }
+  };
+  const manifest = await jsonOf(join(dir, MANIFEST_FILE));
+  if (manifest['id'] !== undefined && manifest['id'] !== document.id) return { document, held: document, kept };
+  let disk: readonly ProcessManifest[] = [];
+  try {
+    if (manifest['version'] === 2 || manifest['version'] === 3) disk = readRepositoryManifest(manifest);
+  } catch {
+    // No list of processes that reads: the records below are still another program's.
+  }
+  // An old listing of one process (the folder could not be listed now): the writer moves its files.
+  if (kept.slugs.length === 0 && disk.length > 0) return { document, held: document, kept };
+  const files: Record<string, Uint8Array> = Object.create(null);
+  const known = knownAt([dir]);
+  const held = new Map(known?.held);
+  const runsHeld = new Set(processesOf(document).flatMap((p) => p.runs.map((run) => run.id)));
+  // `lstat` of what is not there, or under what is not a folder, is no link.
+  const linked = (segments: readonly string[]): Promise<boolean> => (segments.length === 0 ? Promise.resolve(false) : isSymlink(join(dir, ...segments)).catch(() => false));
+  /** The regular files of `dir/…segments`; none of a linked folder or of one that cannot be listed. */
+  const list = async (...segments: string[]): Promise<string[]> => {
+    // No trailing separator: `lstat` would follow the link.
+    if (await linked(segments)) return [];
+    const found = await readdir(join(dir, ...segments), { withFileTypes: true }).catch(() => []);
+    return found.filter((entry) => entry.isFile() && !isLitter(entry.name)).map((entry) => entry.name);
+  };
+  for (const m of disk.length === 0 ? [undefined] : disk) {
+    const folder = m === undefined ? [] : [PROCESSES_DIR, m.slug];
+    const prefix = folder.map((segment) => `${segment}/`).join('');
+    if (await linked(folder)) continue;
+    // Another program may have moved what the session knew at the root to the process of the same model.
+    const root = m !== undefined && (known?.held.has(`r:${m.model.id}`) === true || wasRead(m.slug, document, read.slugs));
+    for (const name of await list(...folder)) {
+      // One whose model cannot be read is left out, with its files.
+      const model = name === MODEL_FILE && m !== undefined ? await bytesOf(join(dir, prefix, name)) : undefined;
+      if (model !== undefined) files[`${prefix}${name}`] = model;
+      if (!name.endsWith(SCENARIO_SUFFIX)) continue;
+      files[`${prefix}${name}`] = new Uint8Array(); // only its name is needed: the copy reads the file
+      if (ownsScenario(join(dir, prefix, name)) || (root && ownsScenario(join(dir, name)))) held.set(`${m?.slug ?? ''}/${name}`, '');
+    }
+    for (const name of await list(...folder, RUNS_DIR)) {
+      if (!name.endsWith(RUN_SUFFIX)) continue;
+      // A run the document holds may be in a file that is not named after it.
+      if (!runsHeld.has(name.slice(0, -RUN_SUFFIX.length))) {
+        const id = (await jsonOf(join(dir, prefix, RUNS_DIR, name)))['id'];
+        if (typeof id === 'string' && runsHeld.has(id)) continue;
+      }
+      files[`${prefix}${RUNS_DIR}/${name}`] = new Uint8Array();
+    }
+  }
+  const placeholders = Object.assign(Object.create(null), Object.fromEntries(kept.entries.map((e) => [e.file, new Uint8Array()]))) as Record<string, Uint8Array>;
+  const leftOut = new Set<string>();
+  const out = keepUnseen(
+    [dir],
+    document,
+    {},
+    {
+      id: document.id,
+      files,
+      manifest,
+      processes: withOwnIds(disk, document, known, read.models),
+      damaged: [],
+      preserved: { entries: placeholders, objects: Object.fromEntries(kept.objects), slugs: kept.slugs, models: kept.models },
+    },
+    {
+      records: [...kept.objects.keys()].filter((name) => ownsFile(dir, name)),
+      known: { held, informed: known?.informed === true },
+    },
+    leftOut,
+  );
+  // Nothing of a process that is left out goes along, unless the session read one there: what of it
+  // this build cannot read goes with the document's, as in any copy.
+  const entries = kept.entries.filter(({ file }) => {
+    const slug = [...leftOut].find((one) => file.startsWith(`${PROCESSES_DIR}/${one}/`));
+    return slug === undefined || wasRead(slug, document, read.slugs);
+  });
+  const can = addable(out.document, entries.map((entry) => entry.file), leftOut);
+  const added = await Promise.all(
+    Object.keys(out.preserved.entries)
+      .filter((name) => !Object.hasOwn(placeholders, name) && can(name))
+      .map(async (file) => ({ file, size: await stat(join(dir, file)).then((info) => info.size, () => 0) })),
+  );
+  return {
+    document: out.document,
+    held: out.written,
+    kept: {
+      ...kept,
+      entries: [...entries, ...added],
+      objects: new Map(Object.entries(out.preserved.objects)),
+      // `kept` may be an older listing, when the folder could not be read just now.
+      slugs: [...new Set([...kept.slugs, ...disk.map((m) => m.slug)])],
+    },
+  };
 }
 
 /**
@@ -639,7 +896,7 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   for (const name of names) {
     await rememberSnapshot(name);
     rememberLilaCards(name, lilaRecordPaths(document));
-    noteProcesses(name, written, true);
+    noteProcesses(name, options.held ?? written, true);
   }
   if (!(await held())) forgetSnapshots(names);
   noteDamagedCarried(report.damagedCarried ?? [], options.locale);

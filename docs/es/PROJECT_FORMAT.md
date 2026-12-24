@@ -532,7 +532,7 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   su id (versión 3) o su slug. Cuando el proceso de otro programa tiene el slug de uno que el proyecto
   añade, o el de uno que la sesión nunca leyó y que difiere del que tiene el proyecto, no se pueden
   escribir los dos: no se escribe nada (`E-CARPETA-OCUPADA`), y «Guardar como» en otro destino
-  conserva lo tuyo. No entra: un proceso al que le falta su `model.bpmn`, un «Guardar como» sobre un
+  conserva lo tuyo; el otro se queda entonces solo en el origen. No entra: un proceso al que le falta su `model.bpmn`, un «Guardar como» sobre un
   destino que esta sesión nunca leyó ni escribió y, en una carpeta que el guardado convierte de
   versión 1 en repositorio, un escenario añadido en la raíz, que se queda ahí sin usarse.
 - **Toda copia las lleva, byte a byte, en las dos direcciones**: `.lila` → `.lila`, `.lila` →
@@ -543,6 +543,27 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   carpeta reemplaza el destino entero, y rechaza los nombres que serían el mismo archivo en muchos
   sistemas (`LILA-NAME-CLASH`, mostrado como `E-NOMBRE-DUPLICADO`) antes de escribir nada. Quien
   llama al motor y escribe un destino nuevo sin pasarlas lo escribe sin ellas.
+- **También lo que otro programa añadió al origen, cuando la app guarda una copia** (#1393). El
+  origen se vuelve a leer, y la copia lleva además lo que conservaría un guardado en el sitio sobre
+  él: los registros, escenarios, corridas y procesos enteros de arriba, y los archivos añadidos a
+  una carpeta, lo hayas sobrescrito antes o no. Lo que borraste en la sesión sigue borrado, lo que
+  cambiaste se escribe como está en el documento, y el origen no se toca. **Una copia nunca se
+  rechaza por lo que añadiría.** Un proceso que la sesión leyó sigue siendo el del proyecto cuando el
+  guardado de otro programa le dio un id nuevo (a uno sin id se lo da cada lectura): con el mismo slug
+  y el mismo id de modelo, se lleva lo que se le añadió, y sus escenarios y corridas dañados van con
+  él. Uno que borraste en la sesión, o al que le diste otro slug, tampoco vuelve con el anterior; lo
+  que se le añadió después se queda solo en el origen. Lo que no puede ir en la copia se queda fuera,
+  solo en el origen: el
+  proceso de otro programa que tiene el slug de uno de los del proyecto (entero, con sus archivos),
+  un proceso cuyo modelo no se puede leer, un archivo o carpeta que no se puede leer o que no es un
+  archivo normal, un segundo archivo de un nombre que la copia ya escribe, y las carpetas de procesos
+  que el manifiesto ya no lista. Los archivos dañados no se reparan: donde una copia los lleva, lleva
+  sus bytes. Cuando el origen no se puede interpretar (ya no está, no es este proyecto, su
+  manifiesto no se lee) o una copia con los añadidos no se puede escribir, la copia lleva lo último
+  que se leyó y ninguno de ellos. En una carpeta que no se puede leer entera (un modelo o una
+  carpeta que no se puede abrir), no se encuentran los registros ni los archivos que se le añadieron. Un archivo ya leído que después desapareció de un origen `.lila`,
+  como el archivo congelado de una versión, se sigue escribiendo, desde la memoria. La parte del
+  motor es `carryFromLila` y `carryFromFolder`, con `held` para el escritor.
 - **En Windows, se rechazan los nombres que no puede tener.** Una escritura a una carpeta (una
   copia, un guardado en el sitio, un escenario que crea `patch_scenario`) que crearía un nombre de
   dispositivo reservado (`con`, `nul`, `com1`…, también con extensión), un nombre acabado en punto o

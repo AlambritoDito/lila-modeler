@@ -130,12 +130,12 @@ import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 import { readFile, textOf } from './read-file.js';
 import { adoptProcessRows, known, knownAt, matchProcesses, noteProcesses, processRows, type Matched } from './unseen.js';
 
-const MODEL_FILE = 'model.bpmn';
-const MANIFEST_FILE = 'lila-project.json';
-const RUNS_DIR = 'runs';
-const PROCESSES_DIR = 'processes';
-const SCENARIO_SUFFIX = '.scenario.json';
-const RUN_SUFFIX = '.result.json';
+export const MODEL_FILE = 'model.bpmn';
+export const MANIFEST_FILE = 'lila-project.json';
+export const RUNS_DIR = 'runs';
+export const PROCESSES_DIR = 'processes';
+export const SCENARIO_SUFFIX = '.scenario.json';
+export const RUN_SUFFIX = '.result.json';
 const CATALOG_DIR = 'catalog';
 const MAPS_DIR = 'maps';
 /** Top-level folders RM-01 § 1.1 reserves for later phases: never read or written, but version 3 only. */
@@ -277,7 +277,7 @@ const seenFiles = new Map<string, FileSnapshot>();
 const knownFolders = new Set<string>();
 
 /** Owned, and not read since as something else. */
-function ownsScenario(path: string): boolean {
+export function ownsScenario(path: string): boolean {
   const owned = ownedScenarios.get(path);
   return owned !== undefined && sameSnapshot(owned, lastSeen.get(path) ?? null);
 }
@@ -1941,6 +1941,11 @@ export interface WriteProjectOptions {
    */
   readonly kept?: KeptEntries;
   /**
+   * #1393: what this process holds of `document`, when a copy also carries another program's processes
+   * (`carryFromLila`, `carryFromFolder`): only this may later be taken for deleted. Left out, all of it.
+   */
+  readonly held?: ProjectDocument;
+  /**
    * Attachment entries added in the session, or removed by one of its saves (RM-04 § 14.2): entry name
    * of § 2.2 → its bytes, or a checked file to stream them from. One is written only if `document`
    * refers to it and what the save keeps or carries does not have it, or has it with bytes that do not
@@ -2158,7 +2163,7 @@ export async function listKeptEntries(dir: string): Promise<KeptEntry[]> {
 }
 
 /** `true` when this process read or wrote entry `name` of the folder `dir` as a card, object or map. */
-function ownsFile(dir: string, name: string): boolean {
+export function ownsFile(dir: string, name: string): boolean {
   return catalogObjectFiles.has(join(dir, ...name.split('/')));
 }
 
@@ -4350,7 +4355,7 @@ async function writeRepositoryFolder(
   for (const p of processes) noteScenarioFiles(join(processesDir, p.slug), p.scenarios, []);
   noteScenarioFiles(dir, {}, dropped);
   // What was written, without another program's: those stay unseen (#1392).
-  noteProcesses(dir, document, false);
+  noteProcesses(dir, options.held ?? document, false);
   return copy?.report() ?? attachments?.report() ?? NO_REPORT;
 }
 
