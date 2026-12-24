@@ -158,6 +158,7 @@ export const calidadEn = {
     rechazado: (nombre: string, por: string): string => (nombre === '' ? `Not added: ${por}.` : `Not added, ${nombre}: ${por}.`),
     limite: (tamano: string): string => `at most ${tamano}`,
     repetido: (nombre: string): string => `${nombre} is already evidence of this record.`,
+    sinReponer: (nombre: string): string => `${nombre} is a document of this record already, and its file is not included in this copy. It cannot be put back from this form.`,
     losDemas: 'The other files are in the list.',
     otroProyecto: 'The project changed while the files were read: they were not added.',
     pregunta: 'This file may be evidence',

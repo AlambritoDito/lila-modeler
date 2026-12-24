@@ -23,8 +23,9 @@ export interface QualityFiles {
   /**
    * Asks for files and reads them; no document changes. It takes one id from `nextId` for each file
    * it reads and answers one entry for each file in the order picked, `[]` when cancelled. It calls
-   * `onReading` once the dialog is gone and bytes are being read; a dialog that never answers never
-   * does. `keep` stages in the repository that was open when `pick` was called.
+   * `onReading` once bytes are being read, or before a dialog that is modal and always answers, and
+   * the screen then writes nothing until `pick` settles. A dialog that may never answer is not told
+   * of. `keep` stages in the repository that was open when `pick` was called.
    */
   readonly pick: (nextId: () => string, onReading?: () => void) => Promise<readonly PickedFile[]>;
   /** The entries under `attachments/` of the container and those staged and kept: what `repository-full` counts (§ 2.5). */

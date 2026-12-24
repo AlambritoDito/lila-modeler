@@ -123,8 +123,10 @@ export function storeFiles(store: Pick<ProjectSessionStore, 'stage' | 'presentEn
       const { read, files } = kept();
       return [...new Map([...read.map((e) => [e.file, e.size] as const), ...files])].map(([file, size]) => ({ file, size }));
     },
-    pick: async (nextId) => {
+    pick: async (nextId, onReading) => {
       const [id, { files }] = [nextId(), kept()];
+      // The dialog of the store is modal and always answers: from here on the file is on its way.
+      onReading?.();
       try {
         const attachment = await store.stage!(project(), id);
         return attachment === null ? [] : [{ id, attachment, keep: () => { files.set(attachment.file, attachment.size); } }];

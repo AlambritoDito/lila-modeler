@@ -153,6 +153,7 @@ export const calidadEs: Widen<typeof calidadEn> = {
     rechazado: (nombre: string, por: string): string => (nombre === '' ? `No se agregó: ${por}.` : `No se agregó ${nombre}: ${por}.`),
     limite: (tamano: string): string => `como máximo ${tamano}`,
     repetido: (nombre: string): string => `${nombre} ya es evidencia de este registro.`,
+    sinReponer: (nombre: string): string => `${nombre} ya es un documento de este registro y su archivo no viene en esta copia. No se puede reponer desde este formulario.`,
     losDemas: 'Los demás archivos están en la lista.',
     otroProyecto: 'El proyecto cambió mientras se leían los archivos: no se agregaron.',
     pregunta: 'Este archivo puede ser evidencia',

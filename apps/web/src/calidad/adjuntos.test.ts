@@ -138,6 +138,9 @@ describe('storeFiles', () => {
     let read = [{ file: one.file, size: 2 }];
     const store = { savesStaged: true as const, stage: (project: string, id: string) => { asked.push([project, id]); return answers.shift()!(); }, presentEntries: () => read };
     const made = storeFiles(store, () => 'p')!;
+    const order: string[] = [];
+    await storeFiles({ ...store, stage: async () => { order.push('dialog'); return null; } }, () => 'p')!.pick(() => 'document-z', () => order.push('reading'));
+    expect(order).toEqual(['reading', 'dialog']);
     const [picked] = await made.pick(() => 'document-a');
     expect(picked).toMatchObject({ id: 'document-a', attachment: two });
     expect(made.entries()).toHaveLength(1);

@@ -408,6 +408,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       const other = b as Partial<StagedFile['attachment']> | undefined;
       return other?.sha256 === a.sha256 && other.name === a.name;
     };
+    const there = new Set(host.files!.entries().map((e) => e.file));
     const accepted = [...pendingNow.current];
     const back: string[] = [];
     const said: string[] = [];
@@ -416,13 +417,18 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       if ('refused' in file) { said.push(refusedFile(file.name ?? '', file.refused)); continue; }
       const { attachment } = file;
       const holds = (id: string): boolean => same(attachment, documents.get(id)?.['attachment']);
-      if (accepted.some((p) => same(attachment, p.attachment)) || [...chosen, ...back].some(holds)) {
-        said.push(S.calidad.evidencias.repetido(shownName(attachment.name)));
+      if (accepted.some((p) => same(attachment, p.attachment))) { said.push(S.calidad.evidencias.repetido(shownName(attachment.name))); continue; }
+      // A document of this record already, also one taken off it here: it comes back, not a second one.
+      const inForm = [...chosen, ...back].find(holds);
+      const own = inForm ?? stored.find(holds);
+      if (own !== undefined) {
+        if (inForm === undefined) back.push(own);
+        // A save writes bytes with a change of their document, and this would be none: nothing is staged.
+        if (!there.has(attachment.file)) said.push(S.calidad.evidencias.sinReponer(shownName(attachment.name)));
+        else if (inForm !== undefined) said.push(S.calidad.evidencias.repetido(shownName(attachment.name)));
+        else added = true;
         continue;
       }
-      // Taken off the record here and picked again: its document comes back, not a second one.
-      const removed = stored.find(holds);
-      if (removed !== undefined) { file.keep(); back.push(removed); added = true; continue; }
       try {
         // Tried on a copy, so that what Save would refuse is refused now.
         addDocuments(now, [...accepted, file], host.files!.entries());
@@ -748,7 +754,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       {stored !== undefined && !gone && (
         <Estado
           type={type} id={stored.id} document={loaded.document} record={stored} values={values} changed={changes(loaded.base, values, type)}
-          today={() => host.today()} busy={busy} refused={deleting ? null : changeRefused} write={write} onRefuse={setChangeRefused}
+          today={() => host.today()} busy={busy || reading} refused={deleting ? null : changeRefused} write={write} onRefuse={setChangeRefused}
           asked={deleting ? null : asked} onAsk={(next) => { setDeleting(false); setAsked(next); }} onDrop={drop}
           followedBy={followedBy} onOpen={(t) => leave(() => onOpen(t))}
         />
@@ -785,7 +791,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       )}
       {stored !== undefined && !gone && (
         <Borrar
-          type={type} id={stored.id} document={loaded.document} record={stored} dirty={dirty} busy={busy}
+          type={type} id={stored.id} document={loaded.document} record={stored} dirty={dirty} busy={busy || reading}
           refused={deleting ? changeRefused?.text ?? null : null} write={write}
           asking={deleting} onAsking={(next) => { setDeleting(next); setChangeRefused(null); }}
           onDeleted={() => { setLoaded((now) => ({ ...now!, values: now!.base })); onClose({ key: { type, id: stored.id }, name: stored.name, deleted: true }); }}

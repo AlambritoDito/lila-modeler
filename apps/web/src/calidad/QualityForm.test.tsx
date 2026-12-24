@@ -18,7 +18,7 @@ import { hayFormularioPendiente } from '../edicionEnCurso';
 import { setLocale } from '../i18n';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
-import { browserFiles } from './adjuntos';
+import { browserFiles, storeFiles } from './adjuntos';
 import { qualityTexts } from './comun';
 import { FIELDS, NEXT } from './registro';
 import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
@@ -1261,6 +1261,67 @@ describe('evidence with files', () => {
     expect(list()).toEqual([expect.any(String), 'oneone.png · 7 B']);
     await submit();
     expect(host.document).toBe(before);
+  });
+
+  it('puts a brought-back document where the record had it, so that nothing changes', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake('one.png'), fake('two.png')]);
+    await addFile();
+    await submit();
+    await openRecord(record(FINDING).name);
+    const before = host.document;
+    await click(button(F.quitar('one')));
+    dialog([fake('one.png')]);
+    await addFile();
+    await submit();
+    expect(host.document).toBe(before);
+  });
+
+  it('says that it cannot put back the file of a document it holds or held, and stages nothing', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake('one.png')]);
+    await addFile();
+    await submit();
+    stored.clear();
+    await openRecord(record(FINDING).name);
+    dialog([fake('one.png')]);
+    await addFile();
+    expect([notes(), stored.size]).toEqual([[E.sinReponer('one.png')], 0]);
+    await click(button(F.quitar('one')));
+    await addFile();
+    expect([notes(), stored.size, list().length]).toEqual([[E.sinReponer('one.png')], 0, 2]);
+  });
+
+  it('writes no transition and no delete while files are being read', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => { answer = resolve; });
+    const one = fake('one.png');
+    dialog([{ name: one.name, size: one.size, arrayBuffer: async () => { await slow; return one.arrayBuffer(); } } as unknown as File]);
+    await click(button(E.agregarArchivo));
+    const ways = [...box.querySelectorAll('.calidad-transiciones button'), button(C.borrar)!];
+    for (const way of ways) await click(way);
+    expect(ways.map((w) => w.getAttribute('aria-disabled'))).toEqual(ways.map(() => 'true'));
+    expect(box.querySelector('.calidad-panel')).toBeNull();
+    await act(async () => { answer(); });
+    await until(() => list().length === 2);
+  });
+
+  it('waits for the dialog of a store, which gets one dialog at a time', async () => {
+    await mount();
+    let answer!: (ref: null) => void;
+    const stage = vi.fn(() => new Promise<null>((resolve) => { answer = resolve; }));
+    host = Object.assign(host, { files: storeFiles({ savesStaged: true, stage }, () => host.document.id) });
+    await openRecord(record(FINDING).name);
+    await click(button(E.agregarArchivo));
+    await click(button(E.agregarArchivo));
+    await type(field('name'), 'Saved over the dialog');
+    await submit();
+    expect([stage.mock.calls.length, host.before.length, form() !== null]).toEqual([1, 0, true]);
+    await act(async () => { answer(null); });
+    await until(() => button(E.agregarArchivo)!.getAttribute('aria-disabled') === 'false');
+    await submit();
+    expect(host.before).toHaveLength(1);
   });
 
   it('says that the file of a document is not in this copy', async () => {
