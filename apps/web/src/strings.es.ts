@@ -2878,7 +2878,7 @@ export const es: Strings = {
       },
       unusedObjects: {
         titulo: 'Objetos sin uso',
-        hacer: 'Roles, unidades, sistemas, documentos, riesgos y controles que nada usa: úsalos, o elimínalos en el catálogo.',
+        hacer: 'Roles, unidades, sistemas, documentos, riesgos, controles, productos y entidades de datos que nada usa: úsalos, o elimínalos en el catálogo.',
         huecos: (n: number, m: number): string => `${n} de ${m} ${m === 1 ? 'objeto' : 'objetos'}`,
         sinHuecos: (m: number): string => (m === 0 ? 'No hay objetos que revisar' : `Sin huecos en ${m} ${m === 1 ? 'objeto' : 'objetos'}`),
       },
