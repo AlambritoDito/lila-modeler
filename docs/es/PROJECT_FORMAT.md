@@ -47,9 +47,7 @@ guardado sobrescriba.
 
 - **En un `.lila`**, se puede borrar lo que encontró la última lectura o escritura correcta del
   archivo: un escenario, una corrida guardada o un proceso entero (que se va con sus escenarios y
-  corridas). Una lectura rechazada no cambia nada. Una lectura que no llega a ser el proyecto abierto
-  cuenta igual: el guardado que la sigue borra lo que ella encontró y el proyecto no tiene
-  ([#1398](https://github.com/AlambritoDito/lila-modeler/issues/1398)).
+  corridas).
 - **En una carpeta**, su `*.scenario.json` (#1359) se borra cuando la sesión lo escribió o lo encontró
   la primera vez que leyó la carpeta. Una lectura posterior no añade nada a eso, así que un escenario
   que añade otro programa se queda hasta que un guardado lo escriba. También se quedan un enlace
@@ -58,6 +56,13 @@ guardado sobrescriba.
   como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran ninguno (la carpeta
   de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)), y las corridas guardadas de un
   escenario quitado se quedan en `runs/`.
+
+**Una lectura que no llega a abrirse.** Una lectura rechazada no cambia nada de aquello con lo que
+compara el siguiente guardado ni de lo que puede borrar, y en la app de escritorio tampoco un «Abrir»
+que no llega a abrir (por ejemplo, un BPMN que no se puede interpretar): un cambio hecho por otro
+programa sigue dando `E-CAMBIO-EXTERNO`. La recarga tras un cambio externo aún no está cubierta: una
+que no llega a abrir sigue contando, así que el guardado que la sigue escribe encima de ese cambio
+sin preguntar ([#1471](https://github.com/AlambritoDito/lila-modeler/issues/1471)).
 
 Un `model.bpmn` es UTF-8. Uno que no lo es (un archivo hecho a mano o por otra herramienta) se abre
 con U+FFFD en lugar de lo que no se puede leer, y cada comando de `lila` que abre su proceso lo dice

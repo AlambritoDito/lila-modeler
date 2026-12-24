@@ -618,6 +618,13 @@ describe('suppliers and customers in the properties panel (#1013)', () => {
     expect(button, label).not.toBeNull();
     await act(async () => { button!.click(); });
   };
+  /** «+ Add» of a list, and the field it puts up. */
+  const openAdd = async (root: HTMLElement, list: 'suppliers' | 'customers'): Promise<HTMLInputElement> => {
+    await press(root, T.propiedades.anadirA(P.titulo[list]));
+    return campo(root, P.anadir[list]);
+  };
+  const addButton = (root: HTMLElement, list: 'suppliers' | 'customers'): Element | null =>
+    root.querySelector(`button[aria-label="${T.propiedades.anadirA(P.titulo[list])}"]`);
   const parties = async (b: Banco, id: string): Promise<{ suppliers?: unknown; customers?: unknown }> => (await readAnnotations((await b.exportar())!))[id]!;
 
   it('Check-in shows 4 suppliers and 2 customers; Finance is added as the engine writes it; ⌘Z and ⌘⇧Z', async () => {
@@ -626,7 +633,7 @@ describe('suppliers and customers in the properties panel (#1013)', () => {
     const b = await banco(xml);
     const { contenedor } = montar(b.modelador, doc, nunca);
     b.clic('Process_CheckIn');
-    expect(names(contenedor, 'Suppliers')).toEqual(['Booking desk', 'Guest', T.catalogo.noEnCatalogo(UNIT_MISSING), PERSON_SUPPLIER]);
+    expect(names(contenedor, 'Suppliers')).toEqual(['Booking desk', 'Guest', UNIT_MISSING, PERSON_SUPPLIER]);
     expect(names(contenedor, 'Customers')).toEqual(['Guest', 'Reception desk']);
     const rows = [...section(contenedor, 'Suppliers')!.querySelectorAll('li')];
     expect(rows.map((r) => r.querySelector('.partes-tipo')?.textContent)).toEqual(['Unit', 'Role', 'Unit', undefined]);
@@ -635,8 +642,7 @@ describe('suppliers and customers in the properties panel (#1013)', () => {
     expect(rows[2]!.querySelector('.partes-nombre.no-resuelto')).not.toBeNull();
 
     const before = await b.exportar();
-    const add = campo(contenedor, P.anadir.suppliers);
-    teclear(add, 'finance');
+    teclear(await openAdd(contenedor, 'suppliers'), 'finance');
     await elegirFila(contenedor, 'Finance · Unit');
     const after = await b.exportar();
     const finance = doc.catalog!.find((o) => o.name === 'Finance')!.id;
@@ -661,12 +667,12 @@ describe('suppliers and customers in the properties panel (#1013)', () => {
     expect(names(contenedor, 'Customers')).toEqual(['Finance', 'Guest']);
     const before = (await b.exportar())!;
     expect(before.match(new RegExp(`ref="${GUEST}"`, 'g'))!.length).toBeGreaterThanOrEqual(2);
-    await press(contenedor, P.quitar.customers('Guest'));
+    await press(contenedor, P.quitar.customers('Guest', 'Role'));
     const guest = new RegExp(`\\n\\s*<lilasipoc:customer type="role" ref="${GUEST}" />`, 'g');
     expect(before.match(guest)).toHaveLength(2);
     expect(await b.exportar()).toBe(before.replace(guest, ''));
     // The focus stays in the list.
-    expect(document.activeElement).toBe(campo(contenedor, P.anadir.customers));
+    expect(document.activeElement).toBe(addButton(contenedor, 'customers'));
     act(() => { b.commandStack.undo(); });
     expect(await b.exportar()).toBe(before);
   });
@@ -679,7 +685,7 @@ describe('suppliers and customers in the properties panel (#1013)', () => {
     <bpmn:participant id="Pool_Black" />
   </bpmn:collaboration>
   <bpmn:process id="Process_Back"><bpmn:extensionElements><lilasipoc:customer type="role" ref="role-rec" /></bpmn:extensionElements></bpmn:process>
-  <bpmn:process id="Process_Front"><bpmn:extensionElements><lilasipoc:supplier type="role" ref="role-rec" /></bpmn:extensionElements>`);
+  <bpmn:process id="Process_Front"><bpmn:extensionElements><lilasipoc:supplier type="role" ref="role-rec" /><lilasipoc:supplier type="role" ref="" /><lilasipoc:supplier type="unit" ref="  " /></bpmn:extensionElements>`);
 
   it('a pool edits its own process, a black box shows neither list, and the pool\'s entries move on the next change', async () => {
     const b = await banco(TWO_POOLS);
@@ -696,12 +702,12 @@ describe('suppliers and customers in the properties panel (#1013)', () => {
     expect(contenedor.textContent).not.toContain(P.enElPool);
 
     b.clic('Pool_Front');
-    // After those of the process.
+    // After those of the process, without the rows that have no id.
     expect(names(contenedor, 'Suppliers')).toEqual(['Receptionist', 'guild-1']);
     expect(section(contenedor, 'Suppliers')!.textContent).toContain(P.enElPool);
     expect(section(contenedor, 'Customers')!.textContent).not.toContain(P.enElPool);
     const before = (await b.exportar())!;
-    await press(contenedor, P.quitar.suppliers('Receptionist'));
+    await press(contenedor, P.quitar.suppliers('Receptionist', 'Role'));
     expect((await parties(b, 'Process_Front')).suppliers).toEqual([{ type: 'guild', ref: 'guild-1' }]);
     expect((await parties(b, 'Pool_Front'))?.suppliers).toBeUndefined();
     expect(contenedor.textContent).not.toContain(P.enElPool);
@@ -753,9 +759,9 @@ describe('suppliers and customers in the properties panel (#1013)', () => {
       act(() => { estado().fijar(catalog); });
     };
     apply(to, deleted.document);
-    expect(names(contenedor, 'Suppliers')).toEqual(['Guest', T.catalogo.noEnCatalogo(UNIT_MISSING), PERSON_SUPPLIER]);
+    expect(names(contenedor, 'Suppliers')).toEqual(['Guest', UNIT_MISSING, PERSON_SUPPLIER]);
     apply(from, doc);
-    expect(names(contenedor, 'Suppliers')).toEqual(['Booking desk', 'Guest', T.catalogo.noEnCatalogo(UNIT_MISSING), PERSON_SUPPLIER]);
+    expect(names(contenedor, 'Suppliers')).toEqual(['Booking desk', 'Guest', UNIT_MISSING, PERSON_SUPPLIER]);
     expect(await b.exportar()).toContain(`<lilasipoc:supplier type="unit" ref="${BOOKING_DESK}" />`);
   });
 
@@ -766,14 +772,13 @@ describe('suppliers and customers in the properties panel (#1013)', () => {
     const { contenedor } = montar(b.modelador, { ...V3, catalog: [RECEPCIONISTA, { type: 'role', id: 'constructor', name: 'Porter', revision: 1 }] }, nunca);
     b.clic('Process_Front');
     expect(names(contenedor, 'Suppliers')).toEqual(['Receptionist']);
-    const add = campo(contenedor, P.anadir.suppliers);
-    tecla(add, 'ArrowDown');
+    const add = await openAdd(contenedor, 'suppliers');
     expect(filas(contenedor)).toEqual(['Porter · Role']);
     tecla(add, 'Enter');
     expect(await b.exportar()).toContain('ref=" role-rec "');
     expect((await parties(b, 'Process_Front')).suppliers).toEqual([{ type: 'role', ref: 'role-rec' }, { type: 'role', ref: 'constructor' }]);
-    await press(contenedor, P.quitar.suppliers('Porter'));
-    await press(contenedor, P.quitar.suppliers('Receptionist'));
+    await press(contenedor, P.quitar.suppliers('Porter', 'Role'));
+    await press(contenedor, P.quitar.suppliers('Receptionist', 'Role'));
     expect((await parties(b, 'Process_Front'))?.suppliers).toBeUndefined();
     expect(await b.exportar()).not.toContain('lilasipoc:supplier');
   });
@@ -784,14 +789,15 @@ describe('suppliers and customers in the properties panel (#1013)', () => {
     const { contenedor, estado } = montar(b.modelador, doc, nunca);
     b.clic('Process_CheckIn');
     const before = (await b.exportar())!;
-    await press(contenedor, T.catalogo.adoptarDe(P.titulo.suppliers, UNIT_MISSING));
+    await press(contenedor, T.catalogo.adoptarDe(`${P.titulo.suppliers}, Unit`, UNIT_MISSING));
     expect(estado().doc.catalog!.find((o) => o.id === UNIT_MISSING)).toMatchObject({ type: 'unit' });
     expect(await b.exportar()).toBe(before);
-    expect(document.activeElement).toBe(campo(contenedor, P.anadir.suppliers));
+    expect(document.activeElement).toBe(addButton(contenedor, 'suppliers'));
 
-    teclear(campo(contenedor, P.anadir.customers), 'Valet');
+    const field = await openAdd(contenedor, 'customers');
+    teclear(field, 'Valet');
     expect(filas(contenedor)).toEqual([T.catalogo.crearDe('Role', 'Valet'), T.catalogo.crearDe('Unit', 'Valet')]);
-    tecla(campo(contenedor, P.anadir.customers), 'Enter');
+    tecla(field, 'Enter');
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     const valet = estado().doc.catalog!.find((o) => o.name === 'Valet')!;
     expect(valet.type).toBe('role');
@@ -808,8 +814,7 @@ describe('suppliers and customers in the properties panel (#1013)', () => {
     const b = await banco();
     const { contenedor } = montar(b.modelador, { ...V3, catalog }, nunca);
     b.clic('Process_Front');
-    const add = campo(contenedor, P.anadir.suppliers);
-    act(() => { add.click(); });
+    const add = await openAdd(contenedor, 'suppliers');
     expect(filas(contenedor)).toHaveLength(200);
     expect(filas(contenedor).slice(0, 3)).toEqual(['Alpha · Unit', 'Beta · Unit', 'Object 0000 · Role']);
     expect(filas(contenedor).every((f) => f.endsWith('· Role') || f.endsWith('· Unit'))).toBe(true);

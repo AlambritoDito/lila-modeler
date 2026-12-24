@@ -68,6 +68,11 @@ function optionsOf(catalog: readonly CatalogObject[], kind: KnownCatalogType): O
   return built;
 }
 
+/** Whether `query` is the whole of `name`, accents and case ignored. */
+export function isNamed(name: string, query: string): boolean {
+  return fold(name) === fold(query);
+}
+
 /**
  * The rows for `query`: every object of `kind`, sorted by name, whose name or id contains it
  * (accents and case ignored). An empty query lists them all.

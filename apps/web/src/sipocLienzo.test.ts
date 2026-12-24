@@ -207,6 +207,16 @@ it('#1013: emptying a list leaves no empty container behind, and ⌘Z brings it 
   expect(await save()).toBe(before);
 });
 
+it('#1013: an entry moved from a pool takes the prefix its attributes are declared with there', async () => {
+  const xml = POOLS.replace('<bpmn:extensionElements>\n        <lilasipoc:supplier type="person"', '<bpmn:extensionElements xmlns:near="urn:near">\n        <lilasipoc:supplier near:k="1" type="person"');
+  expect(xml).not.toBe(POOLS);
+  const { registry, writer, save } = await editor(xml);
+  escribirPartes(writer, procesoRelacionado(registry.get('Pool_A'))!, 'suppliers', [{ type: 'person', ref: 'person-pool' }]);
+  const moved = held(await save(), 'Process_A').find((l) => l.includes('person-pool'))!;
+  expect(moved).toContain('near:k="1"');
+  expect(moved).toContain('xmlns:near="urn:near"');
+});
+
 const SUPPLIERS = ['<lilasipoc:supplier type="person" ref="person-ben" other:since="2020" />', '<lilasipoc:supplier type="unit" ref="constructor" />', '<lila:riskRef ref="risk-x" />'];
 
 it('#1013: drawing the first pool keeps suppliers and risks on the process, and so does ⌘Z', async () => {

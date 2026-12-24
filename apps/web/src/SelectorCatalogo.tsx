@@ -9,7 +9,9 @@
  * the panel sends through `editarExtension`, so ⌘Z undoes it on the canvas as before.
  *
  * A field that takes several types (#1013) lists them together, each row with its type, at most
- * `FILAS_MAXIMAS` of them, opens on a click too, and offers to create one of each type.
+ * `FILAS_MAXIMAS` of them, and offers to create one of each type, unless an object with that exact
+ * name is already listed. With `alSalir` the field is there only while it is used: it mounts focused
+ * and open, and says when to take it away. The open list and its active row are scrolled into view.
  *
  * A value no object has is kept and shown (RM-01 § 3.4): with its id, and in a repository that
  * has a catalog (version 3) as «id — not in catalog»; a version 1 or 2 project shows its typed ids
@@ -17,8 +19,8 @@
  * cannot be an id is handed to the catalog panel («Adopt…», #675), which rewrites it across processes.
  */
 import type { CatalogFields, CatalogObject, KnownCatalogType } from '@lila-modeler/engine/project';
-import { useId, useRef, useState } from 'react';
-import { createName, pickerOptionsOf, resolveReference } from './catalogPicker';
+import { useEffect, useId, useRef, useState } from 'react';
+import { createName, isNamed, pickerOptionsOf, resolveReference } from './catalogPicker';
 import { externalText, type PanelType } from './catalogo';
 import { useStrings } from './i18n';
 
@@ -59,6 +61,8 @@ interface Props {
   ocultos?: ReadonlySet<string>;
   /** The id of a note about this field, added to its description. */
   descripcion?: string | undefined;
+  /** #1013: the field is done with: `conFoco` when the focus was still in it and needs a new place. */
+  alSalir?: ((conFoco: boolean) => void) | undefined;
 }
 
 /** #1013: the rows of a list of several types drawn at once; typing narrows the rest. */
@@ -66,14 +70,14 @@ export const FILAS_MAXIMAS = 200;
 
 type Fila = { readonly clave: string; readonly texto: string; readonly elegir: () => void };
 
-export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocultos, descripcion }: Props): React.JSX.Element {
+export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocultos, descripcion, alSalir }: Props): React.JSX.Element {
   const S = useStrings();
   const base = useId();
   const entrada = useRef<HTMLInputElement>(null);
   const listaId = `${base}-lista`;
   /** What is being typed; `null` while the field shows the current value. */
   const [consulta, setConsulta] = useState<string | null>(null);
-  const [abierto, setAbierto] = useState(false);
+  const [abierto, setAbierto] = useState(alSalir !== undefined);
   const [activo, setActivo] = useState(0);
 
   const tipos: readonly KnownCatalogType[] = typeof tipo === 'string' ? [tipo] : tipo;
@@ -98,10 +102,13 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
   };
   const elegir = (id: string, de: KnownCatalogType = unico): void => {
     cerrar();
-    if (id !== (valor ?? '').trim()) onElegir(id, de);
+    if (id === (valor ?? '').trim()) return;
+    onElegir(id, de);
+    alSalir?.(true);
   };
   const crear = (de: KnownCatalogType, nombre: string): void => {
     cerrar();
+    alSalir?.(true);
     void catalogo.crear(de, nombre).then((objeto) => { if (objeto !== null) onElegir(objeto.id, de); });
   };
 
@@ -110,6 +117,9 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
     ? pickerOptionsOf(catalogo.objetos, tipos, texto).filter((o) => ocultos?.has(varios ? `${o.object.type}:${o.object.id}` : o.object.id) !== true)
     : [];
   const sobran = varios ? Math.max(0, opciones.length - FILAS_MAXIMAS) : 0;
+  /** #1013: the name typed is that of an object already listed: creating it would repeat it. */
+  const yaEsta = abierto && varios && texto.trim() !== '' && ocultos !== undefined
+    && pickerOptionsOf(catalogo.objetos, tipos, texto).some((o) => ocultos.has(`${o.object.type}:${o.object.id}`) && isNamed(o.object.name, texto));
   const nombreDeTipo = (de: KnownCatalogType): string => S.catalogo.panel.tipo[de as PanelType];
   const filas: Fila[] = abierto
     ? [
@@ -119,7 +129,7 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
         const texto = varios ? `${o.label} · ${nombreDeTipo(de)}` : o.label;
         return { clave: `o:${de}:${o.object.id}`, texto: mark === undefined ? texto : `${texto} · ${mark}`, elegir: () => elegir(o.object.id, de) };
       }),
-      ...tipos.flatMap((de): Fila[] => {
+      ...(yaEsta ? [] : tipos).flatMap((de): Fila[] => {
         const nombre = createName(catalogo.objetos, de, texto);
         return nombre === null ? [] : [{ clave: `crear:${de}`, texto: varios ? S.catalogo.crearDe(nombreDeTipo(de), nombre) : S.catalogo.crear(nombre), elegir: () => crear(de, nombre) }];
       }),
@@ -127,6 +137,13 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
     : [];
   const indice = Math.min(activo, filas.length - 1);
   const filaId = (i: number): string => `${base}-fila-${i}`;
+
+  const lista = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    // jsdom has no `scrollIntoView`.
+    lista.current?.scrollIntoView?.({ block: 'nearest' });
+    lista.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [abierto, indice, filas.length]);
 
   /** Leaving the field: an emptied field clears the reference; anything else goes back as it was. */
   const confirmarVacio = (): void => {
@@ -168,23 +185,34 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
               if (consulta !== null && consulta.trim() === '') confirmarVacio();
               else if (abierto && fila !== undefined) fila.elegir();
               else confirmarVacio();
+              if (fila === undefined || consulta?.trim() === '') alSalir?.(true);
             } else if (e.key === 'Escape') {
               // Only when there is something to close: otherwise Esc is the panel's or the app's.
-              if (!abierto && consulta === null) return;
+              if (!abierto && consulta === null && alSalir === undefined) return;
               e.preventDefault();
               e.stopPropagation();
               cerrar();
+              alSalir?.(true);
+            } else if (e.key === 'Tab' && alSalir !== undefined) {
+              // «+ Add» takes the focus first, so that Tab goes on from there and not from nowhere.
+              cerrar();
+              alSalir(true);
             }
           }}
-          onBlur={confirmarVacio}
-          onClick={varios ? () => { setAbierto(true); } : undefined}
+          onBlur={(e) => {
+            confirmarVacio();
+            // Another window taking the focus leaves it on the field, which stays.
+            if (document.activeElement !== e.target) alSalir?.(false);
+          }}
+          autoFocus={alSalir !== undefined}
+          onClick={alSalir === undefined ? undefined : () => { setAbierto(true); }}
         />
         {abierto && (
           // The field keeps the focus: a press on the list (a row, its scrollbar) must not blur it
           // first, which would close the list or, on an emptied field, clear the reference.
-          <ul className="selector-catalogo-lista" role="listbox" id={listaId} aria-label={S.catalogo.opciones(campo)} onMouseDown={(e) => e.preventDefault()}>
-            {filas.length === 0 && <li className="vacio" role="presentation">{S.catalogo.sinResultados}</li>}
-            {sobran > 0 && <li className="vacio" role="presentation">{S.catalogo.masFilas(sobran)}</li>}
+          <ul ref={lista} className="selector-catalogo-lista" role="listbox" id={listaId} aria-label={S.catalogo.opciones(campo)} onMouseDown={(e) => e.preventDefault()}>
+            {filas.length === 0 && !yaEsta && <li className="vacio" role="presentation">{S.catalogo.sinResultados}</li>}
+            {yaEsta && <li className="selector-catalogo-aviso" role="presentation">{S.partes.yaEsta(texto.trim())}</li>}
             {filas.map((fila, i) => (
               <li
                 key={fila.clave}
@@ -196,6 +224,7 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
                 {fila.texto}
               </li>
             ))}
+            {sobran > 0 && <li className="selector-catalogo-aviso" role="presentation">{S.catalogo.masFilas(sobran)}</li>}
           </ul>
         )}
       </div>

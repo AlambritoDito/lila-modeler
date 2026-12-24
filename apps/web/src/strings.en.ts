@@ -2345,8 +2345,10 @@ export const en = {
   partes: {
     titulo: { suppliers: 'Suppliers', customers: 'Customers' },
     anadir: { suppliers: 'Add supplier', customers: 'Add customer' },
-    quitar: { suppliers: (nombre: string): string => `Remove supplier ${nombre}`, customers: (nombre: string): string => `Remove customer ${nombre}` },
+    quitar: { suppliers: (nombre: string, tipo: string): string => `Remove supplier ${nombre}${tipo === '' ? '' : ` (${tipo})`}`, customers: (nombre: string, tipo: string): string => `Remove customer ${nombre}${tipo === '' ? '' : ` (${tipo})`}` },
     pista: 'Add a role or a unit',
+    noEnCatalogo: 'Not in catalog',
+    yaEsta: (nombre: string): string => `«${nombre}» is already in the list`,
     tipoDesconocido: 'Its type is neither a role nor a unit',
     enElPool: 'Some are on the pool. The next change to this list moves them to its process.',
   },

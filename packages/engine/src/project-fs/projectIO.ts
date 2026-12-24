@@ -126,7 +126,7 @@ import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
 import { JsonBoundsError, localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 import { readFile, textOf } from './read-file.js';
-import { adoptProcessRows, knownAt, matchProcesses, noteProcesses, processRows, type Matched } from './unseen.js';
+import { adoptProcessRows, known, knownAt, matchProcesses, noteProcesses, processRows, type Matched } from './unseen.js';
 
 const MODEL_FILE = 'model.bpmn';
 const MANIFEST_FILE = 'lila-project.json';
@@ -386,7 +386,8 @@ export function readQuietly<T>(read: () => Promise<T>): Promise<T> {
  */
 export type DiskState = readonly (readonly [string, number, number, boolean])[];
 
-const under = (root: string, path: string): boolean => path === root || path.startsWith(root + sep);
+// The root of a drive (`/`, `D:\\`) already ends in the separator.
+const under = (root: string, path: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 
 /** The snapshots and object ownership of the project at `root` (a folder or a `.lila`), for a recovery copy (#1002). */
 export function diskState(root: string): DiskState {
@@ -423,6 +424,32 @@ export function adoptDiskState(root: string, state: DiskState): void {
   }
   lilaRecords.delete(root);
   adoptedRecords.set(root, records);
+}
+
+/**
+ * What this process knows at or under `root`; the returned function puts exactly that back, for a read
+ * that never became the open project (#1398). With `doubt`, a file first recorded since then is not
+ * forgotten but recorded as changed (`forgetSnapshots`), so that a save over it asks.
+ */
+export function rememberState(root: string): (doubt?: boolean) => void {
+  const at = resolve(root);
+  const inside = (path: string): boolean => under(at, resolve(path));
+  const maps = [lastSeen, ownedScenarios, lilaRecords, adoptedRecords, known] as Map<string, unknown>[];
+  const sets = [catalogObjectFiles, knownFolders];
+  const entries = maps.map((map) => [...map].filter(([path]) => inside(path)));
+  const members = sets.map((set) => [...set].filter(inside));
+  return (doubt = false) => {
+    const recorded = doubt ? [...lastSeen.keys()].filter(inside) : [];
+    maps.forEach((map, i) => {
+      for (const path of map.keys()) if (inside(path)) map.delete(path);
+      for (const [path, value] of entries[i]!) map.set(path, value);
+    });
+    sets.forEach((set, i) => {
+      for (const path of set) if (inside(path)) set.delete(path);
+      for (const path of members[i]!) set.add(path);
+    });
+    forgetSnapshots(recorded.filter((path) => !lastSeen.has(path)));
+  };
 }
 
 /**
@@ -693,8 +720,20 @@ async function assertModelNotFrozen(dir: string, modelFile: string): Promise<voi
  * and the folder is read again when a save ran while it was being read. Every save of a project
  * replaces its manifest under the lock, so the lock and the manifest tell. The wait lasts at most
  * until a crash's lock counts as old; past it, `problems` says that somebody was still saving.
+ *
+ * A read that is refused leaves what this process knows of the folder as it was (#1398).
  */
 export async function readProjectFolder(dir: string, modelFile: string = MODEL_FILE): Promise<ProjectFolderRead> {
+  const restore = isQuiet() ? undefined : rememberState(dir);
+  const before = known.get(resolve(dir));
+  return readOneSave(dir, modelFile).catch((error: unknown) => {
+    // Not after another read or a write of `dir` succeeded meanwhile: what it recorded stays.
+    if (known.get(resolve(dir)) === before) restore?.();
+    throw error;
+  });
+}
+
+async function readOneSave(dir: string, modelFile: string): Promise<ProjectFolderRead> {
   await assertModelNotFrozen(dir, modelFile);
   /** The scenarios of the reading that is returned; a rejected one owns nothing (#1359). */
   let loaded = new Map<string, readonly string[]>();

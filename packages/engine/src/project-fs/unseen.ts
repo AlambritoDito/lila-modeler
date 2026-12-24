@@ -2,7 +2,8 @@
  * #1392: what this process knows of the processes, scenarios and runs of each project it read or
  * wrote, so that a save in place tells what another program added from what was deleted here. As for
  * the records of #1391, the last successful read or write replaces what is known; a rejected read
- * changes nothing. A read that never becomes the open project is #1398. `lilaFile.ts` and
+ * changes nothing. A read that does not become the open project is taken back with `rememberState`
+ * (#1398); the desktop does it for an Open, not yet for a reload (#1471). `lilaFile.ts` and
  * `projectIO.ts` share it.
  */
 import { resolve } from 'node:path';
@@ -20,7 +21,8 @@ export interface Known {
   readonly informed: boolean;
 }
 
-const known = new Map<string, Known>();
+/** Exported for `rememberState`. */
+export const known = new Map<string, Known>();
 
 /** `files`: the scenarios and runs too, which only a `.lila` needs (a folder keeps theirs itself). */
 function keysOf(document: ProjectDocument, files: boolean): Map<string, string> {

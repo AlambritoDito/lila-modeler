@@ -8,7 +8,7 @@
  * so, and can only be removed (§ 2.1, § 5.4).
  */
 import type { KnownCatalogType } from '@lila-modeler/engine/project';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { resolveReference } from './catalogPicker';
 import type { PanelType } from './catalogo';
 import { useStrings } from './i18n';
@@ -45,6 +45,11 @@ export function ProcessParties({ entries, onPool = [], catalog, onChange }: Prop
   // «Create» answers later: what it adds to is the list of then.
   const now = useRef(entries);
   now.current = entries;
+  /** The list whose add field is up, and the one whose «+ Add» takes the focus once it is back. */
+  const [adding, setAdding] = useState<PartyList | null>(null);
+  const refocus = useRef<PartyList | null>(null);
+  /** The button about to be used goes away: the focus stays in the list, on its «+ Add». */
+  const keepFocus = (section: Element | null): void => section?.querySelector<HTMLElement>('.anadir, [role="combobox"]')?.focus();
 
   return (
     <>
@@ -54,85 +59,106 @@ export function ProcessParties({ entries, onPool = [], catalog, onChange }: Prop
         return (
           <section key={list} className="grupo partes" aria-label={P.titulo[list]}>
             <h3>{P.titulo[list]}</h3>
+            {/* A press on a row must not blur the add field: closing its list moves the rows under the pointer. */}
             {listed.length > 0 && (
-              <ul>
+              <ul onMouseDown={(e) => e.preventDefault()}>
                 {listed.map(({ type, ref }, i) => {
                   const known = isPartyType(type);
                   const found = editable !== undefined && known ? resolveReference(editable.objetos, type, ref) : undefined;
-                  const name = found === undefined ? ref
-                    : found.state === 'object' ? found.label
-                      : S.catalogo.noEnCatalogo(ref);
+                  const name = found?.state === 'object' ? found.label : ref;
+                  const kind = known ? S.catalogo.panel.tipo[type as PanelType] : undefined;
+                  /** What tells it from an entry of another type with the same name, for a button. */
+                  const typed = kind ?? type;
                   const unresolved = editable !== undefined && found?.state !== 'object';
                   const adoptable = found?.state === 'unresolved' && found.adoptable;
                   const review = found?.state === 'unresolved' && !found.adoptable ? editable?.revisarAdopcion : undefined;
-                  /** The button about to be used goes away: the focus stays in the list, on its add field. */
-                  const keepFocus = (button: HTMLElement): void =>
-                    button.closest('section')?.querySelector<HTMLInputElement>('[role="combobox"]')?.focus();
                   return (
                     <li key={JSON.stringify([type, ref])}>
                       <span className={unresolved ? 'partes-nombre no-resuelto' : 'partes-nombre'}>{name}</span>
-                      {known && <small className="partes-tipo">{S.catalogo.panel.tipo[type as PanelType]}</small>}
-                      {adoptable && isPartyType(type) && (
-                        <button
-                          type="button"
-                          className="boton adoptar"
-                          aria-label={S.catalogo.adoptarDe(P.titulo[list], ref)}
-                          title={S.catalogo.adoptarDe(P.titulo[list], ref)}
-                          onClick={(e) => {
-                            const button = e.currentTarget;
-                            const section = button.closest('section');
-                            void editable!.adoptar(type, ref).then((object) => {
-                              if (object !== null) section?.querySelector<HTMLInputElement>('[role="combobox"]')?.focus();
-                            });
-                          }}
-                        >
-                          {S.catalogo.adoptar}
-                        </button>
-                      )}
-                      {review !== undefined && isPartyType(type) && (
-                        <button
-                          type="button"
-                          className="boton adoptar"
-                          aria-label={S.catalogo.adoptarRevisandoDe(P.titulo[list], ref)}
-                          title={S.catalogo.adoptarRevisandoDe(P.titulo[list], ref)}
-                          onClick={() => review(type, ref)}
-                        >
-                          {S.catalogo.adoptarRevisando}
-                        </button>
-                      )}
+                      {kind !== undefined && <small className="partes-tipo">{kind}</small>}
                       {editable !== undefined && (
                         <button
                           type="button"
                           className="quitar"
-                          title={P.quitar[list](name)}
-                          aria-label={P.quitar[list](name)}
+                          title={P.quitar[list](name, typed)}
+                          aria-label={P.quitar[list](name, typed)}
                           onClick={(e) => {
-                            keepFocus(e.currentTarget);
+                            if (adding === list) {
+                              refocus.current = list;
+                              setAdding(null);
+                            } else keepFocus(e.currentTarget.closest('section'));
                             onChange(list, listed.filter((_, other) => other !== i));
                           }}
                         >
                           {S.propiedades.cruz}
                         </button>
                       )}
-                      {!known && <small className="partes-nota">{P.tipoDesconocido}</small>}
+                      {(!known || (unresolved && found !== undefined)) && (
+                        <span className="partes-nota">
+                          <small>{known ? P.noEnCatalogo : P.tipoDesconocido}</small>
+                          {adoptable && isPartyType(type) && (
+                            <button
+                              type="button"
+                              className="boton adoptar"
+                              aria-label={S.catalogo.adoptarDe(`${P.titulo[list]}, ${typed}`, ref)}
+                              title={S.catalogo.adoptarDe(`${P.titulo[list]}, ${typed}`, ref)}
+                              onClick={(e) => {
+                                const section = e.currentTarget.closest('section');
+                                void editable!.adoptar(type, ref).then((object) => { if (object !== null) keepFocus(section); });
+                              }}
+                            >
+                              {S.catalogo.adoptar}
+                            </button>
+                          )}
+                          {review !== undefined && isPartyType(type) && (
+                            <button
+                              type="button"
+                              className="boton adoptar"
+                              aria-label={S.catalogo.adoptarRevisandoDe(`${P.titulo[list]}, ${typed}`, ref)}
+                              title={S.catalogo.adoptarRevisandoDe(`${P.titulo[list]}, ${typed}`, ref)}
+                              onClick={() => review(type, ref)}
+                            >
+                              {S.catalogo.adoptarRevisando}
+                            </button>
+                          )}
+                        </span>
+                      )}
                     </li>
                   );
                 })}
               </ul>
             )}
-            {editable !== undefined && (
+            {editable !== undefined && (adding === list ? (
               <SelectorCatalogo
                 campo={P.anadir[list]}
                 tipo={TYPES}
                 valor={undefined}
                 catalogo={editable}
                 ocultos={new Set(listed.map(({ type, ref }) => `${type}:${ref}`))}
+                alSalir={(withFocus) => {
+                  refocus.current = withFocus ? list : null;
+                  setAdding((current) => (current === list ? null : current));
+                }}
                 onElegir={(ref, type) => {
                   const current = now.current[list];
                   if (!current.some((e) => e.type === type && e.ref === ref)) onChange(list, [...current, { type, ref }]);
                 }}
               />
-            )}
+            ) : (
+              <button
+                ref={(button) => {
+                  if (button === null || refocus.current !== list) return;
+                  refocus.current = null;
+                  button.focus();
+                }}
+                type="button"
+                className="anadir"
+                aria-label={S.propiedades.anadirA(P.titulo[list])}
+                onClick={() => { setAdding(list); }}
+              >
+                {S.propiedades.anadir}
+              </button>
+            ))}
             {editable !== undefined && onPool.includes(list) && <p className="nota-pool">{P.enElPool}</p>}
           </section>
         );
