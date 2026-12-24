@@ -478,7 +478,7 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); cerrar(); } }}
     >
       <header className="catalogo-encabezado">
-        <h2 ref={titulo} tabIndex={-1} id={`${base}-titulo`}>{informe === null ? F.titulo : F.tituloDe(informe.subject.name)}</h2>
+        <h2 ref={titulo} tabIndex={-1} id={`${base}-titulo`} title={informe === null ? undefined : F.tituloDe(informe.subject.name)}>{informe === null ? F.titulo : F.tituloDe(informe.subject.name)}</h2>
         <div className="impacto-vista" role="group" aria-label={F.vista}>
           {(['lista', 'arbol'] as const).map((v) => <button key={v} type="button" className="boton" aria-pressed={vista === v} onClick={() => setVista(v)}>{F[v]}</button>)}
         </div>

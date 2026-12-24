@@ -5989,7 +5989,8 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 
 /* #1016: the impact view. */
 .impacto.catalogo { max-width: min(920px, 94vw); }
-.impacto h2 { margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
+/* A name can be thousands of characters long: three lines of it, so that the controls stay in the dialog. The text stays whole. */
+.impacto h2 { -webkit-box-orient: vertical; -webkit-line-clamp: 3; display: -webkit-box; margin-right: auto; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
 .impacto h2:focus { outline: none; }
 .impacto-vista { display: flex; }
 .impacto-vista .boton[aria-pressed='true'] { background: var(--accent-primary); border-color: var(--accent-primary); color: var(--fg-onAccent); }
