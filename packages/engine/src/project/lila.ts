@@ -1111,11 +1111,12 @@ export function placeKeptEntries(
 export function* asideNames(name: string): Generator<string, never> {
   const suffix = name.endsWith(SCENARIO_SUFFIX) ? SCENARIO_SUFFIX : RUN_SUFFIX;
   const folder = name.slice(0, name.lastIndexOf('/') + 1);
+  const base = name.slice(folder.length, -suffix.length).replace(/(\.unreadable(-\d+)?)+$/, ''); // a kept one is not marked twice
   for (let n = 1; ; n++) {
     const tail = `.unreadable${n > 1 ? `-${n}` : ''}${suffix}`;
     let stem = '';
     let room = MAX_SEGMENT_BYTES - tail.length;
-    for (const char of name.slice(folder.length, -suffix.length)) {
+    for (const char of base) {
       room -= strToU8(char).length;
       if (room < 0) break;
       stem += char;

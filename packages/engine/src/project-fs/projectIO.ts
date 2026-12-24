@@ -3657,6 +3657,9 @@ async function writeRepositoryFolder(
   // keep ids stable by giving them to the document first (`asVersion3`, which the app does).
   const processes = processesOf(document).map((p) => (version3 && p.id === undefined ? { ...p, id: newProcessId() } : p));
   const creatable = new Set<string>([processesDir]);
+  // #1441: the bytes of what cannot be read and this save writes over, or the upgrade would leave at
+  // the root, where no later open looks. A copy places them itself (`placeKeptEntries`).
+  const aside: PendingWrite[] = [];
   await assertDirUsable(processesDir);
   // The slugs the folder already lists. A process whose slug is not among them is NEW for this
   // save, and its folder must not already hold another process's scenarios or runs (QA of #511).
@@ -3684,6 +3687,7 @@ async function writeRepositoryFolder(
     const processDir = join(processesDir, process.slug);
     await assertDirUsable(processDir);
     creatable.add(processDir);
+    const own = trackedWrites.length;
     trackedWrites.push({ dest: join(processDir, MODEL_FILE), content: process.model.xml });
     for (const [name, scenario] of Object.entries(process.scenarios)) {
       trackedWrites.push({ dest: join(processDir, name), content: `${JSON.stringify(scenario, null, 2)}\n` });
@@ -3711,6 +3715,8 @@ async function writeRepositoryFolder(
         );
       }
     }
+    // Only this process's writes: all of them, for each process, would be quadratic.
+    if (copy === null) for (const write of (await keptAside(processDir, processDir, trackedWrites.slice(own), false)).writes) aside.push(write);
   }
   // Versión 1 → repositorio: los archivos del primer proceso salen de la raíz (ver arriba). Solo si
   // la carpeta no era ya un repositorio, y solo los que son de ese proceso.
@@ -3746,24 +3752,16 @@ async function writeRepositoryFolder(
     for (const removal of found.removals) removals.push(removal);
   }
 
-  // #1441: the bytes of what cannot be read and this save writes over, or the upgrade would leave at
-  // the root, where no later open looks. A copy places them itself (`placeKeptEntries`).
-  const aside: PendingWrite[] = [];
-  if (copy === null) {
-    for (const p of processes) {
-      const processDir = join(processesDir, p.slug);
-      for (const write of (await keptAside(processDir, processDir, trackedWrites, false)).writes) aside.push(write);
+  // Only a folder that holds a version 1 project: «Save as» also takes one with files of another program.
+  if (copy === null && enDisco === null && (await isRegularFile(join(dir, MODEL_FILE)))) {
+    const to = join(processesDir, processes[0]!.slug);
+    const left = await keptAside(dir, to, [...trackedWrites, ...runWrites], true);
+    for (const write of left.writes) {
+      aside.push(write);
+      if (dirname(write.dest) !== to) creatable.add(dirname(write.dest));
     }
-    if (enDisco === null) {
-      const first = processes[0]!;
-      const to = join(processesDir, first.slug);
-      const left = await keptAside(dir, to, [...trackedWrites, ...runWrites], true);
-      for (const write of left.writes) {
-        aside.push(write);
-        if (dirname(write.dest) !== to) creatable.add(dirname(write.dest));
-      }
-      for (const removal of left.removals) if (!removals.some(({ dest }) => dest === removal.dest)) removals.push(removal);
-    }
+    const retired = new Set(removals.map(({ dest }) => dest));
+    for (const removal of left.removals) if (!retired.has(removal.dest)) removals.push(removal);
   }
 
   const objects = version3
@@ -3805,9 +3803,10 @@ async function writeRepositoryFolder(
   // runs after `assertNoExternalChanges` (#517): a manifest edited by hand that drops an open
   // process makes that process look new here, and what to report is the change on disk
   // (`E-CAMBIO-EXTERNO`), not its own folder.
+  const ours = [...trackedWrites, ...aside, ...(copy?.writes ?? [])];
   for (const process of processes) {
     if (listados.has(process.slug)) continue;
-    const ajenos = await foreignFiles(join(processesDir, process.slug), process, [...trackedWrites, ...aside, ...(copy?.writes ?? [])]);
+    const ajenos = await foreignFiles(join(processesDir, process.slug), process, ours);
     if (ajenos.length > 0) {
       throw new ProjectIOError(
         'E-CARPETA-OCUPADA',
@@ -4274,9 +4273,9 @@ async function foreignFiles(processDir: string, process: Pick<ProcessDocument, '
  * cannot read, for whatever reason it has, and that a save would lose. In place: those one of
  * `writes` would write over, under an `asideNames` name beside them. `leaving` (`from` is the root of
  * a version 1 folder that becomes a repository, `to` its first process): all of them, moved to `to`,
- * where the next open reports them, under their own name when `writes` and the disk leave it free. A
- * name that already holds the same bytes is taken again, so a save cut short can be tried again. The
- * writes go before the save's own, so the bytes are never nowhere.
+ * where the next open reports them, under their own name when `writes` and the disk leave it free; a
+ * link among them refuses the save. A name that already holds the same bytes is taken again, so a save
+ * cut short can be tried again. The writes go before the save's own, so the bytes are never nowhere.
  */
 async function keptAside(
   from: string,
@@ -4284,26 +4283,47 @@ async function keptAside(
   writes: readonly PendingWrite[],
   leaving: boolean,
 ): Promise<{ writes: PendingWrite[]; removals: PendingWrite[] }> {
+  // In place, nothing to read where each scenario to write is not there, or still the file this process
+  // loaded or wrote: reading them all again would be felt in a large repository.
+  const known = async ({ dest }: PendingWrite): Promise<boolean> => {
+    if (!dest.endsWith(SCENARIO_SUFFIX)) return true;
+    const now = await currentSnapshot(dest);
+    return now === null || (ownedScenarios.has(dest) && sameSnapshot(ownedScenarios.get(dest)!, now));
+  };
+  if (!leaving && (await Promise.all(writes.map(known))).every(Boolean)) return { writes: [], removals: [] };
   const problems: ProjectProblem[] = [];
   await readQuietly(async () => {
     await readScenarios(from, problems, new Map());
     if (leaving) await readRuns(from, problems);
   });
-  const taken = new Map(writes.map(({ dest }) => [folderNameKey(relative(to, dest).split(sep).join('/')), dest]));
+  // What the save writes itself, and the names chosen here: apart, or a kept copy would be copied again.
+  const over = new Map(writes.map(({ dest }) => [folderNameKey(relative(to, dest).split(sep).join('/')), dest]));
+  const chosen = new Map<string, Buffer>();
   const listed = new Map<string, Map<string, Dirent[]>>(); // each folder once, by `folderNameKey`
   const identity = (path: string): Promise<string> => lstat(path, { bigint: true }).then((info) => `${info.dev}:${info.ino}`, () => '');
   const aside: PendingWrite[] = [];
   const removals: PendingWrite[] = [];
-  for (const file of problems.map((p) => p.file).sort()) {
+  // Those that keep their own name first, so that one moved aside takes none of theirs.
+  const rank = (file: string): number => Number(over.has(folderNameKey(file)));
+  for (const file of problems.map((p) => p.file).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))) {
     const source = join(from, file);
-    if (!(await isRegularFile(source).catch(() => false))) continue; // a link, or the `runs` folder itself
-    const over = taken.get(folderNameKey(file));
-    if (!leaving && (over === undefined || (await identity(over)) !== (await identity(source)))) continue;
-    const bytes = await readFile(source); // one that cannot be read at all refuses the save, by name
+    if (leaving && (await isSymlink(source))) {
+      // Moving a link changes where a relative one points; left behind, no open would report it.
+      throw new ProjectIOError('E-SYMLINK', `"${file}" es un symlink; al pasar a varios procesos dejaría de informarse. No se escribió nada: quítalo o reemplázalo por el archivo y vuelve a guardar.`);
+    }
+    if (!(await isRegularFile(source).catch(() => false))) continue;
+    const written = over.get(folderNameKey(file));
+    if (!leaving && (written === undefined || (await identity(written)) !== (await identity(source)))) continue;
+    const bytes = await readFile(source).catch(() => {
+      throw new ProjectIOError('E-DOCUMENTO', excludedFile(file));
+    });
     const names = asideNames(file);
     for (let name = leaving ? file : names.next().value; ; name = names.next().value) {
       const key = folderNameKey(name);
-      if (taken.has(key)) continue;
+      if (over.has(key)) continue;
+      const held = chosen.get(key);
+      if (held?.equals(bytes) === true) break;
+      if (held !== undefined) continue;
       const dest = join(to, ...name.split('/'));
       let entries = listed.get(dirname(dest));
       if (entries === undefined) {
@@ -4316,7 +4336,7 @@ async function keptAside(
       }
       const there = entries.get(folderNameKey(basename(dest))) ?? [];
       if (there.length > 0 && !(there.every((entry) => entry.name === basename(dest) && entry.isFile()) && bytes.equals(await readFile(dest)))) continue;
-      taken.set(key, dest);
+      chosen.set(key, bytes);
       aside.push({ dest, content: bytes });
       break;
     }

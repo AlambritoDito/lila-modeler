@@ -88,6 +88,42 @@ describe('a folder', () => {
     expect([now[ASIDE], now['as-is.unreadable-2.scenario.json']]).toEqual([BROKEN_2, BROKEN]);
   });
 
+  it('keeps one copy of the same bytes over ten saves and a cut one, and marks a copy once', async () => {
+    await broken({ [AS_IS]: BROKEN, [ASIDE]: BROKEN }); // what a cut save leaves
+    for (let i = 0; i < 10; i++) {
+      await put(AS_IS, BROKEN);
+      const { document: read } = await readProjectFolder(dir);
+      await writeProjectFolder(dir, { ...read, scenarios: document().scenarios }, { overwrite: true });
+    }
+    expect(Object.keys(await files()).filter((name) => name.includes('unreadable'))).toEqual([ASIDE]);
+    await put(AS_IS, BROKEN_2);
+    await writeProjectFolder(dir, document(), { overwrite: true });
+    expect((await files())['as-is.unreadable-2.scenario.json']).toBe(BROKEN_2);
+    // The upgrade keeps the older copies under their names.
+    await put(AS_IS, BROKEN);
+    await writeProjectFolder(dir, upgraded(document()), { overwrite: true });
+    const kept = Object.keys(await files()).filter((name) => name.includes('unreadable'));
+    expect(kept.map((name) => name.split('/').at(-1)).sort()).toEqual(['as-is.unreadable-2.scenario.json', ASIDE]);
+  });
+
+  it('leaves the files of a folder that is not a project alone on «Save as»', async () => {
+    await put('tool.scenario.json', BROKEN);
+    await put('runs/test.result.json', NOT_A_RUN);
+    await writeProjectFolder(dir, upgraded(document()), { saveAs: true });
+    const now = await files();
+    expect([now['tool.scenario.json'], now['runs/test.result.json']]).toEqual([BROKEN, NOT_A_RUN]);
+  });
+
+  it.each(['night.scenario.json', 'runs'])('refuses an upgrade that would stop reporting a link (%s)', async (name) => {
+    await broken({});
+    await mkdir(join(base, 'elsewhere'));
+    await symlink(join(base, 'elsewhere'), join(dir, name));
+    const before = await files();
+    await expect(writeProjectFolder(dir, upgraded(document()))).rejects.toMatchObject({ code: 'E-SYMLINK', message: expect.stringContaining(name) });
+    expect(await files()).toEqual(before);
+    expect(await reported()).toEqual([name]);
+  });
+
   it('moves what does not read to the first process on the upgrade, and reports all of it', async () => {
     await broken({ [AS_IS]: BROKEN, 'old.scenario.json': BROKEN_2, 'runs/r1.result.json': NOT_A_RUN });
     const next = upgraded(document());
