@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink,
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeLila, processesOf, readLilaPreserved, withProcesses, type ProjectDocument } from '@lila-modeler/engine/project';
 import { adoptDiskState, diskState, FolderGoneError, readLilaFile, writeProjectFolder, type NewerLilaError } from '@lila-modeler/engine/project-fs';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
@@ -30,6 +30,17 @@ import {
 } from './keptEntries.js';
 import { clearRecoveryFile, missingAttachments, readRecoveryFile, readRecoverySource, writeRecoveryCopy } from './recovery.js';
 import { desktopStrings } from './strings/index.js';
+
+/** When false, the disk has no hard links (exFAT, some network disks). */
+const disk = vi.hoisted(() => ({ links: true }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  const link: typeof fs.link = async (from, to) => {
+    if (!disk.links) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    await fs.link(from, to);
+  };
+  return { ...fs, link };
+});
 
 const XML = '<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"/>';
 
@@ -1344,6 +1355,17 @@ describe.each(['.lila', 'folder'] as const)('the attachments of a save, %s (#948
     for (const name of [FILE, 'index.json']) await mkdir(join(stagedFolder(), name, 'x'), { recursive: true });
     await attach();
     expect((await save()).attachmentsWritten).toEqual([FILE]);
+  });
+
+  it('on a disk without hard links, what a save removes is copied, and comes back', async () => {
+    const before = document;
+    document = withAttachment(document, 'document-txt', undefined);
+    disk.links = false;
+    try { await save(); } finally { disk.links = true; }
+    expect(await shaAt(at, OLD)).toBeNull();
+    document = before;
+    expect((await save()).attachmentsWritten).toEqual([OLD]);
+    expect(await shaAt(at, OLD)).toBe(OLD.slice(12, 76));
   });
 
   it('an entry nothing refers to, pruned after an undo, comes back with the redo', async () => {
