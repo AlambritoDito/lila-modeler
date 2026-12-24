@@ -545,6 +545,8 @@ export interface CliMessages {
   /** #1361: the same for a scenario file written where it lies. */
   scenarioNotUtf8: (file: string) => string;
   /** #1361: `file`, a scenario just written (or that would be), took U+FFFD from a file or version that has no more than that. */
+  manifestNotUtf8: (file: string) => string;
+  lilaManifestNotUtf8: (file: string) => string;
   scenarioHoldsUnreadable: (file: string) => string;
   lilaChangedOnDisk: (file: string) => string;
   /** Another writer held the file's lock for too long (the busy code of `project-fs/lilaFile.ts`). */

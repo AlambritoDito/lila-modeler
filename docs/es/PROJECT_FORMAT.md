@@ -97,7 +97,9 @@ Los demás archivos de texto de un proyecto siguen las mismas reglas: `lila-proj
 guardadas, los objetos del catálogo, los mapas y el `model.bpmn` de una carpeta de proyecto. De uno que
 no es UTF-8 se avisa nombrándolo, y un guardado que no cambia lo que dice vuelve a escribir sus bytes,
 tomados solo de su propio lugar: en el mismo sitio, en una copia entre un `.lila` y una carpeta, y
-cuando la disposición lo mueve.
+cuando la disposición lo mueve. Una corrida guardada nunca se sobrescribe: un guardado deja como está el
+archivo de una corrida que contiene el mismo valor JSON, sea cual sea su formato o codificación, y
+rechaza el que contiene otro (`E-RUN-DUPLICADO`).
 
 - En el manifiesto, lo que dice es su proyecto, sus procesos, sus límites y sus revisiones: el formato,
   `engine` y los campos que esta versión no conoce no cuentan. Un cambio que lo escribiría con U+FFFD se

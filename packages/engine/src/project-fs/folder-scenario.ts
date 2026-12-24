@@ -216,7 +216,7 @@ async function assertManifestBytesKept(file: string, locale: Locale): Promise<vo
   } catch {
     return; // not a manifest: the write refuses it in its own words
   }
-  if (written.includes('\uFFFD')) throw new Error(messages(locale).cli.scenarioNotUtf8(manifest));
+  if (written.includes('\uFFFD')) throw new Error(messages(locale).cli.manifestNotUtf8(manifest));
 }
 
 /** What `writeProjectFolderScenario` did: `written` is false when the file belongs to no project. */

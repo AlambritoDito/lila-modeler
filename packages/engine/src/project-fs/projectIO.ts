@@ -3316,7 +3316,7 @@ async function commitWithRollback(
  * última lectura o escritura de este proceso (`assertNoExternalChanges`, `E-CAMBIO-EXTERNO`); (c)
  * resuelve todas las corridas — una que ya existe con **otro** contenido es `E-RUN-DUPLICADO` y
  * aborta sin escribir nada (ni el modelo, ni los escenarios, ni el manifiesto) — "no reemplazar
- * archivos válidos parcialmente" del contrato; una corrida con el mismo contenido es no-op; (d)
+ * archivos válidos parcialmente" del contrato; una corrida con el mismo valor JSON es no-op; (d)
  * preflight de TODOS los destinos (`assertValidDestination`/`assertRunsDirUsable`): symlink
  * (`E-SYMLINK`), directorio u otro no-archivo, o carpeta padre inexistente/sin permiso de escritura
  * (`E-DESTINO-INVALIDO`) — nada de esto toca el disco (OP-08, revisión de A, issue #71: reproducción
@@ -3435,13 +3435,13 @@ async function writeFolder(
     }
     if (existing === null) {
       runWrites.push({ dest, content });
-    } else if (existing !== content && (await markedOriginal(dest, content)) === null) {
+    } else if (existing !== content && !saysTheSame(existing, content)) {
       throw new ProjectIOError(
         'E-RUN-DUPLICADO',
         `La corrida "${run.id}" ya existe en "${dest}" con contenido distinto; no se sobrescribe.`,
       );
     }
-    // `existing === content` (or a marked file that says the same): no-op, ni siquiera se reprograma la escritura.
+    // `existing === content` (or a file that says the same): no-op, ni siquiera se reprograma la escritura.
   }
 
   const manifest: Manifest = {
@@ -3518,6 +3518,19 @@ async function writeFolder(
   await rememberWritten([...(copy?.writes ?? []), ...trackedWrites, ...removals, ...dropped.removals].map(({ dest }) => dest), held);
   if (!diagramOnly) noteScenarioFiles(dir, document.scenarios, dropped.gone);
   return copy?.report() ?? attachments?.report() ?? NO_REPORT;
+}
+
+/**
+ * Whether the run file read as `existing` already holds the JSON value of `content`, however it is
+ * formatted or encoded (a mark, CRLF, bytes that are not UTF-8). A save leaves such a file as it is:
+ * it is never refused over it, nor are its bytes replaced (#1421).
+ */
+function saysTheSame(existing: string, content: string): boolean {
+  try {
+    return isDeepStrictEqual(parseProjectJson(withoutMark(existing)), JSON.parse(content));
+  } catch {
+    return false; // not JSON, or over a bound: another content
+  }
 }
 
 /**
@@ -3728,7 +3741,7 @@ async function writeRepositoryFolder(
         if (!isNotFound(error)) throw error;
       }
       if (existing === null) runWrites.push({ dest, content });
-      else if (existing !== content && (await markedOriginal(dest, content)) === null) {
+      else if (existing !== content && !saysTheSame(existing, content)) {
         throw new ProjectIOError(
           'E-RUN-DUPLICADO',
           `La corrida "${run.id}" ya existe en "${dest}" con contenido distinto; no se sobrescribe.`,
@@ -4210,7 +4223,7 @@ export function excludedMeasurements(entry: string): string {
  * What `processDir` — the folder of a process this project does not list yet — already holds and
  * saving `process` there would overwrite or inherit: its `model.bpmn`, every `*.scenario.json`
  * (same-named or not: none of them was written for this process) and the `runs/*.result.json`
- * that `process` does not hold (a run with its id is compared byte for byte, `E-RUN-DUPLICADO`).
+ * that `process` does not hold (a run with its id is compared by its value, `E-RUN-DUPLICADO`).
  * A file that already holds exactly what `writes` would put there is none of those: nothing is lost
  * by writing it, and it is what a save cut short leaves behind (#1172).
  */

@@ -590,7 +590,11 @@ export function assertModelBytesKept(input: LilaProcess, after: ProjectDocument,
   const scenario = editedUnreadableScenario(input.document, after);
   if (scenario !== undefined) throw codedError(messages(locale).cli.lilaScenarioNotUtf8(input.file, scenario), 'E-ESCENARIO-NO-UTF8');
   const file = editedUnreadableFile(input, after);
-  if (file !== undefined) throw codedError(messages(locale).cli.lilaScenarioNotUtf8(input.file, file), 'E-ARCHIVO-NO-UTF8');
+  if (file !== undefined) {
+    const { cli } = messages(locale);
+    // Nothing renames a project from the CLI or MCP: a damaged manifest is only converted.
+    throw codedError(file === MANIFEST_FILE ? cli.lilaManifestNotUtf8(input.file) : cli.lilaScenarioNotUtf8(input.file, file), 'E-ARCHIVO-NO-UTF8');
+  }
 }
 
 export async function writeLilaProject(

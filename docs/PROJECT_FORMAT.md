@@ -90,7 +90,9 @@ stored run) holds U+FFFD.
 The other text files of a project follow the same rules: `lila-project.json`, the stored runs, the
 catalog objects, the maps and the `model.bpmn` of a project folder. One that is not UTF-8 is warned
 about by name, and a save that does not change what it says writes back its bytes, taken from its own
-place only: in place, in a copy between a `.lila` and a folder, and when the layout moves it.
+place only: in place, in a copy between a `.lila` and a folder, and when the layout moves it. A stored
+run is never written over: a save leaves a run file that holds the same JSON value as it is, however it
+is formatted or encoded, and refuses one that holds another (`E-RUN-DUPLICADO`).
 
 - For the manifest, what it says is its project, processes, limits and revisions: formatting, `engine`
   and fields this version does not know do not count. A change that would write it with U+FFFD is

@@ -251,6 +251,27 @@ describe('only the layout moves a file, and a folder\'s model', () => {
   });
 });
 
+describe('a .lila moves a run with its process', () => {
+  const path = 'runs/r1.result.json';
+  it('unfolding: the first process takes its bytes, a copy under another slug gets the text', () => {
+    const { files, own } = damaged(1, 'run');
+    const { document, preserved } = decodeLilaArchive(zipSync(files));
+    const first = processesOf(document)[0]!;
+    const two = withProcesses(document, ['a', 'b'].map((slug) => ({ ...first, slug, name: slug, model: { ...first.model, id: `m_${slug}` } })));
+    const written = unzipSync(encodeLila(two, preserved));
+    expect(written[`processes/a/${path}`]).toEqual(own[path]);
+    expect(new TextDecoder('utf-8', { fatal: true }).decode(written[`processes/b/${path}`])).toContain('Caf\uFFFD');
+  });
+
+  it.each([0, 1])('folding: the survivor (%i) takes the bytes of its own run, not of its twin', (i) => {
+    const { files, own } = damaged(2, 'run');
+    const { document, preserved } = decodeLilaArchive(zipSync(files));
+    const survivor = processesOf(document)[i]!;
+    const written = unzipSync(encodeLila(withProcesses(document, [survivor], { repository: true }), preserved));
+    expect(written[path] ?? written[`processes/${survivor.slug}/${path}`]).toEqual(own[`processes/${survivor.slug}/${path}`]);
+  });
+});
+
 describe('lila', () => {
   const said = () => vi.mocked(console.error).mock.calls.flat().join('\n');
   const quiet = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -292,6 +313,8 @@ describe('lila', () => {
       for (const extra of [[], ['--dry-run']]) {
         expect(await main(['scenario', 'patch', file, 'as-is', ...processOption, '--patch', patch, ...extra])).toBe(1);
         expect(said()).toContain('"lila-project.json"');
+        expect(said()).toContain('convert that file to UTF-8');
+        expect(said()).not.toContain('same change');
       }
       expect(readFileSync(file)).toEqual(before);
     }));
@@ -339,7 +362,7 @@ describe('lila', () => {
     const file = join(folder, scenarioName);
     const scenario = { ...(JSON.parse(readFileSync(file, 'utf8')) as object), name: 'Now' };
     const before = readFileSync(join(folder, 'lila-project.json'));
-    await expect(writeProjectFolderScenario(file, scenario)).rejects.toThrow(/lila-project\.json.*is not UTF-8/);
+    await expect(writeProjectFolderScenario(file, scenario)).rejects.toThrow(/lila-project\.json.*is not UTF-8.*Convert that file to UTF-8\.$/);
     expect(readFileSync(join(folder, 'lila-project.json'))).toEqual(before);
   });
 });

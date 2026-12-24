@@ -1066,6 +1066,10 @@ export const en: Catalog = {
       `"${entry}" in ${file} is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Replace every unreadable character in the same change, or unzip the .lila, convert that file to UTF-8 and zip it again.`,
     scenarioNotUtf8: (file) =>
       `"${file}" is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Convert that file to UTF-8, or replace every unreadable character in the same change.`,
+    manifestNotUtf8: (file) =>
+      `"${file}" is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Convert that file to UTF-8.`,
+    lilaManifestNotUtf8: (file) =>
+      `"lila-project.json" in ${file} is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Unzip the .lila, convert that file to UTF-8 and zip it again.`,
     scenarioHoldsUnreadable: (file) =>
       `"${file}" holds unreadable characters (U+FFFD): what it was made from has them in place of the original ones, which are not in this file. Correct them by hand.`,
     lilaModelNotUtf8: (file, entry) =>
