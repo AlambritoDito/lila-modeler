@@ -258,9 +258,10 @@ de `patch_scenario`. Las reglas son las de la CLI (`docs/CLI.md`, «Un `.lila` c
 - **Entradas dañadas** (#1367): una tool que escribe un `.lila` conserva, byte a byte, una entrada
   que no puede usar y que no coincide con su suma de verificación (CRC-32), y la guarda con una
   válida, así que al abrir el proyecto ya no se avisa de ella. Su respuesta, y solo esa, lleva
-  `damagedCarried` (nombres de entrada) y `damagedCarriedWarning` (la frase, en el idioma de la
-  llamada); junto a un resultado estructurado (`run_simulation` con `saveRun`) van en un bloque de
-  texto aparte. Díselo a la persona.
+  `damagedCarried` (los primeros veinte nombres de entrada, cada uno cortado a los 100 caracteres),
+  `damagedCarriedCount` (cuántas son) y `damagedCarriedWarning` (la frase, en el idioma de la
+  llamada); junto a un resultado estructurado (`run_simulation` con `saveRun`,
+  `import_catalog_sheet`) van en un bloque de texto aparte. Díselo a la persona.
 - **`process`** es el slug del proceso cuando el proyecto tiene varios (un repositorio de
   versión 2). Con un solo proceso es implícito; con varios y sin `process`, la tool falla con un
   mensaje que lista los slugs. `process` con un `.bpmn` es un error, no se ignora.

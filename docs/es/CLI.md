@@ -1419,7 +1419,8 @@ terminal, no para parsearlas.
 Un comando que escribe un `.lila` conserva, byte a byte, una entrada que no puede usar y que no
 coincide con su suma de verificación (CRC-32), y la guarda con una válida, así que al abrir el
 proyecto ya no se avisa de ella. Ese comando lo dice una vez (#1367): un aviso en stderr con los
-nombres de las entradas y, en una respuesta `--json`, `damagedCarried`. Un archivo sin daño no
+primeros veinte nombres de entrada y cuántos más hay y, en una respuesta `--json`, `damagedCarried`
+con todos. Un archivo sin daño no
 imprime nada nuevo.
 
 Un archivo `.lila` es un **zip** de una carpeta de proyecto Lila (`docs/PROJECT_FORMAT.md`).

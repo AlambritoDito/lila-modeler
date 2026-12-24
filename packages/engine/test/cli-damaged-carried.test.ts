@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { unzipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
@@ -114,6 +114,18 @@ describe('a write says which damaged entries it carried (#1367)', () => {
     expect(err).not.toContain(ATTACHMENT);
     const pruned = await lila('catalog', 'attachments', file, '--prune', '--json');
     expect((JSON.parse(pruned.out) as { damagedCarried: string[] }).damagedCarried).toEqual([MAP]);
+  });
+
+  test('the sentence lists twenty names and counts the rest; --json lists them all', async () => {
+    const entries = unzipSync(damagedHotel({ damaged: false }));
+    for (let i = 10; i < 40; i++) entries[`maps/more-${i}.json`] = strToU8('half a map');
+    const bytes = Buffer.from(zipSync(entries, { level: 0 }));
+    for (let at = bytes.indexOf('half a map'); at !== -1; at = bytes.indexOf('half a map', at + 1)) bytes[at]! ^= 1;
+    writeFileSync(file, bytes);
+    const { out, err } = await lila('project', 'copy', file, '--out', at('copy.lila'), '--json');
+    expect((JSON.parse(out) as { damagedCarried: string[] }).damagedCarried).toHaveLength(30);
+    expect(err).toContain('maps/more-29.json, and 10 more. ');
+    expect(err).not.toContain('maps/more-30.json');
   });
 
   test('an archive without damage prints what it did', async () => {

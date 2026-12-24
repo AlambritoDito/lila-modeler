@@ -7,7 +7,8 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { printable } from '../format.js';
-import { messages, type Locale } from '../messages/index.js';
+import { LISTED_IDS } from '../messages/agent-tools.js';
+import { agentToolMessages, type Locale } from '../messages/index.js';
 
 const calls = new AsyncLocalStorage<{ readonly entries: Set<string>; locale: Locale }>();
 
@@ -24,10 +25,14 @@ export function noteDamagedCarried(entries: readonly string[], locale?: Locale):
   call.locale = locale ?? call.locale;
 }
 
-/** What the writes of this call carried so far, with the sentence that says it; `undefined` when nothing. */
-export function damagedCarried(): { readonly entries: readonly string[]; readonly warning: string } | undefined {
+/**
+ * What the writes of this call carried so far; `undefined` when nothing. `entries` is every name, for
+ * `--json`; `first` and the sentence hold the first ones, each cut, so that their size stays small
+ * whatever the archive holds.
+ */
+export function damagedCarried(): { readonly entries: readonly string[]; readonly first: readonly string[]; readonly warning: string } | undefined {
   const call = calls.getStore();
   if (call === undefined || call.entries.size === 0) return undefined;
   const entries = [...call.entries].sort();
-  return { entries, warning: messages(call.locale).cli.lilaDamagedCarried(entries.map(printable).join(', ')) };
+  return { entries, first: entries.slice(0, LISTED_IDS).map(printable), warning: agentToolMessages(call.locale).damagedCarried(entries) };
 }

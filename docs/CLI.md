@@ -1398,8 +1398,8 @@ parsing.
 
 A command that writes a `.lila` keeps, byte for byte, an entry it cannot use that does not match
 its checksum (CRC-32), and stores it under a valid one, so opening the project never reports it
-again. That command says so once (#1367): a warning on stderr with the entry names and, in a
-`--json` answer, `damagedCarried`. An archive without damage prints nothing new.
+again. That command says so once (#1367): a warning on stderr with the first twenty entry
+names and how many more there are and, in a `--json` answer, `damagedCarried` with all of them. An archive without damage prints nothing new.
 
 A `.lila` file is a **zip** of a Lila project folder (`docs/PROJECT_FORMAT.md`). `validate`, `run`
 and `compare` take it wherever they take a `.bpmn`; nothing has to be unzipped first. The

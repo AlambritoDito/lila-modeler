@@ -8,10 +8,12 @@ import { join } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { unzipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
+import { printable } from '../../engine/src/format.js';
 import { ATTACHMENT, damagedHotel, MAP } from '../../engine/test/project/fixtures/damaged-hotel.js';
+import { MAX_ANSWER_BYTES } from '../src/answer-size.js';
 import { createServer } from '../src/server.js';
 
 let client: Client;
@@ -51,16 +53,38 @@ describe('a tool that writes says which damaged entries it carried (#1367)', () 
     const [dry] = await define('SLA', { dryRun: true });
     expect(dry).not.toHaveProperty('damagedCarried');
     const [first] = await define('SLA', { locale: 'es' });
-    expect(first!['damagedCarried']).toEqual([ATTACHMENT, MAP]);
+    expect(first!['damagedCarried']).toEqual([ATTACHMENT, MAP].map(printable));
+    expect(first!['damagedCarriedCount']).toBe(2);
     expect(first!['damagedCarriedWarning']).toContain('conservó entradas dañadas');
     const [second] = await define('Cost centre');
     expect(second).not.toHaveProperty('damagedCarried');
   });
 
+  test('lists the first names, each cut, and how many there are, whatever the archive holds', async () => {
+    // 200 maps that do not read, each with a name of 60,000 characters: 12 MB of names.
+    const entries = unzipSync(new Uint8Array(readFileSync(file)));
+    delete entries[ATTACHMENT];
+    delete entries[MAP];
+    for (let i = 0; i < 200; i++) entries[`maps/${String(i).padStart(3, '0')}${'x'.repeat(60_000)}.json`] = strToU8('cut short');
+    const bytes = Buffer.from(zipSync(entries, { level: 0 }));
+    for (let at = bytes.indexOf('cut short'); at !== -1; at = bytes.indexOf('cut short', at + 1)) bytes[at]! ^= 1;
+    writeFileSync(file, bytes);
+
+    const result = await client.callTool({ name: 'define_attribute', arguments: { project: file, name: 'SLA', type: 'number', appliesTo: 'task' } });
+    expect(result.isError).not.toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(MAX_ANSWER_BYTES);
+    const said = JSON.parse((result.content as { text: string }[])[0]!.text) as { damagedCarried: string[]; damagedCarriedCount: number; damagedCarriedWarning: string };
+    expect(said.damagedCarriedCount).toBe(200);
+    expect(said.damagedCarried).toHaveLength(20);
+    expect(Math.max(...said.damagedCarried.map((name) => name.length))).toBe(101);
+    expect(said.damagedCarriedWarning).toContain('and 180 more');
+    expect(said.damagedCarriedWarning.length).toBeLessThan(3_000);
+  });
+
   test('run_simulation with saveRun says it beside its structured result', async () => {
     const answers = await call('run_simulation', { model: file, scenario: 'as-is', seed: 1, replications: 1, saveRun: true });
     const said = answers.filter((answer) => 'damagedCarried' in answer);
-    expect(said).toEqual([{ damagedCarried: [ATTACHMENT, MAP], damagedCarriedWarning: expect.stringContaining('kept damaged entries') }]);
+    expect(said).toEqual([{ damagedCarried: [ATTACHMENT, MAP].map(printable), damagedCarriedCount: 2, damagedCarriedWarning: expect.stringContaining('kept damaged entries') }]);
     expect(answers[0]).not.toHaveProperty('damagedCarried');
   });
 });

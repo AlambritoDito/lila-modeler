@@ -159,7 +159,8 @@ function refusal(tool: string, args: Args, result: CallToolResult, readOnly: boo
 function withDamagedCarried(answer: CallToolResult): CallToolResult {
   const carried = damagedCarried();
   if (carried === undefined) return answer;
-  const said = { damagedCarried: carried.entries, damagedCarriedWarning: carried.warning };
+  // Bounded: it goes on top of an answer, or of a refusal, that may already be at the limit.
+  const said = { damagedCarried: carried.first, damagedCarriedCount: carried.entries.length, damagedCarriedWarning: carried.warning };
   const [first, ...rest] = answer.content;
   if (answer.isError !== true && answer.structuredContent === undefined && first?.type === 'text' && first.text.startsWith('{')) {
     return { ...answer, content: [{ ...first, text: JSON.stringify({ ...(JSON.parse(first.text) as object), ...said }, null, 2) }, ...rest] };

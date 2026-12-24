@@ -47,8 +47,9 @@ const REFUSED_ES: Readonly<Record<AttachmentRefusal, string>> = {
 };
 
 /** The first 20 of a refusal about quality records, then how many more (RM-10 § 7.5). */
+export const LISTED_IDS = 20;
 const twentyIds = (ids: readonly string[], more: (rest: number) => string): string =>
-  ids.length > 20 ? `${ids.slice(0, 20).join(', ')}, ${more(ids.length - 20)}` : ids.join(', ');
+  ids.length > LISTED_IDS ? `${ids.slice(0, LISTED_IDS).join(', ')}, ${more(ids.length - LISTED_IDS)}` : ids.join(', ');
 
 /** At most five ids, then how many more: a partly drawn Bizagi export can miss dozens. */
 const idList = (ids: readonly string[]): string => (ids.length > 5 ? `${ids.slice(0, 5).join(', ')} (+${ids.length - 5})` : ids.join(', '));
@@ -638,6 +639,8 @@ export interface AgentToolMessages {
   qualityNoReference: (field: string, target: string) => string;
   qualityOpenActions: (finding: string, state: string, actions: readonly string[]) => string;
   qualityInUse: (id: string, records: readonly string[]) => string;
+  /** #1367: a write kept these entries, which do not match their checksum, under a valid one. */
+  damagedCarried: (entries: readonly string[]) => string;
   qualityLimit: (limit: number) => string;
   // The sentences of the refusal that protects evidence (§ 5.3).
   evidenceNothingChanged: (key: string) => string;
@@ -1351,6 +1354,8 @@ const en: AgentToolMessages = {
   qualityNoReference: (field, target) => `"${field}" names ${target}, which is not in the repository.`,
   qualityOpenActions: (finding, state, actions) =>
     `the finding ${finding} cannot be ${state} while these actions are open: ${twentyIds(actions, (k) => `and ${k} more`)}.`,
+  damagedCarried: (entries) =>
+    `the write kept damaged entries as found: ${twentyIds(entries.map(printable), (k) => `and ${k} more`)}. They now have a valid checksum, so opening the project will not report them again; if you need them whole, recover them from a backup.`,
   qualityInUse: (id, records) =>
     `${id} is named by ${records.length} records: ${twentyIds(records, (k) => `and ${k} more`)}. Say that the reference may be removed.`,
   qualityLimit: (limit) => `${limit} quality records at most in a repository.`,
@@ -2071,6 +2076,8 @@ const es: AgentToolMessages = {
   qualityNoReference: (field, target) => `«${field}» nombra ${target}, que no está en el repositorio.`,
   qualityOpenActions: (finding, state, actions) =>
     `el hallazgo ${finding} no puede estar en ${state} mientras estas acciones estén abiertas: ${twentyIds(actions, (k) => `y ${k} más`)}.`,
+  damagedCarried: (entries) =>
+    `la escritura conservó entradas dañadas tal como estaban: ${twentyIds(entries.map(printable), (k) => `y ${k} más`)}. Ahora tienen una suma de verificación válida, así que al abrir el proyecto ya no se avisará de ellas; si las necesitas íntegras, recupéralas de una copia de seguridad.`,
   qualityInUse: (id, records) =>
     `${id} está nombrado en ${records.length} registros: ${twentyIds(records, (k) => `y ${k} más`)}. Indica que se puede quitar la referencia.`,
   qualityLimit: (limit) => `${limit} registros de calidad como máximo en un repositorio.`,
