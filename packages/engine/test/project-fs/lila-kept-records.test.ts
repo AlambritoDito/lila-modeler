@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectDocument } from '../../src/project/index.js';
-import { adoptDiskState, diskState, readLilaFile, readProjectFolder, readQuietly, rememberLilaCards, writeLilaFile, writeProjectFolder } from '../../src/project-fs/index.js';
+import { adoptDiskState, diskState, readLilaFile, readProjectFolder, readQuietly, rememberLilaCards, seenLilaCards, writeLilaFile, writeProjectFolder } from '../../src/project-fs/index.js';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../project/fixtures/maps-hotel.js';
 import { measuredHotel, TIME, TIME_ENTRY } from '../project/fixtures/measurements-hotel.js';
 import { AUDIT_PLANNED, entryOf, fileText, QUALITY_RECORDS, SWITCH_ENTRY, SWITCH_ON } from '../project/fixtures/quality-hotel.js';
@@ -228,7 +228,7 @@ it('after a restore, what the crashed session deleted goes and what it never saw
   await readQuietly(() => readLilaFile(project.path));
   adoptDiskState(project.path, state);
   const restored = KINDS.reduce((d, k) => k.remove(d), document);
-  rememberLilaCards(project.path, new Set());
+  rememberLilaCards(project.path, new Set(seenLilaCards(project.path)));
   await writeLilaFile(project.path, restored, { overwrite: true });
   for (const k of KINDS) {
     expect(await project.text(k.entry)).toBeUndefined();
