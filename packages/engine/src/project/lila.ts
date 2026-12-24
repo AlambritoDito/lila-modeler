@@ -1435,6 +1435,10 @@ export function readLilaPreserved(bytes: Uint8Array): {
   readonly preserved: LilaPreserved;
   /** The entries that do not match their CRC-32: what they say is not to be trusted. */
   readonly damaged: readonly string[];
+  /** Every entry as read, and the processes the manifest lists (none in version 1), with its `limits` (#1392). */
+  readonly files: Readonly<Record<string, Uint8Array>>;
+  readonly manifest: Record<string, unknown>;
+  readonly processes: readonly ProcessManifest[];
 } {
   const damaged: string[] = [];
   const entries = unzip(bytes, damaged);
@@ -1486,7 +1490,7 @@ export function readLilaPreserved(bytes: Uint8Array): {
     }
     readOtherEntry(name, raw, extras);
   }
-  return { id: parsed.id, preserved: preservedOf(extras), damaged };
+  return { id: parsed.id, preserved: preservedOf(extras), damaged, files: entries, manifest: parsed, processes: manifests };
 }
 
 /**

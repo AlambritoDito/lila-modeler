@@ -29,10 +29,12 @@ import {
   settleAttachments,
   sha256Hex,
   unsupportedLilaVersion,
+  processesOf,
   VERSIONS_DIR,
+  withProcesses,
   withAttachments,
 } from '../project/index.js';
-import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
+import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
@@ -41,6 +43,7 @@ import {
   excludedVersion,
   ProjectIOError,
   forgetSnapshots,
+  isQuiet,
   matchesName,
   readChecked,
   rememberLilaCards,
@@ -54,6 +57,7 @@ import {
   type WriteReport,
 } from './projectIO.js';
 import type { Locale } from '../messages/index.js';
+import { fileKeys, knownAt, matchProcesses, noteProcessesRead, noteProcessesWritten } from './unseen.js';
 import { noteDamagedCarried } from './damaged-carried.js';
 
 /**
@@ -218,7 +222,10 @@ export async function readLilaFile(
   // A link's target too (#1042): a save through either name sees what changed since this read.
   const target = await linkTarget(file);
   if (target !== file) await rememberSnapshot(target);
-  for (const name of [file, target]) rememberLilaCards(name, lilaRecordPaths(document));
+  for (const name of [file, target]) {
+    rememberLilaCards(name, lilaRecordPaths(document));
+    if (!isQuiet()) noteProcessesRead(name, document);
+  }
   return { document, problems: document.problems ?? [], loose: false, preserved };
 }
 
@@ -291,6 +298,11 @@ export interface WriteLilaOptions extends WriteProjectOptions {
    * without knowing about them. `null` writes none.
    */
   readonly preserved?: LilaPreserved | null | undefined;
+  /**
+   * #1392: `document` was read from `file` as it is now (`beforeWrite` holds it to that), so
+   * everything the file has and the document does not is a deletion.
+   */
+  readonly asRead?: boolean | undefined;
   /** The language of the call, for what it says of the damaged entries it carried (#1367). */
   readonly locale?: Locale | undefined;
 }
@@ -350,8 +362,102 @@ export function attachmentIndexOf(document: ProjectDocument, preserved: LilaPres
 
 /** What `writeLilaFile` with `options` would report, writing nothing: a dry run. */
 export async function planLilaWrite(file: string, document: ProjectDocument, options: WriteLilaOptions): Promise<WriteReport> {
-  const there = existingProject(await readLilaBytes(await linkTarget(file)));
-  return (await settleArchive(document, options, there.preserved, there)).report;
+  const target = await linkTarget(file);
+  const there = existingProject(await readLilaBytes(target));
+  if (options.preserved !== undefined || there.id !== document.id) return (await settleArchive(document, options, there.preserved, there)).report;
+  const kept = keepUnseen(target === file ? [file] : [file, target], document, options, there);
+  return (await settleArchive(kept.document, options, kept.preserved, there)).report;
+}
+
+/**
+ * What a save in place adds to `document` and to the kept entries of the file `there`, so that what
+ * another program added stays (#1338, #1392): records, scenarios, runs and whole processes this
+ * process never held. `E-CARPETA-OCUPADA` when one of them sits where the document writes something
+ * else. `written`: the document as this process now holds it.
+ */
+function keepUnseen(
+  names: readonly string[],
+  document: ProjectDocument,
+  options: WriteLilaOptions,
+  there: ReturnType<typeof readLilaPreserved>,
+): { document: ProjectDocument; written: ProjectDocument; preserved: LilaPreserved } {
+  // Read from the disk now, it may hold records of another program: those stay (#1338, RM-09 § 3.3).
+  const seenRecords = [...lilaRecordPaths(document), ...names.flatMap((name) => [...seenLilaCards(name)])];
+  const preserved = keepUnseenRecords(there.preserved, new Set(seenRecords));
+  const unchanged = { document, written: document, preserved };
+  const known = knownAt(names);
+  // «Save as» onto a file never seen here is a new destination, as before.
+  if (options.asRead === true || (options.saveAs === true && known === null)) return unchanged;
+  const { files, manifest, processes: disk } = there;
+  const { own, pairs, foreign } = matchProcesses(document, disk, known);
+  const informed = known?.informed === true;
+  const clash = (name: string): never => {
+    throw new ProjectIOError(
+      'E-CARPETA-OCUPADA',
+      `"${name}" lo añadió otro programa donde este proyecto escribe otra cosa; no se guardó nada. Guarda en otro destino («Guardar como»).`,
+    );
+  };
+  const entries = Object.create(null) as Record<string, Uint8Array>;
+  const objects = Object.create(null) as Record<string, Uint8Array>;
+  const textOf = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+  /** The scenarios and runs of one process on disk (`prefix`) that the document's `mine` does not have. */
+  const keepFiles = (prefix: string, slug: string | undefined, mine: Pick<ProcessDocument, 'slug' | 'scenarios' | 'runs'>): void => {
+    for (const name of Object.keys(files)) {
+      if (!name.startsWith(prefix)) continue;
+      const rest = name.slice(prefix.length);
+      const run = /^runs\/([^/]+)\.result\.json$/.exec(rest);
+      const scenario = !rest.includes('/') && rest.endsWith('.scenario.json');
+      if (!scenario && run === null) continue;
+      // Unreadable ones are kept entries already.
+      if (Object.hasOwn(preserved.entries, name)) continue;
+      // A scenario or run of a name the document writes is the same one: the document wins, as for a record (#1391).
+      if (run === null ? Object.hasOwn(mine.scenarios, rest) : mine.runs.some((r) => r.id === run[1])) continue;
+      const keys = fileKeys(run === null ? rest : `runs/${run[1]}`, slug, mine.slug);
+      if (!keys.some((key) => known?.held.has(key) === true)) entries[name] = files[name]!;
+    }
+  };
+  if (disk.length === 0) {
+    // One process on disk: the document's one, or the first of them when the models agree.
+    const root = manifest['model'] as { id?: unknown } | undefined;
+    if (own.length === 1 || own[0]!.model.id === root?.id) keepFiles('', '', own[0]!);
+  }
+  for (const { disk: m, mine, unseen } of pairs) {
+    const prefix = `processes/${m.slug}/`;
+    const model = files[`${prefix}model.bpmn`];
+    if (informed && unseen && model !== undefined && (m.name !== mine.name || textOf(model) !== mine.model.xml)) clash(`processes/${m.slug}`);
+    keepFiles(prefix, disk.indexOf(m) === 0 ? '' : undefined, mine);
+  }
+  const added: ProcessDocument[] = [];
+  for (const m of foreign) {
+    const prefix = `processes/${m.slug}/`;
+    const model = files[`${prefix}model.bpmn`];
+    if (model === undefined) continue; // a process this build cannot read stays as before
+    if (own.some((p) => p.slug === m.slug)) {
+      if (informed) clash(`processes/${m.slug}`);
+      continue;
+    }
+    objects[`${prefix}model.bpmn`] = model; // written back with its own bytes
+    added.push({ ...m, model: { ...m.model, xml: textOf(model) }, scenarios: {}, runs: [] });
+    keepFiles(prefix, undefined, { slug: m.slug, scenarios: {}, runs: [] });
+  }
+  // What this process held of a process it keeps without holding it is not held.
+  const withOwn = withProcesses(document, own, { repository: true });
+  const next = {
+    ...preserved,
+    entries: Object.assign(Object.create(null), preserved.entries, entries) as Record<string, Uint8Array>,
+    objects: Object.assign(Object.create(null), preserved.objects, objects) as Record<string, Uint8Array>,
+  };
+  if (added.length === 0) {
+    // A version 1 document keeps its shape; only its slug says where unseen files of a repository go.
+    const survivor = document.process === undefined && document.processes === undefined && pairs.length > 0 ? withOwn : document;
+    return { document: Object.keys(entries).length > 0 ? survivor : document, written: document, preserved: next };
+  }
+  let merged = withProcesses(document, [...own, ...added], { repository: true });
+  if (manifest['version'] === 3 && merged.formatVersion !== 3) {
+    const limits = manifest['limits'] as ProjectDocument['limits'];
+    merged = { ...merged, formatVersion: 3, catalog: merged.catalog ?? [], ...(limits === undefined || merged.limits !== undefined ? {} : { limits }) };
+  }
+  return { document: merged, written: withOwn, preserved: next };
 }
 
 /**
@@ -466,10 +572,14 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   // Over the same project's archive the save is in place, `saveAs` or not (RM-04 § 9.1): its kept
   // entries are written back. Any other destination is a new copy and starts without them.
   let preserved = options.preserved !== undefined ? options.preserved : existing?.id === document.id ? existing.preserved : null;
-  // Read from the disk now, it may hold records of another program: those stay (#1338, RM-09 § 3.3).
+  let encoded = document;
+  let written = document;
   if (options.preserved === undefined && preserved !== null) {
-    const seen = [...lilaRecordPaths(document), ...names.flatMap((name) => [...seenLilaCards(name)])];
-    preserved = keepUnseenRecords(preserved, new Set(seen));
+    try {
+      ({ document: encoded, written, preserved } = keepUnseen(names, document, options, existing!));
+    } catch (error) {
+      asProjectIOError(error);
+    }
   }
   let bytes: Uint8Array;
   let report: WriteReport;
@@ -479,7 +589,7 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
     // #1367: a damaged entry is carried when its bytes are written as found, not replaced or removed.
     const damaged = new Set(there?.damaged);
     const carried: string[] = [];
-    bytes = encodeLila(document, settled.preserved, (name, source) => {
+    bytes = encodeLila(encoded, settled.preserved, (name, source) => {
       if (damaged.has(source) && settled.preserved!.entries[source] === there!.preserved.entries[source]) carried.push(name);
     });
     report = carried.length === 0 ? settled.report : { ...settled.report, damagedCarried: carried.sort() };
@@ -505,6 +615,7 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   for (const name of names) {
     await rememberSnapshot(name);
     rememberLilaCards(name, lilaRecordPaths(document));
+    noteProcessesWritten(name, written);
   }
   if (!(await held())) forgetSnapshots(names);
   noteDamagedCarried(report.damagedCarried ?? [], options.locale);

@@ -124,6 +124,7 @@ import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
 import { JsonBoundsError, localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 import { readFile, textOf } from './read-file.js';
+import { adoptProcessRows, knownAt, matchProcesses, noteProcessesRead, noteProcessesWritten, processRows, type Matched } from './unseen.js';
 
 const MODEL_FILE = 'model.bpmn';
 const MANIFEST_FILE = 'lila-project.json';
@@ -296,6 +297,11 @@ const lilaRecords = new Map<string, ReadonlySet<string>>();
 /** What `adoptDiskState` brought from another session, until the file is next read or written. */
 const adoptedRecords = new Map<string, readonly string[]>();
 
+/** Whether the reader is only listing (`readQuietly`): nothing is recorded. */
+export function isQuiet(): boolean {
+  return quiet.getStore() === true;
+}
+
 export function rememberLilaCards(file: string, records: ReadonlySet<string>): void {
   if (quiet.getStore() === true) return;
   lilaRecords.set(file, new Set([...records, ...(adoptedRecords.get(file) ?? [])]));
@@ -385,7 +391,7 @@ export function diskState(root: string): DiskState {
   const files = [...lastSeen]
     .filter(([path]) => under(root, path))
     .map(([path, { mtimeMs, size }]) => [relative(root, path), mtimeMs, size, catalogObjectFiles.has(path) || ownsScenario(path)] as const);
-  return [...files, ...[...seenLilaCards(root)].map((entry) => [`\0${entry}`, 0, 0, false] as const)];
+  return [...files, ...[...seenLilaCards(root)].map((entry) => [`\0${entry}`, 0, 0, false] as const), ...processRows(root)];
 }
 
 /**
@@ -398,8 +404,10 @@ export function adoptDiskState(root: string, state: DiskState): void {
   for (const path of catalogObjectFiles) if (under(root, path)) catalogObjectFiles.delete(path);
   for (const path of ownedScenarios.keys()) if (under(root, path)) ownedScenarios.delete(path);
   knownFolders.add(resolve(root));
+  adoptProcessRows(root, state);
   const records: string[] = [];
   for (const [name, mtimeMs, size, owned] of state) {
+    if (name.startsWith('\0@')) continue;
     if (name.startsWith('\0')) {
       // A version card is adopted only by the caller, which checks the recovery copy (RM-09 § 2.5).
       if (!isVersionCardPath(name.slice(1))) records.push(name.slice(1));
@@ -672,6 +680,7 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
   /** The scenarios of the reading that is returned; a rejected one owns nothing (#1359). */
   let loaded = new Map<string, readonly string[]>();
   const done = (value: ProjectFolderRead): ProjectFolderRead => {
+    if (!isQuiet() && !value.loose) noteProcessesRead(dir, value.document, !knownFolders.has(resolve(dir)));
     noteScenarioRead(dir, loaded);
     return value;
   };
@@ -3375,9 +3384,12 @@ async function writeFolder(
     await assertWindowsHolds(dir, copy?.names ?? (alone ? [modelFile] : documentNames(document, new Map())), platform);
   }
   await assertNotMiscasedInProject(dir, modelFile);
-  // A repository (version 2) or a version 3 document, even with one process (RM-01 § 1.3).
-  if (formatVersionOf(document) !== 1) {
-    return writeRepositoryFolder(dir, document, options, fsImpl, copy, held);
+  const found = copy === null && options.diagramOnly !== true && modelFile === MODEL_FILE ? await unseenInFolder(dir, document, options) : null;
+  // A repository (version 2) or a version 3 document, even with one process (RM-01 § 1.3). Also a
+  // version 1 document whose folder another program gave a process (#1392).
+  if (formatVersionOf(document) !== 1 || found?.added !== undefined) {
+    const placed = found?.added === undefined ? document : withProcesses(document, found.own, { repository: true });
+    return writeRepositoryFolder(dir, placed, options, fsImpl, copy, held, found);
   }
   if (options.saveAs === true) {
     // «Guardar como» crea un proyecto COMPLETO en la carpeta elegida, y un proyecto solo se reabre
@@ -3476,6 +3488,7 @@ async function writeFolder(
   if (!diagramOnly) await keepScenarioBytes(dir, trackedWrites, document, options.kept);
   await keepMarked(trackedWrites);
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
+  found?.refuse();
 
   // A loose diagram is saved alone: it has no attachments.
   const attachments = copy === null && !diagramOnly ? await planAttachments(dir, document, options) : null;
@@ -3517,8 +3530,72 @@ async function writeFolder(
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
   await rememberWritten([...(copy?.writes ?? []), ...trackedWrites, ...removals, ...dropped.removals].map(({ dest }) => dest), held);
-  if (!diagramOnly) noteScenarioFiles(dir, document.scenarios, dropped.gone);
+  if (!diagramOnly) {
+    noteScenarioFiles(dir, document.scenarios, dropped.gone);
+    noteProcessesWritten(dir, document);
+  }
   return copy?.report() ?? attachments?.report() ?? NO_REPORT;
+}
+
+/** What a save in place found in the folder that another program added (#1392). */
+interface UnseenInFolder {
+  /** The processes of the document, with the slug and id the disk has them under. */
+  readonly own: Matched['own'];
+  /** Another program's processes, which the manifest goes on listing; absent when there are none. */
+  readonly added?: { readonly processes: Matched['foreign']; readonly version3: boolean; readonly limits: ProjectDocument['limits'] } | undefined;
+  /** `E-CARPETA-OCUPADA` when another program's process sits where the document writes another. */
+  readonly refuse: () => void;
+}
+
+/**
+ * The processes of the manifest on disk against those of `document`, and whether a process this
+ * session never saw is where the document writes a different one. `null` when the
+ * folder is not this project's, or is the new destination of a «Save as».
+ */
+async function unseenInFolder(dir: string, document: ProjectDocument, options: WriteProjectOptions): Promise<UnseenInFolder | null> {
+  const known = knownAt([dir]);
+  if (options.saveAs === true && known === null) return null;
+  let manifest: Record<string, unknown>;
+  let disk: ProcessManifest[];
+  try {
+    const target = join(dir, MANIFEST_FILE);
+    if (await isSymlink(target)) return null;
+    const parsed = parseProjectJson(await readFile(target, 'utf8'));
+    if (!isPlainObject(parsed) || parsed.id !== document.id || ![1, 2, 3].includes(parsed.version as number)) return null;
+    manifest = parsed;
+    disk = parsed.version === 1 ? [] : readRepositoryManifest(parsed);
+  } catch {
+    return null; // no manifest that reads: nothing tells of another program's
+  }
+  const { own, pairs, foreign } = matchProcesses(document, disk, known);
+  const informed = known?.informed === true;
+  let clash: string | undefined;
+  const added: ProcessManifest[] = [];
+  for (const m of foreign) {
+    const model = join(dir, PROCESSES_DIR, m.slug, MODEL_FILE);
+    // One this build cannot read stays as before.
+    if ((await isSymlink(dirname(model))) || !(await isRegularFile(model))) continue;
+    if (own.some((p) => p.slug === m.slug)) clash ??= informed ? `${PROCESSES_DIR}/${m.slug}` : undefined;
+    else added.push(m);
+  }
+  if (informed) {
+    for (const { disk: m, mine, unseen } of pairs) {
+      if (!unseen) continue;
+      const xml = await readFile(join(dir, PROCESSES_DIR, m.slug, MODEL_FILE)).then((b) => withoutMark(decodeBpmnBytes(b).xml), () => null);
+      if (xml !== null && (m.name !== mine.name || xml !== mine.model.xml)) clash ??= `${PROCESSES_DIR}/${m.slug}`;
+    }
+  }
+  return {
+    own,
+    ...(added.length === 0 ? {} : { added: { processes: added, version3: manifest.version === 3, limits: manifest.limits as ProjectDocument['limits'] } }),
+    refuse: () => {
+      if (clash === undefined) return;
+      throw new ProjectIOError(
+        'E-CARPETA-OCUPADA',
+        `"${clash}" lo añadió otro programa donde este proyecto escribe otra cosa; no se guardó nada. Guarda en otro destino («Guardar como»).`,
+      );
+    },
+  };
 }
 
 /**
@@ -3655,6 +3732,7 @@ async function writeRepositoryFolder(
   fsImpl: WriteProjectFsImpl,
   copy: CopyPlan | null,
   held: LockHeld | undefined,
+  unseen: UnseenInFolder | null,
 ): Promise<WriteReport> {
   if ((options.modelFile ?? MODEL_FILE) !== MODEL_FILE || options.diagramOnly === true) {
     throw new ProjectIOError(
@@ -3669,7 +3747,15 @@ async function writeRepositoryFolder(
   const processesDir = join(dir, PROCESSES_DIR);
   // A version 3 process without an id gets a fresh one on every save, as in `encodeLila`; callers
   // keep ids stable by giving them to the document first (`asVersion3`, which the app does).
-  const processes = processesOf(document).map((p) => (version3 && p.id === undefined ? { ...p, id: newProcessId() } : p));
+  // #1392: another program's processes stay listed, as they are; their files are not touched.
+  const added = unseen?.added;
+  const manifest3 = version3 || (added !== undefined && added.version3);
+  const processes = processesOf(document).map((p) => (manifest3 && p.id === undefined ? { ...p, id: newProcessId() } : p));
+  const listed: readonly ProcessDocument[] = [
+    ...processes,
+    ...(added?.processes ?? []).map((m) => ({ ...m, ...(manifest3 && m.id === undefined ? { id: newProcessId() } : {}), model: { ...m.model, xml: '' }, scenarios: {}, runs: [] })),
+  ];
+  const written3 = added === undefined ? document : { ...document, limits: document.limits ?? added.limits };
   const creatable = new Set<string>([processesDir]);
   await assertDirUsable(processesDir);
   // The slugs the folder already lists. A process whose slug is not among them is NEW for this
@@ -3689,7 +3775,7 @@ async function writeRepositoryFolder(
   }
   const manifestWrite: PendingWrite = {
     dest: join(dir, MANIFEST_FILE),
-    content: `${JSON.stringify(version3 ? version3ManifestOf(document, processes) : repositoryManifestOf(document), null, 2)}\n`,
+    content: `${JSON.stringify(manifest3 ? version3ManifestOf(written3 as ProjectDocument, listed) : repositoryManifestOf(withProcesses(document, listed, { repository: true })), null, 2)}\n`,
   };
   const trackedWrites: PendingWrite[] = [];
   const runWrites: PendingWrite[] = [];
@@ -3817,6 +3903,7 @@ async function writeRepositoryFolder(
   await keepScenarioBytes(dir, [...trackedWrites, ...moved], document, options.kept);
   await keepMarked([manifestWrite, ...trackedWrites, ...moved]);
   await assertNothingAppeared(dir, [...trackedWrites, ...catalog.writes, ...moved], options.overwrite === true);
+  unseen?.refuse();
   // The manifest goes after every process file and before the retirements (QA of #511, nit 4): a
   // crash half-way through the first version 2 save leaves the version 1 manifest pointing at the
   // root files, still there, instead of a version 2 one pointing at folders not written yet.
@@ -3862,6 +3949,8 @@ async function writeRepositoryFolder(
   for (const { dest } of [...catalog.removals, ...replaced]) catalogObjectFiles.delete(dest);
   for (const p of processes) noteScenarioFiles(join(processesDir, p.slug), p.scenarios, []);
   noteScenarioFiles(dir, {}, dropped);
+  // What was written, without another program's: those stay unseen (#1392).
+  noteProcessesWritten(dir, document);
   return copy?.report() ?? attachments?.report() ?? NO_REPORT;
 }
 
