@@ -53,6 +53,7 @@ import {
 } from './modelerXml';
 import { strings, useLocale } from './i18n';
 import { rotularMinimapa } from './minimapa';
+import { PROCESS_KEY, type CanvasKeeper, type KeptCanvas } from './useLienzos';
 // Los colores del diagrama durante «Validar rutas» (#264). Van en `TokenSim.tsx` con el resto de
 // lo que sabe de ese módulo; aquí solo se registran detrás de él para sustituir dos de sus
 // servicios (ver `moduloColoresDelTema`).
@@ -305,6 +306,8 @@ interface Props {
    * Debe ser estable entre renders: entra en las dependencias del efecto que monta bpmn-js.
    */
   onSeleccion: (id: string | null) => void;
+  /** #1098: keeps the modeler while nothing draws it; without one it is destroyed on unmount. */
+  keeper?: CanvasKeeper | undefined;
 }
 
 /** Valor de un token de diseño, ya resuelto a color por el navegador. */
@@ -333,7 +336,13 @@ function coloresDelDiagrama(): { defaultFillColor: string; defaultStrokeColor: s
  */
 const BUS_MUDO = { on: () => {} } as unknown as EventBus;
 
-export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): React.JSX.Element {
+/** #1098: the modeler with its container, as `CanvasKeeper` holds it. */
+interface LienzoPuesto extends KeptCanvas {
+  /** Draws it in `contenedor`; returns the cleanup of that mount. */
+  poner(contenedor: HTMLDivElement): () => void;
+}
+
+export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion, keeper }: Props): React.JSX.Element {
   const contenedor = useRef<HTMLDivElement>(null);
   const locale = useLocale();
 
@@ -347,8 +356,14 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
   }, [locale]);
 
   useEffect(() => {
-    const container = contenedor.current;
-    if (container === null) return;
+    const montado = contenedor.current;
+    if (montado === null) return;
+    // #1098: the modeler a shell set aside comes back as it was; no second one is made.
+    const guardado = keeper?.find<LienzoPuesto>(PROCESS_KEY);
+    if (guardado !== undefined) return guardado.poner(montado);
+    let container = montado;
+    /** An import that ended while set aside had no size to fit in. */
+    let porAjustar = false;
 
     const opciones = {
       // Las extensiones de Lila sobreviven a abrir y exportar sin que el modelador las entienda.
@@ -536,6 +551,7 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
       // El ajuste divide por el ancho del contenedor: con la pestaña en segundo plano
       // eso es 0 y bpmn-js muere con «SVGMatrix: The provided float value is non-finite».
       // Sin ajustar, el diagrama queda al 100 % y el botón «ajustar» sigue estando ahí.
+      porAjustar = !container.isConnected;
       if (conTamano()) ajustarLienzo(canvas);
       canvas.focus();
       publicar(null);
@@ -747,14 +763,36 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
     // zoom, fit and scrolling would work on the old size until then.
     const observador = typeof ResizeObserver === 'undefined' ? null
       : new ResizeObserver(() => { if (conTamano()) activo?.get<Canvas>('canvas').resized(); });
-    observador?.observe(container);
 
-    return () => {
-      vivo = false;
-      observador?.disconnect();
-      activo?.destroy();
+    const puesto: LienzoPuesto = {
+      poner: (nuevo) => {
+        if (nuevo !== container) {
+          container = nuevo;
+          // `attachTo` fires `canvas.resized()`, on which diagram-js scrolls to the selection: not with
+          // no size (behind a map). The observer says it when the canvas is shown.
+          if (conTamano()) activo?.attachTo(container);
+          else if (activo !== null) container.appendChild(activo.get<Canvas>('canvas').getContainer().parentElement!);
+          const minimapa = container.querySelector('.djs-minimap');
+          rotularMinimapa(minimapa?.querySelector('.toggle'), minimapa?.classList.contains('open') === true);
+          if (porAjustar && activo !== null && conTamano()) { ajustarLienzo(activo.get<Canvas>('canvas')); porAjustar = false; }
+        }
+        keeper?.hold(PROCESS_KEY, puesto);
+        observador?.observe(container);
+        return quitar;
+      },
+      destroy: () => {
+        vivo = false;
+        observador?.disconnect();
+        activo?.destroy();
+      },
     };
-  }, [xmlInicial, onListo, onEstado, onSeleccion]);
+    const quitar = (): void => {
+      observador?.disconnect();
+      if (keeper === undefined) puesto.destroy();
+      else keeper.letGo(PROCESS_KEY, puesto);
+    };
+    return puesto.poner(container);
+  }, [xmlInicial, onListo, onEstado, onSeleccion, keeper]);
 
   return <div className="lienzo" ref={contenedor} />;
 }

@@ -73,6 +73,7 @@ import {
   newProcessId,
   placeKeptEntries,
   processesOf,
+  processSlug,
   ProjectFormatError,
   compareQualityRecords,
   qualityFileBytes,
@@ -198,6 +199,17 @@ export class LeftoverError extends ProjectIOError {
         'y vuelve a intentarlo pasados 10 segundos.',
     );
     this.name = 'LeftoverError';
+  }
+}
+
+/**
+ * `E-NO-REGULAR` (#1504): something that is not a regular file is where a file is read; it was not
+ * opened. Its own class so that each front end can say it in its language.
+ */
+export class NotRegularFileError extends ProjectIOError {
+  constructor(readonly path: string) {
+    super('E-NO-REGULAR', `"${path}" is not a regular file (a folder, a device, a pipe or a socket), so it was not opened.`);
+    this.name = 'NotRegularFileError';
   }
 }
 
@@ -534,7 +546,7 @@ async function readScenarios(
     // vez de quedar excluido con su motivo en `problems` (OP-14, revisión de A: "sigue symlinks
     // fuera de la carpeta autorizada", issue #71).
     entries = (await readdir(dir, { withFileTypes: true }))
-      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(SCENARIO_SUFFIX))
+      .filter((entry) => !entry.isDirectory() && entry.name.endsWith(SCENARIO_SUFFIX))
       .map((entry) => entry.name);
   } catch (error) {
     if (isNotFound(error)) return {};
@@ -557,7 +569,7 @@ async function readScenarios(
       scenarios[name] = parsed;
       read.set(name, bytes);
     } catch (error) {
-      problems.push({ file: name, message: (error as Error).message });
+      problems.push({ file: name, message: problemText(error) });
     }
   }
   return scenarios;
@@ -581,7 +593,7 @@ async function readRuns(dir: string, problems: ProjectProblem[], read: Map<strin
   let entries: string[];
   try {
     entries = (await readdir(runsDir, { withFileTypes: true }))
-      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(RUN_SUFFIX))
+      .filter((entry) => !entry.isDirectory() && entry.name.endsWith(RUN_SUFFIX))
       .map((entry) => entry.name);
   } catch (error) {
     if (isNotFound(error)) return [];
@@ -608,7 +620,7 @@ async function readRuns(dir: string, problems: ProjectProblem[], read: Map<strin
       runs.push(parsed as unknown as StoredRun);
       read.set(file, bytes);
     } catch (error) {
-      problems.push({ file, message: (error as Error).message });
+      problems.push({ file, message: problemText(error) });
     }
   }
   return runs;
@@ -633,6 +645,20 @@ async function assertNotMiscasedInProject(dir: string, modelFile: string): Promi
     `"${modelFile}" solo se diferencia de "model.bpmn" en las mayúsculas; renómbralo antes de abrirlo (en macOS y Windows serían el mismo archivo y se guardaría a medias).`,
   );
 }
+
+/** What a problem line says of `error`, with its code when the file was not opened (#1504). */
+const problemText = (error: unknown): string =>
+  error instanceof NotRegularFileError ? `${error.code}: ${error.message}` : (error as Error).message;
+
+/** A pipe, a socket or a device: not a file, a folder or a link. */
+const isSpecial = (entry: Pick<Dirent, 'isFile' | 'isDirectory' | 'isSymbolicLink'>): boolean =>
+  !entry.isFile() && !entry.isDirectory() && !entry.isSymbolicLink();
+
+/** #1504: the problem line of a special file where a file of `dir` would be read; it is not opened. */
+const specialFile = (dir: string, file: string): ProjectProblem => ({
+  file,
+  message: `${problemText(new NotRegularFileError(join(dir, ...file.split('/'))))} Not loaded; kept as is.`,
+});
 
 /** #1070: the model of a folder reads as the one of a `.lila`, which is read without the mark. */
 const withoutMark = (xml: string): string => xml.replace(/^\uFEFF/, '');
@@ -733,7 +759,7 @@ async function readOneSave(dir: string, modelFile: string): Promise<ProjectFolde
   /** The scenarios of the reading that is returned; a rejected one owns nothing (#1359). */
   let loaded = new Map<string, readonly string[]>();
   const done = (value: ProjectFolderRead): ProjectFolderRead => {
-    if (!isQuiet() && !value.loose) noteProcesses(dir, value.document, false);
+    if (!isQuiet() && !value.loose) noteProcesses(dir, value.document, false, true);
     noteScenarioRead(dir, loaded);
     return value;
   };
@@ -965,6 +991,7 @@ async function keptOf(
       return;
     }
     if (info.isSymbolicLink()) problems.push({ file, message: SYMLINK_EXCLUDED });
+    else if (isSpecial(info)) problems.push(specialFile(dir, file));
     else if (!info.isFile() || objects.has(file)) return;
     else if (file.includes('\\')) {
       // Legal in a macOS or Linux file name, never in an entry name (RM-01 § 1.4): no copy can carry it.
@@ -991,6 +1018,7 @@ async function keptOf(
       if (entry.isSymbolicLink()) problems.push({ file, message: SYMLINK_EXCLUDED });
       else if (entry.isDirectory()) await tree(file);
       else if (entry.isFile()) await add(file);
+      else problems.push(specialFile(dir, file));
     }
   };
   for (const reserved of RESERVED_DIRS) {
@@ -1063,12 +1091,17 @@ async function readCatalog(
       continue;
     }
     const files = (await listDir(typeDir))
-      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(JSON_SUFFIX))
-      .map((entry) => entry.name)
-      .sort();
-    for (const name of files) {
-      found = true;
+      .filter((entry) => !entry.isDirectory() && entry.name.endsWith(JSON_SUFFIX))
+      .sort((a, b) => (a.name < b.name ? -1 : 1));
+    for (const entry of files) {
+      const { name } = entry;
       const file = `${CATALOG_DIR}/${type.name}/${name}`;
+      // Said and passed over: it makes no version 3 project of a folder, as before.
+      if (isSpecial(entry)) {
+        problems.push(specialFile(dir, file));
+        continue;
+      }
+      found = true;
       const path = join(typeDir, name);
       if (await isSymlink(path)) {
         problems.push({ file, message: 'es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).' });
@@ -1329,13 +1362,19 @@ async function listDir(path: string): Promise<Dirent[]> {
  */
 async function readRepositoryManifestOf(dir: string): Promise<Record<string, unknown> | null> {
   const target = join(dir, MANIFEST_FILE);
-  if (await isSymlink(target)) return null;
+  if (await isSymlink(target)) {
+    // Not followed, but a link to a pipe or a device is said as what it is (#1504).
+    await assertNotSpecialTarget(target);
+    return null;
+  }
   let parsed: unknown;
   try {
     parsed = parseProjectJson(await readFile(target, 'utf8'));
   } catch (error) {
     // Not rebuilt like a broken one: a save would write over what it holds (#1080).
     if (error instanceof JsonBoundsError) throw new ProjectIOError('E-MANIFEST', `"${MANIFEST_FILE}": ${localizedReason(error.message, 'es')}`);
+    // Nor is one that was not opened: a repository would read as a folder without its model (#1504).
+    if (error instanceof NotRegularFileError) throw error;
     return null;
   }
   if (!isPlainObject(parsed) || typeof parsed.version !== 'number' || parsed.version === 1) return null;
@@ -1580,6 +1619,12 @@ export async function hasProjectModel(dir: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** `NotRegularFileError` when `path`, or what it links to, is there and is not a regular file. */
+export async function assertNotSpecialTarget(path: string): Promise<void> {
+  const info = await stat(path).catch(() => null);
+  if (info !== null && !info.isFile()) throw new NotRegularFileError(path);
 }
 
 /** `true` si `path` es un archivo regular (no un symlink, no una carpeta). */
@@ -2912,6 +2957,73 @@ async function isRootProcess(dir: string, id: string): Promise<boolean> {
   }
 }
 
+interface Retired {
+  readonly writes: readonly PendingWrite[];
+  readonly removals: readonly PendingWrite[];
+  readonly folders: readonly string[];
+}
+const NOTHING_RETIRED: Retired = { writes: [], removals: [], folders: [] };
+
+/**
+ * #1399: what a save in place retires from the root of the version 1 folder `dir` of the project `id`
+ * when its manifest names a model that none of `processes`, the ones saved, has: the scenarios and runs
+ * this session knew there (`ownsScenario`, `knownAt`) that none of them holds. `writes` keeps their
+ * bytes in a free `processes/<slug>-old/`. A link, a file that does not read and a name too long for
+ * the writer stay. `slugs`: the folders this save writes.
+ */
+async function replacedRoot(
+  dir: string,
+  id: string,
+  processes: readonly Pick<ProcessDocument, 'model' | 'scenarios' | 'runs'>[],
+  slugs: readonly string[] = [],
+): Promise<Retired> {
+  let manifest: unknown;
+  try {
+    manifest = parseProjectJson(await readFile(join(dir, MANIFEST_FILE), 'utf8'));
+  } catch {
+    return NOTHING_RETIRED;
+  }
+  if (!isPlainObject(manifest) || manifest.id !== id || typeof manifest.name !== 'string') return NOTHING_RETIRED;
+  const root = isPlainObject(manifest.model) ? manifest.model.id : undefined;
+  if (typeof root !== 'string' || processes.some((p) => p.model.id === root)) return NOTHING_RETIRED;
+
+  const held = new Set(
+    processes.flatMap((p) => [...Object.keys(p.scenarios), ...p.runs.map((run) => `${RUNS_DIR}/${run.id}${RUN_SUFFIX}`)]).map(folderNameKey),
+  );
+  const known = [
+    ...ownedIn(dir).filter(ownsScenario).map((path) => basename(path)),
+    // The keys of a version 1 project: `/runs/<id>`.
+    ...[...(knownAt([dir])?.held.keys() ?? [])].filter((key) => key.startsWith(`/${RUNS_DIR}/`)).map((key) => `${key.slice(1)}${RUN_SUFFIX}`),
+  ];
+  const files = async (rel: string): Promise<string[]> =>
+    (await listDir(join(dir, rel))).filter((entry) => entry.isFile()).map((entry) => (rel === '' ? entry.name : `${rel}/${entry.name}`));
+  const listed = new Set([...(await files('')), ...((await isSymlink(join(dir, RUNS_DIR))) ? [] : await files(RUNS_DIR))]);
+
+  const moved: { name: string; content: Buffer }[] = [];
+  for (const name of known) {
+    if (held.has(folderNameKey(name)) || !listed.has(name) || Buffer.byteLength(basename(name)) > MAX_SEGMENT_BYTES) continue;
+    try {
+      const content = await readFile(join(dir, name));
+      const parsed = parseProjectJson(textOf(content));
+      // A run is read by the id it holds: changed to another, it is not the one known.
+      if (isPlainObject(parsed) && (!name.startsWith(`${RUNS_DIR}/`) || name === `${RUNS_DIR}/${String(parsed.id)}${RUN_SUFFIX}`)) moved.push({ name, content });
+    } catch {
+      // it does not read: it stays
+    }
+  }
+  if (moved.length === 0) return NOTHING_RETIRED;
+
+  // Never the slug of the project's name, which the app gives the next process it adds.
+  const processesDir = join(dir, PROCESSES_DIR);
+  const taken = [...(await listDir(processesDir)).map((entry) => folderNameKey(entry.name)), ...slugs];
+  const to = join(processesDir, processSlug(`${processSlug(manifest.name).slice(0, 44)} old`, taken));
+  return {
+    writes: moved.map(({ name, content }) => ({ dest: join(to, name), content })),
+    removals: moved.map(({ name }) => ({ dest: join(dir, name), content: null })),
+    folders: [processesDir, to, ...(moved.some(({ name }) => name.startsWith(`${RUNS_DIR}/`)) ? [join(to, RUNS_DIR)] : [])],
+  };
+}
+
 /**
  * Guardia de "Guardar como" (OP-14, revisión de A: "openProject no debe permitir guardar el
  * proyecto anterior en la carpeta nueva", issues #74/#70). Antes de escribir en una carpeta recién
@@ -3569,11 +3681,14 @@ async function writeFolder(
   const dropped = diagramOnly
     ? { gone: [], removals: [] }
     : await scenarioRemovals(dir, document.scenarios, async () => options.saveAs !== true && (await isRootProcess(dir, document.model.id)));
+  // #1399. A copy replaces the folder whole, and «Save as» moves nothing.
+  const left = copy !== null || diagramOnly || options.saveAs === true ? NOTHING_RETIRED : await replacedRoot(dir, document.id, [document]);
+  const retired = [...dropped.removals, ...left.removals];
   if (copy === null && !diagramOnly) {
-    const revisions = await withKeptRevisions(dir, await rootRevisionsOf(dir, document.id), document, dropped.removals);
+    const revisions = await withKeptRevisions(dir, await rootRevisionsOf(dir, document.id), document, retired);
     manifestWrite.content = `${JSON.stringify({ ...manifest, scenarioRevisions: revisions }, null, 2)}\n`;
   }
-  await assertNoExternalChanges([...trackedWrites, ...removals, ...dropped.removals], options.overwrite === true);
+  await assertNoExternalChanges([...trackedWrites, ...removals, ...retired], options.overwrite === true);
   await keepReadBytes(dir, [...trackedWrites, ...runWrites], document, options.kept, diagramOnly ? modelFile : undefined);
   await keepMarked(trackedWrites);
   // #1441. A copy places what the source could not read itself (`placeKeptEntries`).
@@ -3588,9 +3703,9 @@ async function writeFolder(
   // copy does not have (so a crash before the manifest leaves the old one with every file it names).
   const writes: PendingWrite[] =
     copy === null
-      ? [...(attachments?.writes ?? []), ...aside, ...trackedWrites, ...runWrites, ...dropped.removals, ...(attachments?.removals ?? [])]
+      ? [...(attachments?.writes ?? []), ...aside, ...left.writes, ...trackedWrites, ...runWrites, ...retired, ...(attachments?.removals ?? [])]
       : [...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...early, manifestWrite, ...late];
-  const folders = [...(copy?.folders() ?? []), ...((attachments?.writes.length ?? 0) > 0 ? [join(dir, 'attachments')] : [])];
+  const folders = [...(copy?.folders() ?? []), ...left.folders, ...((attachments?.writes.length ?? 0) > 0 ? [join(dir, 'attachments')] : [])];
   const creatable = new Set([runsDir, ...folders]);
   for (const folder of folders) await assertDirUsable(folder);
 
@@ -3620,7 +3735,7 @@ async function writeFolder(
   // Snapshot posterior a la escritura: para el próximo `writeProjectFolder` de este proceso, "lo
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
-  await rememberWritten([...(copy?.writes ?? []), ...aside, ...trackedWrites, ...removals, ...dropped.removals].map(({ dest }) => dest), held);
+  await rememberWritten([...(copy?.writes ?? []), ...aside, ...trackedWrites, ...removals, ...retired].map(({ dest }) => dest), held);
   if (!diagramOnly) {
     noteScenarioFiles(dir, document.scenarios, dropped.gone);
     noteProcesses(dir, document, false);
@@ -3999,6 +4114,12 @@ async function writeRepositoryFolder(
     dropped.push(...found.gone);
     for (const removal of found.removals) removals.push(removal);
   }
+
+  // #1399: what the root holds of a process that is none of these goes to a folder of its own.
+  const left = copy !== null || options.saveAs === true ? NOTHING_RETIRED : await replacedRoot(dir, document.id, processes, processes.map((p) => p.slug));
+  for (const folder of left.folders) creatable.add(folder);
+  for (const write of left.writes) aside.push(write);
+  for (const removal of left.removals) removals.push(removal);
 
   // #1392: the scenarios a folder keeps keep their revision.
   const revised: ProcessDocument[] = [];

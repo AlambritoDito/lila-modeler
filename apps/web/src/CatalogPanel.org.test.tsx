@@ -132,14 +132,14 @@ describe('catalog panel: positions and persons (#789)', () => {
     expect([...d.querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toEqual([...PANEL_TYPES.map((t) => P.tipos[t]), P.sinResolver]);
     const puestos = [...d.querySelectorAll('.catalogo-lista section')][4]!;
     expect([...puestos.querySelectorAll('.nombre')].map((n) => n.textContent)).toEqual(['Cashier', 'Concierge', 'Front office manager', 'Receptionist (day)', 'Receptionist (night)']);
-    expect(control<HTMLSelectElement>(d, P.nuevoTipo).options).toHaveLength(10);
+    expect(control<HTMLSelectElement>(d, P.nuevoTipo).options).toHaveLength(12);
   });
 
-  it('a product (#1244) is listed under its label, read-only until it has a form, and says where to edit it', async () => {
-    const d = await montar({ ...hotelOrgRepository(), catalog: [...HOTEL_ORG_CATALOG, { type: 'product', id: 'product-a', name: 'Hotel stay', revision: 1 }] });
-    expect([...d.querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toContain('Products');
-    await elegir(d, 'Hotel stay');
-    expect(detalle(d).textContent).toContain(P.sinFormulario);
+  it('a type this build does not know is listed under its token, read-only, and says so', async () => {
+    const d = await montar({ ...hotelOrgRepository(), catalog: [...HOTEL_ORG_CATALOG, { type: 'goal', id: 'goal-a', name: 'Full house', revision: 1 }] });
+    expect([...d.querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toContain('goal');
+    await elegir(d, 'Full house');
+    expect(detalle(d).textContent).toContain(P.soloLectura('goal'));
     expect(detalle(d).querySelectorAll('input, textarea, select')).toHaveLength(0);
   });
 

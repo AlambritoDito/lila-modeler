@@ -52,6 +52,24 @@ the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save over
   deleted process's folder stays, [below](#version-2-the-repository)), and the stored runs of a
   removed scenario stay in `runs/`.
 
+**A replaced process** (#1399). A version 1 folder holds one process at its root. When a save in
+place of the same project writes none with the `model.id` of its manifest, what the old process
+leaves there and the new one does not hold moves to `processes/<slug>-old/` (then `-old-2`, …), byte
+for byte and in the same all-or-nothing commit: each scenario the session may delete (above) and each
+stored run that it wrote, or found the first time it read the folder; a later read does not add to
+that. The side folder is never read back, and «Save as» and other copies do not carry it.
+
+- **What the new process writes under the same name is written over**, as `model.bpmn` is: its own
+  `as-is.scenario.json` replaces the old one, which the person deleted with its process.
+- **Nothing else moves.** A diagram drawn again, whatever ids it gets, still holds its scenarios and
+  runs. A file the session never knew (one another program added), a file that does not read, a
+  symbolic link and a name too long for the writer stay at the root, and the new process reads or
+  reports them. So does everything when the manifest is missing or does not read, when the new
+  process has the same `model.id`, and after a recovery whose record says nothing of a file.
+- **Not in a save that is not in place:** «Save as», a copy, a save of a single `.bpmn`, a `.lila`.
+- A save cut off by a killed process can leave old files at the root; their copies are already in the
+  side folder.
+
 **A read that does not open.** A read that is refused changes nothing of what the next save compares
 with or may delete, and in the desktop app neither does an Open that does not open (a BPMN that does
 not parse, for instance): a change another program made is still `E-CAMBIO-EXTERNO`. The reload after
@@ -628,6 +646,23 @@ one; the temporary file and the lock are beside that file, the same for both nam
 to no file is refused with `E-ENLACE-ROTO`. A file with no write permission (the read-only attribute
 on Windows) is refused with `E-SOLO-LECTURA`, also when the caller asked to overwrite. Neither
 writes anything.
+
+### Only regular files are read
+
+A file of a folder, a `.lila`, a lock and a path a scenario names are read only when they are regular
+files, directly or through a symbolic link that is otherwise accepted. Anything else (a named pipe, a
+socket, a folder, a device) is not opened. A read that needs it is refused with `E-NO-REGULAR`, naming
+it; a manifest that is a link to one is refused the same way. A pipe, a socket or a device where a
+folder's files are only listed (a scenario, a run, `process.json`, a catalog object, a map, a file
+under `records/` or `attachments/`) is passed over and reported in the problems with `E-NO-REGULAR`; no
+save replaces or removes it, and a copy does not carry it. A folder under such a name is passed over in
+silence, as before.
+
+The one exception is what the user types for `lila`: a path on its command line, however the argument
+holds it (`path`, `--option=path`, `name=path`), and `/dev/stdin` or `/dev/fd/N` wherever it is
+written, `extends` included, may be a pipe, so that `lila run model.bpmn <(…)` and `--ops /dev/stdin`
+keep working. A `.lila`, the files of a folder that is opened, an attachment and the sheets of a
+catalog or of measurements must be regular files.
 
 ### More than one writer of a folder
 

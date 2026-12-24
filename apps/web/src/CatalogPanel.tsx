@@ -1,7 +1,7 @@
 /**
  * The catalog panel (#674, RM-01 § 2.3, § 2.4, § 3.4, § 4): one place to list the roles, units,
  * systems, documents, positions and persons (#789, RM-03 § 4), controls, risk scales (#773),
- * risks (#774) and KPIs (#967) of the repository, see where each is used and go there, create and rename.
+ * risks (#774), KPIs (#967), products (#1253) and data entities (#1254) of the repository, see where each is used and go there, create and rename.
  * A modal `<dialog>` opened from the File menu and ⌘K (`App.tsx`), mounted only while open, as the
  * command palette: the browser traps the focus and closes on Esc, and closing puts the focus back
  * where it was.
@@ -22,6 +22,7 @@
 import { catalogKey, isEditableCatalogObject, isKnownCatalogType, isUnknownTyped, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
+import { DataEntityFields } from './DataEntityFields';
 import { KpiFields } from './KpiFields';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice, type DeleteRefusal, type DeleteStatement } from './catalogDelete';
 import { externalText, groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
@@ -32,6 +33,8 @@ import { EvaluacionRiesgo, type PeticionEvaluacion } from './EvaluacionRiesgo';
 import { sinDobleClic } from './confirmacion';
 import { useStrings } from './i18n';
 import { ListaCatalogo } from './ListaCatalogo';
+import { cicloAlReemplazar, ProductFields } from './ProductFields';
+import { SystemDependencies } from './SystemDependencies';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 
 interface Props {
@@ -404,6 +407,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     const dice = pedido !== null && catalogKey(pedido.dice) === catalogKey(objeto) ? pedido.dice : null;
     /** One made from the picker is not in `objetos` yet when it is chosen. */
     let creado: CatalogObject | null = null;
+    const ciclo = objeto.type === 'product' && dice?.replacement != null ? cicloAlReemplazar(objetos, objeto.id, dice.replacement.id) : null;
     const reemplazar = (id: string): void => {
       const con = objetos.find((o) => o.type === objeto.type && o.id === id) ?? creado;
       setPedido((p) => p && { ...p, dice: { ...p.dice, replacement: id === '' || con === null ? null : { id, name: con.name } } });
@@ -496,6 +500,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
           descartar={cerrando}
           onCambiar={cambiar}
         />}
+        {objeto.type === 'product' && <ProductFields producto={objeto} editable={editable} catalogo={catalogoDetalle} onCambiar={cambiar} />}
+        {objeto.type === 'data-entity' && <DataEntityFields entidad={objeto} editable={editable} catalogo={catalogoDetalle} descartar={cerrando} salida={salida(objeto)} onCambiar={cambiar} />}
         {objeto.type === 'risk-scale' && (
           <EditorEscala
             escala={objeto}
@@ -522,6 +528,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
           {/* Shown as a link and never fetched (RM-01 § 2.2); the desktop app opens it in the browser. */}
           {ES_URL.test(url) && <a className="catalogo-enlace" href={url} target="_blank" rel="noopener noreferrer">{P.abrirEnlace}</a>}
         </>}
+        {objeto.type === 'system' && <SystemDependencies sistema={objeto} catalogo={catalogoDetalle} onCambiar={(ids) => cambiar({ dependsOnRefs: ids })} />}
         {editable && objeto.type === 'role' && catalogo.conCatalogo && documento !== undefined && (
           <EnlacesPool documento={documento} role={objeto} onCambiar={(poolLinks) => (cerrando.current ? Promise.resolve(null) : actualizar(objeto, { poolLinks }))} />
         )}
@@ -605,8 +612,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
                 onElegir={reemplazar}
               />
             </label>
+            {ciclo !== null && <p className="catalogo-aviso" role="alert">{P.cicloComponente(`product/${dice.replacement!.id}`, `product/${ciclo}`)}</p>}
             <div className="acciones">
-              <button type="button" className="boton" disabled={dice.replacement === null} onClick={() => borrar(objeto, { replaceWith: dice.replacement!.id })}>{P.reemplazarYBorrar}</button>
+              <button type="button" className="boton" disabled={dice.replacement === null || ciclo !== null} onClick={() => borrar(objeto, { replaceWith: dice.replacement!.id })}>{P.reemplazarYBorrar}</button>
               <button type="button" className="boton" onClick={() => borrar(objeto, { removeReferences: true })}>{P.quitarYBorrar}</button>
               <button type="button" className="boton" onClick={() => setPedido(null)}>{S.app.cancelar}</button>
             </div>

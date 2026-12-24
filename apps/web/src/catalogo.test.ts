@@ -44,8 +44,8 @@ const sources = (list: readonly ProcessDocument[] = PROCESSES) => list.map((p) =
 describe('groupCatalog', () => {
   it('lists positions and persons after documents, editable (#789)', () => {
     const groups = groupCatalog([{ type: 'position', id: 'position-a', name: 'A', revision: 1 }, RISK]);
-    expect(groups.slice(4).map((g) => [g.type, g.readOnly])).toEqual([['position', false], ['person', false], ['control', false], ['risk-scale', false], ['risk', false], ['kpi', false]]);
-    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi']);
+    expect(groups.slice(4).map((g) => [g.type, g.readOnly])).toEqual([['position', false], ['person', false], ['control', false], ['risk-scale', false], ['risk', false], ['kpi', false], ['product', false], ['data-entity', false]]);
+    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi', 'product', 'data-entity']);
   });
 
   it('lists the known types in order, then unknown types by token, read-only; objects by name', () => {
@@ -61,11 +61,13 @@ describe('groupCatalog', () => {
       ['risk-scale', false, []],
       ['risk', false, ['Overbooking']],
       ['kpi', false, []],
+      ['product', false, []],
+      ['data-entity', false, []],
     ]);
   });
 
   it('an empty catalog still lists the types of the panel, empty', () => {
-    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi']);
+    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi', 'product', 'data-entity']);
   });
 
   it('searches by name (accents and case ignored) and by id, and drops the groups without a match', () => {
