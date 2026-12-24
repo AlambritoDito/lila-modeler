@@ -10397,3 +10397,22 @@ describe('kinds of map and object boxes (#1165)', () => {
     expect([...container.querySelectorAll('dialog')].some((d) => d.textContent!.includes('Payment gateway'))).toBe(true);
   });
 });
+
+describe('the object tools of a map (#1166)', () => {
+  it('the canvas is given the catalog, and what it creates is a catalog change with its undo', async () => {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith('Applications'))!.click());
+    await asentarReparse();
+    const catalogo = () => (mocks.mapaCanvas as unknown as { catalogo: import('./SelectorCatalogo').CatalogoPanel }).catalogo;
+    expect(catalogo().objetos.map((o) => o.name)).toContain('Payment gateway');
+    await act(async () => { await catalogo().crear('system', 'Booking portal'); });
+    expect(catalogo().objetos.map((o) => o.name)).toContain('Booking portal');
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(catalogo().objetos.map((o) => o.name)).not.toContain('Booking portal');
+  });
+});

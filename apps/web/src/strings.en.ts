@@ -3612,6 +3612,19 @@ export const en = {
       /** The map would pass 2 MiB (RM-02 § 2.1): the change is refused. */
       noCabe: 'The map would be larger than 2 MiB: the change was not made.',
     },
+    /** #1166: the picker of several objects of one type, and why it placed none. */
+    varios: {
+      titulo: (tipo: string): string => `Add to the map: ${tipo}`,
+      buscar: 'Search by name',
+      enElMapa: 'on the map',
+      elegidos: (n: number, maximo: number): string => `${n} of ${maximo} chosen`,
+      limite: (maximo: number): string => `No more than ${maximo} objects at once.`,
+      sinSitio: (maximo: number, hay: number): string =>
+        `A map holds at most ${maximo.toLocaleString('en')} nodes and this one has ${hay.toLocaleString('en')}: nothing was placed.`,
+      fuera: 'There is no room left inside the map’s coordinates: nothing was placed.',
+      anadir: 'Add to the map',
+      noCreado: 'The object was not created.',
+    },
     /** #796: a map box whose target resolves to nothing, activated: a notice, no navigation. */
     destinoAusente: {
       proceso: (id: string): string => `This box opens the process ${id}, which is not in this repository.`,
