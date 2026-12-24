@@ -1356,12 +1356,26 @@ lila process: the edit was refused; nothing was changed:
 
 ## What a write of a model keeps
 
-Every command and MCP tool that writes a BPMN model keeps what the file says, the content of other
-tools included, and refuses, naming the construct, when it could not. It does not keep the file's
-layout as text: **XML comments are not kept** (one inside another tool's element may survive; do not
-count on it), a CDATA section may come out as escaped text, which means the same, and indentation and
-the order of attributes and declarations can change. A tab or line break written as a reference
-(`&#9;`, `&#13;`) stays one.
+This holds for the commands and MCP tools that write a BPMN model. The output is written anew from
+what the reader took from the file, not edited as text.
+
+- A tab or carriage return written as a reference (`&#9;`, `&#13;`, `&#xD;`) in an attribute or in
+  the text of an element stays a reference, unless the change sets that value anew. White space around
+  an id is not part of the id and goes.
+- A write is refused, naming the element, when a BPMN element has twice a child of which only one is
+  read (two conditions on a flow, two `targetRef` in a data association) and the one that would be
+  left out has an attribute or content. Two `conversationAssociation` are the exception: the format
+  allows them, one is read, and the other is lost without a refusal.
+
+These are not kept, and nothing warns of it:
+
+- XML comments (one inside another tool's element may survive) and processing instructions.
+- The order of mixed text in another tool's element: in `<a>one<b/>two</a>`, `one` and `two` come out
+  together, before `<b/>`.
+- Text that is only white space, references included, also next to a CDATA section:
+  `<documentation>&#9;</documentation>` comes out empty.
+- The layout: indentation, the order of attributes and declarations, and CDATA sections, which may
+  come out as escaped text.
 
 ## General options
 

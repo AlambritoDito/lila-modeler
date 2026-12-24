@@ -4,6 +4,7 @@ import { annotateElement, writeAttributeDefinitions } from '../../src/bpmn/annot
 import { annotateElements } from '../../src/bpmn/annotate-batch.js';
 import { drawMissingDiagram, editBpmn } from '../../src/bpmn/edit.js';
 import { roundTripXml } from '../../src/bpmn/parse.js';
+import { readLossless } from '../../src/bpmn/preserve.js';
 
 const file = (task: string, inner = ''): string => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" xmlns:o="urn:o" id="D" targetNamespace="urn:t">
@@ -52,5 +53,51 @@ describe.each(WRITES)('%s', (_name, write) => {
 
   it('turns only the references of a value that has both kinds', async () => {
     await expect(write(file('name="a\tb&#9;c"'))).resolves.toContain('name="a\tb&#9;c"');
+  });
+
+  it('never turns a literal one of the same text, here or on another element', async () => {
+    const xml = file(
+      'name="x&#9;y"',
+      '<bpmn:documentation>a&#13;\nb</bpmn:documentation><bpmn:extensionElements><o:thing name="x&#9;y"/><o:thing name="x\ty"/></bpmn:extensionElements>',
+    ).replace('<bpmn:task id="W"/>', '<bpmn:task id="W"/><bpmn:task id="Z" name="x\ty"><bpmn:documentation>a\r\nb</bpmn:documentation></bpmn:task>');
+    const out = await write(xml);
+    expect(out).toContain('id="T" name="x&#9;y"');
+    expect(out).toContain('>a&#13;\nb</bpmn:documentation>');
+    expect(out).toMatch(/id="Z" name="(x\ty|R)"/);
+    expect(out).toContain('>a\r\nb</bpmn:documentation>');
+    expect(out).toContain('<o:thing name="x&#9;y" />'.replace(' />', ''));
+    expect(out).toMatch(/<o:thing name="x\ty"/);
+  });
+});
+
+describe('the stand-ins of the references', () => {
+  it('reach no name a caller reads, and the model keeps its own characters', async () => {
+    const xml = file('name="a&#9;b"');
+    const read = await readLossless(xml);
+    const names = (read.root.rootElements![0] as unknown as { flowElements: { id: string; name?: string }[] }).flowElements.map((e) => e.name);
+    expect(names).toContain('a\tb');
+    await expect(read.write()).resolves.toContain('name="a&#9;b"');
+    expect((read.root.rootElements![0] as unknown as { flowElements: { name?: string }[] }).flowElements.map((e) => e.name)).toContain('a\tb');
+  });
+
+  it('leave a value the change sets as the change wrote it', async () => {
+    const { xml } = await editBpmn(file('name="a&#9;b"'), [{ op: 'rename', id: 'T', name: 'c' }]);
+    expect(xml).toContain('id="T" name="c"');
+  });
+});
+
+/** `docs/CLI.md`, "What a write of a model keeps". */
+describe('what the documentation says is not kept', () => {
+  it('is not: comments, processing instructions, the order of mixed text, white space alone', async () => {
+    const xml = file(
+      '',
+      '<bpmn:documentation>&#9;</bpmn:documentation><bpmn:documentation> <![CDATA[x]]> </bpmn:documentation><bpmn:extensionElements><o:a>one<o:b/>two</o:a></bpmn:extensionElements>',
+    ).replace('<bpmn:process id="P">', '<!-- c --><?tool p?><bpmn:process id="P">');
+    const out = await annotateElement(xml, 'W', { documentation: 'd' });
+    expect(out).not.toContain('<!--');
+    expect(out).not.toContain('<?tool');
+    expect(out).toContain('<bpmn:documentation />');
+    expect(out).toContain('<bpmn:documentation>x</bpmn:documentation>');
+    expect(out).toMatch(/<o:a>onetwo\s*<o:b \/>\s*<\/o:a>/);
   });
 });

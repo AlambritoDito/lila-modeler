@@ -1375,13 +1375,27 @@ Código de salida: `1`.
 
 ## Qué conserva una escritura de un modelo
 
-Todo comando y toda herramienta MCP que escribe un modelo BPMN conserva lo que dice el archivo,
-incluido el contenido de otras herramientas, y se niega, nombrando la construcción, cuando no puede.
-No conserva la forma del archivo como texto: **los comentarios XML no se conservan** (alguno dentro de
-un elemento de otra herramienta puede sobrevivir; no cuentes con ello), una sección CDATA puede salir
-como texto escapado, que significa lo mismo, y la sangría y el orden de atributos y declaraciones
-pueden cambiar. Una tabulación o un salto de línea escritos como referencia (`&#9;`, `&#13;`) siguen
-siéndolo.
+Vale para los comandos y las herramientas MCP que escriben un modelo BPMN. La salida se escribe de
+nuevo a partir de lo que el lector tomó del archivo; no se edita como texto.
+
+- Una tabulación o un retorno de carro escritos como referencia (`&#9;`, `&#13;`, `&#xD;`) en un
+  atributo o en el texto de un elemento siguen siendo una referencia, salvo que el cambio dé a ese
+  valor uno nuevo. El espacio en blanco alrededor de un id no es parte del id y se va.
+- Una escritura se rechaza, nombrando el elemento, cuando un elemento BPMN tiene dos veces un hijo
+  del que solo se lee uno (dos condiciones en un flujo, dos `targetRef` en una asociación de datos) y
+  el que quedaría fuera tiene un atributo o contenido. Dos `conversationAssociation` son la
+  excepción: el formato los admite, se lee uno y el otro se pierde sin rechazo.
+
+Esto no se conserva y nada lo avisa:
+
+- Los comentarios XML (alguno dentro de un elemento de otra herramienta puede sobrevivir) y las
+  instrucciones de procesamiento.
+- El orden del texto mezclado en un elemento de otra herramienta: en `<a>uno<b/>dos</a>`, `uno` y
+  `dos` salen juntos, antes de `<b/>`.
+- El texto que es solo espacio en blanco, referencias incluidas, también junto a una sección CDATA:
+  `<documentation>&#9;</documentation>` sale vacío.
+- La forma: la sangría, el orden de atributos y declaraciones y las secciones CDATA, que pueden salir
+  como texto escapado.
 
 ## Opciones generales
 
