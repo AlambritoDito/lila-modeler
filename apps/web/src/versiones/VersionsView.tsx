@@ -33,7 +33,7 @@ export interface VersionsViewProps {
   readonly onDelete?: ((id: string) => void) | undefined;
 }
 
-type Open = { readonly kind: 'create' } | { readonly kind: 'name' | 'state'; readonly id: string };
+type Open = { readonly kind: 'create'; readonly slug: string; readonly id: string | undefined } | { readonly kind: 'name' | 'state'; readonly id: string };
 
 export function VersionsView({ host, process: wanted, closing, onView, onRecover, onCompare, onDelete }: VersionsViewProps): React.JSX.Element {
   const S = useStrings();
@@ -45,11 +45,14 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
   const [failed, setFailed] = useState<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const [status, setStatus] = useState('');
-  const [blocked, setBlocked] = useState(false);
+  const [blocked, setBlocked] = useState<'typed' | 'writing' | null>(null);
   const [limits, setLimits] = useState({ own: ROWS, deleted: ROWS });
   /** By the `files` of a card, which a change of state keeps and another reading of the project does not. */
   const [integrity, setIntegrity] = useState<ReadonlyMap<VersionCard['files'], VersionIntegrity>>(new Map());
   const dirty = useRef(false);
+  const writing = useRef(false);
+  const clicks = useRef<(() => void) | null>(null);
+  useEffect(() => () => clicks.current?.(), []);
   const view = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const said = useRef<HTMLParagraphElement>(null);
@@ -74,8 +77,8 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
   }, [read]);
 
   const stop = (): boolean => {
-    if (!dirty.current) return false;
-    flushSync(() => setBlocked(true));
+    if (!dirty.current && !writing.current) return false;
+    flushSync(() => setBlocked(writing.current ? 'writing' : 'typed'));
     unsaved.current?.focus();
     return true;
   };
@@ -90,7 +93,8 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
 
   function leave(): void {
     dirty.current = false;
-    flushSync(() => { setBlocked(false); setOpen(null); });
+    writing.current = false;
+    flushSync(() => { setBlocked(null); setOpen(null); });
   }
 
   function cancel(): void {
@@ -99,7 +103,22 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
     (opener.current?.isConnected === true ? opener.current : createButton.current)?.focus();
   }
 
-  const setDirty = (value: boolean): void => { dirty.current = value; if (!value) setBlocked(false); };
+  const setDirty = (value: boolean): void => { dirty.current = value; if (!value) setBlocked((why) => (why === 'typed' ? null : why)); };
+  const setWriting = (value: boolean): void => { writing.current = value; if (!value) setBlocked((why) => (why === 'writing' ? null : why)); };
+
+  /**
+   * The form goes once it is done: the rest of a double click on its button would press whatever is
+   * there now, or take the focus off what says the result.
+   */
+  function swallowRestOfClick(): void {
+    clicks.current?.();
+    const drop = (e: MouseEvent): void => {
+      if (e.detail > 1) { e.preventDefault(); e.stopPropagation(); } else if (e.type === 'mousedown') end();
+    };
+    const end = (): void => { for (const type of ['mousedown', 'click'] as const) window.document.removeEventListener(type, drop, true); };
+    for (const type of ['mousedown', 'click'] as const) window.document.addEventListener(type, drop, true);
+    clicks.current = end;
+  }
 
   if (read === null) return <div className="versiones-lista" ref={view}><p role="status">{failed ?? V.reading}</p></div>;
 
@@ -146,9 +165,12 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
           {checked === undefined ? V.notChecked : checked === 'ok' ? V.unchanged : texts[checked]()}
         </p>
         <div className="versiones-acciones">
-          {onView !== undefined && action(V.view, card, () => onView(card.id))}
-          {onCompare !== undefined && action(V.compare, card, () => onCompare(card.id))}
-          {onRecover !== undefined && action(V.recover, card, () => onRecover(card.id))}
+          {/* § 2.3: without its content a version is listed, changed and deleted, nothing else. */}
+          {checked !== 'missing' && <>
+            {onView !== undefined && action(V.view, card, () => onView(card.id))}
+            {onCompare !== undefined && action(V.compare, card, () => onCompare(card.id))}
+            {onRecover !== undefined && action(V.recover, card, () => onRecover(card.id))}
+          </>}
           {action(V.rename, card, (button) => show({ kind: 'name', id: card.id }, button))}
           {action(V.state, card, (button) => show({ kind: 'state', id: card.id }, button))}
           {onDelete !== undefined && action(V.remove, card, () => onDelete(card.id))}
@@ -156,8 +178,8 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
         {open !== null && open.kind !== 'create' && open.id === card.id && <EditVersion
           key={`${open.kind} ${card.id}`} host={host} document={document} card={card} kind={open.kind}
           onIntegrity={(c, value) => setIntegrity((before) => new Map(before).set(c.files, value))}
-          onDirty={setDirty} onCancel={cancel}
-          onDone={(text) => { cancel(); setStatus(text); }}
+          onDirty={setDirty} onBusy={setWriting} onCancel={cancel}
+          onDone={(text) => { swallowRestOfClick(); cancel(); setStatus(text); }}
         />}
       </li>
     );
@@ -174,13 +196,16 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
         {host.showIds && process?.id !== undefined && <span className="registro-id">{process.id}</span>}</h3>
       <p className="versiones-nota">{texts.listNote()}</p>
       <p ref={said} role="status" tabIndex={-1} className="versiones-dicho">{status}</p>
-      {blocked && <p ref={unsaved} role="alert" tabIndex={-1} className="versiones-aviso">{V.unsaved}</p>}
+      {blocked !== null && <p ref={unsaved} role="alert" tabIndex={-1} className="versiones-aviso">{blocked === 'typed' ? V.unsaved : V.writing}</p>}
       {missing && <p role="alert" className="versiones-error">{reason(new VersionError('no-version', (open as { id: string }).id), locale)}</p>}
+      {/* Bound to the process it was asked for, whatever the list shows by now. */}
+      {open?.kind === 'create'
+        ? <CreateVersion key={`${open.slug} ${open.id ?? ''}`} host={host} process={open.slug} processId={open.id}
+            onDirty={setDirty} onBusy={setWriting} onCancel={cancel}
+            onDone={(text) => { swallowRestOfClick(); leave(); flushSync(() => setStatus(text)); said.current?.focus(); }} />
+        : process !== undefined && <button ref={createButton} type="button" className="boton primario"
+            onClick={(e) => show({ kind: 'create', slug: process.slug, id: process.id }, e.currentTarget)}>{V.create}</button>}
       {process !== undefined && <>
-        {open?.kind === 'create'
-          ? <CreateVersion host={host} process={process.slug} onDirty={setDirty} onCancel={cancel}
-              onDone={(text) => { leave(); flushSync(() => setStatus(text)); said.current?.focus(); }} />
-          : <button ref={createButton} type="button" className="boton primario" onClick={(e) => show({ kind: 'create' }, e.currentTarget)}>{V.create}</button>}
         {ownWarning !== null && <p className="versiones-aviso">{texto(ownWarning)}</p>}
         {own.length === 0 ? <p className="versiones-nota">{V.none}</p> : <>
           {list(own, 'own')}

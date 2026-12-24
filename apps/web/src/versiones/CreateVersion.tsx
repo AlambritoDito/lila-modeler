@@ -2,25 +2,32 @@
 import {
   asVersion3, createVersion, notUtf8Scenarios, processesOf, versionSize, VersionError, type ProjectDocument,
 } from '@lila-modeler/engine/project';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocale, useStrings } from '../i18n';
+import { texto } from '../KpiList';
 import { bytes, reason, versionTexts } from './comun';
 import { defaultName, fieldOf, scenarioNames, versionsOfProcess } from './comunVersiones';
 import type { VersionsHost } from './host';
+
+const SIZE_DELAY = 250;
 
 export interface CreateVersionProps {
   readonly host: VersionsHost;
   /** The slug of the process to freeze. */
   readonly process: string;
+  /** Its id when the form was asked for: another project can hold the same slug. */
+  readonly processId?: string | undefined;
   /** Something is typed that leaving would drop. */
   readonly onDirty?: ((dirty: boolean) => void) | undefined;
+  /** A write is running: leaving would lose its answer. */
+  readonly onBusy?: ((busy: boolean) => void) | undefined;
   /** Created: `text` says so. */
   readonly onDone: (text: string) => void;
   readonly onCancel: () => void;
 }
 
-export function CreateVersion({ host, process: slug, onDirty, onDone, onCancel }: CreateVersionProps): React.JSX.Element {
+export function CreateVersion({ host, process: slug, processId, onDirty, onBusy, onDone, onCancel }: CreateVersionProps): React.JSX.Element {
   const S = useStrings();
   const C = S.versiones.createVersion;
   const locale = useLocale();
@@ -44,7 +51,7 @@ export function CreateVersion({ host, process: slug, onDirty, onDone, onCancel }
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => { nameField.current?.focus(); }, []);
   // The form can go with its row, and what was typed with it.
-  useEffect(() => () => onDirty?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { onDirty?.(false); onBusy?.(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onDirty?.(typed !== null || note !== ''); }, [typed, note]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -52,7 +59,10 @@ export function CreateVersion({ host, process: slug, onDirty, onDone, onCancel }
     host.current().then(async ({ document: read }) => {
       const version3 = asVersion3(read);
       const process = processesOf(version3).find((p) => p.slug === slug);
-      if (process === undefined) throw new VersionError('no-process', slug);
+      if (process === undefined || (processId !== undefined && process.id !== processId)) {
+        if (current) setDocument(null);
+        throw new VersionError('no-process', processId ?? slug);
+      }
       const offered = await defaultName(version3, process, locale);
       if (!current) return;
       setDocument(read);
@@ -70,16 +80,22 @@ export function CreateVersion({ host, process: slug, onDirty, onDone, onCancel }
   }, [host.revision, slug, locale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const process = document === null ? undefined : processesOf(document).find((p) => p.slug === slug);
-  const size = useMemo(() => {
-    if (document === null) return null;
-    const version3 = asVersion3(document);
-    const id = processesOf(version3).find((p) => p.slug === slug)?.id ?? '';
-    const of = (label: string): { bytes: number; packed: number } | null => {
-      try { return versionSize(version3, id, { name: label, createdAt, ...(note.trim() === '' ? {} : { note }) }); } catch { return null; }
-    };
-    // A name that is not accepted yet leaves the figures of the proposed one.
-    return of(name) ?? of(proposed);
-  }, [document, slug, name, proposed, note, createdAt]);
+  /** The figures, with what they are of: they are shown only while the form still says that. */
+  const [size, setSize] = useState<{ readonly of: readonly [ProjectDocument, string, string]; readonly figures: { bytes: number; packed: number } | null } | null>(null);
+  // Compressing a large model takes long enough to be felt in every keystroke.
+  useEffect(() => {
+    if (document === null) return undefined;
+    const timer = setTimeout(() => {
+      const version3 = asVersion3(document);
+      const id = processesOf(version3).find((p) => p.slug === slug)?.id ?? '';
+      let figures: { bytes: number; packed: number } | null = null;
+      // A name that is not accepted has no figures.
+      try { figures = versionSize(version3, id, { name, createdAt, ...(note.trim() === '' ? {} : { note }) }); } catch { /* said on Create */ }
+      setSize({ of: [document, name, note], figures });
+    }, typed === null && note === '' ? 0 : SIZE_DELAY);
+    return () => clearTimeout(timer);
+  }, [document, slug, name, note, createdAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const measured = size !== null && size.of[0] === document && size.of[1] === name && size.of[2] === note ? size : null;
 
   const repeated = document !== null && versionsOfProcess(document, process?.id).some((card) => card.name === name.trim());
   const unreadableText = document === null || process === undefined ? [] : notUtf8Scenarios(document, process);
@@ -94,8 +110,9 @@ export function CreateVersion({ host, process: slug, onDirty, onDone, onCancel }
     if (writing.current || document === null) return;
     writing.current = true;
     setBusy(true);
+    onBusy?.(true);
     setError(null);
-    const shown = process?.id;
+    const shown = processId ?? process?.id;
     const now = new Date().toISOString();
     try {
       const result = await host.change((latest, read) => {
@@ -116,7 +133,7 @@ export function CreateVersion({ host, process: slug, onDirty, onDone, onCancel }
       if (alive.current) refuse(e);
     } finally {
       writing.current = false;
-      if (alive.current) setBusy(false);
+      if (alive.current) { setBusy(false); onBusy?.(false); }
     }
   }
 
@@ -126,7 +143,7 @@ export function CreateVersion({ host, process: slug, onDirty, onDone, onCancel }
 
   return (
     <form className="campos versiones-formulario" noValidate aria-labelledby={`${base}-title`} onSubmit={(e) => { e.preventDefault(); void create(); }}>
-      <h3 id={`${base}-title`}>{C.heading}</h3>
+      <h3 id={`${base}-title`}>{texto(C.heading(process?.name || slug))}</h3>
       <label className="campo">
         <span>{C.name}</span>
         <input ref={nameField} id={`${base}-name`} type="text" autoComplete="off" value={name} {...invalid('name')} onChange={(e) => { setTyped(e.target.value); setError(null); }} />
@@ -142,11 +159,12 @@ export function CreateVersion({ host, process: slug, onDirty, onDone, onCancel }
       <small className="versiones-nota" id={`${base}-note-hint`}>{texts.textNote()}</small>
       {leftOut.length > 0 && <p className="versiones-aviso">{C.leftOut(scenarioNames(leftOut))}</p>}
       {unreadableText.length > 0 && <p className="versiones-aviso">{C.notUtf8(scenarioNames(unreadableText))}</p>}
-      {size !== null && <p>{texts.beforeCreate(bytes(size.bytes, locale), bytes(size.packed, locale))}</p>}
+      {measured === null ? document !== null && <p className="versiones-nota">{C.measuring}</p>
+        : measured.figures !== null && <p>{texts.beforeCreate(bytes(measured.figures.bytes, locale), bytes(measured.figures.packed, locale))}</p>}
       {error !== null && error.field !== 'name' && error.field !== 'note' && <p className="versiones-error" role="alert" id={`${base}-form`} tabIndex={-1}>{error.text}</p>}
       <div className="versiones-acciones">
         <button ref={submit} type="submit" className="boton primario" aria-disabled={busy || document === null}>{C.submit}</button>
-        <button type="button" className="boton" onClick={onCancel}>{C.cancel}</button>
+        <button type="button" className="boton" aria-disabled={busy} onClick={() => { if (!writing.current) onCancel(); }}>{C.cancel}</button>
       </div>
     </form>
   );
