@@ -57,7 +57,7 @@ describe('impactTree', () => {
     ]);
     const billing = root.children.find((n) => n.kind === 'process')!;
     const cut = billing.children.filter((n) => n.kind === 'cycle');
-    expect(cut.map((n) => [n.name, n.children.length])).toEqual([['Archive', 0]]);
+    expect(cut.map((n) => [n.name, n.children.length, n.cycle])).toEqual([['Archive', 0, { kind: 'above' }]]);
   });
 
   it('counts the other ways of a process and keeps `constructor` and `__proto__` apart', () => {
@@ -96,5 +96,29 @@ describe('impactTree', () => {
     expect(rows[20_000]).toMatchObject({ level: 20_001, parent: 19_999 });
     expect(treeRows(root, new Set([rows[1]!.node.key]))).toHaveLength(2);
     expect(treeRows(root, new Set(['subject']))).toHaveLength(1);
+  });
+
+  it('draws a process under its elements when a call reaches it no nearer', () => {
+    const through = [{ type: 'system', id: 'constructor', relations: ['systemRef'] }];
+    const root = impactTree(report({
+      elements: ['a', 'b'].map((slug) => ({ slug, element: `t-${slug}`, elementName: slug, processLevel: false, distance: 1, through })),
+      // `b` calls `a`: that way in is two steps, its own element is one.
+      processes: [{ slug: 'a', name: 'A', distance: 1, calls: [] }, { slug: 'b', name: 'B', distance: 1, calls: [{ element: 'c', elementName: 'c', target: 'a' }] }],
+    }), []);
+    expect(drawn(root)).toEqual(['subject S', '  process a', '    element a', '  process b +1', '    element b']);
+  });
+
+  it('says a cut step goes back to a row above only when it is above', () => {
+    const calls = (target: string) => [{ element: 'c', elementName: 'c', target }];
+    const through = [{ type: 'system', id: 'constructor', relations: ['systemRef'] }];
+    const root = impactTree(report({
+      elements: ['a', 'b'].map((slug) => ({ slug, element: `t-${slug}`, elementName: slug, processLevel: false, distance: 1, through })),
+      processes: [{ slug: 'a', name: 'A', distance: 1, calls: calls('b') }, { slug: 'b', name: 'B', distance: 1, calls: calls('a') }],
+      cycles: [{ kind: 'call', from: 'a', element: 'c', to: 'b' }, { kind: 'call', from: 'b', element: 'c', to: 'a' }],
+    }), []);
+    // Side by side: neither is above the other.
+    expect(all(root).filter((n) => n.kind === 'cycle').map((n) => n.cycle)).toEqual([
+      { kind: 'with', parent: 'a', parentSlug: 'a' }, { kind: 'with', parent: 'b', parentSlug: 'b' },
+    ]);
   });
 });

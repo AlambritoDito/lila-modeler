@@ -6,8 +6,12 @@
  * `impactReport` over the document `leer` gives, with the person rule the CLI and MCP apply
  * (`impactWithoutPersons`), the files are `impactReportWorkbook` and `impactReportCsv` of what is
  * shown, and the tree is a drawing of its rows (`impactTree`). It reads no app state, so another
- * interface can mount it. Opened over another dialog, or with a card opened over it, there is never
- * a second modal.
+ * interface can mount it.
+ *
+ * There is never a second modal. A report opened on its own stays under the card a row opens, and
+ * comes back. A report opened from another dialog (a card, the catalog panel) gives its place to it:
+ * the shell closes every dialog and opens that card alone, so no row leads to a card already open
+ * underneath.
  */
 import {
   impactReport, impactReportCsv, impactReportWorkbook, impactWithoutPersons, OBJECT_CARD_TYPES, processesOf,
@@ -20,7 +24,7 @@ import { impactTree, treeRows, type ProcessName, type TreeNode } from './impactT
 import { BotonMas, devolverFoco, useAnfitrion, useFocoDentro, type DestinoFicha } from './ProcessCard';
 import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
 
-/** What the report is of: a catalog object, or a process (`type` `process`) by its id, or its slug without one. */
+/** What the report is of: a catalog object, or a process (`type` `process`) by its id or its slug (the id wins, as in the CLI). */
 export interface SujetoImpacto {
   readonly type: string;
   readonly id: string;
@@ -48,15 +52,21 @@ interface Props {
   /** A map with a node selected. The view has closed by then. */
   onMapa: (mapa: string, nodo: string) => void;
   /**
-   * The object card, over this one. With an object card already open somewhere, the view closes first;
-   * when that card was under the view it is also asked for the types without a card (it opens the panel).
+   * The object card. With `encima` it goes over this view, which stays. Without it this view has
+   * closed, and the card is to be the only dialog: what was under the view goes first.
    */
-  onFicha: (objeto: { readonly type: string; readonly id: string }) => void;
-  /** The process card, over this one. With a process card already open somewhere, the view closes first. */
-  onFichaProceso: (slug: string) => void;
-  /** The catalog panel, for an object without a card. The view has closed by then. */
+  onFicha: (objeto: { readonly type: string; readonly id: string }, encima: boolean) => void;
+  /** The process card, as `onFicha`. */
+  onFichaProceso: (slug: string, encima: boolean) => void;
+  /** The catalog panel, for an object without a card. The view has closed by then: the panel is to be the only dialog. */
   onCatalogo: (objeto: { readonly type: string; readonly id: string }) => void;
   onCerrar: () => void;
+}
+
+/** Of a process row: whether the process itself is a row under «Elements», and the names of those of its elements. */
+interface Propios {
+  entero: boolean;
+  readonly nombres: string[];
 }
 
 interface Leido {
@@ -77,10 +87,14 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
   // Both captured on the first render, before anything here moves the focus or opens a dialog.
   const previo = useRef(document.activeElement as HTMLElement | null);
   const restaurar = useAnfitrion();
+  /** Opened with no dialog under it: only then does a card go over the view. */
+  const [suelta] = useState(() => document.querySelector('dialog[open]') === null);
   const base = useId();
   const [leido, setLeido] = useState<Leido | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<{ readonly texto: string; readonly fallo: boolean } | null>(null);
+  /** The last export's notice, with the report it was asked for: it is said under that one only. */
+  const [aviso, setAviso] = useState<{ readonly texto: string; readonly fallo: boolean; readonly de: object } | null>(null);
+  const exportando = useRef(false);
   const [vista, setVista] = useState<'lista' | 'arbol'>('lista');
   /** By list, the rows drawn. */
   const [limites, setLimites] = useState<ReadonlyMap<string, number>>(new Map());
@@ -95,6 +109,14 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
 
   const { type, id } = sujeto;
   const clave = JSON.stringify([type, id]);
+  // Another subject or document: nothing chosen for the report before stays.
+  const [mostrado, setMostrado] = useState({ clave, apertura });
+  if (mostrado.clave !== clave || mostrado.apertura !== apertura) {
+    setMostrado({ clave, apertura });
+    setLimites(new Map());
+    setPlegados(new Set());
+    setActualEnArbol('subject');
+  }
   useEffect(() => {
     let vigente = true;
     let desde = performance.now();
@@ -114,12 +136,16 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
         await ceder();
         desde = performance.now();
         if (!vigente) return;
-        const informe = impactWithoutPersons(await impactReport(documento, { type, id }, { pause, locale }), documento, locale);
-        if (!vigente) return;
         const procesos = processesOf(documento).map((p) => ({ slug: p.slug, id: p.id, name: p.name }));
+        // A process by its slug too: a shell may not hold its id.
+        const proceso = type === 'process' ? procesos.find((p) => p.id === id) ?? procesos.find((p) => p.slug === id) : undefined;
+        const informe = impactWithoutPersons(
+          await impactReport(documento, { type, id: proceso === undefined ? id : proceso.id ?? proceso.slug }, { pause, locale }), documento, locale);
+        if (!vigente) return;
         setLeido({ informe, procesos, revision, apertura, clave });
       } catch (e) {
-        if (vigente) setError(unaLinea(e));
+        // Nothing read before is left under the error.
+        if (vigente) { setLeido(null); setError(unaLinea(e)); }
       }
     })();
     return () => { vigente = false; };
@@ -142,13 +168,19 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
   const filasArbol = useMemo(() => (raiz === null ? [] : treeRows(raiz, plegados)), [raiz, plegados]);
 
   function cerrar(): void {
+    // For `useSinInforme`: what is mounted before the view leaves the page is not over a report.
+    dialogo.current?.setAttribute('data-cerrado', '');
     dialogo.current?.close();
     restaurar();
     devolverFoco(previo.current);
     onCerrar();
   }
 
-  async function exportar(r: ImpactReport, tipo: 'csv' | 'xlsx'): Promise<void> {
+  async function exportar(r: ImpactReport, tipo: 'csv' | 'xlsx', clics: number): Promise<void> {
+    // The second click of a double click, or one while a file is being saved: one file.
+    if (clics > 1 || exportando.current) return;
+    exportando.current = true;
+    const de = mostrado;
     setAviso(null);
     try {
       const { datos, report } = tipo === 'csv'
@@ -156,10 +188,12 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
         : (({ bytes, report: c }) => ({ datos: bytes, report: c }))(impactReportWorkbook(r, { locale }));
       const fallo = await onExportar(tipo, datos, r.subject.name);
       const perdidas = report.lossy.length + report.tooLong.length;
-      if (fallo !== null) setAviso({ texto: F.errorExportar(fallo), fallo: true });
-      else if (perdidas > 0) setAviso({ texto: F.incompleto(perdidas), fallo: true });
+      if (fallo !== null) setAviso({ texto: F.errorExportar(fallo), fallo: true, de });
+      else if (perdidas > 0) setAviso({ texto: F.incompleto(perdidas), fallo: true, de });
     } catch (e) {
-      setAviso({ texto: F.errorExportar(unaLinea(e)), fallo: true });
+      setAviso({ texto: F.errorExportar(unaLinea(e)), fallo: true, de });
+    } finally {
+      exportando.current = false;
     }
   }
 
@@ -167,10 +201,8 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
     if (t === 'process') return S.fichaProceso.proceso;
     return Object.hasOwn(P.tipo, t) ? P.tipo[t as keyof typeof P.tipo] : t;
   };
-  const campo = (c: string): string => (Object.hasOwn(P.campos, c) ? P.campos[c as keyof typeof P.campos] : c);
-  const relacion = (r: string): string => (Object.hasOwn(P.relaciones, r) ? P.relaciones[r as keyof typeof P.relaciones] : r);
-  /** A label inside a sentence: «Supplier» → «supplier», «KPI» stays. */
-  const enFrase = (rotulo: string): string => (/^\p{Lu}\p{Ll}/u.test(rotulo) ? rotulo.charAt(0).toLowerCase() + rotulo.slice(1) : rotulo);
+  /** A way in, in words: what leads to the row, and what it is to it. */
+  const por = (nombre: string, relacion: string): string => F.por(nombre, Object.hasOwn(F.como, relacion) ? F.como[relacion as keyof typeof F.como] : F.comoOtra(relacion));
   const conId = (nombre: string, identificador: string): React.JSX.Element => <>{nombre}{mostrarIds && nombre !== identificador && <span className="registro-id">{identificador}</span>}</>;
   const nombreProceso = (slug: string): string => nombres.procesos.get(slug) ?? slug;
   const nombreObjeto = (t: string, i: string): string => nombres.objetos.get(JSON.stringify([t, i])) ?? i;
@@ -180,20 +212,13 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
   // What a row, or a tree item, opens.
   function abrirObjeto(o: { readonly type: string; readonly id: string }): void {
     const que = { type: o.type, id: o.id };
-    if (!OBJECT_CARD_TYPES.has(o.type)) {
-      cerrar();
-      // Back on an object card, the card takes it: it leads to the panel over itself.
-      if (document.querySelector('dialog.ficha-de-objeto[open]') !== null) onFicha(que);
-      else onCatalogo(que);
-      return;
-    }
-    // A card that is already open shows this object in its own place: it must be on view.
-    if (document.querySelector('dialog.ficha-de-objeto') !== null) cerrar();
-    onFicha(que);
+    if (!OBJECT_CARD_TYPES.has(o.type)) { cerrar(); onCatalogo(que); return; }
+    if (!suelta) cerrar();
+    onFicha(que, suelta);
   }
   function abrirProceso(slug: string): void {
-    if (document.querySelector('dialog[data-ficha="proceso"]') !== null) cerrar();
-    onFichaProceso(slug);
+    if (!suelta) cerrar();
+    onFichaProceso(slug, suelta);
   }
   function abrirElemento(e: ImpactElement): void {
     const nombre = nombreElemento(e);
@@ -229,7 +254,7 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
     JSON.stringify([o.type, o.id]),
     boton(conId(o.name, o.id), rotuloObjeto(o.type, o.name), () => abrirObjeto(o)),
     nombreTipo(o.type),
-    vias(o.through.flatMap((from) => from.fields.map((f) => F.por(nombreObjeto(from.type, from.id), enFrase(campo(f)))))),
+    vias(o.through.flatMap((from) => from.fields.map((f) => por(nombreObjeto(from.type, from.id), f)))),
     o.distance,
   );
 
@@ -240,12 +265,12 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
       JSON.stringify([e.slug, e.element]),
       boton(e.processLevel ? nombre : conId(nombre, e.element), S.fichaProceso.irA(nombre, proceso), () => abrirElemento(e)),
       proceso,
-      vias(e.through.flatMap((from) => from.relations.map((r) => F.por(nombreObjeto(from.type, from.id), enFrase(relacion(r)))))),
+      vias(e.through.flatMap((from) => from.relations.map((r) => por(nombreObjeto(from.type, from.id), r)))),
       e.distance,
     );
   };
 
-  function filaProceso(p: ImpactProcess, porElementos: ReadonlyMap<string, readonly string[]>): React.JSX.Element {
+  function filaProceso(p: ImpactProcess, porElementos: ReadonlyMap<string, Propios>): React.JSX.Element {
     const nombre = p.name || p.slug;
     const propios = porElementos.get(p.slug);
     return fila(
@@ -253,7 +278,8 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
       boton(conId(nombre, p.id ?? p.slug), F.abrirFichaProceso(nombre), () => abrirProceso(p.slug)),
       nombreTipo('process'),
       vias([
-        ...(propios === undefined ? [] : [F.porElementos(propios[0]!, propios.length - 1)]),
+        ...(propios?.entero === true ? [F.porElProceso] : []),
+        ...(propios === undefined || propios.nombres.length === 0 ? [] : [F.porElementos(propios.nombres[0]!, propios.nombres.length - 1)]),
         ...p.calls.map((c) => F.llama(nombreProceso(c.target), c.elementName || c.element) + (c.ambiguous === true ? ` (${F.ambigua})` : '')),
       ]),
       p.distance,
@@ -284,17 +310,17 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
       <section className="ficha-seccion" data-seccion={nombre} aria-labelledby={`${base}-${nombre}`}>
         <h3 id={`${base}-${nombre}`}>{F.grupos[nombre]}<span className="ficha-conteo">{todas.length}</span></h3>
         {nombre === 'elements' && <p className="impacto-nota">{F.elementosNota}</p>}
-        {todas.length === 0 ? <p className="catalogo-vacio">{S.fichaProceso.ninguno}</p> : partes.map(([parte, suyas]) => (
+        {todas.length > 0 && partes.map(([parte, suyas]) => (
           <section key={parte} data-parte={parte}>
             <h4>{F[parte]}<span className="ficha-conteo">{suyas.length}</span></h4>
-            {filas(`${nombre}-${parte}`, suyas, dibujar)}
+            {suyas.length > 0 && filas(`${nombre}-${parte}`, suyas, dibujar)}
           </section>
         ))}
       </section>
     );
   }
 
-  const nada = (r: ImpactReport): boolean => r.objects.length + r.elements.length + r.processes.length + r.maps.length === 0;
+  const nada = (r: ImpactReport): boolean => r.objects.length + r.elements.length + r.processes.length + r.maps.length + r.cycles.length === 0;
 
   /** RM-06 § 6.6: what was not checked, before the lists. */
   function limitesDelInforme(r: ImpactReport): React.JSX.Element {
@@ -309,11 +335,12 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
   }
 
   function lista(r: ImpactReport): React.JSX.Element {
-    const porElementos = new Map<string, string[]>();
+    const porElementos = new Map<string, Propios>();
     for (const e of r.elements) {
-      const suyos = porElementos.get(e.slug);
-      if (suyos === undefined) porElementos.set(e.slug, [nombreElemento(e)]);
-      else suyos.push(nombreElemento(e));
+      let suyos = porElementos.get(e.slug);
+      if (suyos === undefined) porElementos.set(e.slug, (suyos = { entero: false, nombres: [] }));
+      if (e.processLevel) suyos.entero = true;
+      else suyos.nombres.push(nombreElemento(e));
     }
     return <>
       {grupo('objects', r.objects, filaObjeto)}
@@ -332,7 +359,8 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
 
   // The tree: one page of its rows at a time, the one that holds the current item.
   const enArbol = Math.max(filasArbol.findIndex((f) => f.node.key === actualEnArbol), 0);
-  const desde = Math.floor(enArbol / FILAS_POR_TANDA) * FILAS_POR_TANDA;
+  // The last page is a full one: End does not leave one row on view.
+  const desde = Math.min(Math.floor(enArbol / FILAS_POR_TANDA) * FILAS_POR_TANDA, Math.max(filasArbol.length - FILAS_POR_TANDA, 0));
 
   /** Makes the row `at` the current one, drawing its page, and focuses it. */
   function irEnArbol(at: number): void {
@@ -357,7 +385,8 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
   }
 
   function tecla(e: React.KeyboardEvent, at: number): void {
-    if (e.target !== e.currentTarget) return;
+    // With Alt, Ctrl or Meta the key is the browser's.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const { node, parent } = filasArbol[at]!;
     const abierto = node.children.length > 0 && !plegados.has(node.key);
     if (e.key === 'ArrowDown') irEnArbol(at + 1);
@@ -388,7 +417,7 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
     return <>
       {boton(n.object === undefined ? nombre : conId(nombre, n.object.id), rotulo, () => activar(n), true)}
       <span className="impacto-tipo">{nombreTipo(tipo)}</span>
-      {n.kind === 'cycle' && <span className="ficha-marca">{F.cortado(nombre)}</span>}
+      {n.cycle !== undefined && <span className="ficha-marca">{n.cycle.kind === 'itself' ? F.cortadoMismo : n.cycle.kind === 'above' ? F.cortado(nombre) : F.cortadoCon(n.cycle.parent || nombreProceso(n.cycle.parentSlug ?? ''))}</span>}
       {n.calls !== undefined && <span className="impacto-tipo">{F.llamaDesde(n.calls.join(', '))}</span>}
     </>;
   }
@@ -397,7 +426,7 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
     const hasta = Math.min(desde + FILAS_POR_TANDA, filasArbol.length);
     return <section className="impacto-arbol">
       <p className="impacto-nota" role="status">{F.filasDelArbol(desde + 1, hasta, filasArbol.length)}</p>
-      {desde > 0 && <button type="button" className="boton" onClick={() => irEnArbol(desde - FILAS_POR_TANDA)}>{F.anteriores}</button>}
+      {desde > 0 && <button type="button" className="boton" onClick={() => irEnArbol(Math.floor((desde - 1) / FILAS_POR_TANDA) * FILAS_POR_TANDA)}>{F.anteriores}</button>}
       <ul role="tree" aria-labelledby={`${base}-titulo`}>
         {filasArbol.slice(desde, hasta).map((f, i) => {
           const at = desde + i;
@@ -415,7 +444,11 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
               aria-expanded={conHijos ? abierto : undefined}
               data-tipo={node.kind}
               style={{ '--nivel': f.level - 1 } as React.CSSProperties}
-              onFocus={(e) => { if (e.target === e.currentTarget && node.key !== actualEnArbol) setActualEnArbol(node.key); }}
+              // The item takes the keyboard, also after a click on what it holds.
+              onFocus={(e) => {
+                if (e.target !== e.currentTarget) e.currentTarget.focus();
+                else if (node.key !== actualEnArbol) setActualEnArbol(node.key);
+              }}
               onKeyDown={(e) => tecla(e, at)}
             >
               <span className="impacto-pliegue" aria-hidden="true" onClick={conHijos ? () => plegar(node.key, abierto) : undefined}>{conHijos ? (abierto ? '▾' : '▸') : ''}</span>
@@ -431,6 +464,8 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
     </section>;
   }
 
+  const dicho = aviso?.de === mostrado ? aviso : null;
+
   return (
     <dialog
       ref={dialogo}
@@ -445,14 +480,14 @@ export function ImpactView({ leer, revision, apertura = 0, sujeto, mostrarIds, o
           {(['lista', 'arbol'] as const).map((v) => <button key={v} type="button" className="boton" aria-pressed={vista === v} onClick={() => setVista(v)}>{F[v]}</button>)}
         </div>
         <div className="ficha-acciones">
-          <button type="button" className="boton" disabled={informe === null || vieja} onClick={() => { if (informe !== null) void exportar(informe, 'xlsx'); }}>{S.fichaProceso.exportarXlsx}</button>
-          <button type="button" className="boton" disabled={informe === null || vieja} onClick={() => { if (informe !== null) void exportar(informe, 'csv'); }}>{S.sipoc.exportarCsv}</button>
+          <button type="button" className="boton" disabled={informe === null || vieja} onClick={(e) => { if (informe !== null) void exportar(informe, 'xlsx', e.detail); }}>{S.fichaProceso.exportarXlsx}</button>
+          <button type="button" className="boton" disabled={informe === null || vieja} onClick={(e) => { if (informe !== null) void exportar(informe, 'csv', e.detail); }}>{S.sipoc.exportarCsv}</button>
           <button type="button" className="boton" onClick={cerrar}>{S.fichaProceso.cerrar}</button>
         </div>
       </header>
       <div className="ficha-cuerpo" key={clave}>
         {/* Mounted before it has text, so that a screen reader says it. */}
-        <p className={aviso === null ? 'impacto-aviso vacio' : `impacto-aviso${aviso.fallo ? ' fallo' : ''}`} role="status">{aviso?.texto}</p>
+        <p className={dicho === null ? 'impacto-aviso vacio' : `impacto-aviso${dicho.fallo ? ' fallo' : ''}`} role="status">{dicho?.texto}</p>
         {error !== null && <p className="catalogo-error" role="alert">{F.error(error)}</p>}
         {error === null && informe === null && <p className="catalogo-vacio" role="status">{F.pendiente}</p>}
         {informe !== null && <>

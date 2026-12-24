@@ -75,7 +75,10 @@ async function montar(documento: ProjectDocument, sujeto: SujetoImpacto, { esper
   document.body.append(previo, contenedor);
   previo.focus();
   const raiz = createRoot(contenedor);
-  const actual = { documento, revision: {}, sujeto };
+  const actual = {
+    documento, revision: {}, sujeto, apertura: 0,
+    leer: leer ?? (async (): Promise<{ documento: ProjectDocument }> => ({ documento: actual.documento })),
+  };
   const espias = {
     exportar: vi.fn<Exportar>(async () => null), ir: vi.fn(), mapa: vi.fn(), ficha: vi.fn(), proceso: vi.fn(), catalogo: vi.fn(), cerrar: vi.fn(),
   };
@@ -83,19 +86,20 @@ async function montar(documento: ProjectDocument, sujeto: SujetoImpacto, { esper
   function Arnes(): React.JSX.Element | null {
     const [abierto, setAbierto] = useState(true);
     abierta.poner = setAbierto;
-    return abierto ? <ImpactView leer={leer ?? (async () => ({ documento: actual.documento }))} revision={actual.revision} sujeto={actual.sujeto} mostrarIds={false}
+    return abierto ? <ImpactView leer={() => actual.leer()} revision={actual.revision} apertura={actual.apertura} sujeto={actual.sujeto} mostrarIds={false}
       onExportar={espias.exportar} onIr={espias.ir} onMapa={espias.mapa} onFicha={espias.ficha} onFichaProceso={espias.proceso} onCatalogo={espias.catalogo}
       onCerrar={() => { espias.cerrar(); setAbierto(false); }} /> : null;
   }
   await act(async () => { raiz.render(<Arnes />); });
   desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
   if (esperar) await leido();
+  const pintar = async (): Promise<void> => { await act(async () => { raiz.render(<Arnes />); }); };
   return {
-    previo, ...espias,
+    previo, ...espias, actual, pintar,
     async cambiar(nuevo: ProjectDocument): Promise<void> {
       actual.documento = nuevo;
       actual.revision = {};
-      await act(async () => { raiz.render(<Arnes />); });
+      await pintar();
     },
     async reabrir(): Promise<void> {
       await act(async () => { abierta.poner(true); });
@@ -148,7 +152,8 @@ describe('list (RM-06 § 6.4)', () => {
     expect([cuenta('objects'), cuenta('elements'), cuenta('processes'), cuenta('maps')]).toEqual([[8, 2], [4, 0], [2, 0], [2, 0]]);
     expect(texto(seccion('objects').querySelector('h3'))).toBe(`${F.grupos.objects}8`);
     expect(texto(dialogo())).toContain(F.sinPersonas);
-    expect(filas('objects', 'direct').map((li) => texto(li.querySelector('.impacto-motivo'))).every((m) => m.startsWith('through Front office, as '))).toBe(true);
+    expect(filas('objects', 'direct').map((li) => texto(li.querySelector('.impacto-motivo'))).every((m) => m.startsWith('through Front office, its '))).toBe(true);
+    expect(filas('objects', 'direct').map((li) => texto(li.querySelector('.impacto-motivo')))).toEqual(['through Front office, its parent unit', 'through Front office, its unit']);
     expect(filas('elements').map((li) => texto(li.querySelector('.impacto-motivo'))).join('|')).toContain('2 steps away');
     expect(dialogo().querySelector('input')).toBeNull();
   });
@@ -247,10 +252,10 @@ describe('rows open their source', () => {
   it('a process asks for its card and an object for its card, over the view; without a card, the catalog panel', async () => {
     const m = await montar(hotel, { type: 'unit', id: FRONT_OFFICE });
     await pulsar(abre(filas('processes')[0]!));
-    expect(m.proceso).toHaveBeenCalledWith(expect.any(String));
+    expect(m.proceso).toHaveBeenCalledWith(expect.any(String), true);
     const conFicha = filas('objects').find((li) => abre(li).title.startsWith(T.fichaObjeto.abrirFicha('')))!;
     await pulsar(abre(conFicha));
-    expect(m.ficha).toHaveBeenCalledTimes(1);
+    expect(m.ficha).toHaveBeenCalledWith(expect.objectContaining({ id: expect.any(String) }), true);
     expect(dialogo()).not.toBeNull();
     const sinFicha = filas('objects').find((li) => abre(li).title.endsWith(' in the catalog'))!;
     await pulsar(abre(sinFicha));
@@ -357,7 +362,7 @@ describe('dialog, focus and languages', () => {
     act(() => { setLocale('es'); });
     await vi.waitFor(() => expect(texto(dialogo().querySelector('h2'))).toBe(ES.impacto.tituloDe('Front office')));
     expect(texto(dialogo())).toContain(ES.impacto.sinPersonas);
-    expect(texto(seccion('objects'))).toContain('por Front office, como ');
+    expect(texto(seccion('objects'))).toContain('por Front office, su unidad superior');
     await escape(dialogo());
     expect(m.cerrar).toHaveBeenCalled();
     expect(document.activeElement).toBe(m.previo);
@@ -426,7 +431,7 @@ describe('the buttons of the other dialogs', () => {
   it('the process card, and without the prop there is no button', async () => {
     await pintar((_, abrir) => <ProcessCard leer={async () => ({ documento: hotel, enLienzo: 'check-in' })} mostrarIds={false}
       onExportar={() => {}} onIr={() => {}} onFicha={() => {}} onImpacto={abrir} onCerrar={() => {}} />);
-    await idaYVuelta(() => document.querySelector<HTMLDialogElement>('dialog[data-ficha="proceso"]')!);
+    await idaYVuelta(() => document.querySelector<HTMLDialogElement>('dialog.ficha:not(.impacto)')!);
     for (const x of desmontar.splice(0)) x();
     document.body.replaceChildren();
     await pintar(() => <ProcessCard leer={async () => ({ documento: hotel, enLienzo: 'check-in' })} mostrarIds={false}
@@ -458,61 +463,205 @@ describe('the buttons of the other dialogs', () => {
     }
   });
 
-  it('a new `pedido` shows that process on an open process card', async () => {
-    const contenedor = document.createElement('div');
-    document.body.append(contenedor);
-    const raiz = createRoot(contenedor);
-    const ficha = (pedido?: { slug: string }): React.JSX.Element => <ProcessCard leer={async () => ({ documento: hotel, enLienzo: 'check-in' })} mostrarIds={false}
-      pedido={pedido} onExportar={() => {}} onIr={() => {}} onFicha={() => {}} onCerrar={() => {}} />;
-    await act(async () => { raiz.render(ficha()); });
-    desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
-    const select = (): HTMLSelectElement => document.querySelector('select')!;
-    await vi.waitFor(() => expect(select().value).toBe('check-in'));
-    await act(async () => { raiz.render(ficha({ slug: 'billing' })); });
-    expect(select().value).toBe('billing');
-  });
+  for (const [nombre, anfitrion] of [['a card', 'ficha'], ['the catalog panel', 'catalogo']] as const) {
+    it(`opened over ${nombre}, a row that opens a card closes the view first and says so`, async () => {
+      const abajo = document.createElement('dialog');
+      abajo.className = anfitrion;
+      abajo.open = true;
+      document.body.append(abajo);
+      const m = await montar(hotel, { type: 'unit', id: FRONT_OFFICE });
+      await pulsar(abre(filas('processes')[0]!));
+      expect(m.proceso).toHaveBeenCalledWith(expect.any(String), false);
+      expect(m.cerrar).toHaveBeenCalledTimes(1);
+      expect(dialogo()).toBeNull();
+      await m.reabrir();
+      await pulsar(abre(filas('objects').find((li) => abre(li).title.startsWith(T.fichaObjeto.abrirFicha('')))!));
+      expect(m.ficha).toHaveBeenCalledWith(expect.anything(), false);
+      expect(dialogo()).toBeNull();
+    });
+  }
 
-  it('over an object card, an object without a card goes through that card to the panel', async () => {
-    const onCatalogo = vi.fn(() => 'cerrar' as const);
+  it('a card or panel opened over a report offers no other one', async () => {
+    await montar(hotel, { type: 'unit', id: FRONT_OFFICE });
     const contenedor = document.createElement('div');
     document.body.append(contenedor);
     const raiz = createRoot(contenedor);
-    function Arnes(): React.JSX.Element | null {
-      const [pedido, setPedido] = useState({ type: 'unit', id: FRONT_OFFICE });
-      const [impacto, setImpacto] = useState(false);
-      return <>
-        <ObjectCard leer={async () => ({ documento: hotel })} pedido={pedido} mostrarIds={false} tapada={false} onExportar={async () => null}
-          onIr={() => {}} onCatalogo={onCatalogo} onImpacto={() => setImpacto(true)} onCerrar={() => {}} />
-        {impacto && <ImpactView leer={async () => ({ documento: hotel })} sujeto={{ type: 'unit', id: FRONT_OFFICE }} mostrarIds={false} onExportar={async () => null}
-          onIr={() => {}} onMapa={() => {}} onCatalogo={() => { throw new Error('the card takes it'); }} onFicha={setPedido} onFichaProceso={() => {}} onCerrar={() => setImpacto(false)} />}
-      </>;
-    }
-    await act(async () => { raiz.render(<Arnes />); });
-    desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
-    await vi.waitFor(() => expect(document.querySelector('.ficha-seccion')).not.toBeNull());
-    await pulsar(boton(F.abrir, document.body));
-    await leido();
-    await pulsar(abre(filas('objects').find((li) => abre(li).title.endsWith(' in the catalog'))!));
-    expect(onCatalogo).toHaveBeenCalledWith(expect.objectContaining({ type: 'position' }));
-    expect(dialogo()).toBeNull();
-  });
-
-  it('closes itself before asking for a card that is already open', async () => {
-    const contenedor = document.createElement('div');
-    document.body.append(contenedor);
-    const raiz = createRoot(contenedor);
-    const pedidas: boolean[] = [];
-    const cerrada = vi.fn();
-    const tarjetas = document.createElement('div');
-    tarjetas.innerHTML = '<dialog class="ficha-de-objeto"></dialog><dialog data-ficha="proceso"></dialog>';
-    document.body.append(tarjetas);
+    const pedido = { type: 'system', id: PROPERTY_SYSTEM };
     await act(async () => {
-      raiz.render(<ImpactView leer={async () => ({ documento: hotel })} sujeto={{ type: 'unit', id: FRONT_OFFICE }} mostrarIds={false} onExportar={async () => null}
-        onIr={() => {}} onMapa={() => {}} onCatalogo={() => {}} onFicha={() => { pedidas.push(cerrada.mock.calls.length > 0); }} onFichaProceso={() => {}} onCerrar={cerrada} />);
+      raiz.render(<>
+        <ObjectCard leer={async () => ({ documento: hotel })} pedido={pedido} mostrarIds={false} tapada={false} onExportar={async () => null}
+          onIr={() => {}} onCatalogo={() => 'no'} onImpacto={() => {}} onCerrar={() => {}} />
+        <ProcessCard leer={async () => ({ documento: hotel, enLienzo: 'check-in' })} mostrarIds={false} onExportar={() => {}} onIr={() => {}} onFicha={() => {}} onImpacto={() => {}} onCerrar={() => {}} />
+        <CatalogPanel catalogo={{ conCatalogo: true, objetos: hotel.catalog!, crear: async () => null, adoptar: async () => null }} indice="pending" procesos={[]} objeto={`system/${PROPERTY_SYSTEM}`}
+          actualizar={async () => null} eliminar={async () => null} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onImpacto={() => {}} onCerrar={() => {}} />
+      </>);
     });
     desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
-    await leido();
-    await pulsar(abre(filas('objects').find((li) => abre(li).title.startsWith(T.fichaObjeto.abrirFicha('')))!));
-    expect(pedidas).toEqual([true]);
+    await vi.waitFor(() => expect(contenedor.querySelector('.ficha-seccion')).not.toBeNull());
+    expect([...contenedor.querySelectorAll('button')].filter((b) => b.textContent === F.abrir)).toEqual([]);
+  });
+
+});
+
+describe('nothing of another report, document or read stays', () => {
+  const muchos = (): ProjectDocument => ({
+    ...hotel,
+    catalog: [
+      { type: 'unit', id: 'u', name: 'U', revision: 1 }, { type: 'unit', id: 'v', name: 'V', revision: 1 },
+      ...['u', 'v'].flatMap((u) => Array.from({ length: 450 }, (_, i): CatalogObject => ({ type: 'role', id: `${u}${i}`, name: `Role ${u} ${String(i).padStart(3, '0')}`, revision: 1, unitRef: u }))),
+    ],
+  });
+
+  it('a new subject starts with 200 rows, everything open and the root current', async () => {
+    const m = await montar(muchos(), { type: 'unit', id: 'u' });
+    await pulsar(boton(T.fichaProceso.mas(200, 450)));
+    await pulsar(boton(F.arbol));
+    await act(async () => { items()[0]!.focus(); });
+    await tecla('ArrowLeft');
+    expect(items()).toHaveLength(1);
+    m.actual.sujeto = { type: 'unit', id: 'v' };
+    await m.pintar();
+    await vi.waitFor(() => expect(texto(dialogo().querySelector('h2'))).toBe(F.tituloDe('V')));
+    expect(items()).toHaveLength(200);
+    expect(items()[0]!.tabIndex).toBe(0);
+    await pulsar(boton(F.lista));
+    expect(filas('objects')).toHaveLength(200);
+  });
+
+  it('an export that fails late is not said under another report', async () => {
+    const m = await montar(hotel, { type: 'unit', id: FRONT_OFFICE });
+    let fallar!: (motivo: string) => void;
+    m.exportar.mockImplementationOnce(() => new Promise((r) => { fallar = r; }));
+    await pulsar(boton(T.fichaProceso.exportarXlsx));
+    m.actual.sujeto = { type: 'system', id: PROPERTY_SYSTEM };
+    await m.pintar();
+    await vi.waitFor(() => expect(texto(dialogo().querySelector('h2'))).toBe(F.tituloDe('Property system')));
+    await act(async () => { fallar('disk full'); });
+    expect(texto(dialogo().querySelector('.impacto-aviso'))).toBe('');
+  });
+
+  it('the rows of another opened document are not shown while the new one is read', async () => {
+    const m = await montar(hotel, { type: 'unit', id: FRONT_OFFICE });
+    m.actual.leer = () => new Promise(() => {});
+    m.actual.apertura = 1;
+    await m.pintar();
+    expect(dialogo().querySelector('[data-seccion="objects"]')).toBeNull();
+    expect(texto(dialogo())).toContain(F.pendiente);
+  });
+
+  it('both exports are off while a changed repository is read, and a failed read leaves no rows', async () => {
+    const m = await montar(hotel, { type: 'unit', id: FRONT_OFFICE });
+    let fallar!: (e: Error) => void;
+    m.actual.leer = () => new Promise((_, no) => { fallar = no; });
+    await m.cambiar(hotel);
+    expect([boton(T.fichaProceso.exportarXlsx).disabled, boton(T.sipoc.exportarCsv).disabled]).toEqual([true, true]);
+    await act(async () => { fallar(new Error('gone')); });
+    expect(texto(dialogo().querySelector('[role="alert"]'))).toBe(F.error('gone'));
+    expect(dialogo().querySelector('[data-seccion="objects"]')).toBeNull();
+    expect(boton(T.sipoc.exportarCsv).disabled).toBe(true);
+  });
+
+  it('a double click, or a second one while a file is saved, saves one file', async () => {
+    const m = await montar(hotel, { type: 'unit', id: FRONT_OFFICE });
+    let guardado!: (r: null) => void;
+    m.exportar.mockImplementationOnce(() => new Promise((r) => { guardado = r; }));
+    await pulsar(boton(T.fichaProceso.exportarXlsx));
+    await pulsar(boton(T.sipoc.exportarCsv));
+    expect(m.exportar).toHaveBeenCalledTimes(1);
+    await act(async () => { guardado(null); });
+    await act(async () => { boton(T.sipoc.exportarCsv).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })); });
+    expect(m.exportar).toHaveBeenCalledTimes(1);
+  });
+
+  it('closing while the models are read reads no other one', async () => {
+    // Every pause yields: the clock moves 100 ms at each look.
+    let ahora = 0;
+    const reloj = vi.spyOn(performance, 'now').mockImplementation(() => (ahora += 100));
+    const leidos: string[] = [];
+    const procesos = processesOf(hotel);
+    const vigilado = withProcesses(hotel, procesos.map((p, i) => {
+      const { xml } = p.model;
+      return { ...p, model: { ...p.model, get xml(): string {
+        leidos.push(p.slug);
+        if (i === 0 && dialogo() !== null) boton(T.fichaProceso.cerrar).click();
+        return xml;
+      } } };
+    }), { repository: true });
+    leidos.length = 0;
+    const m = await montar(vigilado, { type: 'unit', id: FRONT_OFFICE }, { esperar: false });
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+    reloj.mockRestore();
+    expect(m.cerrar).toHaveBeenCalled();
+    expect(new Set(leidos)).toEqual(new Set([procesos[0]!.slug]));
+  });
+});
+
+describe('words and cycles', () => {
+  it('a process reached by its elements says them plainly', async () => {
+    await montar(hotel, { type: 'unit', id: FRONT_OFFICE });
+    const motivos = filas('processes').map((li) => texto(li.querySelector('.impacto-motivo')));
+    expect(motivos[0]).toContain(`${F.porElProceso}; through its elements: `);
+    expect(motivos[1]).toContain('through its element Close the stay');
+  });
+
+  it('a process by its slug is the same report', async () => {
+    await montar(hotel, { type: 'process', id: 'archive' });
+    expect(texto(dialogo().querySelector('h2'))).toBe(F.tituloDe('Archive'));
+  });
+
+  it('a unit that is its own parent is found, and cut as going back to itself', async () => {
+    await montar({ ...hotel, catalog: [{ type: 'unit', id: 'u', name: 'Loop', revision: 1, parentRef: 'u' }] }, { type: 'unit', id: 'u' });
+    expect(dialogo().querySelector('.impacto-nada')).toBeNull();
+    expect(filas('cycles').map(texto)).toEqual([F.cicloObjeto.unit('Loop', 'Loop')]);
+    expect(filas('objects')).toHaveLength(0);
+    expect(texto(seccion('objects'))).toBe(`${F.grupos.objects}0`);
+    await pulsar(boton(F.arbol));
+    expect(items().map((li) => texto(li.querySelector('.ficha-marca')))).toEqual(['', F.cortadoMismo]);
+  });
+
+  it('never shows a person written as the type of a responsibility', async () => {
+    const d = conProceso(await leakyHotelRepository(BEN_CARTER), 'check-in', (xml) => xml.replace(/<lila:responsibility type="R"/g, `<lila:responsibility type="${BEN_CARTER}"`));
+    const m = await montar(d, { type: 'system', id: PROPERTY_SYSTEM });
+    const roles = (d.catalog ?? []).filter((o) => o.type === 'role');
+    for (const role of roles) {
+      m.actual.sujeto = { type: 'role', id: role.id };
+      await m.pintar();
+      await leido();
+      expect(dialogo().innerHTML).not.toContain(BEN_CARTER);
+    }
+    expect(roles.length).toBeGreaterThan(0);
+  });
+});
+
+describe('tree: mouse, browser keys and the last page', () => {
+  it('works from what a click or a return leaves focused, and leaves Alt, Ctrl and Meta alone', async () => {
+    await montar(hotel, { type: 'unit', id: FRONT_OFFICE });
+    await pulsar(boton(F.arbol));
+    await act(async () => { items()[2]!.querySelector('button')!.focus(); });
+    expect(document.activeElement).toBe(items()[2]);
+    expect(items()[2]!.tabIndex).toBe(0);
+    await tecla('ArrowDown');
+    expect(document.activeElement).toBe(items()[3]);
+    for (const tecleada of [{ key: 'Home', ctrlKey: true }, { key: 'ArrowLeft', altKey: true }, { key: 'End', metaKey: true }]) {
+      const e = new KeyboardEvent('keydown', { ...tecleada, bubbles: true, cancelable: true });
+      await act(async () => { document.activeElement!.dispatchEvent(e); });
+      expect(e.defaultPrevented, tecleada.key).toBe(false);
+    }
+    expect(document.activeElement).toBe(items()[3]);
+  });
+
+  it('End shows a full last page', async () => {
+    const catalog: CatalogObject[] = [
+      { type: 'unit', id: 'u', name: 'U', revision: 1 },
+      ...Array.from({ length: 450 }, (_, i): CatalogObject => ({ type: 'role', id: `r${i}`, name: `Role ${String(i).padStart(3, '0')}`, revision: 1, unitRef: 'u' })),
+    ];
+    await montar({ ...hotel, catalog }, { type: 'unit', id: 'u' });
+    await pulsar(boton(F.arbol));
+    await act(async () => { items()[0]!.focus(); });
+    await tecla('End');
+    expect(items()).toHaveLength(200);
+    expect(texto(dialogo())).toContain(F.filasDelArbol(252, 451, 451));
+    await pulsar(boton(F.anteriores));
+    expect(texto(dialogo())).toContain(F.filasDelArbol(201, 400, 451));
   });
 });

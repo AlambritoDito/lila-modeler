@@ -25,6 +25,11 @@ export interface TreeNode {
   readonly slug?: string;
   readonly element?: ImpactElement;
   readonly map?: ImpactMap;
+  /**
+   * A cut step: it goes back to itself, to a node above it, or to one that is not on its branch, the
+   * one it is under (`parent`, or the process `parentSlug` when that is nameless).
+   */
+  readonly cycle?: { readonly kind: 'itself' } | { readonly kind: 'above' } | { readonly kind: 'with'; readonly parent: string; readonly parentSlug?: string };
   /** A process drawn because it calls the one above: the names of those call activities. */
   readonly calls?: readonly string[];
 }
@@ -106,13 +111,29 @@ export function impactTree(report: ImpactReport, processes: readonly ProcessName
   }
 
   // The steps of a loop that the drawing does not already make: a leaf under what they reach, cut.
+  const above = new Map<TreeNode, TreeNode>();
+  for (const pending = [root]; pending.length > 0;) {
+    const node = pending.pop()!;
+    for (const child of node.children) {
+      above.set(child, node);
+      pending.push(child);
+    }
+  }
+  /** What a step cut under `under` goes back to: `same` tells the node of what the leaf shows. */
+  const back = (under: TreeNode, same: (node: TreeNode) => boolean): NonNullable<TreeNode['cycle']> => {
+    if (same(under)) return { kind: 'itself' };
+    for (let node = above.get(under); node !== undefined; node = above.get(node)) if (same(node)) return { kind: 'above' };
+    return { kind: 'with', parent: under.name, ...(under.slug === undefined ? {} : { parentSlug: under.slug }) };
+  };
   for (const cycle of report.cycles) {
     if (cycle.kind === 'call') {
       const step = JSON.stringify([cycle.to, cycle.from]);
       if (drawn.has(step)) continue;
       drawn.add(step);
-      primary.get(cycle.to)?.children.push({
+      const under = primary.get(cycle.to);
+      under?.children.push({
         key: JSON.stringify(['cycle', cycle.to, cycle.from]), kind: 'cycle', name: nameOf(cycle.from), more: 0, children: [], slug: cycle.from,
+        cycle: back(under, (node) => (node.kind === 'process' || node.kind === 'subject') && node.slug === cycle.from),
       });
       continue;
     }
@@ -122,6 +143,7 @@ export function impactTree(report: ImpactReport, processes: readonly ProcessName
     to.children.push({
       key: JSON.stringify(['cycle', to.key, from.key]), kind: 'cycle', name: from.name, more: 0, children: [],
       object: { type: cycle.kind, id: cycle.from, name: from.name },
+      cycle: back(to, (node) => node === from),
     });
   }
 

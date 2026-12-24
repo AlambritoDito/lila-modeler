@@ -31,6 +31,7 @@ import { EnlacesPool } from './EnlacesPool';
 import { EvaluacionRiesgo, type PeticionEvaluacion } from './EvaluacionRiesgo';
 import { sinDobleClic } from './confirmacion';
 import { useStrings } from './i18n';
+import { useSinInforme } from './ProcessCard';
 import { ListaCatalogo } from './ListaCatalogo';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 
@@ -87,6 +88,7 @@ const ES_URL = /^https?:\/\/\S+$/i;
 export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onImpacto, onValoresKpi, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
+  const sinInforme = useSinInforme();
   // A risk scale is invalid without its levels (RM-03 § 4.4): a new one is the default 5 × 5.
   const catalogo: CatalogoPanel = { ...catalogoBase, crear: (tipo, nombre) => catalogoBase.crear(tipo, nombre, tipo === 'risk-scale' ? S.catalogo.escalaPorDefecto : undefined) };
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -417,7 +419,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         {onFicha !== undefined && OBJECT_CARD_TYPES.has(objeto.type) && (
           <div className="acciones"><button type="button" className="boton" onClick={() => onFicha(objeto)}>{S.fichaObjeto.abrir}</button></div>
         )}
-        {onImpacto !== undefined && isKnownCatalogType(objeto.type) && objeto.type !== 'person' && objeto.type !== 'position' && (
+        {onImpacto !== undefined && sinInforme && isKnownCatalogType(objeto.type) && objeto.type !== 'person' && objeto.type !== 'position' && (
           <div className="acciones"><button type="button" className="boton" onClick={() => onImpacto(objeto)}>{S.impacto.abrir}</button></div>
         )}
         {onValoresKpi !== undefined && objeto.type === 'kpi' && (
