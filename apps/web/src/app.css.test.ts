@@ -588,3 +588,8 @@ it('#1166: the refusals of the picker are fg text with a status rule, and the ma
   expect(new Set(capas).size).toBe(3);
   expect(capas[2]).toBeLessThan(100);
 });
+
+it('the title of the impact report is cut at three lines, so a long name leaves the controls in the dialog (#1016)', () => {
+  const titulo = bloqueDeLinea('.impacto h2');
+  for (const regla of ['display: -webkit-box', '-webkit-box-orient: vertical', '-webkit-line-clamp: 3', 'overflow: hidden', 'overflow-wrap: anywhere', 'min-width: 0']) expect(titulo).toContain(regla);
+});

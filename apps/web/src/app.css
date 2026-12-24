@@ -2673,6 +2673,13 @@ button.gcal-uso-fila:hover {
 .mapa-indice > ul { padding: 0 8px 8px; }
 .mapa-indice-item { background: none; border: none; border-left: 3px solid transparent; border-radius: 0; color: var(--fg-primary); cursor: pointer; display: block; font: inherit; overflow-wrap: anywhere; padding: 3px 6px; text-align: left; width: 100%; }
 .mapa-indice-item:hover { background: var(--bg-elevated); }
+.mapa-indice-relacion { border-left: 3px solid transparent; overflow-wrap: anywhere; padding: 3px 6px; }
+.mapa-relaciones { align-items: center; background: var(--bg-surface); border-bottom: 1px solid var(--border); color: var(--fg-primary); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 16px; padding: calc(4px * var(--espacio, 1)) 14px; }
+.mapa-relaciones label { align-items: center; display: flex; gap: 6px; }
+.mapa-avisos { overflow-wrap: anywhere; }
+.mapa-avisos p { margin: 0; }
+.mapa-indice > .mapa-avisos { color: var(--fg-muted); padding: 4px 12px; }
+.panel-mapa > .mapa-avisos { margin: 0 12px 12px; }
 .mapa-indice-item[aria-current='true'] { border-left-color: var(--fg-primary); font-weight: 600; }
 .mapa-indice :is(summary, .mapa-indice-item):focus-visible { outline: 2px solid var(--fg-primary); outline-offset: -2px; }
 .mapa-titulo { background: var(--bg-surface); border-bottom: 1px solid var(--border); color: var(--fg-primary); font-size: 13px; font-weight: 600; margin: 0; padding: calc(6px * var(--espacio, 1)) 14px; }
@@ -2721,6 +2728,13 @@ button.gcal-uso-fila:hover {
 .panel-mapa-problemas ul { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .panel-mapa-problemas li { color: var(--fg-primary); display: flex; flex-direction: column; font-size: 12px; gap: 4px; overflow-wrap: anywhere; }
 .panel-mapa-problemas li .boton { align-self: flex-start; }
+/* #1258: the panel of a product or data entity box, and its lists. */
+.panel-producto-dato-cuentas { display: flex; flex-direction: column; margin: 0; }
+.panel-mapa-lista ul { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.panel-mapa-lista li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.panel-mapa-lista li .catalogo-uso { padding-inline: 0; }
+.panel-mapa-lista .boton { align-self: flex-start; }
+.panel-mapa-lista .boton[aria-disabled='true'] { color: var(--fg-muted); cursor: default; }
 .zona-resultados { grid-area: lienzo; overflow: auto; padding: 16px; min-width: 0; z-index: 1; }
 /* Focused by «Open in Results» from the Simulate dock (#394). */
 .zona-resultados:focus-visible { outline: 1px solid var(--accent-primary); outline-offset: -1px; }
@@ -5985,4 +5999,38 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 /* #1165: the kind beside a map's name in the list, and what an object box shows. */
 .mapas-lista .mapas-tipo { color: var(--fg-muted); margin-left: 8px; }
 .panel-mapa .panel-mapa-objeto { margin: 0; overflow-wrap: anywhere; }
+/* #1168: the editor in a box's panel sits in its column of fields, and a refused placement stays in view. */
+.panel-mapa .panel-mapa-editor { padding: 0; }
+.panel-mapa .panel-mapa-editor .campo { align-items: flex-start; }
+.panel-mapa .panel-mapa-aviso { background: var(--bg-surface); bottom: 0; position: sticky; }
 .dialogo-mapa .campo-proceso select { min-width: 0; }
+
+/* #1016: the impact view. */
+.impacto.catalogo { max-width: min(920px, 94vw); }
+/* A name can be thousands of characters long: three lines of it, so that the controls stay in the dialog. The text stays whole. */
+.impacto h2 { -webkit-box-orient: vertical; -webkit-line-clamp: 3; display: -webkit-box; margin-right: auto; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
+.impacto h2:focus { outline: none; }
+.impacto-vista { display: flex; }
+.impacto-vista .boton[aria-pressed='true'] { background: var(--accent-primary); border-color: var(--accent-primary); color: var(--fg-onAccent); }
+.impacto-aviso { margin: 0; overflow-wrap: anywhere; }
+.impacto-aviso.vacio { position: absolute; }
+.impacto-aviso.fallo { border-left: 3px solid var(--status-warning); padding-left: 8px; }
+.impacto-nota { color: var(--fg-muted); margin: 0; }
+.impacto-nada { margin: 0; }
+.impacto-parcial, .impacto-limite { border-left: 3px solid var(--status-warning); margin: 0; overflow-wrap: anywhere; padding-left: 8px; }
+.impacto-parcial p { margin: 0; }
+/* Sentences, not the two columns of the rows. */
+.impacto-parcial .impacto-filas > li { border: 0; display: block; padding: 2px 0; }
+.impacto .ficha-seccion h4 { display: flex; font-size: 12px; font-weight: 600; gap: 8px; margin: calc(8px * var(--espacio, 1)) 0 0; }
+.impacto-filas, .impacto-parcial ul, .impacto-arbol ul { list-style: none; margin: 0; padding: 0; }
+.impacto-filas > li { border-bottom: 1px solid var(--border); column-gap: 16px; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); overflow-wrap: anywhere; padding: calc(5px * var(--espacio, 1)) 0; }
+.impacto-tipo, .impacto-pasos, .impacto-mas-vias { color: var(--fg-muted); font-size: 11px; }
+.impacto-pasos { margin-left: 8px; }
+.impacto-arbol { display: flex; flex-direction: column; gap: 6px; }
+.impacto-arbol > .boton { align-self: flex-start; }
+/* The indent stops growing on a deep tree, so that the text keeps its width. */
+.impacto-arbol [role='treeitem'] { align-items: baseline; display: flex; gap: 4px; padding: calc(3px * var(--espacio, 1)) 0 calc(3px * var(--espacio, 1)) min(calc(var(--nivel) * 18px), 40%); }
+.impacto-arbol [role='treeitem']:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+.impacto-pliegue { cursor: pointer; flex: 0 0 1em; }
+.impacto-contenido { align-items: baseline; display: flex; flex-wrap: wrap; gap: 2px 8px; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .impacto-filas > li { grid-template-columns: minmax(0, 1fr); } }

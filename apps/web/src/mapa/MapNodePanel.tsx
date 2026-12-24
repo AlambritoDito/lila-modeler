@@ -6,7 +6,7 @@
  *   an id, § 2.3) and, for a target that resolves to nothing, what is missing with *Pick another*
  *   and *Detach* (§ 8.2: only when asked); the colour (`MAP_PALETTE`, § 2.6) of a group or process;
  *   the category of a group. An object box (RM-07 § 3): its name, what it shows (`CampoObjeto.tsx`)
- *   and its colour.
+ *   and its colour, then what relates to it (`RelacionesDeCaja.tsx`).
  *   An unknown colour token or category is shown and kept until changed.
  * - **Nothing selected:** the map's name and description (`onMapa`) and its problems (`lintMaps`),
  *   each selecting its item on the canvas.
@@ -29,7 +29,11 @@ import { marcarBorradorDeMapa } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
 import { mapasEnOrden } from '../MapView';
 import { mapasQueCierranCiclo } from './cyclePicker';
+import { AvisosRelaciones } from './AvisosRelaciones';
 import { CampoObjeto } from './CampoObjeto';
+import { NumerosDelObjeto } from './NumerosDelObjeto';
+import { RelacionesDeCaja, type AccionesDeCaja } from './RelacionesDeCaja';
+import type { RelacionesDelMapa } from './useIndiceDeUsos';
 import { nombreDeClase, type DestinoObjeto } from './objetos';
 
 /** The palette tokens in RM-02 § 2.6 order (`blue` … `grey`), the same order as `COLORES`. */
@@ -109,7 +113,7 @@ export function sinDestino(documento: ProjectDocument, nodo: MapNode): MapNode {
   return destino.resolved && sinNombre(nodo) ? { ...suelto, name: destino.name! } : suelto;
 }
 
-export interface MapNodePanelProps {
+export interface MapNodePanelProps extends AccionesDeCaja {
   /** The repository with the processes under their tab names and the maps as stored now (`documentoConProcesos`). */
   documento: ProjectDocument;
   /** The map on the canvas, as the canvas last handed it up. */
@@ -126,15 +130,19 @@ export interface MapNodePanelProps {
   onTipo?: ((mapa: MapDocument) => void) | undefined;
   /** #1165: «Open» of an object box: the card of its object; without it there is no button. */
   onObjeto?: ((destino: DestinoObjeto) => void) | undefined;
+  /** #1167: the relations and numbers of the map (`useIndiceDeUsos`). */
+  relaciones?: RelacionesDelMapa | undefined;
 }
 
-export function MapNodePanel({ documento, mapa, seleccion, onNodo, onSeleccionar, onMapa, onTipo, onObjeto }: MapNodePanelProps): React.JSX.Element {
+export function MapNodePanel({ documento, mapa, seleccion, onNodo, onSeleccionar, onMapa, onTipo, onObjeto, relaciones, ...acciones }: MapNodePanelProps): React.JSX.Element {
   const S = useStrings();
   const P = S.mapas.panel;
   const geometria = useMemo(() => mapGeometry(mapa), [mapa]);
+  const nodos = useMemo(() => [...geometria.nodes.values()], [geometria]);
   const [aviso, setAviso] = useState<string | null>(null);
   // A notice is about the item it was given for: another selection drops it.
-  const clave = `${mapa.id}\n${seleccion.join('\n')}`;
+  // A node added or taken away (an undo that made room) makes a refusal stale too.
+  const clave = `${mapa.id}\n${nodos.length}\n${seleccion.join('\n')}`;
   const [claveAviso, setClaveAviso] = useState(clave);
   if (claveAviso !== clave) { setClaveAviso(clave); setAviso(null); }
   const [unico, ...otros] = seleccion;
@@ -143,7 +151,7 @@ export function MapNodePanel({ documento, mapa, seleccion, onNodo, onSeleccionar
   let cuerpo: React.JSX.Element;
   if (seleccion.length > 1) cuerpo = <p className="propiedades-vacio-pista">{P.variosSeleccionados(seleccion.length)}</p>;
   else if (nodo !== undefined) {
-    cuerpo = <PanelNodo key={nodo.id} documento={documento} mapa={mapa} nodo={nodo} avisar={setAviso} onObjeto={onObjeto}
+    cuerpo = <PanelNodo key={nodo.id} documento={documento} mapa={mapa} nodo={nodo} avisar={setAviso} onObjeto={onObjeto} relaciones={relaciones} acciones={acciones} nodos={nodos}
       aplicar={(cambio) => {
         let cambia = false;
         const hecho = onNodo(nodo.id, (n) => { const r = cambio(n); cambia = r !== n; return r; });
@@ -157,6 +165,7 @@ export function MapNodePanel({ documento, mapa, seleccion, onNodo, onSeleccionar
   return (
     <section className="panel-mapa" aria-label={P.region}>
       {cuerpo}
+      <AvisosRelaciones de={relaciones} />
       {aviso !== null && <p role="status" className="error panel-mapa-aviso">{aviso}</p>}
     </section>
   );
@@ -266,13 +275,16 @@ function PanelMapa({ documento, mapa, geometria, avisar, onMapa, onTipo, onSelec
   );
 }
 
-function PanelNodo({ documento, mapa, nodo, aplicar, avisar, onObjeto }: {
+function PanelNodo({ documento, mapa, nodo, nodos, aplicar, avisar, onObjeto, relaciones, acciones }: {
   documento: ProjectDocument;
   mapa: MapDocument;
   nodo: MapNode;
+  nodos: readonly MapNode[];
   aplicar(cambio: (nodo: MapNode) => MapNode): boolean;
   avisar(aviso: string | null): void;
   onObjeto?: ((destino: DestinoObjeto) => void) | undefined;
+  relaciones?: RelacionesDelMapa | undefined;
+  acciones: AccionesDeCaja;
 }): React.JSX.Element {
   const S = useStrings();
   const P = S.mapas.panel;
@@ -289,8 +301,10 @@ function PanelNodo({ documento, mapa, nodo, aplicar, avisar, onObjeto }: {
       }} />
       {nodo.kind === 'process' && <CampoDestino documento={documento} mapa={mapa} nodo={nodo} aplicar={aplicar} />}
       {nodo.kind === 'object' && <CampoObjeto documento={documento} mapa={mapa} nodo={nodo} aplicar={aplicar} onObjeto={onObjeto} />}
+      {nodo.kind === 'object' && <NumerosDelObjeto destino={destino} de={relaciones} />}
       {nodo.kind !== 'label' && <CampoColor nodo={nodo} aplicar={aplicar} />}
       {nodo.kind === 'group' && <CampoCategoria nodo={nodo} aplicar={aplicar} />}
+      {nodo.kind === 'object' && <RelacionesDeCaja documento={documento} mapa={mapa} nodos={nodos} destino={destino} relaciones={relaciones} avisar={avisar} {...acciones} />}
     </div>
   );
 }

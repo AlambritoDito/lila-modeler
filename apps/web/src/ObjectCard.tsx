@@ -16,7 +16,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useStrings } from './i18n';
-import { BotonMas, devolverFoco, useAnfitrion, useFocoDentro, type DestinoFicha } from './ProcessCard';
+import { BotonMas, devolverFoco, useAnfitrion, useFocoDentro, useSinInforme, type DestinoFicha } from './ProcessCard';
 import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
 
 /** A catalog object by its type and id. */
@@ -50,6 +50,8 @@ interface Props {
    * it closes), `'cerrar'` when it was already under the card, `'no'` when it did not open.
    */
   onCatalogo: (objeto: ObjetoFicha) => 'esperar' | 'cerrar' | 'no';
+  /** #1016: the impact report of the object shown, over this card; no button without it. */
+  onImpacto?: ((objeto: ObjetoFicha) => void) | undefined;
   onCerrar: () => void;
 }
 
@@ -60,7 +62,7 @@ interface Paso {
   readonly limites?: ReadonlyMap<string, number>;
 }
 
-export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExportar, onIr, onMapa, onCatalogo, onCerrar }: Props): React.JSX.Element {
+export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExportar, onIr, onMapa, onCatalogo, onImpacto, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaObjeto;
   const C = S.fichaProceso;
@@ -73,6 +75,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
   // Both captured on the first render, before anything here moves the focus or opens a dialog.
   const previo = useRef(document.activeElement as HTMLElement | null);
   const restaurar = useAnfitrion();
+  const sinInforme = useSinInforme();
   const base = useId();
   const [pila, setPila] = useState<readonly Paso[]>([{ objeto: pedido }]);
   const actual = pila[pila.length - 1]!;
@@ -415,6 +418,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
             {F.incluirPersonas}
           </label>}
           <button type="button" className="boton" disabled={ficha === null || vieja} onClick={() => { if (ficha !== null) void exportar(ficha); }}>{C.exportarXlsx}</button>
+          {onImpacto !== undefined && sinInforme && <button type="button" className="boton" disabled={objeto === undefined} onClick={() => onImpacto(actual.objeto)}>{S.impacto.abrir}</button>}
           <button type="button" className="boton" disabled={objeto === undefined} onClick={() => alCatalogo(actual.objeto)}>{F.editar}</button>
           <button type="button" className="boton" onClick={cerrar}>{C.cerrar}</button>
         </div>

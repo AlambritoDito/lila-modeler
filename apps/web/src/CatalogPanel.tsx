@@ -20,7 +20,7 @@
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
 import { catalogKey, isEditableCatalogObject, isKnownCatalogType, isUnknownTyped, measurementsInOtherUnit, OBJECT_CARD_TYPES, mapIndex, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
 import { DataEntityFields } from './DataEntityFields';
 import { KpiFields } from './KpiFields';
@@ -32,6 +32,7 @@ import { EnlacesPool } from './EnlacesPool';
 import { EvaluacionRiesgo, type PeticionEvaluacion } from './EvaluacionRiesgo';
 import { sinDobleClic } from './confirmacion';
 import { useStrings } from './i18n';
+import { useSinInforme } from './ProcessCard';
 import { etiquetasDeUsos } from './mapa/MapNodePanel';
 import { ListaCatalogo } from './ListaCatalogo';
 import { cicloAlReemplazar, ProductFields } from './ProductFields';
@@ -68,6 +69,8 @@ interface Props {
   objeto?: string | null | undefined;
   /** #929: «Open card», for the types that have one. The panel stays mounted under the card. */
   onFicha?: ((objeto: CatalogObject) => void) | undefined;
+  /** #1016: the impact report, for every known type but a person or a position. The panel stays mounted under it. */
+  onImpacto?: ((objeto: CatalogObject) => void) | undefined;
   /** #969: the values of a KPI. The panel stays mounted under them, with what was typed. */
   onValoresKpi?: ((id: string) => void) | undefined;
   /** «Undo last catalog change» (#93): whether there is one, and the command. */
@@ -83,14 +86,20 @@ interface Props {
   /** Why the last change was refused, if it was. */
   error?: string | null | undefined;
   onCerrar: () => void;
+  /**
+   * #1016: asks the panel to leave, by its one rule (#1044), for a row that replaces it: `false` when
+   * it stays to say what is pending, and asked again it discards it.
+   */
+  salir?: { current: (() => Promise<boolean>) | null } | undefined;
 }
 
 /** As the engine checks a `url` (RM-01 § 2.2): absolute `http`/`https`. The engine has the last word. */
 const ES_URL = /^https?:\/\/\S+$/i;
 
-export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onValoresKpi, puedeDeshacer, onDeshacer, onIr, onMapa, error, onCerrar }: Props): React.JSX.Element {
+export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onImpacto, onValoresKpi, puedeDeshacer, onDeshacer, onIr, onMapa, error, onCerrar, salir }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
+  const sinInforme = useSinInforme();
   // A risk scale is invalid without its levels (RM-03 § 4.4): a new one is the default 5 × 5.
   const catalogo: CatalogoPanel = { ...catalogoBase, crear: (tipo, nombre) => catalogoBase.crear(tipo, nombre, tipo === 'risk-scale' ? S.catalogo.escalaPorDefecto : undefined) };
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -191,6 +200,15 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     onCerrar();
     return true;
   }
+  useLayoutEffect(() => {
+    if (salir === undefined) return;
+    salir.current = () => {
+      // A card that was over the panel may have gone without giving it back: what is pending is said on screen.
+      if (dialogo.current?.open === false) dialogo.current.showModal();
+      return cerrar();
+    };
+    return () => { salir.current = null; };
+  });
 
   const objetos = catalogo.objetos;
   const grupos = groupCatalog(objetos, consulta);
@@ -449,9 +467,14 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             />
             : <output>{objeto.name}</output>}
         </label>
-        {onFicha !== undefined && OBJECT_CARD_TYPES.has(objeto.type) && (
-          <div className="acciones"><button type="button" className="boton" onClick={() => onFicha(objeto)}>{S.fichaObjeto.abrir}</button></div>
-        )}
+        {(() => {
+          const ficha = onFicha !== undefined && OBJECT_CARD_TYPES.has(objeto.type) ? onFicha : null;
+          const impacto = onImpacto !== undefined && sinInforme && isKnownCatalogType(objeto.type) && objeto.type !== 'person' && objeto.type !== 'position' ? onImpacto : null;
+          return (ficha !== null || impacto !== null) && <div className="acciones">
+            {ficha !== null && <button type="button" className="boton" onClick={() => ficha(objeto)}>{S.fichaObjeto.abrir}</button>}
+            {impacto !== null && <button type="button" className="boton" onClick={() => impacto(objeto)}>{S.impacto.abrir}</button>}
+          </div>;
+        })()}
         {onValoresKpi !== undefined && objeto.type === 'kpi' && (
           <div className="acciones"><button type="button" className="boton" onClick={() => onValoresKpi(objeto.id)}>{S.detalleKpi.abrir}</button></div>
         )}

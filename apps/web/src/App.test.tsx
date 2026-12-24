@@ -14,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, processSipoc, type ProcessSipoc } from '@lila-modeler/engine/project';
+import { asVersion3, catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, processSipoc, type ProcessSipoc } from '@lila-modeler/engine/project';
 import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
@@ -115,6 +115,8 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   // #791: the canvas's undo and its size reread, when it comes back from behind a map.
   deshacer: vi.fn(), redimensionar: vi.fn(),
   // #794: the map canvas stand-in (`./mapa/MapCanvas` below): its props and its undo/redo; the BPMN keyboard switch.
+  enfocarMapa: vi.fn(),
+  ponerEnMapa: vi.fn((): string | null => null),
   mapaCanvas: null as null | { mapa: { id: string; revision: number }; onCambio: (mapa: never) => void; onSeleccion?: (ids: readonly string[]) => void; onActivar?: (nodo: never) => void },
   /** #1046: the name editor of the stand-in's canvas. */
   edicionMapa: { isActive: (): boolean => false, complete: (): void => {} },
@@ -206,7 +208,7 @@ vi.mock('./mapa/MapCanvas', async () => {
   return { MapCanvas: (props: Parameters<typeof MapView>[0] & { onCambio: (mapa: never) => void; pedido?: { nodo?: string; enfocar?: boolean }; ref?: React.Ref<unknown> }) => {
     mocks.mapaCanvas = props as never;
     const lienzo = referencia<HTMLDivElement>(null);
-    useImperativeHandle(props.ref, () => ({ deshacer: mocks.deshacerMapa, rehacer: mocks.rehacerMapa, enfocar: () => {}, diagrama: () => ({ get: () => mocks.edicionMapa }), cambiarNodo: () => false, seleccionar: mocks.seleccionarMapa }), []);
+    useImperativeHandle(props.ref, () => ({ deshacer: mocks.deshacerMapa, rehacer: mocks.rehacerMapa, enfocar: mocks.enfocarMapa, ponerEnMapa: mocks.ponerEnMapa, diagrama: () => ({ get: () => mocks.edicionMapa }), cambiarNodo: () => false, seleccionar: mocks.seleccionarMapa }), []);
     // #796: the request applied after the load, as the real canvas does.
     alMontar(() => {
       if (props.pedido?.nodo !== undefined) mocks.seleccionarMapa(props.pedido.nodo);
@@ -5804,6 +5806,225 @@ it('Close is still the last button of the dialog and About sits in the header, f
   expect(container.querySelector('.ajustes-encabezado')?.textContent).toContain(T.app.acercaDe);
 });
 
+// ---------- Impact report: entry points, rows and what they leave behind (#1016) ----------
+
+const impacto = () => container.querySelector<HTMLDialogElement>('dialog.impacto');
+async function impactoListo(nombre: string): Promise<void> {
+  await vi.waitFor(() => { expect(impacto()?.querySelector('h2')?.textContent).toBe(T.impacto.tituloDe(nombre)); });
+  expect(impacto()!.open).toBe(true);
+  expect(abiertos()).toBe(1);
+}
+async function impactoDesdePaleta(nombre: string): Promise<void> {
+  await abrirConTeclado();
+  await escribir(T.impacto.tituloDe(nombre));
+  // «Impact of Billing» finds «Impact of Billing clerk» too: down to the exact one.
+  const at = opciones().indexOf(T.impacto.tituloDe(nombre));
+  expect(at).toBeGreaterThanOrEqual(0);
+  for (let i = 0; i < at; i += 1) await teclaPaleta('ArrowDown');
+  await teclaPaleta('Enter');
+  await impactoListo(nombre);
+}
+/** The row button of a list of the report: by its text (an id shown beside the name is left out). */
+const filaDeImpacto = (grupo: string, nombre: string): HTMLButtonElement =>
+  [...impacto()!.querySelectorAll<HTMLButtonElement>(`[data-seccion="${grupo}"] .impacto-filas > li button`)].find((b) => b.textContent === nombre)!;
+async function hotelDeImpacto(): Promise<ProjectDocument> {
+  lienzoQueRecuerda();
+  const doc = await sipocHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  return doc;
+}
+
+it('⌘K offers the impact report of every object but a person or a position, and of every process; not over a dialog, nor on a loose diagram (#1016)', async () => {
+  await hotelDeImpacto();
+  await abrirConTeclado();
+  await escribir(T.impacto.tituloDe('Ben Carter'));
+  expect(opciones()).toEqual([]);
+  await escribir(T.impacto.tituloDe('Receptionist (day)'));
+  expect(opciones()).toEqual([]);
+  await escapar(paleta()!);
+
+  await impactoDesdePaleta('Front office');
+  await escapar(impacto()!);
+  expect(impacto()).toBeNull();
+  await impactoDesdePaleta('Billing');
+  await escapar(impacto()!);
+
+  // A project of one process has no list of processes: it is offered all the same.
+  const uno = await insightsHotelRepository();
+  await abrirRepositorio(withProcesses(uno, processesOf(uno).slice(0, 1), { repository: true }));
+  await asentarReparse();
+  await impactoDesdePaleta(processesOf(uno)[0]!.name);
+  await escapar(impacto()!);
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p1016s', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  await abrirConTeclado();
+  await escribir(T.impacto.titulo);
+  expect(opciones()).toEqual([]);
+});
+
+it('the impact report opens from the process card, the object card and the catalog panel, and Esc gives the focus back to the button (#1016)', async () => {
+  await hotelDeImpacto();
+  await abrirFichaDe('billing');
+  const enProceso = botonDe(ficha()!, T.impacto.abrir);
+  await activar(enProceso);
+  await impactoListo('Billing');
+  await escapar(impacto()!);
+  expect([impacto(), ficha()!.open, abiertos()]).toEqual([null, true, 1]);
+  expect(document.activeElement).toBe(enProceso);
+
+  // The object card, over the process card.
+  const rol = ficha()!.querySelector<HTMLButtonElement>('[data-seccion="roles"] button')!;
+  const nombre = rol.textContent!;
+  await activar(rol);
+  await fichaObjetoLista(nombre);
+  const enObjeto = botonDe(fichaObjeto()!, T.impacto.abrir);
+  await activar(enObjeto);
+  await impactoListo(nombre);
+  await escapar(impacto()!);
+  expect([impacto(), fichaObjeto()!.open, abiertos()]).toEqual([null, true, 1]);
+  expect(document.activeElement).toBe(enObjeto);
+  await escapar(fichaObjeto()!);
+  await escapar(ficha()!);
+
+  await abrirCatalogo();
+  await elegirEnCatalogo('Front office');
+  const buscador = panelCatalogo()!.querySelector<HTMLInputElement>('input[type="search"]')!;
+  teclear(buscador, 'Front');
+  const enPanel = botonDe(panelCatalogo()!, T.impacto.abrir);
+  await activar(enPanel);
+  await impactoListo('Front office');
+  await escapar(impacto()!);
+  expect([impacto(), panelCatalogo()!.open, abiertos(), buscador.value]).toEqual([null, true, 1, 'Front']);
+  expect(document.activeElement).toBe(enPanel);
+});
+
+it('a row of the impact report leads to the canvas and to the map; the unsaved canvas is in the report (#1016)', async () => {
+  const doc = await hotelDeImpacto();
+  // Renamed on the canvas and not saved.
+  const sinGuardar = doc.model.xml.replace('name="Verify booking"', 'name="Renamed under it"');
+  expect(sinGuardar).not.toBe(doc.model.xml);
+  const lienzo = mocks.exportXml.getMockImplementation()!;
+  mocks.exportXml.mockImplementation(async () => sinGuardar);
+  await impactoDesdePaleta('Front office');
+  expect(filaDeImpacto('elements', 'Renamed under it')).toBeDefined();
+  mocks.exportXml.mockImplementation(lienzo);
+  await escapar(impacto()!);
+
+  await impactoDesdePaleta('Front office');
+  mocks.seleccionar.mockClear();
+  await activar(filaDeImpacto('elements', 'Greet guest'));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Greet', { centrar: true }); });
+  expect([impacto(), abiertos(), pestanaActual()]).toEqual([null, 0, 0]);
+
+  // A row of another process switches to it.
+  await impactoDesdePaleta('Front office');
+  await activar(filaDeImpacto('elements', 'Close the stay'));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Close', { centrar: true }); });
+  expect([impacto(), pestanaActual()]).toEqual([null, processesOf(doc).findIndex((p) => p.slug === 'check-out')]);
+
+  await impactoDesdePaleta('Billing');
+  await activar(impacto()!.querySelector<HTMLButtonElement>('[data-seccion="maps"] .impacto-filas > li button')!);
+  await vi.waitFor(() => { expect(mocks.mapaCanvas?.mapa.id).toBeDefined(); });
+  expect([impacto(), abiertos()]).toEqual([null, 0]);
+});
+
+it('from ⌘K a card opens over the report, without its own «Impact», and closing it returns to the row (#1016)', async () => {
+  await hotelDeImpacto();
+  await impactoDesdePaleta('Front office');
+  const fila = filaDeImpacto('objects', 'Receptionist');
+  await activar(fila);
+  await fichaObjetoLista('Receptionist');
+  expect(botonDe(fichaObjeto()!, T.impacto.abrir)).toBeUndefined();
+  await escapar(fichaObjeto()!);
+  expect([impacto()!.open, abiertos()]).toEqual([true, 1]);
+  expect(document.activeElement).toBe(fila);
+
+  const proceso = filaDeImpacto('processes', 'Check-out');
+  await activar(proceso);
+  await fichaLista();
+  expect(ficha()!.querySelector('select')!.value).toBe('check-out');
+  expect(botonDe(ficha()!, T.impacto.abrir)).toBeUndefined();
+  await escapar(ficha()!);
+  expect([impacto()!.open, abiertos()]).toEqual([true, 1]);
+  expect(document.activeElement).toBe(proceso);
+});
+
+it('a report opened from a card gives its place to what a row opens: that dialog alone (#1016)', async () => {
+  await hotelDeImpacto();
+  await abrirFichaDe('check-in');
+  await activar(botonDe(ficha()!.querySelector('[data-seccion="roles"]')!, 'Receptionist'));
+  await fichaObjetoLista('Receptionist');
+  await activar(botonDe(fichaObjeto()!, T.impacto.abrir));
+  await impactoListo('Receptionist');
+  await activar(impacto()!.querySelector<HTMLButtonElement>('[data-seccion="processes"] .impacto-filas > li button')!);
+  await fichaLista();
+  expect([impacto(), fichaObjeto(), abiertos()]).toEqual([null, null, 1]);
+  // The card alone offers its report again.
+  expect(botonDe(ficha()!, T.impacto.abrir)).toBeDefined();
+  await activar(botonDe(ficha()!, T.impacto.abrir));
+  await impactoListo(processesOf(await sipocHotelRepository()).find((p) => p.slug === ficha()!.querySelector('select')!.value)!.name);
+
+  // To an object's card, and to the catalog panel for an object without one.
+  await escapar(impacto()!);
+  await activar(botonDe(ficha()!, T.impacto.abrir));
+  await vi.waitFor(() => { expect(impacto()!.querySelector('[data-seccion="maps"]')).not.toBeNull(); });
+  await escapar(impacto()!);
+  await escapar(ficha()!);
+  expect(abiertos()).toBe(0);
+});
+
+it('a row followed from a report over the catalog panel says what is typed and not added before it goes (#1016)', async () => {
+  await hotelDeImpacto();
+  await abrirCatalogo();
+  await elegirEnCatalogo('5 × 5');
+  const nivel = campoCatalogo(T.catalogo.panel.escala.nuevoProbabilidad);
+  teclear(nivel, 'Half typed');
+  await activar(botonDe(panelCatalogo()!, T.impacto.abrir));
+  await impactoListo('5 × 5');
+
+  await activar(filaDeImpacto('elements', 'Verify booking'));
+  await vi.waitFor(() => { expect(panelCatalogo()!.open).toBe(true); });
+  expect([impacto(), abiertos(), nivel.value]).toEqual([null, 1, 'Half typed']);
+  expect(panelCatalogo()!.textContent).toContain(T.catalogo.panel.sinGuardar(T.catalogo.panel.escala.probabilidad, '5 × 5'));
+
+  // Asked again, it is discarded and the row is followed.
+  await activar(botonDe(panelCatalogo()!, T.impacto.abrir));
+  await impactoListo('5 × 5');
+  mocks.seleccionar.mockClear();
+  await activar(filaDeImpacto('elements', 'Verify booking'));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Verify', { centrar: true }); });
+  expect([impacto(), panelCatalogo(), abiertos()]).toEqual([null, null, 0]);
+});
+
+it('a row of a report over the SIPOC view takes every dialog with it (#1016)', async () => {
+  await hotelDeImpacto();
+  await abrirSipocDe('check-in');
+  const fila = columnaSipoc('tasks').closest('.sipoc-tabla')!.querySelector<HTMLButtonElement>('[data-seccion="suppliers"] .sipoc-filas button')!;
+  const nombre = fila.textContent!;
+  await activar(fila);
+  await fichaObjetoLista(nombre);
+  await activar(botonDe(fichaObjeto()!, T.impacto.abrir));
+  await impactoListo(nombre);
+  await activar(impacto()!.querySelector<HTMLButtonElement>('[data-seccion="processes"] .impacto-filas > li button')!);
+  await fichaLista();
+  expect([impacto(), sipoc(), fichaObjeto(), abiertos()]).toEqual([null, null, null, 1]);
+});
+
+it('the export of the impact report downloads what is shown, named after the subject (#1016)', async () => {
+  const doc = await hotelDeImpacto();
+  await impactoDesdePaleta('Front office');
+  mocks.descargar.mockClear();
+  await activar(botonDe(impacto()!, T.sipoc.exportarCsv));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+  expect(mocks.descargar.mock.calls[0]![1]).toBe(`${doc.name} ${T.impacto.titulo} Front office.csv`);
+  await activar(botonDe(impacto()!, T.fichaProceso.exportarXlsx));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledTimes(2));
+  expect(mocks.descargar.mock.calls[1]![1]).toBe(`${doc.name} ${T.impacto.titulo} Front office.xlsx`);
+});
+
 // ---------- Command palette, ⌘K (#410) ----------
 
 const paleta = () => container.querySelector<HTMLDialogElement>('dialog.paleta-comandos');
@@ -10257,6 +10478,21 @@ it('the panel reads the canvas process live, the detail opens over it and over t
   expect(document.activeElement).toBe(nombre);
 }, 30000);
 
+it('#1233: the texts of new versions go to one save and leave the document with it', async () => {
+  const card = { formatVersion: 1, type: 'process-version', id: 'constructor', process: 'process-a1b2c3d4e5f6', processName: 'Cobro', name: '1.0', createdAt: '2026-12-10T10:00:00.000Z', state: 'draft', files: [{ name: 'model.bpmn', size: 1, sha256: '2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881' }] };
+  const doc = { ...asVersion3(repositorio([{ slug: 'cobro', name: 'Cobro' }])), versions: [card], versionContents: { constructor: { model: 'x', scenarios: {} } } } as unknown as ProjectDocument;
+  await abrirRepositorio(doc);
+  await vi.waitFor(() => expect(container.textContent).toContain('Organización'));
+  await click(T.app.guardar);
+  await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledTimes(1));
+  await click(T.app.guardar);
+  await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledTimes(2));
+  const [primero, segundo] = vi.mocked(session.saveProject).mock.calls.map(([d]) => d);
+  expect(primero!.versionContents).toEqual(doc.versionContents);
+  expect(segundo!.versions).toEqual([card]);
+  expect(segundo).not.toHaveProperty('versionContents');
+});
+
 // ---------- SIPOC view: entry points, the live canvas, rows and the way back (#1015) ----------
 
 const sipoc = () => container.querySelector<HTMLDialogElement>('dialog.sipoc');
@@ -10586,5 +10822,113 @@ describe('the object tools of a map (#1166)', () => {
     expect(catalogo().objetos.map((o) => o.name)).toContain('Booking portal');
     await act(async () => botonDeshacerCatalogo().click());
     expect(catalogo().objetos.map((o) => o.name)).not.toContain('Booking portal');
+  });
+});
+
+describe('the relations of a map (#1167)', () => {
+  const lienzoDeMapa = () => mocks.mapaCanvas as unknown as { mapa: { revision: number }; relaciones?: import('./mapa/useIndiceDeUsos').RelacionesDelMapa; catalogo: import('./SelectorCatalogo').CatalogoPanel };
+  async function abrirAplicaciones(lectura?: Promise<string>): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    if (lectura !== undefined) mocks.exportXml.mockImplementation(() => lectura);
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith('Applications'))!.click());
+    await asentarReparse();
+  }
+  const frases = (): string[] => [...container.querySelectorAll('.mapa-indice-relacion')].map((li) => li.textContent!);
+
+  it('canvas and text list get them without the catalog panel, and a catalog edit updates them without touching the map', async () => {
+    await abrirAplicaciones();
+    await vi.waitFor(() => expect(lienzoDeMapa().relaciones?.estado).toBe('listas'));
+    await vi.waitFor(() => expect(frases()).toHaveLength(2));
+    const revision = lienzoDeMapa().mapa.revision;
+    await act(async () => { await lienzoDeMapa().catalogo.crear('system', 'Booking portal'); });
+    expect(frases()).toHaveLength(2);
+    expect(lienzoDeMapa().mapa.revision).toBe(revision);
+  });
+
+  it('an export started while the processes are read waits, and has the lines', async () => {
+    const lectura = deferred<string>();
+    const xml = mapKindsHotel().model.xml;
+    await abrirAplicaciones(lectura.promise);
+    expect(lienzoDeMapa().relaciones).toEqual({ estado: 'leyendo' });
+    await act(async () => ejecutarArchivo(T.app.exportarSvg));
+    expect(mocks.descargar).not.toHaveBeenCalled();
+    await act(async () => { lectura.resolve(xml); });
+    await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+    expect(await (mocks.descargar.mock.calls[0]![0] as Blob).text()).toContain('data-map-relation="depends-on"');
+  });
+});
+
+describe('the panel of an object box (#1168)', () => {
+  async function abrirPanel(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith('Applications'))!.click());
+    await asentarReparse();
+    const seleccionar = (mocks.mapaCanvas as unknown as { onSeleccion(ids: string[]): void }).onSeleccion;
+    await act(async () => seleccionar(['node-pms000000001']));
+  }
+  const panel = (): HTMLElement => container.querySelector<HTMLElement>('.panel-mapa')!;
+  const catalogo = () => (mocks.mapaCanvas as unknown as { catalogo: import('./SelectorCatalogo').CatalogoPanel }).catalogo;
+  const dependencias = () => catalogo().objetos.find((o) => o.name === 'Property system')!;
+
+  it('lists the processes and edits what the system depends on as a catalog change with its undo', async () => {
+    await abrirPanel();
+    await vi.waitFor(() => expect(panel().textContent).toContain('Check-in'));
+    expect(panel().textContent).toContain('Payment gateway');
+    const revision = dependencias().revision;
+    await act(async () => panel().querySelector<HTMLButtonElement>(`button[aria-label="${T.catalogo.panel.listaQuitar(T.catalogo.panel.campos.dependsOnRefs, 1)}"]`)!.click());
+    expect(dependencias().revision).toBe(revision + 1);
+    expect(dependencias()['dependsOnRefs']).toBeUndefined();
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(dependencias()['dependsOnRefs']).toHaveLength(1);
+  });
+
+  it('asks the canvas for a box, and says in the status bar what was typed and lost until it is listed or closed', async () => {
+    await abrirPanel();
+    const lienzo = mocks.mapaCanvas!;
+    const mapa = lienzo.mapa as unknown as { nodes: { id?: string }[] };
+    await act(async () => lienzo.onCambio({ ...mapa, nodes: mapa.nodes.filter((n) => n.id !== 'node-ch3ck1n00001') } as never));
+    const ponerEnMapa = (): HTMLButtonElement | null => panel().querySelector(`button[aria-label="${T.panelObjeto.ponerEnMapaDe('Check-in')}"]`);
+    await vi.waitFor(() => expect(ponerEnMapa()).not.toBeNull());
+    await act(async () => ponerEnMapa()!.click());
+    expect(mocks.ponerEnMapa).toHaveBeenCalledWith({ process: 'process-h1chk1n0a2b3' });
+
+    const DEPENDE = T.catalogo.panel.campos.dependsOnRefs;
+    const boton = (nombre: string): Promise<void> => act(async () => panel().querySelector<HTMLButtonElement>(`button[aria-label="${nombre}"]`)!.click());
+    const anadirYTeclear = async (texto: string, fila = 1): Promise<HTMLInputElement> => {
+      await boton(T.catalogo.panel.listaAnadirA(DEPENDE));
+      const campo = panel().querySelector<HTMLInputElement>(`[aria-label="${DEPENDE} ${fila}"]`)!;
+      await act(async () => { campo.focus(); teclear(campo, texto); });
+      return campo;
+    };
+    const perdido = (fila = 1): HTMLElement | undefined => [...container.querySelectorAll<HTMLElement>('.aviso')]
+      .find((a) => a.textContent!.includes(T.tabla.descartada(`${DEPENDE} ${fila}`, 'Property system')));
+    const intro = (campo: HTMLInputElement): Promise<void> => act(async () => { campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await boton(T.catalogo.panel.listaQuitar(DEPENDE, 1));
+    await intro(await anadirYTeclear('Payment gateway'));
+
+    // «Undo» from the native menu moves no focus: the row goes under the typed text.
+    await anadirYTeclear('Zzz', 2);
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(perdido(2)).toBeDefined();
+    await act(async () => perdido(2)!.querySelector('button')!.click());
+    expect(perdido(2)).toBeUndefined();
+    expect(mocks.enfocarMapa).toHaveBeenCalled();
+
+    const campo = await anadirYTeclear('payment gateway');
+    await act(async () => campo.blur());
+    expect(perdido()).toBeDefined();
+    await intro(await anadirYTeclear('Payment gateway'));
+    expect(dependencias()['dependsOnRefs']).toHaveLength(1);
+    expect(perdido()).toBeUndefined();
   });
 });
