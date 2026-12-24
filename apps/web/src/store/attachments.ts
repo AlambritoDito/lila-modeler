@@ -4,16 +4,15 @@
  * neither the kept entries nor the held bytes it is given, so a save that fails leaves both alone.
  */
 import {
-  attachmentOf,
   catalogTextOf,
   isAttachmentEntry,
+  pruneAttachments,
   referredEntries,
-  settleAttachments,
   sha256Hex,
   withAttachments,
+  type AttachmentRef,
   type LilaPreserved,
   type ProjectDocument,
-  type UnloadedCatalogFile,
 } from '@lila-modeler/engine/project';
 import type { WriteReport } from '@lila-modeler/engine/project-fs';
 
@@ -40,16 +39,17 @@ export interface Settled {
 
 /**
  * `kept` with the entries of `held` that `document` refers to and, in a save in place, without those
- * § 4.3 lets go. `baseline`: the document as last read from or written to the file the save is made
- * to; `null` for a copy, which removes nothing. `damaged`: the kept entries that did not match their
- * CRC-32, whose text decides nothing.
+ * § 4.3 lets go. `refs`: the attachments of `document`. `baseline`: whether a document of the file the
+ * save is made to refers to an entry; `null` for a copy, which removes nothing. `damaged`: the kept
+ * entries that did not match their CRC-32, whose text decides nothing.
  */
 export async function settleSave(
   document: ProjectDocument,
+  refs: Iterable<AttachmentRef>,
   kept: LilaPreserved | undefined,
   { held, baseline, damaged }: {
     readonly held: ReadonlyMap<string, Uint8Array>;
-    readonly baseline: ProjectDocument | null;
+    readonly baseline: ((entry: string) => boolean) | null;
     readonly damaged: { has(entry: string): boolean };
   },
 ): Promise<Settled> {
@@ -74,19 +74,17 @@ export async function settleSave(
 
   let remove: readonly string[] = [];
   if (baseline !== null && kept !== undefined) {
-    const listed = Object.keys(kept.entries).map((file) => ({ file, size: kept.entries[file]!.length }));
-    const decide = (unloaded: readonly UnloadedCatalogFile[]): readonly string[] => settleAttachments(baseline, document, listed, unloaded).remove;
-    // The kept catalog files are read only when something may be removed.
-    if (decide([]).length > 0) {
-      remove = decide(Object.keys(kept.entries)
-        .filter((file) => file.startsWith('catalog/') && file.toLowerCase().endsWith('.json'))
-        .map((file) => ({ file, text: damaged.has(file) ? null : catalogTextOf(kept.entries[file]!) })));
+    const loose = Object.keys(kept.entries).filter((file) => !referred(file) && baseline(file)).map((file) => ({ file, size: kept.entries[file]!.length }));
+    // The kept catalog files are read only when something may be removed. Of `document`, `referred` said it all.
+    if (loose.length > 0) {
+      const unloaded = Object.keys(kept.entries).filter((file) => file.startsWith('catalog/') && file.toLowerCase().endsWith('.json'));
+      remove = pruneAttachments({ ...document, catalog: [] }, loose, unloaded.map((file) => ({ file, text: damaged.has(file) ? null : catalogTextOf(kept.entries[file]!) }))).remove;
     }
   }
 
   const preserved = put.size === 0 && remove.length === 0 ? kept
     : withAttachments(document, kept ?? { entries: {}, objects: {}, slugs: [] }, { staged: put, remove });
-  const names = Object.keys(preserved?.entries ?? {}).filter(isAttachmentEntry);
+  const names = baseline === null ? Object.keys(preserved?.entries ?? {}).filter(isAttachmentEntry) : [...put.keys()];
   if (baseline === null && canHash()) {
     // A copy verifies what a document refers to (§ 9.1): a mismatch is copied as found and reported.
     for (const entry of names) if (!measured.has(entry) && referred(entry)) measured.set(entry, await measure(preserved!.entries[entry]!));
@@ -94,9 +92,7 @@ export async function settleSave(
 
   const wrong = new Set([...measured].filter(([entry, found]) => !matches(entry, found)).map(([entry]) => entry));
   const missing = new Set<string>();
-  for (const object of document.catalog ?? []) {
-    const ref = attachmentOf(object);
-    if (ref === null) continue;
+  for (const ref of refs) {
     if (keptBytes(preserved, ref.file) === undefined) missing.add(ref.file);
     else if ((measured.get(ref.file)?.size ?? ref.size) !== ref.size) wrong.add(ref.file);
   }
@@ -104,7 +100,7 @@ export async function settleSave(
     preserved,
     removed: new Map(remove.map((entry) => [entry, kept!.entries[entry]!])),
     report: {
-      attachmentsWritten: (baseline === null ? names : [...put.keys()]).sort(),
+      attachmentsWritten: names.sort(),
       attachmentsRemoved: [...remove].sort(),
       attachmentsNotIncluded: [...missing].sort(),
       attachmentsDamaged: [...wrong].sort(),

@@ -659,7 +659,7 @@ bytes por IPC.
 - **Cuando IndexedDB no está disponible** (modo privado en algunos navegadores, cuota agotada,
   almacenamiento bloqueado) no se rechaza nada: los bytes quedan en memoria, y se muestra el aviso
   que ya existe de que la recuperación automática no incluirá estos archivos
-  (`avisoEntradasSinRecuperacion`), como hoy.
+  (`avisoEntradasSinRecuperacion`): los adjuntos por nombre de archivo y de documento, el resto por nombre de entrada.
 - **Memoria (leído, no medido en una pestaña).** Con el códec de archivo entero de hoy la pestaña
   tiene los bytes conservados una vez mientras el repositorio está abierto (`unzipSync` copia cada
   entrada almacenada: `slc` en fflate 0.8.3), el búfer del archivo elegido una vez más hasta que

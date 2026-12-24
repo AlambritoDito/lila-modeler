@@ -816,7 +816,7 @@ describe('kept entries across reloads (#818)', () => {
     const kept = new MemoryKeptStore();
     const store = new BrowserStore(undefined, kept);
     await store.openHandle(archivo(SIX));
-    expect(tomarAvisoRecuperacion('qa-project')).toBeNull();
+    expect(tomarAvisoRecuperacion(decodeLila(SIX))).toBeNull();
     // The open leaves the mirror alone, and the store and kept.v1 follow the mirror: nothing yet.
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     expect(kept.keys()).toEqual([]);
@@ -916,14 +916,15 @@ describe('kept entries across reloads (#818)', () => {
   }, 10_000);
 
   it('IndexedDB unavailable: the open warns as today in both languages, the same session still saves them, kept.v1 is written with the mirror', async () => {
-    const nombres = Object.keys(decodeLilaArchive(SIX).preserved.entries).join(', ');
+    // The attachment by its name and its document's, the rest by entry name.
+    const nombres = Object.keys(decodeLilaArchive(SIX).preserved.entries).map((n) => (n === ATTACHMENT ? '"Check-in form.pdf" ("Check-in form")' : n)).join(', ');
     const previa = getPreferencia();
     try {
       for (const [idioma, S] of [['en', en], ['es', es]] as const) {
         setLocale(idioma);
         const store = new BrowserStore(undefined, new MemoryKeptStore(false));
         const doc = await store.openHandle(archivo(SIX));
-        expect(tomarAvisoRecuperacion('qa-project')).toBe(S.app.avisoEntradasSinRecuperacion(nombres));
+        expect(tomarAvisoRecuperacion(decodeLila(SIX))).toBe(S.app.avisoEntradasSinRecuperacion(nombres));
         await store.saveProject(doc);
         const guardado = await ultimaDescarga();
         for (const nombre of KEPT) expect(sha(guardado[nombre]!), nombre).toBe(sha(fuente[nombre]!));
@@ -1104,18 +1105,19 @@ describe('kept entries across reloads (#818)', () => {
   });
 
   it('QA M4: a .lila that keeps something warns when the database cannot be opened or does not answer', async () => {
-    const nombres = Object.keys(decodeLilaArchive(SIX).preserved.entries).join(', ');
+    // The attachment by its name and its document's, the rest by entry name.
+    const nombres = Object.keys(decodeLilaArchive(SIX).preserved.entries).map((n) => (n === ATTACHMENT ? '"Check-in form.pdf" ("Check-in form")' : n)).join(', ');
     const falla = new MemoryKeptStore();
     falla.ready = async () => false;
     await new BrowserStore(undefined, falla).openHandle(archivo(SIX));
-    expect([en.app.avisoEntradasSinRecuperacion(nombres), es.app.avisoEntradasSinRecuperacion(nombres)]).toContain(tomarAvisoRecuperacion('qa-project'));
+    expect([en.app.avisoEntradasSinRecuperacion(nombres), es.app.avisoEntradasSinRecuperacion(nombres)]).toContain(tomarAvisoRecuperacion(decodeLila(SIX)));
 
     const colgada = new MemoryKeptStore();
     colgada.ready = () => new Promise(() => undefined);
     const inicio = Date.now();
     await new BrowserStore(undefined, colgada).openHandle(archivo(SIX));
     expect(Date.now() - inicio).toBeGreaterThanOrEqual(1900);
-    expect([en.app.avisoEntradasSinRecuperacion(nombres), es.app.avisoEntradasSinRecuperacion(nombres)]).toContain(tomarAvisoRecuperacion('qa-project'));
+    expect([en.app.avisoEntradasSinRecuperacion(nombres), es.app.avisoEntradasSinRecuperacion(nombres)]).toContain(tomarAvisoRecuperacion(decodeLila(SIX)));
 
     // A project with nothing kept does not open the database at all.
     const sinNada = new MemoryKeptStore();

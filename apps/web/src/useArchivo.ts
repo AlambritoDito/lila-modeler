@@ -427,7 +427,7 @@ export function useGuardarYAbrir(de: {
     // #92: a `.lila` read with entries this version does not interpret says, once, that the
     // browser's automatic recovery will not carry them (owner decision 4 of #127). Not on the
     // desktop (`window.lila`), whose recovery copy is a `.lila` of its own.
-    const avisos = [...saltados, ...(doc.problems ?? []).map((p) => p.encoding ? S.app.avisoCodificacion(p.file, p.encoding.kind, p.encoding.readAs, p.encoding.declared) : S.app.problemaDeArchivo(p.file, localizedReason(p.message, getLocale()))), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc.id) : null].filter((a) => a !== null)];
+    const avisos = [...saltados, ...(doc.problems ?? []).map((p) => p.encoding ? S.app.avisoCodificacion(p.file, p.encoding.kind, p.encoding.readAs, p.encoding.declared) : S.app.problemaDeArchivo(p.file, localizedReason(p.message, getLocale()))), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc) : null].filter((a) => a !== null)];
     if (avisos.length) setIoError(avisos.join(' · '));
     setProjectId(doc.id); setProjectName(doc.name); setProcesoId(propio.model.id); setArchivo(propio.model.name);
     // Una carpeta sin `*.scenario.json` —un `.bpmn` suelto abierto por doble clic (LILA-072), o

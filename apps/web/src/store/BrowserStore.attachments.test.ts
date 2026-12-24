@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ARCHIVE_BYTES, ARCHIVE_ENTRIES, attachFile, attachmentOf, decodeLila, detachFile, encodeLila, type AttachmentRef } from '@lila-modeler/engine/project';
+import { ARCHIVE_BYTES, ARCHIVE_ENTRIES, attachFile, attachmentOf, decodeLila, detachFile, encodeLila, referredEntries, type AttachmentRef } from '@lila-modeler/engine/project';
 import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import { attachmentsHotel, attachmentsHotelEntries, ENTRY, FOREIGN } from '../../../../packages/engine/test/project/fixtures/attachments-hotel.js';
 import { ATTACHMENT as BIT_FLIPPED, damagedHotel, MAP } from '../../../../packages/engine/test/project/fixtures/damaged-hotel.js';
@@ -213,7 +213,7 @@ describe('a reload (§ 5.3)', () => {
       const store = new BrowserStore(undefined, broken());
       const doc = await attach(store, withDocument(), 'form', file(PDF, 'a.pdf'));
       await save(store, doc);
-      expect(await store.recoveryNotice('nuevo')).toBe(S.app.avisoEntradasSinRecuperacion(PDF_ENTRY));
+      expect(await store.recoveryNotice('nuevo')).toBe(S.app.avisoEntradasSinRecuperacion('"a.pdf" ("Form")'));
       await save(store, doc);
       expect(await store.recoveryNotice('nuevo')).toBeNull();
     }
@@ -225,7 +225,26 @@ describe('a reload (§ 5.3)', () => {
     const doc = await opening.openHandle(handle('Hotel.lila', HOTEL));
     await save(opening, doc);
     // A database that opens and then refuses the write: the open could not know.
-    expect(await opening.recoveryNotice(doc.id)).toEqual(available ? expect.stringContaining('attachments/') : null);
+    expect(await opening.recoveryNotice(doc.id)).toEqual(available ? expect.stringMatching(/these files: "[^/]*$/) : null);
+  });
+
+  it('the recovery warning names only what is new, and no attachment that no document names', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let store = new BrowserStore(undefined, new MemoryKeptStore(false));
+    const first = await attach(store, withDocument(), 'form', file(PDF, 'a.pdf'));
+    const second = await attach(store, first, 'form', file(TXT, 'b.txt'));
+    const says = async (doc: ProjectDocument): Promise<string | null> => { await save(store, doc); return store.recoveryNotice('nuevo'); };
+    expect(await says(second)).toBe(en.app.avisoEntradasSinRecuperacion('"b.txt" ("Form")'));
+    expect(await says(first)).toBe(en.app.avisoEntradasSinRecuperacion('"a.pdf" ("Form")'));
+    // Both are in the file still, a download being a copy: one is nobody's, and neither is news.
+    expect(await says(second)).toBeNull();
+    // Read from a file and removed: not said while no document names it, and news once an undo does.
+    const refused = new MemoryKeptStore();
+    refused.save = async () => 'failed';
+    store = new BrowserStore(undefined, refused);
+    const doc = await store.openHandle(handle('N.lila', new Uint8Array(await downloads[1]!.blob.arrayBuffer())));
+    expect(await says(detach(doc, 'form'))).toBeNull();
+    expect(await says(doc)).toBe(en.app.avisoEntradasSinRecuperacion('"a.pdf" ("Form")'));
   });
 });
 
@@ -344,13 +363,14 @@ describe('what a save writes and removes (§ 4.3, § 9.1)', () => {
 
   it('held bytes replace those of the file only when they are right and the file\'s are not', async () => {
     const doc = decodeLila(HOTEL);
+    const refs = doc.catalog!.flatMap((object) => attachmentOf(object) ?? []);
     const [right, wrong, other] = [TXT, strToU8('wrong'), strToU8('other')];
     for (const [carried, held, written, damaged] of [
       [right, wrong, right, false], [right, TXT.slice(), right, false], [wrong, other, wrong, true], [wrong, right, right, false], [undefined, wrong, wrong, true],
     ] as const) {
       const kept = { entries: carried === undefined ? {} : { [ENTRY.txt]: carried }, objects: {}, slugs: [] };
-      for (const baseline of [doc, null]) {
-        const { preserved, report } = await settleSave(doc, kept, { held: new Map([[ENTRY.txt, held]]), baseline, damaged: new Map() });
+      for (const baseline of [referredEntries(doc.catalog!), null]) {
+        const { preserved, report } = await settleSave(doc, refs, kept, { held: new Map([[ENTRY.txt, held]]), baseline, damaged: new Map() });
         expect(preserved!.entries[ENTRY.txt]).toBe(written);
         expect(report.attachmentsDamaged).toEqual(damaged ? [ENTRY.txt] : []);
         // In place, only what the save changed; in a copy, all it wrote.
@@ -446,17 +466,36 @@ describe('which project the bytes belong to', () => {
     await fresh();
   });
 
-  it('the same project read again and not undone: a save lets go only of what the one before it knew', async () => {
-    vi.stubGlobal('showSaveFilePicker', vi.fn());
+  /** The hotel as it was before its PDF, which the newer copy has: the same project id. */
+  function older(): Entries {
     const { [ENTRY.pdf]: _pdf, ...entries } = FILES;
     for (const id of PDF_USERS) entries[`catalog/document/${id}.json`] = strToU8(JSON.stringify({ type: 'document', id, name: 'D', revision: 1 }));
+    return entries;
+  }
+
+  it('a newer copy of the same project opened over it: a file only it had, detached, leaves it with the save', async () => {
+    vi.stubGlobal('showSaveFilePicker', vi.fn());
     const store = new BrowserStore(undefined, new MemoryKeptStore());
-    const before = await store.openHandle(handle('Before.lila', zipSync(entries)));
-    // This one did not open, and nobody said so: the project saved is still the one before it.
+    await store.openHandle(handle('Before.lila', zipSync(older())));
     const newer = handle('Newer.lila', HOTEL);
-    await store.openHandle(newer);
-    expect((await save(store, detach(before, 'document-txt'))).attachmentsRemoved).toEqual([ENTRY.txt]);
-    expect(sha(newer.entries()[ENTRY.pdf]!)).toBe(sha(PDF));
+    const doc = await store.openHandle(newer);
+    expect((await save(store, detach(doc, ...PDF_USERS))).attachmentsRemoved).toEqual([ENTRY.pdf]);
+    expect(newer.entries()[ENTRY.pdf]).toBeUndefined();
+    expectOthers(newer.entries(), [ENTRY.pdf, ...objects(...PDF_USERS)]);
+  });
+
+  it('a copy of the same project that did not open, taken back: the save goes to the file on screen and loses nothing', async () => {
+    vi.stubGlobal('showSaveFilePicker', vi.fn());
+    const store = new BrowserStore(undefined, new MemoryKeptStore());
+    const before = handle('Before.lila', HOTEL);
+    const failed = handle('Failed.lila', zipSync(older()));
+    const doc = await store.openHandle(before);
+    await store.openHandle(failed);
+    store.undoOpen();
+    const report = await save(store, detach(doc, 'document-txt'));
+    expect([report.attachmentsRemoved, failed.writes, before.writes]).toEqual([[ENTRY.txt], 0, 1]);
+    expect(sha(before.entries()[ENTRY.pdf]!)).toBe(sha(PDF));
+    expectOthers(before.entries(), [ENTRY.txt, ...objects('document-txt')]);
   });
 
   it('a project read over itself waits for what a reload is still bringing back', async () => {

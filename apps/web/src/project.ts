@@ -1,9 +1,10 @@
 import { marcarExportador } from '@lila-modeler/engine/bpmn';
 import type { ProcessIR } from '@lila-modeler/engine';
-import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, processesOf, ProjectFormatError, readProjectDocument } from '@lila-modeler/engine/project';
+import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, isAttachmentEntry, processesOf, ProjectFormatError, readProjectDocument } from '@lila-modeler/engine/project';
 import type { LilaPreserved, MeasurementFile, ProcessDocument } from '@lila-modeler/engine/project';
 import type { ProjectErrorCode } from '@lila-modeler/engine/project';
 import type { ProjectDocument, ProjectSessionStore, ProjectStore, ScenarioDocument } from './store/ProjectStore';
+import { attachmentNames } from './avisoAdjuntos';
 import { strings } from './i18n';
 
 export function projectStore(store: ProjectStore): ProjectSessionStore | null {
@@ -205,20 +206,22 @@ export function encodeProject(
 }
 
 /**
- * The warning that automatic recovery in the browser will not include the entries the file of `id`
+ * The warning that automatic recovery in the browser will not include the entries the file of `doc`
  * kept (owner decision 4 of #127), or `null`. Once per read: it is taken, not peeked.
  */
-export function tomarAvisoRecuperacion(id: string): string | null {
-  const nombres = avisosPendientes.get(id);
+export function tomarAvisoRecuperacion(doc: ProjectDocument): string | null {
+  const nombres = avisosPendientes.get(doc.id);
   if (nombres === undefined) return null;
-  avisosPendientes.delete(id);
-  return avisoRecuperacion(nombres);
+  avisosPendientes.delete(doc.id);
+  return avisoRecuperacion(nombres, doc);
 }
 
-/** That warning, for `nombres`. */
-export function avisoRecuperacion(nombres: readonly string[]): string {
-  const lista = nombres.length > 3 ? `${nombres.slice(0, 3).join(', ')}, …` : nombres.join(', ');
-  return strings().app.avisoEntradasSinRecuperacion(lista);
+/** That warning, for `nombres`; `null` when there is nothing to say. An attachment no document names is nobody's file: left out. */
+export function avisoRecuperacion(nombres: readonly string[], doc: Pick<ProjectDocument, 'catalog'> = {}): string | null {
+  const nombreDe = attachmentNames(doc);
+  const lista = nombres.map((nombre) => (isAttachmentEntry(nombre) ? nombreDe(nombre) : nombre)).filter((nombre) => nombre !== null);
+  if (lista.length === 0) return null;
+  return strings().app.avisoEntradasSinRecuperacion(lista.length > 3 ? `${lista.slice(0, 3).join(', ')}, …` : lista.join(', '));
 }
 
 /**

@@ -282,7 +282,7 @@ export const es: Strings = {
       : tipo === 'mismatch' ? `${archivo} declara la codificación ${declarado}, que no coincide con sus bytes; se leyó como ${leido}. Revisa los nombres con acentos.`
       : `${archivo} tiene bytes que no son ${leido} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     avisoEntradasSinRecuperacion: (archivos: string): string =>
-      `Este archivo tiene entradas que Lila no interpreta (${archivos}). Se conservan al guardar en un archivo, pero la recuperación automática de este navegador no las incluirá.`,
+      `La recuperación automática de este navegador no incluirá estos archivos: ${archivos}. Se conservan al guardar en un archivo.`,
     adjuntosNoIncluidos: (archivos: string): string =>
       `Se guardó sin estos archivos adjuntos, que no se encontraron: ${archivos}. Vuelve a adjuntarlos, o quita los adjuntos.`,
     adjuntosDanados: (archivos: string): string =>

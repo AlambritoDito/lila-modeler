@@ -26,11 +26,12 @@ import { storageKey } from '../channel';
 import { byteOrder, createKeptStore, projectHash } from './keptStore';
 import type { KeptStore } from './keptStore';
 import {
-  AttachmentError, ATTACHMENT_TYPES, attachmentExtension, attachmentName, attachmentOf, attachmentPath, checkNewAttachment,
-  PREVIEW_BYTES, PREVIEWABLE, safeExportName, sha256Hex, verifyAttachment,
+  AttachmentError, ATTACHMENT_TYPES, attachmentExtension, attachmentName, attachmentOf, attachmentPath, checkNewAttachment, isAttachmentEntry,
+  PREVIEW_BYTES, PREVIEWABLE, referredEntries, safeExportName, sha256Hex, verifyAttachment,
   type AttachmentEntry, type AttachmentRef, type LilaPreserved,
 } from '@lila-modeler/engine/project';
 import type { WriteReport } from '@lila-modeler/engine/project-fs';
+import { attachmentNames } from '../avisoAdjuntos';
 import { keptBytes, settleSave } from './attachments';
 
 /**
@@ -270,16 +271,15 @@ interface Destino {
   readonly handle: ManejadorArchivo;
   readonly projectId: string;
   readonly modificado: number | null;
-  /** The document that file holds, as `lineaBase` keeps it: what a save in place may remove (RM-04 § 4.3). */
-  readonly base: ProjectDocument;
+  /** The entries a document of that file refers to: what a save in place may remove (RM-04 § 4.3). */
+  readonly base: (entry: string) => boolean;
 }
 
 /** What `escribir` did: `rechazado` is a picker the browser refused (no user activation, policy). */
 type Escritura = 'escrito' | 'cancelado' | 'sin-api' | 'rechazado';
 
-/** `doc` with only what `settleAttachments` reads of a baseline, and a copy of it; of its attachments, those in `conocidos`. */
-const lineaBase = (doc: ProjectDocument, conocidos: ReadonlySet<string> | null = null): ProjectDocument =>
-  ({ version: 1, id: doc.id, name: doc.name, model: { id: '', name: '', xml: '', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [], catalog: structuredClone((doc.catalog ?? []).filter((o) => o.type === 'document' && (conocidos === null || conocidos.has(attachmentOf(o)?.file ?? '')))) });
+/** Whether a document of `doc` refers to an entry; it keeps the names it needs, nothing of `doc`. */
+const lineaBase = (doc: ProjectDocument): Destino['base'] => referredEntries((doc.catalog ?? []).filter((o) => o.type === 'document'));
 
 /** The attachments of `doc`, by `clave`. */
 const adjuntosDe = (doc: ProjectDocument): Map<string, AttachmentRef> =>
@@ -474,10 +474,7 @@ export class BrowserStore implements ProjectSessionStore {
     const previa = this.dejar();
     const doc = await leerProyecto(file);
     this.entrar(sesionNueva(doc.id, doc), previa);
-    // Over the same project, a save cannot tell whether this open took or the one before it is still on
-    // screen (`undoOpen` says so): only a file that one knew too is let go; in doubt it stays (§ 4.3).
-    const conocidos = previa.sesion?.id === doc.id ? new Set([...previa.sesion.guardados.values(), ...previa.sesion.otros.values()].map((ref) => ref.file)) : null;
-    this.destino = handle === null ? null : { handle, projectId: doc.id, modificado: file.lastModified, base: lineaBase(doc, conocidos) };
+    this.destino = handle === null ? null : { handle, projectId: doc.id, modificado: file.lastModified, base: lineaBase(doc) };
     return this.abierto(doc);
   }
 
@@ -604,10 +601,11 @@ export class BrowserStore implements ProjectSessionStore {
   async recoveryNotice(id: string): Promise<string | null> {
     if (await this.espejo || this.sesion?.id !== id) return null;
     const { avisadas } = this.sesion;
-    const nombres = Object.keys(conservadasDe(id)?.entries ?? {});
-    if (nombres.every((nombre) => avisadas.has(nombre))) return null;
+    const nombreDe = attachmentNames(this.project ?? {});
+    // An attachment no document names is not said, so an undo that names it again is news.
+    const nombres = Object.keys(conservadasDe(id)?.entries ?? {}).filter((nombre) => !avisadas.has(nombre) && (!isAttachmentEntry(nombre) || nombreDe(nombre) !== null));
     for (const nombre of nombres) avisadas.add(nombre);
-    return avisoRecuperacion(nombres);
+    return avisoRecuperacion(nombres, this.project);
   }
 
   /** The project just read did not open (it does not parse): back to the one before it, its bytes and its file. */
@@ -726,14 +724,15 @@ export class BrowserStore implements ProjectSessionStore {
     // go back into the file, though never into the `localStorage` mirror. After a reload they are
     // read back from IndexedDB first (#818).
     const faltan = await this.missingKeptEntries(snapshot.id);
+    const adjuntos = adjuntosDe(snapshot);
     // In place, on the file this project was last read from or written to (RM-04 § 9.1); if that
     // cannot be, a copy, prepared again: a copy removes nothing.
     const base = saveAs ? null : await this.enSitio(snapshot.id);
-    let guardado = base === null ? null : await this.preparar(snapshot, sesion, base.base);
+    let guardado = base === null ? null : await this.preparar(snapshot, adjuntos, sesion, base.base);
     let escrito: Escritura | null = guardado === null ? null : await this.reescribir(snapshot, guardado.datos);
     if (guardado === null || escrito === null) {
       guardado = null; // One encoded archive in memory, not two.
-      guardado = await this.preparar(snapshot, sesion, null);
+      guardado = await this.preparar(snapshot, adjuntos, sesion, null);
       escrito = await this.escribir(snapshot, guardado.datos);
     }
     if (escrito === 'cancelado') return null;
@@ -741,7 +740,7 @@ export class BrowserStore implements ProjectSessionStore {
     // Commit only after the download was initiated successfully. Keep the returned document
     // separate so callers cannot mutate the last explicit save through a shared reference.
     if (nuevo) this.entrar(sesion, previa);
-    this.asentar(snapshot, sesion, guardado);
+    this.asentar(snapshot, adjuntos, sesion, guardado);
     this.project = structuredClone(snapshot);
     // Saving also flushes the mirror. Normally it is already up to date — every mutation writes
     // it — but if an earlier write hit the quota and the tab has since freed room, an explicit
@@ -756,22 +755,21 @@ export class BrowserStore implements ProjectSessionStore {
   }
 
   /** The archive a save writes, with its attachments settled (§ 4.3): `base` for a save in place, `null` for a copy. */
-  private async preparar(snapshot: ProjectDocument, sesion: Sesion, base: ProjectDocument | null) {
+  private async preparar(snapshot: ProjectDocument, adjuntos: Sesion['guardados'], sesion: Sesion, base: Destino['base'] | null) {
     const danadas = danadasDe(snapshot.id);
-    const { preserved, removed, report } = await settleSave(snapshot, conservadasDe(snapshot.id), { held: sesion.bytes, baseline: base, damaged: danadas });
+    const { preserved, removed, report } = await settleSave(snapshot, adjuntos.values(), conservadasDe(snapshot.id), { held: sesion.bytes, baseline: base, damaged: danadas });
     // #1367: a damaged entry written as found gets a right CRC-32, so nothing reports it after this.
     const llevadas: string[] = [];
-    const datos = encodeProject(snapshot, preserved ?? null, (nombre, origen) => {
+    const datos = encodeProject(snapshot, preserved ?? null, danadas.size === 0 ? undefined : (nombre, origen) => {
       if (danadas.has(origen) && danadas.get(origen) === preserved!.entries[origen]) llevadas.push(nombre);
     });
     return { datos, preserved, removed, report: llevadas.length === 0 ? report : { ...report, damagedCarried: llevadas.sort() } };
   }
 
   /** `snapshot` is written: memory follows it. The bytes that left the file stay for an undo. */
-  private asentar(snapshot: ProjectDocument, sesion: Sesion, { preserved, removed }: Pick<Awaited<ReturnType<BrowserStore['preparar']>>, 'preserved' | 'removed'>): void {
+  private asentar(snapshot: ProjectDocument, guardados: Sesion['guardados'], sesion: Sesion, { preserved, removed }: Pick<Awaited<ReturnType<BrowserStore['preparar']>>, 'preserved' | 'removed'>): void {
     if (preserved !== undefined) fijarConservadas(snapshot.id, preserved);
     for (const [entrada, bytes] of removed) if (!sesion.bytes.has(entrada)) sesion.bytes.set(entrada, bytes);
-    const guardados = adjuntosDe(snapshot);
     for (const [nombre, ref] of sesion.guardados) if (!guardados.has(nombre) && !sesion.otros.has(nombre)) sesion.otros.set(nombre, ref);
     sesion.guardados = guardados;
     sesion.limites = snapshot.limits;

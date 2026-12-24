@@ -301,11 +301,11 @@ export const en = {
       : tipo === 'mismatch' ? `${archivo} declares the encoding ${declarado}, which does not match its bytes; it was read as ${leido}. Check the accented names.`
       : `${archivo} has bytes that are not valid ${leido}; they were replaced by U+FFFD. Check the names.`,
     /**
-     * #92 (owner decision 4 of #127): a `.lila` opened in the browser kept entries this version does
-     * not interpret. Saving to a file writes them back; the `localStorage` recovery copy cannot.
+     * #92 (owner decision 4 of #127): a `.lila` opened in the browser kept entries beside its
+     * document: attached files (#940), and what this version does not interpret. Saving to a file writes them back; the `localStorage` recovery copy cannot.
      */
     avisoEntradasSinRecuperacion: (archivos: string): string =>
-      `This file holds entries Lila does not interpret (${archivos}). They are kept when you save to a file, but this browser\u2019s automatic recovery will not include them.`,
+      `This browser\u2019s automatic recovery will not include these files: ${archivos}. They are kept when you save to a file.`,
     /** #948: files a save could not write, and files it holds with other bytes. `archivos`: `"name" ("document", …)`, quoted. */
     adjuntosNoIncluidos: (archivos: string): string =>
       `Saved without these attached files, which could not be found: ${archivos}. Attach them again, or remove the attachments.`,
