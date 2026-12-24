@@ -25,6 +25,7 @@ const HOTEL = attachmentsHotel();
 const FILES = attachmentsHotelEntries();
 const PDF = FILES[ENTRY.pdf]!;
 const TXT = FILES[ENTRY.txt]!;
+const HOTEL_ID = decodeLila(HOTEL).id;
 const PDF_ENTRY = 'attachments/96bc6c1cc6e97d9f87ca5163a8cca50c465a4dace6aa6836ccb27a4f03a9af12.pdf';
 const BLANK: ProjectDocument = { version: 1, id: 'nuevo', name: 'Nuevo', model: { id: 'P', name: 'model.bpmn', xml: '<definitions/>', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [] };
 /** A project of its own with one document, `id`. */
@@ -249,7 +250,7 @@ describe('what a save writes and removes (§ 4.3, § 9.1)', () => {
     expectOthers(original.entries(), [ENTRY.pdf, ...objects(...PDF_USERS)]);
     // Gone from the file, not from the session: the restored document can still hand it over.
     expect(store.presentEntries().map(({ file: name }) => name)).not.toContain(ENTRY.pdf);
-    await store.export('constructor', sha(PDF));
+    await store.export('constructor', sha(PDF), HOTEL_ID);
     expect(downloads.at(-1)!.name).toBe('Copy.pdf');
     expect((await save(store, doc)).attachmentsWritten).toEqual([ENTRY.pdf]);
     expect(sha(original.entries()[ENTRY.pdf]!)).toBe(sha(PDF));
@@ -321,7 +322,7 @@ describe('what a save writes and removes (§ 4.3, § 9.1)', () => {
       return [store, await store.openHandle(original)];
     };
     let [store, doc] = await open();
-    await expect(store.export('document-txt', sha(TXT))).rejects.toMatchObject({ problem: { reason: 'hash-mismatch' } });
+    await expect(store.export('document-txt', sha(TXT), HOTEL_ID)).rejects.toMatchObject({ problem: { reason: 'hash-mismatch' } });
     // As found it is copied and reported, never dropped.
     const copied = await save(store, doc, { saveAs: false });
     if (way === 'download') expect(copied.attachmentsDamaged).toEqual([ENTRY.short, ENTRY.txt]);
@@ -404,6 +405,9 @@ describe('which project the bytes belong to', () => {
     const added = `attachments/${sha(strToU8('new'))}.txt`;
     await expect(store.openHandle(handle('Broken.lila', strToU8('no zip')))).rejects.toThrow();
     await store.openHandle(handle('Other.lila', other));
+    // Read, not on screen yet: the files are still those of the project that is, and of no other.
+    await store.export('document-txt', sha(TXT), HOTEL_ID);
+    await expect(store.export('document-txt', sha(TXT), 'other')).rejects.toMatchObject({ problem: { reason: 'missing' } });
     store.undoOpen();
     // The same repository read again, from a file without one of its entries, and undone.
     const { [ENTRY.txt]: _gone, ...less } = FILES;
@@ -416,7 +420,7 @@ describe('which project the bytes belong to', () => {
 
     await store.openHandle(handle('Other.lila', other));
     await save(store, decodeLila(other));
-    await expect(store.export('document-miss', sha(strToU8('new')))).rejects.toMatchObject({ problem: { reason: 'missing' } });
+    await expect(store.export('document-miss', sha(strToU8('new')), HOTEL_ID)).rejects.toMatchObject({ problem: { reason: 'missing' } });
     expect((await save(store, doc)).attachmentsNotIncluded).toContain(added);
   });
 
@@ -431,7 +435,7 @@ describe('which project the bytes belong to', () => {
     const fresh = async (): Promise<void> => {
       store.forget();
       expect(store.presentEntries()).toEqual([]);
-      await expect(store.export('form', sha(PDF))).rejects.toMatchObject({ problem: { reason: 'missing' } });
+      await expect(store.export('form', sha(PDF), 'example')).rejects.toMatchObject({ problem: { reason: 'missing' } });
       await save(store, example);
       expect(Object.keys(await downloaded()).filter((name) => name.startsWith('attachments/'))).toEqual([]);
     };
@@ -509,7 +513,7 @@ describe('which project the bytes belong to', () => {
     await store.recoveryNotice('__proto__');
     expect(new Set(kept.keys().map(([project]) => project))).toEqual(new Set([sha(strToU8('__proto__'))]));
     const again = await reloaded(kept);
-    await again.export('constructor', sha(PDF));
+    await again.export('constructor', sha(PDF), '__proto__');
     expect(downloads.at(-1)!.name).toBe('a.pdf');
     await save(again, again.restoreSession()!);
     expect(sha((await downloaded())[PDF_ENTRY]!)).toBe(sha(PDF));
@@ -535,7 +539,7 @@ describe('handing a file over (§ 6.3, § 16)', () => {
     const store = await hotel({ 'document-txt': '../../etc/passwd.txt', 'document-svg': 'x.svg.exe' });
     const here = location.href;
     for (const [id, entry, name] of [['document-txt', ENTRY.txt, '_.._etc_passwd.txt'], ['document-svg', ENTRY.svg, 'x.svg.exe.svg'], ['document-exe', ENTRY.exe, 'tool.exe']] as const) {
-      expect(await store.export(id, sha(FILES[entry]!))).toEqual({ marked: true });
+      expect(await store.export(id, sha(FILES[entry]!), HOTEL_ID)).toEqual({ marked: true });
       const { blob, name: given } = downloads.at(-1)!;
       expect([given, blob.type, sha(new Uint8Array(await blob.arrayBuffer()))]).toEqual([name, 'application/octet-stream', sha(FILES[entry]!)]);
       expect(revoked).toHaveBeenLastCalledWith(`blob:mock/${blobs.length}`);
@@ -551,24 +555,24 @@ describe('handing a file over (§ 6.3, § 16)', () => {
 
   it('refuses by state: missing, damaged, broken field; nothing is downloaded', async () => {
     const store = await hotel();
-    const reason = async (id: string, hash: string): Promise<unknown> => store.export(id, hash).then(() => 'handed over', (e: { problem: { reason: string } }) => e.problem.reason);
+    const reason = async (id: string, hash: string): Promise<unknown> => store.export(id, hash, HOTEL_ID).then(() => 'handed over', (e: { problem: { reason: string } }) => e.problem.reason);
     expect(await reason('document-miss', '0'.repeat(64))).toBe('missing');
     expect(await reason('document-short', ENTRY.short.slice(12, 76))).toBe('hash-mismatch');
     expect(await reason('document-bad', sha(PDF))).toBe('missing');
     expect(await reason('nobody', sha(PDF))).toBe('missing');
     expect(downloads).toEqual([]);
-    await expect(new BrowserStore(undefined, new MemoryKeptStore()).export('document-txt', sha(TXT))).rejects.toMatchObject({ problem: { reason: 'missing' } });
+    await expect(new BrowserStore(undefined, new MemoryKeptStore()).export('document-txt', sha(TXT), HOTEL_ID)).rejects.toMatchObject({ problem: { reason: 'missing' } });
   });
 
   it('previews raster images only, up to 20,971,520 bytes, as a copy', async () => {
     const store = await hotel();
     const png = FILES[ENTRY.png]!;
-    const bytes = await store.read('document-png', sha(png));
+    const bytes = await store.read('document-png', sha(png), HOTEL_ID);
     expect(sha(bytes)).toBe(sha(png));
     bytes.fill(0);
-    expect(sha(await store.read('document-png', sha(png)))).toBe(sha(png));
+    expect(sha(await store.read('document-png', sha(png), HOTEL_ID))).toBe(sha(png));
     for (const [id, entry] of [['document-svg', ENTRY.svg], ['document-exe', ENTRY.exe], ['document-txt', ENTRY.txt], ['constructor', ENTRY.pdf]] as const) {
-      await expect(store.read(id, sha(FILES[entry]!)), id).rejects.toMatchObject({ problem: { reason: 'not-openable' } });
+      await expect(store.read(id, sha(FILES[entry]!), HOTEL_ID), id).rejects.toMatchObject({ problem: { reason: 'not-openable' } });
     }
     const big = new BrowserStore(undefined, new MemoryKeptStore());
     await big.openHandle(handle('N.lila', encodeLila({ ...withDocument(), limits: { attachmentBytes: 30_000_000 } })));
@@ -577,9 +581,9 @@ describe('handing a file over (§ 6.3, § 16)', () => {
     const ref = (await staging)!;
     const digest = vi.spyOn(crypto.subtle, 'digest');
     // Not `rejects`: without the limit it would print the 20 MiB.
-    expect(await big.read('form', ref.sha256).then(() => 'read', (error: { problem: unknown }) => error.problem)).toEqual({ reason: 'too-large', limit: 20_971_520 });
+    expect(await big.read('form', ref.sha256, 'nuevo').then(() => 'read', (error: { problem: unknown }) => error.problem)).toEqual({ reason: 'too-large', limit: 20_971_520 });
     expect(digest).not.toHaveBeenCalled();
-    await big.export('form', ref.sha256);
+    await big.export('form', ref.sha256, 'nuevo');
     expect(downloads.at(-1)!.blob.size).toBe(20_971_521);
   });
 
@@ -588,7 +592,7 @@ describe('handing a file over (§ 6.3, § 16)', () => {
     const read = async (entries: Entries, id: string, hash: string): Promise<unknown> => {
       const store = new BrowserStore(undefined, new MemoryKeptStore());
       await store.openHandle(handle('Hotel.lila', zipSync(entries, { level: 0 })));
-      return store.read(id, hash).then(() => 'read', (error: { problem: { reason: string } }) => error.problem.reason);
+      return store.read(id, hash, HOTEL_ID).then(() => 'read', (error: { problem: { reason: string } }) => error.problem.reason);
     };
     const { [ENTRY.svg]: _svg, ...less } = FILES;
     expect(await read(less, 'document-svg', sha(FILES[ENTRY.svg]!))).toBe('missing');

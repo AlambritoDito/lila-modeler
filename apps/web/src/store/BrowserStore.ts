@@ -666,9 +666,10 @@ export class BrowserStore implements ProjectSessionStore {
   }
 
   /** The bytes of the file of the document `id` and what it is, verified (§ 6.3, § 8). Over `limite` of its extension they are not hashed. */
-  private async verificado(id: string, sha256: string, limite: (extension: string) => number = () => Infinity): Promise<{ ref: AttachmentRef; bytes: Uint8Array }> {
-    const { sesion } = this;
-    if (sesion === null) throw new AttachmentError({ reason: 'missing' });
+  private async verificado(id: string, sha256: string, project: string, limite: (extension: string) => number = () => Infinity): Promise<{ ref: AttachmentRef; bytes: Uint8Array }> {
+    // Until an open is known to have taken, the project before it may be the one on screen.
+    const sesion = [this.sesion, this.previa?.sesion].find((s) => s?.id === project);
+    if (sesion == null) throw new AttachmentError({ reason: 'missing' });
     // After a reload, what the file kept is still in IndexedDB.
     await this.missingKeptEntries(sesion.id);
     const ref = sesion.guardados.get(clave(id, sha256)) ?? sesion.otros.get(clave(id, sha256));
@@ -693,15 +694,15 @@ export class BrowserStore implements ProjectSessionStore {
    * § 16: a download, never a navigation. As plain bytes, whatever the file says it is: nothing the
    * browser could draw with this page's origin. `marked`: browsers mark what they download.
    */
-  async export(id: string, sha256: string): Promise<{ readonly marked: boolean }> {
-    const { ref, bytes } = await this.verificado(id, sha256);
+  async export(id: string, sha256: string, project: string): Promise<{ readonly marked: boolean }> {
+    const { ref, bytes } = await this.verificado(id, sha256, project);
     descargar(bytes as Uint8Array<ArrayBuffer>, safeExportName(ref.name, ref.file), 'application/octet-stream');
     return { marked: true };
   }
 
   /** A copy, of a raster image up to `PREVIEW_BYTES` only: the extension of the entry decides. */
-  async read(id: string, sha256: string): Promise<Uint8Array> {
-    const { ref, bytes } = await this.verificado(id, sha256, (extension) => (PREVIEWABLE.has(extension) ? PREVIEW_BYTES : Infinity));
+  async read(id: string, sha256: string, project: string): Promise<Uint8Array> {
+    const { ref, bytes } = await this.verificado(id, sha256, project, (extension) => (PREVIEWABLE.has(extension) ? PREVIEW_BYTES : Infinity));
     if (!PREVIEWABLE.has(attachmentExtension(ref.file) ?? '')) throw new AttachmentError({ reason: 'not-openable' });
     return bytes.slice();
   }

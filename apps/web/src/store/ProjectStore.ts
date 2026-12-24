@@ -159,10 +159,14 @@ export interface ProjectSessionStore extends ProjectStore {
   presentEntries?(): readonly AttachmentEntry[];
   /** A recovery copy is on screen: the entries its source and the staging folder hold (#948). Only `DesktopStore`. */
   restored?(attachments: readonly AttachmentEntry[]): void;
-  /** Hands the file of the document `id` to the operating system (§ 6.3). */
-  open?(id: string, sha256: string): Promise<void>;
+  /**
+   * Hands the file of the document `id` to the operating system (§ 6.3). `project`, here and below:
+   * the repository on screen, as for `stage`. A refusal of the three rejects with an
+   * `AttachmentError`; any other failure, with the text to show.
+   */
+  open?(id: string, sha256: string, project: string): Promise<void>;
   /** Saves a copy of it where the user says; `null` if cancelled. `marked`: as downloaded (§ 16). */
-  export?(id: string, sha256: string): Promise<{ readonly marked: boolean } | null>;
+  export?(id: string, sha256: string, project: string): Promise<{ readonly marked: boolean } | null>;
   /** The verified bytes of a raster image, for its preview. */
-  read?(id: string, sha256: string): Promise<Uint8Array>;
+  read?(id: string, sha256: string, project: string): Promise<Uint8Array>;
 }

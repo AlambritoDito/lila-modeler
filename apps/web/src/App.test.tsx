@@ -3427,6 +3427,20 @@ describe('attachments kept by the browser (#940)', () => {
     await vi.waitFor(() => expect(recoveryNotice).toHaveBeenCalledTimes(2));
     expect(container.textContent).not.toContain('Not in recovery');
   });
+
+  it('beside what the save could not write (#948), each said once', async () => {
+    await abrirDocumento(withFile());
+    await esperarReparse();
+    const report = { attachmentsWritten: [], attachmentsRemoved: [], attachmentsNotIncluded: [attachment.file], attachmentsDamaged: [] };
+    Object.assign(session, { recoveryNotice: vi.fn(async (): Promise<string | null> => null).mockResolvedValueOnce('Not in recovery: notes.md') });
+    vi.mocked(session.saveProject).mockImplementation(async (saved, options) => { options?.onReport?.(report); return saved; });
+    const alert = () => container.querySelector('[role="alert"].error')?.textContent ?? '';
+    await click(T.app.guardar);
+    await vi.waitFor(() => expect(alert()).toContain(`${T.app.adjuntosNoIncluidos('"a.pdf" ("Form")')} · Not in recovery: notes.md`));
+    await click(T.app.guardar);
+    await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledTimes(2));
+    expect(alert()).toBe('');
+  });
 });
 
 // Integration: the splash waits for the real shell's readiness callback, including StrictMode.
