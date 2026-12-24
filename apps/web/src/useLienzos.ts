@@ -1,8 +1,8 @@
 /**
  * #1094: the modeler and its services out of `App.tsx` (step 4 of its split, design 4.8), and the
  * registry that holds the canvases outside what draws them. `Lienzo` and `MapCanvas` still create
- * their own canvas; the keeper says whether one that unmounts is destroyed or set aside (#1098). Several hooks and not one so that every effect keeps the place it had
- * among the effects of `App.tsx`.
+ * their own canvas; the keeper says whether one that unmounts is destroyed or set aside (#1098).
+ * Several hooks and not one so that every effect keeps the place it had among the effects of `App.tsx`.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { validateBpmnModel, type ValidatedBpmnModel } from '@lila-modeler/engine/bpmn';

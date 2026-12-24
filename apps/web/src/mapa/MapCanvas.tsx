@@ -600,8 +600,7 @@ export interface MapCanvasProps {
   /**
    * #796: what the shell asks of this canvas once it has drawn the map: select the node `nodo`
    * («On maps»), give the canvas the keyboard focus (a keyboard navigation landed here). Applied
-   * after every load of this component, however often it mounts (StrictMode), and again for each
-   * new request object.
+   * once per request object, after the load: a canvas that comes back does not do it again.
    */
   pedido?: { readonly nodo?: string; readonly enfocar?: boolean } | undefined;
   ref?: Ref<MapCanvasHandle>;
