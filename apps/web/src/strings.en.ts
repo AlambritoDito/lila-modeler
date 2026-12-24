@@ -289,6 +289,8 @@ export const en = {
     errorProyectoCambio:
       'The project changed while the file was opening. Your changes are kept; open it again.',
     errorRecienteAusente: 'That project is no longer in its folder; it was removed from recents.',
+    versionesProyectoCambio: 'The project changed meanwhile. Nothing was changed; try again.',
+    versionesEnSuelto: 'A loose diagram has no versions. Save it as a project first.',
     errorAbrirOcupado: (archivo: string): string =>
       `"${archivo}" was not opened: another operation is in progress. Open it again when it finishes.`,
     /** The autosave copy offered at launch could not be read (#459); it is deleted. */

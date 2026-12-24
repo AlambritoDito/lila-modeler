@@ -271,6 +271,8 @@ export const es: Strings = {
     errorProyectoCambio:
       'El proyecto cambió mientras se abría el archivo. Conservamos tus cambios; vuelve a abrirlo.',
     errorRecienteAusente: 'Ese proyecto ya no está en su carpeta; se quitó de recientes.',
+    versionesProyectoCambio: 'El proyecto cambió mientras tanto. No se cambió nada; inténtalo otra vez.',
+    versionesEnSuelto: 'Un diagrama suelto no tiene versiones. Guárdalo primero como proyecto.',
     errorAbrirOcupado: (archivo: string): string =>
       `No se abrió "${archivo}": hay otra operación en curso. Vuelve a abrirlo cuando termine.`,
     errorCopiaRecuperacion: (mensaje: string): string =>
