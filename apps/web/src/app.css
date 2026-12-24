@@ -1666,6 +1666,13 @@ body {
   box-shadow: inset 2px 0 0 var(--accent-primary);
 }
 
+/* #1255: the heading over the rows of one type. */
+.selector-catalogo-lista .selector-catalogo-grupo {
+  color: var(--fg-muted);
+  font-weight: 600;
+  padding: 6px 8px 2px;
+}
+
 .selector-catalogo-lista .selector-catalogo-aviso {
   border-top: 1px solid var(--border);
   color: var(--fg-muted);
@@ -5796,6 +5803,7 @@ select.tabla-editor { width: 100%; }
 .ficha-identidad h3 { font-size: 1.3em; margin: 0; }
 .ficha-identidad > p { flex-basis: 100%; margin: 4px 0 0; white-space: pre-wrap; }
 .ficha-tipo, .ficha-campo { color: var(--fg-muted); }
+.ficha-dato { grid-column: 1 / -1; }
 .ficha-sin-uso { border: 1px solid var(--border-strong); margin: 0; padding: calc(8px * var(--espacio, 1)) 12px; }
 .ficha-grupos { list-style: none; margin: 0; padding: 0; }
 .ficha-grupos h4 { font-size: 1em; margin: 0; overflow-wrap: anywhere; padding-top: calc(10px * var(--espacio, 1)); }

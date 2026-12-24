@@ -2352,6 +2352,14 @@ export const en = {
     tipoDesconocido: 'Its type is neither a role nor a unit',
     enElPool: 'Some are on the pool. The next change to this list moves them to its process.',
   },
+  /** #1255: what an element uses and makes, in the properties panel (RM-08 § 5). */
+  objetos: {
+    titulo: { uses: 'Uses', makes: 'Makes' },
+    anadir: { uses: 'Add what it uses', makes: 'Add what it makes' },
+    quitar: { uses: (nombre: string, tipo: string): string => `Remove ${nombre}${tipo === '' ? '' : ` (${tipo})`} from Uses`, makes: (nombre: string, tipo: string): string => `Remove ${nombre}${tipo === '' ? '' : ` (${tipo})`} from Makes` },
+    pista: 'Add a product or data entity',
+    tipoDesconocido: (tipo: string): string => `Its type${tipo === '' ? '' : ` «${tipo}»`} is neither a product nor a data entity`,
+  },
 
   catalogo: {
     /** What an empty picker field invites, by the catalog type it expects: short, it shares a row in a narrow panel. */
@@ -2969,7 +2977,7 @@ export const en = {
       },
       unusedObjects: {
         titulo: 'Unused objects',
-        hacer: 'Roles, units, systems, documents, risks and controls that nothing uses: use them, or delete them in the catalog.',
+        hacer: 'Roles, units, systems, documents, risks, controls, products and data entities that nothing uses: use them, or delete them in the catalog.',
         huecos: (n: number, m: number): string => `${n} of ${m} ${m === 1 ? 'object' : 'objects'}`,
         sinHuecos: (m: number): string => (m === 0 ? 'No objects to check' : `No gaps in ${m} ${m === 1 ? 'object' : 'objects'}`),
       },
@@ -3198,6 +3206,7 @@ export const en = {
       noEsId: (tipo: string, columna: string): string => `Not an id: pick the ${tipo} by name in the ${columna} column.`,
       sinReferencia: (tipo: string, id: string): string => `No ${tipo} has the id ${id}.`,
       cicloComponentes: 'A component of this product is the product itself or contains it: it would close a loop of components.',
+      dependeDeSi: (sistema: string): string => `${sistema} cannot depend on itself.`,
       ciclo: (unidad: string, padre: string): string => `${padre} is ${unidad} or under it: as its parent it would close a cycle.`,
       sinOpcion: (texto: string): string => `Nothing matches «${texto}»: pick an option from the list.`,
       noExiste: 'This object is no longer in the catalog.',

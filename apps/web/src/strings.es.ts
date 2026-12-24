@@ -2281,6 +2281,14 @@ export const es: Strings = {
     tipoDesconocido: 'Su tipo no es ni un rol ni una unidad',
     enElPool: 'Algunos están en el pool. El siguiente cambio de esta lista los mueve a su proceso.',
   },
+  /** #1255: lo que un elemento usa y produce, en el panel de propiedades (RM-08 § 5). */
+  objetos: {
+    titulo: { uses: 'Usa', makes: 'Produce' },
+    anadir: { uses: 'Añadir lo que usa', makes: 'Añadir lo que produce' },
+    quitar: { uses: (nombre: string, tipo: string): string => `Quitar ${nombre}${tipo === '' ? '' : ` (${tipo})`} de Usa`, makes: (nombre: string, tipo: string): string => `Quitar ${nombre}${tipo === '' ? '' : ` (${tipo})`} de Produce` },
+    pista: 'Añade un producto o entidad de datos',
+    tipoDesconocido: (tipo: string): string => `Su tipo${tipo === '' ? '' : ` «${tipo}»`} no es ni un producto ni una entidad de datos`,
+  },
 
   catalogo: {
     pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala', kpi: 'Elige un KPI', product: 'Elige un producto', 'data-entity': 'Elige una entidad de datos' },
@@ -2868,7 +2876,7 @@ export const es: Strings = {
       },
       unusedObjects: {
         titulo: 'Objetos sin uso',
-        hacer: 'Roles, unidades, sistemas, documentos, riesgos y controles que nada usa: úsalos, o elimínalos en el catálogo.',
+        hacer: 'Roles, unidades, sistemas, documentos, riesgos, controles, productos y entidades de datos que nada usa: úsalos, o elimínalos en el catálogo.',
         huecos: (n: number, m: number): string => `${n} de ${m} ${m === 1 ? 'objeto' : 'objetos'}`,
         sinHuecos: (m: number): string => (m === 0 ? 'No hay objetos que revisar' : `Sin huecos en ${m} ${m === 1 ? 'objeto' : 'objetos'}`),
       },
@@ -3083,6 +3091,7 @@ export const es: Strings = {
       noEsId: (tipo: string, columna: string): string => `No es un id: elige el objeto de tipo ${tipo} por su nombre en la columna ${columna}.`,
       sinReferencia: (tipo: string, id: string): string => `Ningún objeto de tipo ${tipo} tiene el id ${id}.`,
       cicloComponentes: 'Un componente de este producto es el propio producto o lo contiene: cerraría un ciclo de componentes.',
+      dependeDeSi: (sistema: string): string => `${sistema} no puede depender de sí mismo.`,
       ciclo: (unidad: string, padre: string): string => `${padre} es ${unidad} o está debajo de ella: como su padre cerraría un ciclo.`,
       sinOpcion: (texto: string): string => `Nada coincide con «${texto}»: elige una opción de la lista.`,
       noExiste: 'Este objeto ya no está en el catálogo.',
