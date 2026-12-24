@@ -25,6 +25,8 @@ import type { MenuItemConstructorOptions } from 'electron';
 import { menuTemplate } from '../../desktop/src/menu';
 import { desktopStrings } from '../../desktop/src/strings';
 import { hotelWithMapsDocument } from './maps.fixture';
+import { processesOf, withProcesses } from '@lila-modeler/engine/project';
+import { sipocHotelRepository } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
 
 vi.mock('./simulationGate', () => ({ prepareSimulation: vi.fn() }));
 vi.mock('./simulationClient', () => ({ runInWorker: vi.fn() }));
@@ -350,4 +352,41 @@ it.each(['en', 'es'] as const)('every entry of the desktop File menu is in the n
   await tick();
   expect(contenedor.querySelector('.mapas-lista')).not.toBeNull();
   setLocale('en');
+});
+
+it('a cancelled save dialog says no SIPOC was exported, and drops the notice of the export before (#1015)', async () => {
+  puenteEscritorio();
+  const exportar = vi.fn<() => Promise<string | null>>().mockResolvedValue(null);
+  Object.assign((window as unknown as { lila: object }).lila, { exportar });
+  vi.resetModules();
+  const hotel = await sipocHotelRepository();
+  // A data object outside the canvas process: a saved CSV says it leaves it out.
+  const doc = withProcesses(hotel, processesOf(hotel).map((p) => (p.slug !== 'billing' ? p : { ...p, model: { ...p.model,
+    xml: p.model.xml.replace('</bpmn:process>', '<bpmn:dataObjectReference id="Datos"/></bpmn:process>') } })), { repository: true });
+  const { contenedor } = await montarApp({ openProject: vi.fn().mockResolvedValue(doc) });
+  const boton = (texto: string): HTMLButtonElement => [...contenedor.querySelectorAll('button')].find((b) => b.textContent === texto)!;
+  await act(async () => { boton(T.app.menuEscritorio.abrirProyecto).click(); });
+  await act(async () => { boton(T.sipoc.abrir).click(); });
+  const vista = (): HTMLDialogElement => contenedor.querySelector<HTMLDialogElement>('dialog.sipoc')!;
+  await vi.waitFor(() => { expect(vista().querySelector('select')!.options.length).toBeGreaterThan(1); });
+  await act(async () => {
+    const select = vista().querySelector('select')!;
+    select.value = 'billing';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await vi.waitFor(() => { expect(boton(T.sipoc.exportarCsv).disabled).toBe(false); });
+  const aviso = (): string => vista().querySelector('.sipoc-aviso')!.textContent!;
+  const exportarCsv = async (veces: number): Promise<void> => {
+    await act(async () => { boton(T.sipoc.exportarCsv).click(); });
+    await vi.waitFor(() => { expect(exportar).toHaveBeenCalledTimes(veces); });
+    await tick();
+  };
+
+  await exportarCsv(1);
+  expect(aviso()).toBe('');
+  exportar.mockResolvedValueOnce('/p/billing.csv');
+  await exportarCsv(2);
+  expect(aviso()).toBe(T.sipoc.csvOmite(T.sipoc.csvDatos('Billing (1)')));
+  await exportarCsv(3);
+  expect(aviso()).toBe('');
 });

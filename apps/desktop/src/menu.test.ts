@@ -105,6 +105,8 @@ describe.each(IDIOMAS)('menuTemplate (%s)', (locale) => {
       S.matrizRiesgos,
       S.kpis,
       S.fichaProceso,
+      S.versiones,
+      S.sipoc,
       S.resumenRepositorio,
       S.deshacerCatalogo,
       // #797: the in-window «Open the map» of #796.

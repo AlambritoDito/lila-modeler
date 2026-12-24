@@ -11,6 +11,7 @@ export {
   adoptDiskState,
   assertNotAnotherProject,
   assertPathsUnchanged,
+  checkKeptEntry,
   diskState,
   hasProjectModel,
   isOwnSnapshot,
@@ -21,6 +22,7 @@ export {
   seenLilaCards,
   listKeptEntries,
   occupiedSlugs,
+  openChecked,
   preservedFromFolder,
   ProjectIOError,
   readKeptEntry,
@@ -33,6 +35,7 @@ export {
   writeProjectFolder,
   FolderGoneError,
   LeftoverError,
+  NotRegularFileError,
   WindowsNamesError,
 } from './projectIO.js';
 export type { CheckedEntry, DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions, WriteReport } from './projectIO.js';
