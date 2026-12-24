@@ -39,6 +39,7 @@ import { sinDobleClic } from './confirmacion';
 import { useLocale, useStrings } from './i18n';
 import { ListaCatalogo } from './ListaCatalogo';
 import { cicloAlReemplazar, ProductFields } from './ProductFields';
+import { SystemDependencies } from './SystemDependencies';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 
 interface Props {
@@ -541,6 +542,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
           {/* Shown as a link and never fetched (RM-01 § 2.2); the desktop app opens it in the browser. */}
           {ES_URL.test(url) && <a className="catalogo-enlace" href={url} target="_blank" rel="noopener noreferrer">{P.abrirEnlace}</a>}
         </>}
+        {objeto.type === 'system' && <SystemDependencies sistema={objeto} catalogo={catalogoDetalle} onCambiar={(ids) => cambiar({ dependsOnRefs: ids })} />}
         {editable && objeto.type === 'role' && catalogo.conCatalogo && documento !== undefined && (
           <EnlacesPool documento={documento} role={objeto} onCambiar={(poolLinks) => (cerrando.current ? Promise.resolve(null) : actualizar(objeto, { poolLinks }))} />
         )}

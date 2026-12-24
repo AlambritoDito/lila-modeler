@@ -23,14 +23,22 @@ import { ObjectCard } from '../ObjectCard';
 import { ProcessCard } from '../ProcessCard';
 import { PanelPropiedades } from '../PropertiesPanel';
 import type { Modelador } from '../Modeler';
-import type { QualityCards } from './QualitySection';
 import { PestanasProcesos } from '../PestanasProcesos';
 import { qualityDeleteLines } from './DeleteQuality';
+import { QualityRecordWindow } from './QualityRecordWindow';
+import type { QualityCards, QualityOpenRecord } from './QualitySection';
 import './calidad.css';
 
 const query = new URLSearchParams(location.search);
 setLocale(query.get('lang') === 'es' ? 'es' : 'en');
 document.documentElement.dataset.esquema = temaDeLaDemo();
+
+const ASKED = new Map<string, { readonly type: string; readonly id: string }>();
+/** The same object each time, as the app holds it: a new one makes the card open it again. */
+function asked(type: string, id: string): { readonly type: string; readonly id: string } {
+  const key = `${type}/${id}`;
+  return ASKED.get(key) ?? ASKED.set(key, { type, id }).get(key)!;
+}
 
 /** One entry per screen, in the order of the issues. Each branch adds its own. */
 const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: () => void) => ReactNode>> = {
@@ -43,7 +51,7 @@ const SCREENS: Readonly<Record<string, (host: QualityHost, slug: string, close: 
     const object = of.catalog?.find((o) => o.type === type && named.has(o.id)) ?? of.catalog?.find((o) => o.type === type);
     return object === undefined ? null : (
       <ObjectCard
-        leer={async () => ({ documento: await host.current() })} revision={host.revision} pedido={{ type, id: object.id }} mostrarIds={host.showIds} tapada={false}
+        leer={async () => ({ documento: await host.current() })} revision={host.revision} pedido={asked(type, object.id)} mostrarIds={host.showIds} tapada={false}
         quality={cards(host)} onExportar={async () => null} onIr={() => {}} onCatalogo={() => 'no'} onCerrar={close}
       />
     );
@@ -74,8 +82,11 @@ const cards = (host: QualityHost): QualityCards => ({
   on: qualityEnabled(window.quality!.document),
   host,
   onShowAll: (filters) => console.log('show all', filters),
-  onGoTo: (target) => console.log('go to', target),
+  onOpen: (record) => openRecord(record),
 });
+
+/** What `Demo` mounts the window of a record with. */
+let openRecord: (record: QualityOpenRecord) => void = () => {};
 
 /** The properties panel on one element, with a canvas that only says what is selected. */
 function Panel({ host, slug }: { readonly host: QualityHost; readonly slug: string }): ReactNode {
@@ -100,6 +111,8 @@ function Demo(): ReactNode {
   const [host, setHost] = useState<MemoryQualityHost | null>(null);
   const [slug, setSlug] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const [record, setRecord] = useState<QualityOpenRecord | null>(null);
+  openRecord = setRecord;
 
   async function load(file: File): Promise<void> {
     const { document: project, preserved } = decodeLilaArchive(new Uint8Array(await file.arrayBuffer()));
@@ -109,6 +122,7 @@ function Demo(): ReactNode {
     });
     window.quality = made;
     setSlug(first);
+    setRecord(null);
     setHost(made);
   }
 
@@ -121,6 +135,7 @@ function Demo(): ReactNode {
         </select>
         {Object.keys(SCREENS).map((name) => <button type="button" className="boton" key={name} onClick={() => setOpen(name)}>{name}</button>)}
         {open !== null && SCREENS[open]!(host, slug, () => setOpen(null))}
+        {record !== null && <QualityRecordWindow host={host} record={record} onClose={() => setRecord(null)} onGoTo={(target) => console.log('go to', target)} />}
       </>}
     </main>
   );

@@ -1,0 +1,82 @@
+/**
+ * The form of one record in a window of its own, over a card or the panel of an element (#1307); linked
+ * records open over it. The app mounts one, for the record a section asked for (`QualityCards.onOpen`),
+ * beside its cards and not inside them: it stays when the section goes, and it is keyed by the opening
+ * of the project, so that it dies with it and nothing typed reaches another one.
+ */
+import type { QualityTarget } from '@lila-modeler/engine/project';
+import { useRef, useState } from 'react';
+import { useStrings } from '../i18n';
+import { Ventana } from '../versiones/Ventana';
+import type { QualityHost } from './host';
+import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
+import type { QualityOpenRecord } from './QualitySection';
+import './calidad.css';
+
+export interface QualityRecordWindowProps {
+  readonly host: QualityHost;
+  readonly record: QualityOpenRecord;
+  /** The window closed: the app drops it. */
+  readonly onClose: () => void;
+  /** Goes to what an entry of the record is about. The window and the card have closed by then. */
+  readonly onGoTo: (target: QualityTarget) => void;
+  /** Opens a saved version read-only (#1236). Without it the form offers no button for it. */
+  readonly onOpenVersion?: ((target: QualityTarget) => void) | undefined;
+}
+
+export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersion }: QualityRecordWindowProps): React.JSX.Element {
+  const S = useStrings().calidad;
+  const F = S.formulario;
+  const [forms, setForms] = useState<readonly { readonly target: FormTarget; readonly n: number; readonly name: string }[]>(() => [{ target: { type: record.type, id: record.id }, n: 0, name: record.name }]);
+  const [written, setWritten] = useState<string | null>(null);
+  const opened = useRef(0);
+  const form = useRef<QualityFormHandle>(null);
+  const body = useRef<HTMLDivElement>(null);
+  /** What was typed is discarded or saved: the close goes on. */
+  const leaving = useRef(false);
+  // Through the button of the window, which shows the card again and gives the focus back.
+  const close = (): void => {
+    leaving.current = true;
+    body.current?.closest('dialog')?.querySelector<HTMLButtonElement>(':scope > header button')?.click();
+  };
+  const shown = forms.at(-1)!;
+
+  async function open(target: FormTarget): Promise<void> {
+    const name = 'id' in target ? (await host.current()).qualityRecords?.find((r) => r.type === target.type && r.id === target.id)?.name ?? target.id : F.nuevos[target.type];
+    setWritten(null);
+    setForms((all) => [...all, { target, n: ++opened.current, name }]);
+  }
+
+  return (
+    // Its keys are not the app's: nothing behind the window hears them.
+    <div onKeyDown={(e) => e.stopPropagation()}>
+      <Ventana
+        title={S.ventana.titulo} size="ancha" onClose={onClose}
+        canClose={() => leaving.current || form.current === null || form.current.mayLeave(close)}
+        onEscape={() => { form.current?.escape(); return form.current !== null; }}
+      >
+        <div ref={body} className="calidad-vista">
+          {written !== null && <p role="status" className="calidad-nota">{written}</p>}
+          <QualityForm
+            key={shown.n} handle={form} host={host} target={shown.target} opensVersions={onOpenVersion !== undefined}
+            backLabel={forms.length > 1 ? F.volver(forms.at(-2)!.name) : S.seccion.volver}
+            onOpen={(target) => void open(target)}
+            onGoTo={(target) => {
+              // The window first: the app may look for an open dialog.
+              close();
+              record.leave?.();
+              // From the form: a version is opened read-only or not at all, never its working draft in its place.
+              if ('version' in target && target.version !== undefined) onOpenVersion?.(target);
+              else onGoTo(target);
+            }}
+            onClose={(result) => {
+              if (result !== undefined) setWritten(result.deleted === true ? S.cambios.eliminado(result.name) : F.guardado(result.name));
+              if (forms.length > 1) setForms((all) => all.slice(0, -1));
+              else close();
+            }}
+          />
+        </div>
+      </Ventana>
+    </div>
+  );
+}

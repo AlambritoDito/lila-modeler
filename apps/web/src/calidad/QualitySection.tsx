@@ -2,22 +2,25 @@
  * "Quality records" on a card or in the panel of an element (#1307, RM-10 § 5.4): beside what the card
  * says, never part of it or of its export. The records that concern what is shown are `qualityList`'s,
  * in its order, with what came through a finding marked; this view filters and computes nothing of its
- * own. While the switch is off, and until it is known, it draws nothing at all. A row opens the form in
- * a window over the card.
+ * own. While the switch is off, and until it is known, it draws nothing at all. A row asks the app for the
+ * window of its record (`QualityRecordWindow`), which is not the card's to keep.
  */
 import {
   processesOf, qualityEnabled, qualityList,
-  type ProjectDocument, type QualityFilters, type QualityRow, type QualityTarget, type RecordKey, type RecordModels, type RecordType,
+  type ProjectDocument, type QualityFilters, type QualityRow, type RecordKey, type RecordModels, type RecordType,
 } from '@lila-modeler/engine/project';
-import { createRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
-import { flushSync } from 'react-dom';
-import { createRoot } from 'react-dom/client';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useStrings } from '../i18n';
-import { Ventana } from '../versiones/Ventana';
 import { qualityTexts } from './comun';
 import type { QualityHost } from './host';
-import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
 import './calidad.css';
+
+/** The record whose window a row asks for. */
+export type QualityOpenRecord = RecordKey & {
+  readonly name: string;
+  /** Closes what the row is in, before the app goes to what an entry of the record is about. */
+  readonly leave?: (() => void) | undefined;
+};
 
 /** What the app gives a card or the panel so that it shows the records; without it there is no section. */
 export interface QualityCards {
@@ -29,10 +32,8 @@ export interface QualityCards {
   readonly host: QualityHost;
   /** Opens the list of § 7.1 with these filters. The card has closed by then. */
   readonly onShowAll: (filters: QualityFilters) => void;
-  /** Goes to what an entry of a record is about, asked for from its form. The card has closed by then. */
-  readonly onGoTo: (target: QualityTarget) => void;
-  /** Opens a saved version read-only (#1236). Without it the form offers no button for it. */
-  readonly onOpenVersion?: ((target: QualityTarget) => void) | undefined;
+  /** A row was asked for: the app mounts its `QualityRecordWindow`, one for all the cards and the panel. */
+  readonly onOpen: (record: QualityOpenRecord) => void;
 }
 
 /** What is shown: a process by its slug, one element of it, or a catalog object. */
@@ -125,7 +126,7 @@ function useProject(host: QualityHost, wait: number, on: boolean): ProjectDocume
   return on ? document : null;
 }
 
-export function QualitySection({ on, host, subject, onShowAll, onGoTo, onOpenVersion, onLeave, className = '', wait = SECTION_WAIT }: QualityCards & {
+export function QualitySection({ on, host, subject, onShowAll, onOpen, onLeave, className = '', wait = SECTION_WAIT }: QualityCards & {
   readonly subject: QualitySubject;
   /** Closes what the section is in, before the app goes somewhere else. */
   readonly onLeave?: (() => void) | undefined;
@@ -141,7 +142,6 @@ export function QualitySection({ on, host, subject, onShowAll, onGoTo, onOpenVer
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const project = useProject(host, wait, on);
-  const opened = useRef<ReturnType<typeof openRecordWindow> | null>(null);
   const key = JSON.stringify(subject);
   const today = host.today();
   // By what it reads, not by the document: a new one with the same records costs nothing.
@@ -150,21 +150,15 @@ export function QualitySection({ on, host, subject, onShowAll, onGoTo, onOpenVer
     [project?.quality, project?.qualityRecords, project?.versions, project?.problems, project === null, key, today, locale], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  const windowProps: Omit<RecordWindowProps, 'record' | 'handle'> = {
-    host, opensVersions: onOpenVersion !== undefined,
-    onClose: (deleted) => { opened.current = null; if (deleted) heading.current?.focus(); },
-    onGoTo: (target) => {
-      // The window first: the app may look for an open dialog.
-      opened.current?.close();
-      onLeave?.();
-      // From the form: a version is opened read-only or not at all, never its working draft in its place.
-      if ('version' in target && target.version !== undefined) onOpenVersion?.(target);
-      else onGoTo(target);
-    },
-  };
-  useEffect(() => { opened.current?.update(windowProps); });
-  // A section that goes takes its window along, unless something was typed there: then the window asks.
-  useEffect(() => () => { opened.current?.release(); }, []);
+  /** The record whose window was asked for from here, so that the focus is not lost with its row. */
+  const from = useRef<string | null>(null);
+  // A change made in the window can take that row away, or move it, a moment after the focus went back to it.
+  useLayoutEffect(() => {
+    const at = window.document.activeElement;
+    if (from.current === null || (at !== null && at !== window.document.body)) return;
+    const rows = [...heading.current?.parentElement?.querySelectorAll<HTMLElement>('[data-record]') ?? []];
+    (rows.find((r) => r.dataset['record'] === from.current) ?? heading.current)?.focus();
+  }, [view]);
   if (view === null) return null;
 
   function when(r: QualityRow): React.ReactNode {
@@ -181,7 +175,15 @@ export function QualitySection({ on, host, subject, onShowAll, onGoTo, onOpenVer
     return (
       <li key={`${r.type}/${r.id}`}>
         <div className="calidad-seccion-que">
-          <button type="button" className="calidad-enlace calidad-nombre" onClick={() => { opened.current = openRecordWindow({ ...windowProps, record: { type: r.type, id: r.id, name: r.name } }); }}>{r.name}</button>
+          <button
+            type="button" className="calidad-enlace calidad-nombre" data-record={`${r.type}/${r.id}`}
+            onClick={(e) => {
+              // The window gives the focus back to what had it, and a click does not give it in every browser.
+              e.currentTarget.focus();
+              from.current = `${r.type}/${r.id}`;
+              onOpen({ type: r.type, id: r.id, name: r.name, leave: onLeave });
+            }}
+          >{r.name}</button>
           {host.showIds && <span className="registro-id">{r.id}</span>}
           {r.via !== undefined && <span className="calidad-seccion-via">{L.porHallazgo(via?.name ?? r.via)}</span>}
         </div>
@@ -201,7 +203,8 @@ export function QualitySection({ on, host, subject, onShowAll, onGoTo, onOpenVer
       {view.pending > 0 && (
         <p className="calidad-seccion-resumen">
           <span>{T.pendientes(view.pending)}</span>
-          {view.overdue > 0 && <>, <strong className="calidad-vencido">{T.vencidos(view.overdue)}</strong></>}
+          {/* The overdue ones are among the pending. */}
+          {view.overdue > 0 && <> (<strong className="calidad-vencido">{T.vencidos(view.overdue)}</strong>)</>}
         </p>
       )}
       {view.total === 0 && <p className="calidad-seccion-vacio">{T.ninguno}</p>}
@@ -219,104 +222,5 @@ export function QualitySection({ on, host, subject, onShowAll, onGoTo, onOpenVer
         </p>
       )}
     </section>
-  );
-}
-
-interface RecordWindowHandle {
-  /** The person can lose nothing by it. */
-  readonly close: () => void;
-  /** Closes, or asks about what was typed. */
-  readonly release: () => void;
-}
-
-interface RecordWindowProps {
-  readonly host: QualityHost;
-  readonly record: RecordKey & { readonly name: string };
-  readonly opensVersions: boolean;
-  readonly handle: Ref<RecordWindowHandle>;
-  readonly onClose: (deleted: boolean) => void;
-  readonly onGoTo: (target: QualityTarget) => void;
-}
-
-/**
- * The window of a record in a React root of its own: a card or the panel may drop the section at any
- * moment (its element is no longer selected, the card can no longer be read), and what is typed in
- * the form must not go with it.
- */
-function openRecordWindow(first: Omit<RecordWindowProps, 'handle'>) {
-  const box = window.document.body.appendChild(window.document.createElement('div'));
-  const root = createRoot(box);
-  const handle = createRef<RecordWindowHandle>();
-  let props = first;
-  let gone = false;
-  const draw = (): void => root.render(
-    <RecordWindow
-      {...props} handle={handle}
-      onClose={(deleted) => {
-        gone = true;
-        // Not from inside its own event.
-        queueMicrotask(() => { root.unmount(); box.remove(); });
-        props.onClose(deleted);
-      }}
-    />,
-  );
-  // At once, so that what follows the click finds the window there.
-  flushSync(draw);
-  return {
-    update: (next: Omit<RecordWindowProps, 'record' | 'handle'>): void => { if (!gone) { props = { ...next, record: props.record }; draw(); } },
-    close: (): void => handle.current?.close(),
-    release: (): void => { queueMicrotask(() => handle.current?.release()); },
-  };
-}
-
-/** The form of one record in a window of its own, over the card or the panel; linked records open over it. */
-function RecordWindow({ host, record, opensVersions, handle, onClose, onGoTo }: RecordWindowProps): React.JSX.Element {
-  const S = useStrings().calidad;
-  const F = S.formulario;
-  const [forms, setForms] = useState<readonly { readonly target: FormTarget; readonly n: number; readonly name: string }[]>(() => [{ target: { type: record.type, id: record.id }, n: 0, name: record.name }]);
-  const [written, setWritten] = useState<string | null>(null);
-  const opened = useRef(0);
-  const form = useRef<QualityFormHandle>(null);
-  const body = useRef<HTMLDivElement>(null);
-  /** What was typed is discarded or saved: the close goes on. */
-  const leaving = useRef(false);
-  const deleted = useRef(false);
-  // Through the button of the window, which shows the card again and gives the focus back.
-  const close = (): void => {
-    leaving.current = true;
-    body.current?.closest('dialog')?.querySelector<HTMLButtonElement>(':scope > header button')?.click();
-  };
-  const shown = forms.at(-1)!;
-  const mayClose = (): boolean => leaving.current || form.current === null || form.current.mayLeave(close);
-  useImperativeHandle(handle, () => ({ close, release: () => { if (mayClose()) close(); } }));
-
-  async function open(target: FormTarget): Promise<void> {
-    const name = 'id' in target ? (await host.current()).qualityRecords?.find((r) => r.type === target.type && r.id === target.id)?.name ?? target.id : F.nuevos[target.type];
-    setWritten(null);
-    setForms((all) => [...all, { target, n: ++opened.current, name }]);
-  }
-
-  return (
-    // Its keys are not the app's: nothing behind the window hears them.
-    <div onKeyDown={(e) => e.stopPropagation()}>
-      <Ventana
-        title={S.ventana.titulo} size="ancha" onClose={() => onClose(deleted.current)}
-        canClose={mayClose} onEscape={() => { form.current?.escape(); return form.current !== null; }}
-      >
-        <div ref={body} className="calidad-vista">
-          {written !== null && <p role="status" className="calidad-nota">{written}</p>}
-          <QualityForm
-            key={shown.n} handle={form} host={host} target={shown.target} opensVersions={opensVersions}
-            backLabel={forms.length > 1 ? F.volver(forms.at(-2)!.name) : S.seccion.volver}
-            onOpen={(target) => void open(target)} onGoTo={onGoTo}
-            onClose={(result) => {
-              if (result !== undefined) setWritten(result.deleted === true ? S.cambios.eliminado(result.name) : F.guardado(result.name));
-              if (forms.length > 1) setForms((all) => all.slice(0, -1));
-              else { deleted.current = result?.deleted === true; close(); }
-            }}
-          />
-        </div>
-      </Ventana>
-    </div>
   );
 }

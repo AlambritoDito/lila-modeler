@@ -4,7 +4,7 @@
  * over the quality Hotel on the versions Hotel, at `today` 2027-01-05.
  */
 import { qualityList, type ProjectDocument, type QualityFilters, type QualityRecord } from '@lila-modeler/engine/project';
-import { act, StrictMode } from 'react';
+import { act, StrictMode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -15,7 +15,8 @@ import { setLocale } from '../i18n';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
 import { memoryQualityHost, withVersion, type MemoryQualityHost } from './fixture';
-import { QualitySection, type QualityCards, type QualitySubject } from './QualitySection';
+import { QualityRecordWindow } from './QualityRecordWindow';
+import { QualitySection, type QualityCards, type QualityOpenRecord, type QualitySubject } from './QualitySection';
 
 vi.mock('@lila-modeler/engine/project', async (original) => {
   const engine = await original<typeof import('@lila-modeler/engine/project')>();
@@ -48,16 +49,29 @@ afterEach(() => { act(() => root.unmount()); document.body.replaceChildren(); se
 const settle = async (ms = 10): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 /** What a card does with a key that reaches it. */
 const under = vi.fn();
-async function mount(subject: QualitySubject, project: ProjectDocument = versions, extra: Partial<QualityCards> = {}): Promise<void> {
-  const view = (): React.JSX.Element => (
-    <StrictMode>
+const onGoTo = vi.fn();
+/** Another opening of the app: a copy of the project has the same id. */
+let reopen: () => void;
+/** The app: the section inside what may drop it, and the one window of a record beside it, keyed by the opening. */
+function App({ subject, extra, section: drawsSection = true }: { readonly subject: QualitySubject; readonly extra: Partial<QualityCards>; readonly section?: boolean }): React.JSX.Element {
+  const [opening, setOpening] = useState(1);
+  const [asked, setAsked] = useState<{ readonly record: QualityOpenRecord; readonly opening: number } | null>(null);
+  reopen = () => setOpening((n) => n + 1);
+  return (
+    <>
       <div onKeyDown={under}>
-        <QualitySection on host={Object.create(host) as MemoryQualityHost} subject={subject} onShowAll={onShowAll} onGoTo={() => {}} onLeave={onLeave} wait={0} {...extra} />
+        {drawsSection && <QualitySection key={opening} on host={Object.create(host) as MemoryQualityHost} subject={subject} onShowAll={onShowAll} onLeave={onLeave} wait={0}
+          onOpen={(record) => setAsked({ record, opening })} {...extra} />}
       </div>
-    </StrictMode>
+      {asked?.opening === opening && <QualityRecordWindow key={opening} host={Object.create(host) as MemoryQualityHost} record={asked.record} onClose={() => setAsked(null)} onGoTo={onGoTo} />}
+    </>
   );
-  host = memoryQualityHost(project, async () => null, { onChange: () => { root.render(view()); } });
-  await act(async () => { root.render(view()); });
+}
+let redraw: (section?: boolean) => void;
+async function mount(subject: QualitySubject, project: ProjectDocument = versions, extra: Partial<QualityCards> = {}): Promise<void> {
+  redraw = (drawsSection = true) => { root.render(<StrictMode><App subject={subject} extra={extra} section={drawsSection} /></StrictMode>); };
+  host = memoryQualityHost(project, async () => null, { onChange: () => redraw() });
+  await act(async () => { redraw(); });
   await settle();
 }
 const drawn = (): string => box.firstElementChild!.innerHTML;
@@ -83,7 +97,7 @@ describe('what each card and the panel list', () => {
     for (const name of [PHOTOGRAPH, PRINT]) expect(row(name).textContent).toContain(L.porHallazgo(IDENTITY));
     expect(row(IDENTITY).querySelector('.calidad-seccion-via')).toBeNull();
     // What is pending and overdue is said first, and overdue is a word with its date.
-    expect(box.querySelector('.calidad-seccion-resumen')!.textContent).toBe(`${T.pendientes(2)}, ${T.vencidos(1)}`);
+    expect(box.querySelector('.calidad-seccion-resumen')!.textContent).toBe(`${T.pendientes(2)} (${T.vencidos(1)})`);
     expect(row(KEYS).querySelector('.calidad-vencido')!.textContent).toBe(L.vencido('2026-12-15'));
   });
 
@@ -101,7 +115,7 @@ describe('what each card and the panel list', () => {
       expect(box.querySelector('h4')).toBeNull();
     }
     host = memoryQualityHost(versions, async () => null, { showIds: true });
-    await act(async () => { root.render(<QualitySection on host={host} subject={{ process: 'check-in', element: 'toString' }} onShowAll={onShowAll} onGoTo={() => {}} />); });
+    await act(async () => { root.render(<QualitySection on host={host} subject={{ process: 'check-in', element: 'toString' }} onShowAll={onShowAll} onOpen={() => {}} />); });
     await settle();
     expect(box.querySelector('.registro-id')!.textContent).toBe(FINDING_KEYS);
     // Ids that name nothing are answered with nothing, not with what `Object.prototype` holds.
@@ -233,6 +247,29 @@ describe('a row opens the form', () => {
     expect(cancelled).not.toHaveBeenCalled();
   });
 
+  it('going to what a record is about closes the window, then what the row is in, then goes', async () => {
+    const order: string[] = [];
+    onLeave.mockImplementation(() => { order.push(`leave ${dialog()?.open === true}`); });
+    onGoTo.mockReset();
+    onGoTo.mockImplementation(() => { order.push('go'); });
+    await mount(OF_CONTROL);
+    const open = (): HTMLButtonElement | undefined => [...dialog()!.querySelectorAll<HTMLButtonElement>('.calidad-sobre-botones button')].find((b) => b.textContent === en.calidad.formulario.abrir);
+    // The first record of the control that is about an object or a process that can be opened.
+    for (const name of names()) {
+      await act(async () => row(name).querySelector('button')!.click());
+      await settle(100);
+      if (open() !== undefined) break;
+      await act(async () => { closeButton().click(); });
+      await settle();
+    }
+    const go = open()!;
+    await act(async () => { go.click(); });
+    await settle();
+    expect(order).toEqual(['leave false', 'go']);
+    expect(dialog()).toBeNull();
+    expect(onGoTo.mock.calls[0]![0]).toBeDefined();
+  });
+
   it('a change made in the form is in the section', async () => {
     await mount(CHECK);
     await act(async () => row(IDENTITY).querySelector('button')!.click());
@@ -257,7 +294,7 @@ describe('nothing is read for nothing', () => {
     host = memoryQualityHost(off, async () => null);
     const current = vi.fn(host.current);
     const view = (on: boolean, revision: number): React.JSX.Element => (
-      <StrictMode><QualitySection on={on} host={{ ...host, revision, current }} subject={CHECK} onShowAll={onShowAll} onGoTo={() => {}} wait={0} /></StrictMode>
+      <StrictMode><QualitySection on={on} host={{ ...host, revision, current }} subject={CHECK} onShowAll={onShowAll} onOpen={() => {}} wait={0} /></StrictMode>
     );
     for (const revision of [1, 2, 3]) { await act(async () => { root.render(view(false, revision)); }); await settle(); }
     expect(current).not.toHaveBeenCalled();
@@ -271,7 +308,7 @@ describe('nothing is read for nothing', () => {
     const answers: ((d: ProjectDocument) => void)[] = [];
     const current = (): Promise<ProjectDocument> => new Promise((done) => { answers.push(done); });
     host = memoryQualityHost(versions, async () => null);
-    const view = (revision: number): React.JSX.Element => <QualitySection on host={{ ...host, revision, current }} subject={CHECK} onShowAll={onShowAll} onGoTo={() => {}} wait={0} />;
+    const view = (revision: number): React.JSX.Element => <QualitySection on host={{ ...host, revision, current }} subject={CHECK} onShowAll={onShowAll} onOpen={() => {}} wait={0} />;
     await act(async () => { root.render(view(1)); });
     await act(async () => { root.render(view(2)); });
     await settle();
@@ -304,24 +341,64 @@ describe('typed text in the window of a record', () => {
     expect(name().value).toBe('Typed, not saved');
   });
 
-  it('a section that goes keeps the window and asks; one with nothing typed takes it along', async () => {
+  it('a section that goes leaves the window and what was typed, and closing it still asks', async () => {
     await mount(CHECK);
     await typeInto();
-    await act(async () => { root.render(<p />); });
+    await act(async () => { redraw(false); });
     await settle(30);
-    expect(dialog()?.open).toBe(true);
-    expect(asks()).toBe(true);
+    expect(section()).toBeNull();
     expect(name().value).toBe('Typed, not saved');
-    await act(async () => { [...dialog()!.querySelectorAll('button')].find((b) => b.textContent === en.calidad.formulario.descartar)!.click(); });
+    await act(async () => { dialog()!.querySelector<HTMLButtonElement>(':scope > header button')!.click(); });
+    expect(asks()).toBe(true);
+  });
+
+  it('another opening of the project takes the window and what was typed with it: nothing is written there', async () => {
+    await mount(CHECK);
+    await typeInto();
+    const before = host.document.qualityRecords;
+    await act(async () => { reopen(); });
     await settle(30);
     expect(dialog()).toBeNull();
+    expect(host.document.qualityRecords).toBe(before);
+    expect(names()).toContain(IDENTITY);
+  });
 
+  it('a row that is gone after a save, or deleted elsewhere, leaves the focus on the heading', async () => {
+    await mount(CHECK);
+    await typeInto();
+    await act(async () => { dialog()!.querySelector('form')!.requestSubmit(); });
+    await settle(30);
+    expect(dialog()).toBeNull();
+    // Moved or not, the row that was renamed has the focus.
+    expect(document.activeElement?.textContent).toBe('Typed, not saved');
+    await act(async () => { await host.change((now) => ({ document: { ...now, qualityRecords: now.qualityRecords!.filter((r) => r.id !== FINDING) } })); });
+    await settle(30);
+    expect(names()).not.toContain('Typed, not saved');
+    expect(document.activeElement).toBe(section()!.querySelector('h3'));
+  });
+
+  it('Escape is the panel\'s of the form while there is one, then the window\'s', async () => {
+    await mount(CHECK);
+    await typeInto();
+    const escape = async (): Promise<void> => { await act(async () => { dialog()!.dispatchEvent(new Event('cancel', { cancelable: true })); }); await settle(); };
+    await escape();
+    expect(asks()).toBe(true);
+    // A second one answers the question, "Keep editing", and does not close.
+    await escape();
+    expect(asks()).toBe(false);
+    expect(name().value).toBe('Typed, not saved');
+  });
+
+  it('Escape closes the question of a delete, not the window', async () => {
     await mount(CHECK);
     await act(async () => row(IDENTITY).querySelector('button')!.click());
     await settle(30);
-    await act(async () => { root.render(<p />); });
-    await settle(30);
-    expect(dialog()).toBeNull();
+    const asking = (): HTMLElement | null => dialog()!.querySelector('.calidad-panel');
+    await act(async () => { dialog()!.querySelector<HTMLButtonElement>('.calidad-borrar button')!.click(); });
+    expect(asking()).not.toBeNull();
+    await act(async () => { dialog()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+    expect(asking()).toBeNull();
+    expect(dialog()!.open).toBe(true);
   });
 
   it('a project that can no longer be read keeps the window and what was typed', async () => {
@@ -352,6 +429,6 @@ it('speaks Spanish', async () => {
   setLocale('es');
   await mount(CHECK);
   expect(section()!.querySelector('h3')!.textContent).toBe(`${es.calidad.ventana.titulo}5`);
-  expect(box.querySelector('.calidad-seccion-resumen')!.textContent).toBe(`${es.calidad.seccion.pendientes(2)}, ${es.calidad.seccion.vencidos(1)}`);
+  expect(box.querySelector('.calidad-seccion-resumen')!.textContent).toBe(`${es.calidad.seccion.pendientes(2)} (${es.calidad.seccion.vencidos(1)})`);
   expect(row(PHOTOGRAPH).textContent).toContain(es.calidad.lista.porHallazgo(IDENTITY));
 });

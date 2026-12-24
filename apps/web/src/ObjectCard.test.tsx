@@ -338,7 +338,7 @@ describe('quality records beside the card (#1307)', () => {
     const exportar = vi.fn<(datos: Uint8Array) => Promise<string | null>>(async () => null);
     const host = memoryQualityHost(documento, async () => null);
     await act(async () => { raiz.render(<ObjectCard leer={async () => ({ documento })} pedido={{ type, id }} mostrarIds={false} tapada={false}
-      quality={{ on: true, host, onShowAll: nada, onGoTo: nada }} onExportar={exportar} onIr={nada} onCatalogo={() => 'no'} onCerrar={nada} />); });
+      quality={{ on: true, host, onShowAll: nada, onOpen: nada }} onExportar={exportar} onIr={nada} onCatalogo={() => 'no'} onCerrar={nada} />); });
     desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
     await leido(documento.catalog!.find((o) => o.id === id)!.name);
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });

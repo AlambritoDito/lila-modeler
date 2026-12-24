@@ -3209,6 +3209,7 @@ export const en = {
       noEsId: (tipo: string, columna: string): string => `Not an id: pick the ${tipo} by name in the ${columna} column.`,
       sinReferencia: (tipo: string, id: string): string => `No ${tipo} has the id ${id}.`,
       cicloComponentes: 'A component of this product is the product itself or contains it: it would close a loop of components.',
+      dependeDeSi: (sistema: string): string => `${sistema} cannot depend on itself.`,
       ciclo: (unidad: string, padre: string): string => `${padre} is ${unidad} or under it: as its parent it would close a cycle.`,
       sinOpcion: (texto: string): string => `Nothing matches «${texto}»: pick an option from the list.`,
       noExiste: 'This object is no longer in the catalog.',
