@@ -131,7 +131,8 @@ const risksOf = (view: RiskHeatmap): string[] => [
   ...view.notAssessed, ...view.notPlaceable, ...view.unresolvedScale,
 ];
 
-function levelsOf(catalog: readonly CatalogObject[], scale: string): { likelihood: readonly string[]; impact: readonly string[] } {
+/** @internal the labels of the grid of `scale`; a list no grid can be built from has none. */
+export function levelsOf(catalog: readonly CatalogObject[], scale: string): { likelihood: readonly string[]; impact: readonly string[] } {
   const object = catalog.find((o) => o.type === 'risk-scale' && o.id === scale);
   const of = (value: unknown): readonly string[] => (isLevels(value) ? value : []);
   return { likelihood: of(object?.likelihoodLevels), impact: of(object?.impactLevels) };
