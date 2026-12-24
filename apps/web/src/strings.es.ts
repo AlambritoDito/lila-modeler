@@ -2319,7 +2319,9 @@ export const es: Strings = {
     deshacerEditado: (procesos: string): string =>
       `${procesos} se editó después de ese cambio del catálogo. Ábrelo y deshaz desde ahí, para conservar esa edición.`,
     /** RM-07 § 10.4: deshacer un cambio que reescribió mapas, con uno editado después. */
-    deshacerMapaEditado: (mapas: string): string => `El mapa ${mapas} se editó después de ese cambio del catálogo: deshacerlo perdería esa edición.`,
+    deshacerMapaEditado: (mapas: readonly string[]): string => (mapas.length === 1
+      ? `El mapa ${mapas[0]!} se editó después de ese cambio del catálogo: deshacerlo perdería esa edición.`
+      : `Los mapas ${mapas.join(', ')} se editaron después de ese cambio del catálogo: deshacerlo perdería esas ediciones.`),
     /** #1050: a change refused by one process, and why its model cannot be read or written back. */
     procesoRechazado: (proceso: string, motivo: string): string => `No se puede reescribir ${proceso}: ${motivo}`,
     xmlRoto: 'su BPMN no es XML válido',
