@@ -2333,6 +2333,14 @@ export const en = {
     avisoOk: 'Got it',
   },
   /** #93: the catalog pickers of the properties panel, the version 3 confirmation and «Undo last catalog change». */
+  /** #1014 (RM-06 § 3): units outside the organization, and the roles of those units. */
+  externas: {
+    casilla: 'External: outside the organization',
+    invalida: 'The value in the file is not true or false, so it counts as not marked. Tick the box to replace it; tick it and clear it to remove it.',
+    unidad: 'External',
+    unidadPor: (unidad: string): string => `External (from ${unidad})`,
+    rolPor: (unidad: string): string => `External (from ${unidad})`,
+  },
   /** #1013: the suppliers and customers of a process, in the properties panel (RM-06 § 2). */
   partes: {
     titulo: { suppliers: 'Suppliers', customers: 'Customers' },
@@ -2519,6 +2527,28 @@ export const en = {
       listaAnadirA: (campo: string): string => `Add to ${campo}`,
       listaQuitar: (campo: string, n: number): string => `Remove ${campo} ${n}`,
       listaRepetido: 'listed twice',
+      cicloComponente: (componente: string, producto: string): string => `${componente} is ${producto} or contains it: as its component it would close a loop of components.`,
+      entidad: {
+        campoNombre: (n: number | null): string => (n === null ? 'New data field name' : `Data field ${n} name`),
+        campoDescripcion: (n: number | null): string => (n === null ? 'New data field description' : `Data field ${n} description`),
+        campoSubir: (n: number): string => `Move data field ${n} up`,
+        campoBajar: (n: number): string => `Move data field ${n} down`,
+        campoQuitar: (n: number): string => `Remove data field ${n}`,
+        relacionEntidad: (n: number | null): string => (n === null ? 'New relation entity' : `Relation ${n} entity`),
+        relacionPalabras: (n: number | null): string => (n === null ? 'New relation words' : `Relation ${n} words`),
+        relacionQuitar: (n: number): string => `Remove relation ${n}`,
+        palabras: 'Words',
+        descartada: (casilla: string, texto: string): string => `Not saved: “${texto}”, typed in ${casilla}. That entry changed or is gone; type it again.`,
+        entrantes: 'Relations of other entities to this one',
+        notaCampos: 'Data fields describe the data. This is not a place for real records.',
+        nombreLargo: 'A name has at most 80 characters.',
+        descripcionLarga: 'A description has at most 240 characters.',
+        palabrasLargas: 'The words of a relation have at most 80 characters.',
+        unaLinea: 'Write one line of text, without control characters.',
+        entidadVacia: 'Pick an entity.',
+        demasiadosCampos: 'An entity has at most 100 data fields.',
+        demasiadasRelaciones: 'An entity has at most 100 relations.',
+      },
       /** #789: who is behind a role (`roleHolders`): its positions, then their persons. */
       responsables: 'Held by',
       sinResponsables: 'No position performs this role',

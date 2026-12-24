@@ -1,7 +1,7 @@
 /**
  * The catalog panel (#674, RM-01 § 2.3, § 2.4, § 3.4, § 4): one place to list the roles, units,
  * systems, documents, positions and persons (#789, RM-03 § 4), controls, risk scales (#773),
- * risks (#774) and KPIs (#967) of the repository, see where each is used and go there, create and rename.
+ * risks (#774), KPIs (#967), products (#1253) and data entities (#1254) of the repository, see where each is used and go there, create and rename.
  * A modal `<dialog>` opened from the File menu and ⌘K (`App.tsx`), mounted only while open, as the
  * command palette: the browser traps the focus and closes on Esc, and closing puts the focus back
  * where it was.
@@ -22,9 +22,10 @@
 import { catalogKey, isEditableCatalogObject, isKnownCatalogType, isUnknownTyped, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
+import { DataEntityFields } from './DataEntityFields';
 import { KpiFields } from './KpiFields';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice, type DeleteRefusal, type DeleteStatement } from './catalogDelete';
-import { groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
+import { externalText, groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
 import type { Salida } from './borradorPanel';
 import { EditorEscala } from './EditorEscala';
 import { EnlacesPool } from './EnlacesPool';
@@ -32,6 +33,7 @@ import { EvaluacionRiesgo, type PeticionEvaluacion } from './EvaluacionRiesgo';
 import { sinDobleClic } from './confirmacion';
 import { useStrings } from './i18n';
 import { ListaCatalogo } from './ListaCatalogo';
+import { cicloAlReemplazar, ProductFields } from './ProductFields';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 
 interface Props {
@@ -324,7 +326,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
       return typeof valor === 'string' ? valor : undefined;
     };
     // #675: a value that cannot be an id is reviewed here: the panel is already open.
-    const catalogoDetalle: CatalogoPanel = { ...catalogo, revisarAdopcion: (type, id) => { elegir(null); setAdopcion({ type, id }); } };
+    const catalogoDetalle: CatalogoPanel = { ...catalogo, completo: objetos, revisarAdopcion: (type, id) => { elegir(null); setAdopcion({ type, id }); } };
     /** The ids a list field stores; a read-only object may hold anything, and shows no picker. */
     const ids = (campo: 'roleRefs' | 'positionRefs' | 'evidenceRefs' | 'controlRefs'): readonly string[] => (objeto[campo] ?? []) as readonly string[];
     const lista = (campo: 'roleRefs' | 'positionRefs' | 'evidenceRefs' | 'controlRefs', tipo: KnownCatalogType): React.JSX.Element => (
@@ -371,6 +373,27 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
               : JSON.stringify(valor);
       return <div className="campo"><span>{P.campos[campo]}</span><output>{escrito}</output></div>;
     };
+    /** #1014 (RM-06 § 3): the box writes `true` or removes the key; what it cannot show, it says. */
+    const casillaExterna = (unidad: CatalogObject): React.JSX.Element => {
+      const valor = unidad['external'];
+      const heredada = valor === true ? undefined : marca(unidad);
+      const invalida = valor !== undefined && typeof valor !== 'boolean';
+      return (
+        <div className="campo">
+          <label className="catalogo-casilla">
+            <input
+              type="checkbox"
+              checked={valor === true}
+              aria-describedby={[heredada === undefined ? '' : `${base}-heredada`, invalida ? `${base}-invalida` : ''].join(' ').trim() || undefined}
+              onChange={(e) => cambiar({ external: e.target.checked })}
+            />
+            <span>{S.externas.casilla}</span>
+          </label>
+          {heredada !== undefined && <small className="marca-externa" id={`${base}-heredada`}>{heredada}</small>}
+          {invalida && <small className="catalogo-aviso" id={`${base}-invalida`}>{S.externas.invalida}</small>}
+        </div>
+      );
+    };
     const url = texto('url') ?? '';
     const usos = usesOf(indice, objeto);
     /** #967: the scenarios of the processes that link the KPI, by entry name. */
@@ -383,6 +406,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     const dice = pedido !== null && catalogKey(pedido.dice) === catalogKey(objeto) ? pedido.dice : null;
     /** One made from the picker is not in `objetos` yet when it is chosen. */
     let creado: CatalogObject | null = null;
+    const ciclo = objeto.type === 'product' && dice?.replacement != null ? cicloAlReemplazar(objetos, objeto.id, dice.replacement.id) : null;
     const reemplazar = (id: string): void => {
       const con = objetos.find((o) => o.type === objeto.type && o.id === id) ?? creado;
       setPedido((p) => p && { ...p, dice: { ...p.dice, replacement: id === '' || con === null ? null : { id, name: con.name } } });
@@ -429,6 +453,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         </label>
         {objeto.type === 'role' && referencia('unitRef', 'unit')}
         {objeto.type === 'unit' && referencia('parentRef', 'unit')}
+        {objeto.type === 'unit' && editable && casillaExterna(objeto)}
         {editable && objeto.type === 'position' && <>
           {referencia('unitRef', 'unit')}
           {lista('roleRefs', 'role')}
@@ -474,6 +499,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
           descartar={cerrando}
           onCambiar={cambiar}
         />}
+        {objeto.type === 'product' && <ProductFields producto={objeto} editable={editable} catalogo={catalogoDetalle} onCambiar={cambiar} />}
+        {objeto.type === 'data-entity' && <DataEntityFields entidad={objeto} editable={editable} catalogo={catalogoDetalle} descartar={cerrando} salida={salida(objeto)} onCambiar={cambiar} />}
         {objeto.type === 'risk-scale' && (
           <EditorEscala
             escala={objeto}
@@ -579,12 +606,13 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
                 campo={P.reemplazarPor}
                 tipo={objeto.type}
                 valor={dice.replacement?.id}
-                catalogo={{ ...catalogo, crear: async (tipo, nombre) => (creado = await catalogo.crear(tipo, nombre)), objetos: objetos.filter((o) => o !== objeto && !debajo.has(o.id)) }}
+                catalogo={{ ...catalogo, completo: objetos, crear: async (tipo, nombre) => (creado = await catalogo.crear(tipo, nombre)), objetos: objetos.filter((o) => o !== objeto && !debajo.has(o.id)) }}
                 onElegir={reemplazar}
               />
             </label>
+            {ciclo !== null && <p className="catalogo-aviso" role="alert">{P.cicloComponente(`product/${dice.replacement!.id}`, `product/${ciclo}`)}</p>}
             <div className="acciones">
-              <button type="button" className="boton" disabled={dice.replacement === null} onClick={() => borrar(objeto, { replaceWith: dice.replacement!.id })}>{P.reemplazarYBorrar}</button>
+              <button type="button" className="boton" disabled={dice.replacement === null || ciclo !== null} onClick={() => borrar(objeto, { replaceWith: dice.replacement!.id })}>{P.reemplazarYBorrar}</button>
               <button type="button" className="boton" onClick={() => borrar(objeto, { removeReferences: true })}>{P.quitarYBorrar}</button>
               <button type="button" className="boton" onClick={() => setPedido(null)}>{S.app.cancelar}</button>
             </div>
@@ -606,6 +634,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     );
   }
 
+  /** #1014: the mark of a unit or a role outside the organization. */
+  const marca = (objeto: CatalogObject): string | undefined => externalText(S.externas, objetos, objeto.type, objeto.id);
+
   /** An object of the list: selecting it shows its details. */
   const botonObjeto = (objeto: CatalogObject, extra?: React.ReactNode, nota?: string): React.JSX.Element => (
     <button
@@ -615,7 +646,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
       aria-current={catalogKey(objeto) === seleccion ? 'true' : undefined}
       onClick={() => { elegir(catalogKey(objeto)); setAtributoNombre(''); setAtributoValor(''); }}
     >
-      <span className="nombre">{objeto.name}</span>
+      {marca(objeto) === undefined ? <span className="nombre">{objeto.name}</span> : (
+        <span className="con-marca"><span className="nombre">{objeto.name}</span>{' '}<span className="marca-externa">{marca(objeto)}</span></span>
+      )}
       {extra}
       {resumen(objeto) !== '' && <span className="resumen">{resumen(objeto)}</span>}
       <span className="conteo">{conteo(objeto)}</span>

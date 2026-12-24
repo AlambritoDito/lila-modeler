@@ -40,10 +40,10 @@ import {
   type PlannedRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
 } from '@lila-modeler/engine/project';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { pickerOptions } from './catalogPicker';
-import { isPanelType, repeatsName, unitDescendants } from './catalogo';
+import { pickerOptions, type PickerOption } from './catalogPicker';
+import { externalText, isPanelType, repeatsName, unitDescendants } from './catalogo';
 import { CeldaLista } from './CeldaLista';
-import { CeldaReferencia } from './CeldaReferencia';
+import { CeldaReferencia, type OpcionReferencia } from './CeldaReferencia';
 import { leerDefiniciones } from './atributos';
 import { retenerGuardado, saltosMezclados } from './edicionEnCurso';
 import { DataTable, plegar, type CommitResult, type DataCell, type DataColumn, type DataTableView, type EditorProps, type PeticionLote, type RechazoLote, type ResultadoLote } from './DataTable';
@@ -774,12 +774,18 @@ export function TablesView({
     await releerLienzo();
     return { ok: true, rowName: nombre(hecha.edit.name ?? estado.name) };
   }
+  /** A picker's option; a unit or a role outside the organization says so (#1014). */
+  const opcion = (objetos: readonly CatalogObject[], o: PickerOption): OpcionReferencia => {
+    const marca = externalText(S.externas, objetos, o.object.type, o.object.id);
+    return { id: o.object.id, label: o.label, ...(marca !== undefined ? { marca } : {}) };
+  };
   /** #810: what a list companion's picker offers: the objects of the cell's type. */
-  const opcionesLista = (columnKey: string): { id: string; label: string }[] => {
+  const opcionesLista = (columnKey: string): OpcionReferencia[] => {
     const celda = celdaElemento(columnKey);
     const tipo = celda === null ? '' : tipoEsperado(celda);
     if (!isKnownCatalogType(tipo)) return [];
-    return pickerOptions(documento?.catalog ?? [], tipo as KnownCatalogType).map((o) => ({ id: o.object.id, label: o.label }));
+    const objetos = documento?.catalog ?? [];
+    return pickerOptions(objetos, tipo as KnownCatalogType).map((o) => opcion(objetos, o));
   };
   const actualesLista = (fila: FilaElemento, columnKey: string): { id: string; nombre: string }[] => {
     const ref = columnKey.slice(0, -'.name'.length);
@@ -807,12 +813,21 @@ export function TablesView({
   function esRelaciones(tipo: string, campo: string): boolean {
     return Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) && REFERENCE_FIELDS[tipo]![campo]!.many === 'entries';
   }
+  /** The ids a `relatesTo` cell names (RM-08 § 4), for its name cell; none for a text that does not read. */
+  function idsDeRelaciones(texto: string): { ids: string[] } | { ids?: never } {
+    try {
+      const entradas = parseEntryLines(texto, 'ref', 'label');
+      return Array.isArray(entradas) ? { ids: entradas.map((e) => String((e as { ref?: unknown } | null)?.ref)) } : {};
+    } catch {
+      return {};
+    }
+  }
   /** The type a reference field of `tipo` names (RM-01 § 3.1). */
   const destinoDe = (tipo: string, campo: string): string | undefined =>
     (Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) ? REFERENCE_FIELDS[tipo]![campo]!.type : undefined);
   const textoDe = (row: FilaCatalogo, key: string): string => { const v = valorCatalogo(row, key); return v === null || v === undefined ? '' : String(v); };
   /** What a reference's picker offers (RM-01 § 3.1): the objects of the expected type; for a parent unit, not the unit itself nor one under it. */
-  const opcionesDe = (row: FilaCatalogo, campo: string): { id: string; label: string }[] => {
+  const opcionesDe = (row: FilaCatalogo, campo: string): OpcionReferencia[] => {
     const tipo = catalogo?.type ?? '';
     const destino = Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) ? REFERENCE_FIELDS[tipo]![campo]!.type : undefined;
     if (destino === undefined || !isKnownCatalogType(destino)) return [];
@@ -822,7 +837,7 @@ export function TablesView({
     const debajo = campo === 'parentRef' ? unitDescendants(objetos, id) : new Set<string>();
     return pickerOptions(objetos, destino as KnownCatalogType)
       .filter((o) => o.object.id === actual || !((o.object.type === tipo && o.object.id === id) || debajo.has(o.object.id)))
-      .map((o) => ({ id: o.object.id, label: o.label }));
+      .map((o) => opcion(objetos, o));
   };
   const actualDe = (row: FilaCatalogo, key: string): { id: string; nombre: string } => ({ id: textoDe(row, key.slice(0, -'.name'.length)), nombre: textoDe(row, key) });
   /** #881: the catalog by `<type>/<id>`: a row's object without a scan per cell. */
@@ -953,7 +968,7 @@ export function TablesView({
     let ignoradas = 0;
     // A paste: the id each reference cell gives its row, for the name cell of the same row.
     const pegados = new Map<string, string>();
-    if (modo === 'paste') for (const c of celdas) if (c.column.kind === 'reference' || c.column.kind === 'idList') pegados.set(`${c.rowKey}\u0000${c.column.key}`, c.text.trim());
+    if (modo === 'paste') for (const c of celdas) if (c.column.kind === 'reference' || c.column.kind === 'idList' || esRelaciones(tipo, c.column.key)) pegados.set(`${c.rowKey}\u0000${c.column.key}`, c.text.trim());
     for (const c of celdas) {
       const id = textoDe(c.row, 'id');
       const base = Number(valorCatalogo(c.row, 'revision'));
@@ -963,7 +978,7 @@ export function TablesView({
       if (companera) {
         if (modo === 'paste') {
           const ref = pegados.get(`${c.rowKey}\u0000${campo}`) ?? textoDe(c.row, campo);
-          const leida = esLista(tipo, campo) ? parseIdListCell(ref) : null;
+          const leida = esLista(tipo, campo) ? parseIdListCell(ref) : esRelaciones(tipo, campo) ? idsDeRelaciones(ref) : null;
           const nombrada = leida === null ? (ref === '' ? '' : nombreDeRef(destinoDe(tipo, campo), ref))
             : 'ids' in leida ? leida.ids.map((x) => nombreDeRef(destinoDe(tipo, campo), x)).join('; ') : '';
           if (c.text !== nombrada) ignoradas += 1;
@@ -1141,6 +1156,8 @@ export function TablesView({
           cellValue={valorCatalogo}
           rowHeader="name"
           readOnlyReason={razonCatalogo}
+          // #1254: the names beside `relatesTo` are left out of a paste, as those beside a list of ids.
+          pegable={(row, column) => editaCatalogo && column.kind === 'companion' && esRelaciones(catalogo.type, column.key.slice(0, -'.name'.length)) && !noEditables.has(`${catalogo.type}/${textoDe(row, 'id')}`)}
           editable={(row, column) => (editaCatalogo ? celdaEditable(row, column) : editable?.(catalogo.type, column.key) === true) && razonCatalogo(row, column) === null}
           filterText={(row, key) => { const c = columnasCatalogo.columnas.find((x) => x.key === key); return c === undefined ? null : enPalabras(row, c); }}
           onCommit={editaCatalogo ? (_rowKey, columnKey, text, row) => confirmarCatalogo(catalogo.type, columnKey, text, row)

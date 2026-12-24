@@ -10,7 +10,7 @@
  */
 import { orgChart, type CatalogObject } from '@lila-modeler/engine/project';
 import { useEffect, useId, useMemo, useRef } from 'react';
-import { orgRows, type OrgRow } from './catalogo';
+import { externalText, orgRows, type OrgRow } from './catalogo';
 import { useStrings } from './i18n';
 
 interface Props {
@@ -46,17 +46,26 @@ export function OrgChart({ catalogo, onAbrir, onCerrar }: Props): React.JSX.Elem
     onCerrar();
   }
 
+  /** #1014: the mark of a unit or a role outside the organization. */
+  const marca = (type: string, id: string): string | undefined => externalText(S.externas, catalogo, type, id);
+
   function fila(row: OrgRow, i: number): React.JSX.Element {
+    const externa = row.kind === 'unit' ? marca('unit', row.object.id) : undefined;
     const nota = row.kind === 'unit' && row.cycleWith !== undefined ? `${base}-ciclo-${i}` : undefined;
     return (
       <li key={i} aria-level={row.level} style={{ '--nivel': row.level - 1 } as React.CSSProperties}>
         <button type="button" className={`catalogo-objeto org-${row.kind}`} aria-describedby={nota} onClick={() => { cerrar(); onAbrir(row.object); }}>
-          <span className="nombre">{row.object.name}</span>
+          {externa === undefined ? <span className="nombre">{row.object.name}</span> : (
+            <span className="con-marca"><span className="nombre">{row.object.name}</span>{' '}<span className="marca-externa">{externa}</span></span>
+          )}
           {row.kind === 'unit' && row.cycle && <span className="ciclo">{S.catalogo.panel.ciclo}</span>}
           {row.kind === 'position' && <>
             {row.head && <span className="org-jefe">{O.jefe}</span>}
             {row.roles.length + row.unresolvedRoles.length > 0 && <span className="org-dato">
-              {O.desempena([...row.roles, ...row.unresolvedRoles.map((id) => S.catalogo.noEnCatalogo(id))].join(', '))}
+              {O.desempena([
+                ...row.roles.map((r) => { const mark = marca('role', r.id); return mark === undefined ? r.name : `${r.name} · ${mark}`; }),
+                ...row.unresolvedRoles.map((id) => S.catalogo.noEnCatalogo(id)),
+              ].join(', '))}
             </span>}
             {row.reportsTo !== '' && <span className="org-dato">{O.reportaA(row.reportsTo)}{row.moreReportsTo > 0 && ` ${O.yOtros(row.moreReportsTo)}`}</span>}
           </>}
