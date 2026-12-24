@@ -267,6 +267,11 @@ export class DesktopStore implements ProjectSessionStore {
     this.activeLoose = false;
   }
 
+  /** #1233: the frozen files stay in the main process; no channel reads one yet (#1234). */
+  async readVersionFile(): Promise<null> {
+    return null;
+  }
+
   presentEntries(): readonly AttachmentEntry[] {
     return this.present;
   }

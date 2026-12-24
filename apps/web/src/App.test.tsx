@@ -14,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps } from '@lila-modeler/engine/project';
+import { asVersion3, catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps } from '@lila-modeler/engine/project';
 import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
@@ -10205,3 +10205,18 @@ it('the panel reads the canvas process live, the detail opens over it and over t
   await esperarTexto('3.1 min');
   expect(document.activeElement).toBe(nombre);
 }, 30000);
+
+it('#1233: the texts of new versions go to one save and leave the document with it', async () => {
+  const card = { formatVersion: 1, type: 'process-version', id: 'constructor', process: 'process-a1b2c3d4e5f6', processName: 'Cobro', name: '1.0', createdAt: '2026-12-10T10:00:00.000Z', state: 'draft', files: [{ name: 'model.bpmn', size: 1, sha256: '2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881' }] };
+  const doc = { ...asVersion3(repositorio([{ slug: 'cobro', name: 'Cobro' }])), versions: [card], versionContents: { constructor: { model: 'x', scenarios: {} } } } as unknown as ProjectDocument;
+  await abrirRepositorio(doc);
+  await vi.waitFor(() => expect(container.textContent).toContain('Organización'));
+  await click(T.app.guardar);
+  await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledTimes(1));
+  await click(T.app.guardar);
+  await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledTimes(2));
+  const [primero, segundo] = vi.mocked(session.saveProject).mock.calls.map(([d]) => d);
+  expect(primero!.versionContents).toEqual(doc.versionContents);
+  expect(segundo!.versions).toEqual([card]);
+  expect(segundo).not.toHaveProperty('versionContents');
+});

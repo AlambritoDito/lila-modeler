@@ -20,12 +20,12 @@ import { decodeBpmnBytes, type DecodedBpmn } from '@lila-modeler/engine/bpmn';
 import type { Scenario } from '@lila-modeler/engine/schema';
 import { strings } from '../i18n';
 import type { Faltantes } from '../project';
-import { aceptarFaltantes, assertReadableSize, cargarConservadas, conservadasDe, conservadasListas, encodeProject, readLila, readProject, sinAvisoRecuperacion } from '../project';
+import { aceptarFaltantes, assertReadableSize, cargarConservadas, conservadasDe, conservadasListas, conservarEscrito, encodeProject, readLila, readProject, sinAvisoRecuperacion } from '../project';
 import type { ProcessData, ProcessSummary, ProjectSessionStore, ProjectDocument } from './ProjectStore';
 import { storageKey } from '../channel';
 import { byteOrder, createKeptStore, projectHash } from './keptStore';
 import type { KeptStore } from './keptStore';
-import type { LilaPreserved } from '@lila-modeler/engine/project';
+import { versionFileReader, type LilaPreserved } from '@lila-modeler/engine/project';
 
 /**
  * The version lives in the key, not inside the value: a future format change picks a new key
@@ -446,6 +446,16 @@ export class BrowserStore implements ProjectSessionStore {
   }
 
   /**
+   * #1233: a frozen file from what memory keeps of project `id`, read back from the byte store
+   * first after a reload. `null` when it is not there.
+   */
+  async readVersionFile(id: string, version: string, name: string): Promise<Uint8Array | null> {
+    await this.missingKeptEntries(id);
+    const preserved = conservadasDe(id);
+    return preserved === undefined ? null : versionFileReader(preserved)(version, name);
+  }
+
+  /**
    * #819: the user chose to save `id` without what `missingKeptEntries` listed. The next Save
    * makes the byte store and `kept.v1` follow what memory holds again.
    */
@@ -533,9 +543,12 @@ export class BrowserStore implements ProjectSessionStore {
     const escrito = await this.escribir(snapshot, datos, saveAs);
     if (escrito === 'cancelado') return null;
     if (escrito === 'sin-api' || (escrito === 'rechazado' && !nuevo)) descargar(datos, `${snapshot.name}${LILA_EXT}`, LILA_MIME);
+    // #1233: memory keeps what was written. The frozen texts are bytes, not part of the mirror.
+    conservarEscrito(snapshot, datos);
+    const { versionContents: _textos, ...guardado } = snapshot;
     // Commit only after the download was initiated successfully. Keep the returned document
     // separate so callers cannot mutate the last explicit save through a shared reference.
-    this.project = structuredClone(snapshot);
+    this.project = structuredClone(guardado);
     // Saving also flushes the mirror. Normally it is already up to date — every mutation writes
     // it — but if an earlier write hit the quota and the tab has since freed room, an explicit
     // save is the moment to try again.
@@ -544,7 +557,7 @@ export class BrowserStore implements ProjectSessionStore {
     // can still tell what is missing and a later reload can still read them (QA N2).
     const completas = faltan.entries.length === 0 && faltan.objects === 0;
     if (this.guardar() && completas) await this.espejado(snapshot.id);
-    return snapshot;
+    return guardado;
   }
 
   /** Writes `datos` to the remembered `.lila` or to a new one the user picks (#573). */
