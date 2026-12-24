@@ -247,13 +247,15 @@ const PALETA: readonly (ComandoId | AtajoPropio | 'objetos' | 'mapas')[] = [
   'izquierda', 'derecha', 'diagramas', 'estado', 'dock',
   'validarRutas',
   'ajustes',
-  'fichaProceso', 'sipoc', 'kpis',
+  'fichaProceso', 'kpis',
   // #929: one card per catalog object that has one; listed only when searched for.
   'objetos',
   'exportarSvg', 'exportarPng', 'exportarPdf', 'exportarDocx', 'exportarHtml',
   'importarBpmn', 'acerca', 'reportarProblema',
   'abrirMapa', 'mapas',
   'resumenRepositorio',
+  // Last: with no query ⌘K draws 30 rows, and a new entry must not push out one it showed.
+  'sipoc',
 ];
 
 // Zoom, fit and rename act on the canvas, hidden while comparing (the keys skip it too).

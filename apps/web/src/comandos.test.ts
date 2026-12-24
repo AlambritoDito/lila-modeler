@@ -181,13 +181,13 @@ function filasPaleta(S: Strings, estado: Estado, escritorio: boolean): string[] 
     accion(S.atajos.izquierda, 'Ctrl+Shift+L'), accion(S.atajos.derecha, 'Ctrl+Shift+P'), accion(S.atajos.diagramas, 'Ctrl+Shift+D'), accion(S.atajos.estado, 'Ctrl+Shift+B'),
     ...si(proceso, accion(S.c5.validarRutas)),
     accion(S.atajos.ajustes, escritorio ? 'Ctrl+,' : ''),
-    ...si(repositorio, accion(S.fichaProceso.abrir), accion(S.sipoc.titulo), accion(S.tableroKpi.abrir)),
+    ...si(repositorio, accion(S.fichaProceso.abrir), accion(S.tableroKpi.abrir)),
     accion(M.exportarSvg), accion(M.exportarPng),
     ...si(escritorio, accion(S.app.menuEscritorio.exportarPdf)),
     ...si(proceso, accion(M.exportarDocx), accion(M.exportarHtml)),
     accion(S.app.importarBpmn), accion(S.app.acercaDe), accion(S.app.reportarProblema),
     ...si(repositorio, accion(S.mapas.abrirElMapa), accion(S.mapas.abrir('Back office')), accion(S.mapas.abrir('Hotel'))),
-    ...si(repositorio, accion(S.resumenRepositorio.abrir)),
+    ...si(repositorio, accion(S.resumenRepositorio.abrir), accion(S.sipoc.titulo)),
   ];
 }
 describe.each([['browser', false], ['desktop', true]] as const)('the commands of the %s app (#1097)', (_nombre, escritorio) => {
