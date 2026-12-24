@@ -1404,7 +1404,11 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         apertura={apertura}
         mostrarIds={avanzado}
         inicial={sipocDe.inicial}
-        onExportar={(tipo, datos, proceso) => exportarRaci(tipo, datos, `${S.sipoc.titulo} ${proceso}`)}
+        onExportar={async (tipo, datos, proceso) => {
+          let cancelado = false;
+          const fallo = await exportarRaci(tipo, datos, `${S.sipoc.titulo} ${proceso}`, () => { cancelado = true; });
+          return cancelado ? false : fallo;
+        }}
         onIr={irDesdeFichaObjeto}
         onFicha={setFichaObjeto}
         onPanelProceso={(slug, proceso, lista) => void irAPanelDeProceso(slug, proceso, lista)}
