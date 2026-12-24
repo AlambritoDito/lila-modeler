@@ -18,6 +18,13 @@ import { memoryHost, type MemoryHost } from './fixture';
 import type { VersionsHost } from './host';
 import { Ventana } from './Ventana';
 import { VersionsWindow } from './VersionsView';
+import { VersionWindow, type VersionExport } from './VersionViewer';
+import { descargar, imprimirSvg } from '../exportarDiagrama';
+
+const save = ({ name, type, data, mime }: VersionExport): void => {
+  if (type === 'pdf') imprimirSvg(data as string, name);
+  else descargar(new Blob([typeof data === 'string' ? data : data.slice()], { type: mime }), `${name}.${type}`);
+};
 
 const query = new URLSearchParams(location.search);
 setLocale(query.get('lang') === 'es' ? 'es' : 'en');
@@ -27,6 +34,8 @@ document.documentElement.dataset.esquema = temaDeLaDemo();
 const SCREENS: Readonly<Record<string, (host: VersionsHost, slug: string, close: () => void) => ReactNode>> = {
   Versions: (host, slug, close) => <VersionsWindow host={host} process={slug} onClose={close} />,
   Window: (_host, slug, close) => <Ventana title={slug} onClose={close}><p>{slug}</p></Ventana>,
+  // ?version=<id>; without it, the released version of the fixture.
+  Version: (host, _slug, close) => <VersionWindow host={host} version={query.get('version') ?? 'version-4k9w2m7q1z8c'} onExport={save} onClose={close} />,
 };
 
 declare global { interface Window { host?: MemoryHost } }
