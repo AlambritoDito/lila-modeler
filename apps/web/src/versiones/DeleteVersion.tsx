@@ -88,7 +88,8 @@ function Delete({ host, version, onBusy, onClose, onDeleted }: DeleteVersionProp
 
   // On the button that changes nothing, as soon as there is one.
   const ready = asked !== null || gone !== null;
-  useEffect(() => { if (ready) cancelButton.current?.focus(); }, [ready]);
+  // And again when what held the focus is drawn anew or goes: the version gone, or released.
+  useEffect(() => { if (ready) cancelButton.current?.focus(); }, [ready, asked === null, asked?.released]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function remove(): Promise<void> {
     if (writing.current || asked === null) return;

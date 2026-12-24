@@ -31,8 +31,7 @@ import { EnlacesPool } from './EnlacesPool';
 import { EvaluacionRiesgo, type PeticionEvaluacion } from './EvaluacionRiesgo';
 import { sinDobleClic } from './confirmacion';
 import { useStrings } from './i18n';
-import type { VersionsHost } from './versiones/host';
-import { useObjectVersions } from './versiones/ObjectVersions';
+import { useObjectVersions, type ObjectVersionsSource } from './versiones/ObjectVersions';
 import { ListaCatalogo } from './ListaCatalogo';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 
@@ -72,7 +71,7 @@ interface Props {
   puedeDeshacer: boolean;
   onDeshacer: () => void;
   /** #1238: the saved versions, to say which a delete touches. Without it the delete is as before. */
-  versiones?: Pick<VersionsHost, 'current' | 'read'> | undefined;
+  versiones?: ObjectVersionsSource | undefined;
   /**
    * Opens the process of `uso` and selects its element — nothing when `proceso`: the use is of the
    * process itself (RM-03 § 5.2). The panel has closed by then.
@@ -266,24 +265,24 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   }, [pedido, elegido]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** #675: deletes `objeto`; what the delete takes with it is asked first. `como` answers what is on screen. */
-  function borrar(objeto: CatalogObject, como?: DeleteChoice): void {
-    if (enVersiones.holds(objeto, como)) return;
+  function borrar(objeto: CatalogObject, como?: DeleteChoice, dicho?: string | null): void {
+    // #1238: the versions are read first, and it is called again with what to say of them.
+    if (dicho === undefined && enVersiones.holds(objeto, como)) return;
     const dice = como === undefined ? undefined : pedido?.dice;
     borrando.current = true;
     void eliminar(objeto, dice !== undefined && dice.measurements > 0 ? { ...como, deleteMeasurements: true } : como, dice).then((hecho) => {
       borrando.current = false;
       if (hecho === null) return;
       if (hecho === 'deleted') {
-        const dicho = enVersiones.answer(objeto);
         elegir(null);
-        if (dicho !== null) setAviso({ texto: dicho, clave: '', espera: false });
+        if (dicho) setAviso({ texto: dicho, clave: '', espera: false });
         buscador.current?.focus();
       } else if (hecho.state === 'gone') perdido(dice?.name ?? objeto.name);
       else setPedido({ dice: hecho.says, cambio: hecho.changed });
     });
   }
 
-  const enVersiones = useObjectVersions({ source: versiones, selected: seleccion, objects: catalogo.objetos, run: borrar });
+  const enVersiones = useObjectVersions({ source: versiones, selected: seleccion, question: pedido, objects: catalogo.objetos, run: borrar });
 
   /** #675: the adoption under review: what it will do, the references it resolves, confirm or cancel. */
   function revisionDeAdopcion(pedida: { readonly type: KnownCatalogType; readonly id: string }): React.JSX.Element {

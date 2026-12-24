@@ -196,7 +196,7 @@ export const versionesEn = {
       ...(unreadable === 0 ? [] : [`${unreadable === 1 ? '1 version' : `${unreadable} versions`} could not be read.`]),
     ].join(' '),
     changed: 'The versions changed while this was open. Nothing was deleted. Check it and choose again.',
-    failed: (why: string) => `The versions could not be read, and nothing was deleted. ${why}`,
+    failed: (why: string) => `It could not be checked which saved versions use it, and nothing was deleted. ${why}`,
   },
   results: {
     title: 'Results',

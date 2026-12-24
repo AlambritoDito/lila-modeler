@@ -21,6 +21,7 @@ import { RecoverWindow } from './RecoverVersion';
 import { DeleteWindow } from './DeleteVersion';
 import { DeleteProcessVersions, processVersionIds } from './DeleteProcessVersions';
 import { CatalogPanel } from '../CatalogPanel';
+import { anyVersion } from './ObjectVersions';
 import { attemptDelete } from '../catalogDelete';
 import { VersionsWindow } from './VersionsView';
 import { CompareVersionsWindow } from './CompareVersions';
@@ -60,7 +61,7 @@ function Objects({ host, close }: { host: MemoryHost; close: () => void }): Reac
       await host.change(async () => ({ document: made.result.document }));
       return 'deleted';
     }}
-    versiones={host} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={close}
+    versiones={{ current: () => host.current(), read: (id, name) => host.read(id, name), any: () => anyVersion(host.document) }} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={close}
   />;
 }
 
