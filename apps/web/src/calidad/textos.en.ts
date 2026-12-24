@@ -61,7 +61,7 @@ export const calidadEn = {
     delHallazgo: (nombre: string): string => `Finding: ${nombre}`,
     porHallazgo: (nombre: string): string => `Through the finding: ${nombre}`,
     irA: (nombre: string): string => `Go to ${nombre}`,
-    vacio: 'No audits, findings or actions yet.',
+    vacio: 'No audits, findings or actions yet. Start with an audit or a finding.',
     nadaSinTerminar: 'Nothing is unfinished.',
     verTodos: 'Show all states',
     sinCoincidencias: 'No record matches these filters.',

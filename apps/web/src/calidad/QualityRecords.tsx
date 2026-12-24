@@ -14,7 +14,7 @@ import type { QualityHost } from './host';
 import { QualityList, type QualityListProps } from './QualityList';
 import './calidad.css';
 
-export interface QualityRecordsProps extends Pick<QualityListProps, 'onOpenRecord' | 'onGoTo' | 'initialFilter' | 'handle'> {
+export interface QualityRecordsProps extends Pick<QualityListProps, 'onOpenRecord' | 'onGoTo' | 'onOpenVersion' | 'initialFilter' | 'handle'> {
   readonly host: QualityHost;
   /** A loose `.bpmn`: it has no switch (§ 3.2). The app does not offer the view then either. */
   readonly loose?: boolean | undefined;
@@ -145,13 +145,17 @@ export function QualityRecords({ host, loose, onEnabled, ...list }: QualityRecor
 }
 
 /** The view in the window Classic opens it in. It closes before going to what a record is about; a record opens over it. */
-export function QualityRecordsWindow({ onClose, onGoTo, ...props }: Omit<QualityRecordsProps, 'onEnabled'> & { readonly onClose: () => void }): React.JSX.Element {
+export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props }: Omit<QualityRecordsProps, 'onEnabled'> & { readonly onClose: () => void }): React.JSX.Element {
   const S = useStrings();
   const [enabled, setEnabled] = useState(false);
   return (
     <Ventana title={S.calidad.ventana.titulo} size={enabled ? 'ancha' : 'estrecha'} onClose={onClose}>
       {/* Gone from the page at once, as the other windows close before they navigate: the app may look for an open dialog. */}
-      <QualityRecords {...props} onGoTo={(target) => { flushSync(onClose); onGoTo(target); }} onEnabled={setEnabled} />
+      <QualityRecords
+        {...props} onEnabled={setEnabled}
+        onGoTo={(target) => { flushSync(onClose); onGoTo(target); }}
+        onOpenVersion={onOpenVersion && ((target) => { flushSync(onClose); onOpenVersion(target); })}
+      />
     </Ventana>
   );
 }

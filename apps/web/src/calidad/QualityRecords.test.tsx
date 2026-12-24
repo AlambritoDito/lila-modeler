@@ -174,13 +174,13 @@ describe('the question of turning off', () => {
   it('hangs next to the switch, and Escape answers it without closing what it is in', async () => {
     const host = await mount();
     await click(control()!);
-    const group = box.querySelector('[role="group"]')!;
+    const group = box.querySelector('.calidad-confirmar')!;
     expect(group.parentElement).toBe(control()!.parentElement!.parentElement);
     const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     await act(async () => { group.querySelector('button')!.dispatchEvent(escape); });
     // The default of this key is what closes a dialog.
     expect(escape.defaultPrevented).toBe(true);
-    expect(box.querySelector('[role="group"]')).toBeNull();
+    expect(box.querySelector('.calidad-confirmar')).toBeNull();
     expect(document.activeElement).toBe(control());
     expect(host.before).toHaveLength(0);
 
@@ -191,11 +191,11 @@ describe('the question of turning off', () => {
 
   it('the project changing under it leaves the focus on the switch', async () => {
     const first = memoryQualityHost(qualityHotel(), async () => null);
-    await render(<QualityRecords host={{ ...first, revision: 1 }} />);
+    await render(<QualityRecords onGoTo={() => {}} host={{ ...first, revision: 1 }} />);
     await click(control()!);
     expect(document.activeElement).toBe(button(V.cancelar));
-    await render(<QualityRecords host={{ ...first, revision: 2 }} />);
-    expect(box.querySelector('[role="group"]')).toBeNull();
+    await render(<QualityRecords onGoTo={() => {}} host={{ ...first, revision: 2 }} />);
+    expect(box.querySelector('.calidad-confirmar')).toBeNull();
     expect(document.activeElement).toBe(control());
   });
 
@@ -216,14 +216,14 @@ describe('a new revision', () => {
     let next!: (document: ProjectDocument) => void;
     const host = memoryQualityHost(qualityHotel(), async () => null);
     const later = (keep: (give: (document: ProjectDocument) => void) => void) => (): Promise<ProjectDocument> => new Promise(keep);
-    await render(<QualityRecords host={{ ...host, revision: 1, change }} />);
-    await render(<QualityRecords host={{ ...host, revision: 2, change, current: later((give) => { old = give; }) }} />);
+    await render(<QualityRecords onGoTo={() => {}} host={{ ...host, revision: 1, change }} />);
+    await render(<QualityRecords onGoTo={() => {}} host={{ ...host, revision: 2, change, current: later((give) => { old = give; }) }} />);
     await click(control()!);
     expect(control()!.getAttribute('aria-disabled')).toBe('true');
-    expect(box.querySelector('[role="group"]')).toBeNull();
+    expect(box.querySelector('.calidad-confirmar')).toBeNull();
     expect(change).not.toHaveBeenCalled();
 
-    await render(<QualityRecords host={{ ...host, revision: 3, change, current: later((give) => { next = give; }) }} />);
+    await render(<QualityRecords onGoTo={() => {}} host={{ ...host, revision: 3, change, current: later((give) => { next = give; }) }} />);
     await act(async () => { next(off()); });
     await act(async () => { old(qualityHotel()); });
     expect(control()!.checked).toBe(false);

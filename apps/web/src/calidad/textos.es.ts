@@ -59,7 +59,7 @@ export const calidadEs: Widen<typeof calidadEn> = {
     delHallazgo: (nombre: string): string => `Hallazgo: ${nombre}`,
     porHallazgo: (nombre: string): string => `Por el hallazgo: ${nombre}`,
     irA: (nombre: string): string => `Ir a ${nombre}`,
-    vacio: 'Todavía no hay auditorías, hallazgos ni acciones.',
+    vacio: 'Todavía no hay auditorías, hallazgos ni acciones. Empieza por una auditoría o por un hallazgo.',
     nadaSinTerminar: 'No queda nada sin terminar.',
     verTodos: 'Ver todos los estados',
     sinCoincidencias: 'Ningún registro coincide con estos filtros.',

@@ -7,7 +7,7 @@ import {
   QUALITY_STATES, qualityList, recordModels, versionModelReader,
   type ProjectDocument, type QualityFilters, type QualityReference, type QualityRow, type QualityTarget, type RecordModels, type RecordType,
 } from '@lila-modeler/engine/project';
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type Ref } from 'react';
 import { useLocale, useStrings } from '../i18n';
 import { BotonMas } from '../ProcessCard';
 import { FILAS_POR_TANDA } from '../RiskRegister';
@@ -27,8 +27,10 @@ export interface QualityListProps {
   readonly document: ProjectDocument;
   /** Opens a record; without it the names of the rows are text. */
   readonly onOpenRecord?: ((key: RecordKey) => void) | undefined;
-  /** Goes to what a record is about: a process or an element of it, a saved version, a risk or a control. Only what resolves is offered. */
+  /** Goes to what a record is about: a process or an element of it, a risk or a control. Only what resolves is offered. */
   readonly onGoTo: (target: QualityTarget) => void;
+  /** Opens the saved version a target names; without it such a target is text (#1236). */
+  readonly onOpenVersion?: ((target: QualityTarget) => void) | undefined;
   /** The filters to open with (#1307); every state is then shown, unless it says one. */
   readonly initialFilter?: QualityFilters | undefined;
   readonly handle?: Ref<QualityListHandle> | undefined;
@@ -70,23 +72,29 @@ function filtersOf(given: QualityFilters | undefined): Filters {
 interface Data {
   readonly document: ProjectDocument;
   readonly models: RecordModels;
-  readonly today: string;
+}
+
+/** The filters without an audit or finding the project does not have: what is shown as a filter is what filters. */
+function kept(f: Filters, project: ProjectDocument): Filters {
+  const has = (type: RecordType, id: string): boolean => project.qualityRecords?.some((r) => r.type === type && r.id === id) === true;
+  const audit = has('quality-audit', f.audit) ? f.audit : '';
+  const finding = has('quality-finding', f.finding) ? f.finding : '';
+  return audit === f.audit && finding === f.finding ? f : { ...f, audit, finding };
 }
 
 /** The first `limit` rows that pass, and how many pass in all. */
-function listed(data: Data, f: Filters, limit: number, locale: 'en' | 'es') {
-  const has = (type: RecordType, id: string): boolean => data.document.qualityRecords?.some((r) => r.type === type && r.id === id) === true;
+function listed(data: Data, today: string, f: Filters, limit: number, locale: 'en' | 'es') {
   const given = (text: string): string | undefined => (text === '' ? undefined : text);
   const process = given(f.process);
   const options = {
-    today: data.today, locale,
+    today, locale,
     // On screen ids show as written (§ 11), and every reference is asked for (#1303).
     persons: true, references: Number.MAX_SAFE_INTEGER,
     type: given(f.type) as RecordType | undefined, kind: given(f.kind), overdue: f.overdue ? true : undefined,
     process, element: process === undefined ? undefined : given(f.element), version: process === undefined ? undefined : given(f.version),
     object: given(f.object),
-    // The record a filter names may have been deleted since: the engine refuses it, so it is let go.
-    audit: has('quality-audit', f.audit) ? f.audit : undefined, finding: has('quality-finding', f.finding) ? f.finding : undefined,
+    // `kept` has let go of one that names no record: the engine would refuse it.
+    audit: given(f.audit), finding: given(f.finding),
   };
   if (f.show !== 'unfinished') {
     const answer = qualityList(data.document, data.models, { ...options, state: f.show === 'all' ? undefined : f.show, limit });
@@ -103,12 +111,34 @@ function listed(data: Data, f: Filters, limit: number, locale: 'en' | 'es') {
 
 interface Choice { readonly value: string; readonly label: string }
 
+/** Choices with the same label are told apart by `more` of each, and by a number when that does not do it. */
+function apart(list: readonly Choice[], more: (value: string) => string | undefined): Choice[] {
+  const repeated = (all: readonly Choice[]): ((label: string) => boolean) => {
+    const seen = new Set<string>();
+    const twice = new Set<string>();
+    for (const { label } of all) (seen.has(label) ? twice : seen).add(label);
+    return (label) => twice.has(label);
+  };
+  let twice = repeated(list);
+  const named = list.map((c) => (twice(c.label) ? { value: c.value, label: [c.label, more(c.value)].filter(Boolean).join(' · ') } : c));
+  twice = repeated(named);
+  const numbers = new Map<string, number>();
+  return named.map((c) => {
+    if (!twice(c.label)) return c;
+    const n = (numbers.get(c.label) ?? 0) + 1;
+    numbers.set(c.label, n);
+    return { value: c.value, label: `${c.label} (${n})` };
+  });
+}
+
 /**
  * What the filters can be set to: what the records name, as the engine resolves it, so that no choice
  * leads to an empty list by itself. No person: an owner is offered when it is a role of the catalog.
  */
-function choices(data: Data, process: string, locale: 'en' | 'es', said: (ref: QualityReference) => string, version: (name: string) => string) {
-  const rows = qualityList(data.document, data.models, { today: data.today, locale, persons: true, references: Number.MAX_SAFE_INTEGER }).records;
+function choices(data: Data, today: string, process: string, showIds: boolean, locale: 'en' | 'es', said: (ref: QualityReference) => string, version: (name: string) => string) {
+  const rows = qualityList(data.document, data.models, { today, locale, persons: true, references: Number.MAX_SAFE_INTEGER }).records;
+  /** The day that tells an audit or a finding from another of the same name. */
+  const days = new Map<string, string | undefined>();
   type Name = 'process' | 'element' | 'version' | 'risk' | 'control' | 'role' | 'document' | 'audit' | 'finding';
   const found: Record<Name, Map<string, string>> = {
     process: new Map(), element: new Map(), version: new Map(), risk: new Map(), control: new Map(), role: new Map(), document: new Map(), audit: new Map(), finding: new Map(),
@@ -117,6 +147,7 @@ function choices(data: Data, process: string, locale: 'en' | 'es', said: (ref: Q
     if (better || !found[name].has(id)) found[name].set(id, label);
   };
   for (const row of rows) {
+    if (row.type !== 'quality-action') days.set(row.id, row.foundOn ?? row.doneOn ?? row.dueOn ?? row.closedOn);
     if (row.type === 'quality-audit') add('audit', row.id, row.name, true);
     if (row.type === 'quality-finding') add('finding', row.id, row.name, true);
     if (row.owner?.resolved === true) add('role', row.owner.id, said(row.owner), true);
@@ -134,13 +165,14 @@ function choices(data: Data, process: string, locale: 'en' | 'es', said: (ref: Q
   }
   const sorted = (name: Name): Choice[] => [...found[name]].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, locale));
   const objects = (name: 'risk' | 'control' | 'role' | 'document'): Choice[] => sorted(name).map((c) => ({ value: `${name}/${c.value}`, label: c.label }));
+  const told = (name: 'audit' | 'finding'): Choice[] => apart(sorted(name), (value) => (showIds ? value : days.get(value)));
   return {
-    process: sorted('process'), element: sorted('element'), version: sorted('version'), audit: sorted('audit'), finding: sorted('finding'),
+    process: sorted('process'), element: sorted('element'), version: sorted('version'), audit: told('audit'), finding: told('finding'),
     risk: objects('risk'), control: objects('control'), role: objects('role'), document: objects('document'),
   };
 }
 
-export function QualityList({ host, document: project, onOpenRecord, onGoTo, initialFilter, handle }: QualityListProps): React.JSX.Element {
+export function QualityList({ host, document: project, onOpenRecord, onGoTo, onOpenVersion, initialFilter, handle }: QualityListProps): React.JSX.Element {
   const S = useStrings().calidad;
   const L = S.lista;
   const loading = S.vista.leyendo;
@@ -162,19 +194,38 @@ export function QualityList({ host, document: project, onOpenRecord, onGoTo, ini
     let live = true;
     // The names of the elements take reading the models: the rows of before stay up meanwhile.
     recordModels(project, versionModelReader(project, host.read)).then(
-      (models) => { if (live) { setError(null); setData({ document: project, models, today: host.today() }); } },
+      (models) => {
+        if (!live) return;
+        setError(null);
+        setFilters((f) => kept(f, project));
+        setData({ document: project, models });
+      },
       (e: unknown) => { if (live) setError(reason(e, locale)); },
     );
     return () => { live = false; };
   }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const answer = useMemo(() => (data === null ? null : listed(data, filters, limit, locale)), [data, filters, limit, locale]);
+  // Asked each time the list is worked out, and the window that gets the focus back works it out: it can stay open past midnight.
+  const today = host.today();
+  const [, look] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    window.addEventListener('focus', look);
+    return () => window.removeEventListener('focus', look);
+  }, []);
+
+  const answer = useMemo(() => (data === null ? null : listed(data, today, filters, limit, locale)), [data, today, filters, limit, locale]);
+  /** The overdue records among those the other filters keep: what pressing the button lists. */
+  const overdue = useMemo(
+    // Only a pending record can be overdue, so the first view asks the engine once.
+    () => (data === null ? 0 : listed(data, today, { ...filters, overdue: true, show: filters.show === 'unfinished' ? 'pending' : filters.show }, 0, locale).total),
+    [data, today, filters, locale],
+  );
 
   const said = (ref: QualityReference): string => (ref.resolved === true ? ref.name ?? ref.id : ref.resolved === null ? ref.id : `${ref.id} — ${L.noEsta}`);
   const chosen = MORE.filter((name) => filters[name] !== '');
   const options = useMemo(
-    () => (data === null || (!open && chosen.length === 0) ? null : choices(data, filters.process, locale, said, L.numeroDeVersion)),
-    [data, filters.process, open, chosen.length === 0, locale], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (data === null || (!open && chosen.length === 0) ? null : choices(data, today, filters.process, host.showIds, locale, said, L.numeroDeVersion)),
+    [data, today, filters.process, host.showIds, open, chosen.length === 0, locale], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   /** The row of `key`, found by comparing: an id is the user's text and does not go into a selector. */
@@ -207,7 +258,6 @@ export function QualityList({ host, document: project, onOpenRecord, onGoTo, ini
   if (data === null || answer === null) return <p className="calidad-nota" role="status">{loading}</p>;
 
   const total = answer.counts.audits + answer.counts.findings + answer.counts.actions;
-  const overdue = answer.counts.overdue!;
   const atFirst = (Object.keys(FIRST) as (keyof Filters)[]).every((k) => filters[k] === FIRST[k]);
 
   const select = (label: string, value: string, onChange: (value: string) => void, children: React.ReactNode): React.JSX.Element => (
@@ -248,6 +298,7 @@ export function QualityList({ host, document: project, onOpenRecord, onGoTo, ini
   function target(t: QualityTarget, i: number): React.JSX.Element {
     let label: string;
     let goes: boolean;
+    let go: typeof onOpenVersion = onGoTo;
     if ('object' in t) {
       const { type, resolved } = t.object;
       goes = resolved === true;
@@ -255,6 +306,7 @@ export function QualityList({ host, document: project, onOpenRecord, onGoTo, ini
       label = type === 'risk' ? L.riesgo(name) : type === 'control' ? L.control(name) : `${type}: ${name}`;
     } else {
       const { process, version, element } = t;
+      if (version !== undefined) go = onOpenVersion;
       // A kept version resolves even when its process is gone.
       goes = (version === undefined ? process.resolved : version.resolved) === true && element?.resolved !== false;
       label = [
@@ -265,8 +317,9 @@ export function QualityList({ host, document: project, onOpenRecord, onGoTo, ini
     }
     return (
       <li key={i}>
-        {goes ? <button type="button" className="calidad-enlace" title={L.irA(label)} onClick={() => onGoTo(t)}>{label}</button>
-          : <span className="no-resuelto">{label}</span>}
+        {!goes ? <span className="no-resuelto">{label}</span>
+          : go === undefined ? <span>{label}</span>
+            : <button type="button" className="calidad-enlace" title={L.irA(label)} onClick={() => go(t)}>{label}</button>}
       </li>
     );
   }
@@ -324,49 +377,51 @@ export function QualityList({ host, document: project, onOpenRecord, onGoTo, ini
           </ul>
         </div>
       )}
-      <div className="calidad-filtros" role="group" aria-label={L.filtros}>
-        {select(L.mostrar, filters.show, (show) => set({ show }), <>
-          <option value="unfinished">{L.sinTerminar}</option>
-          <option value="all">{L.todosEstados}</option>
-          {filters.type === ''
-            ? STATES.map((s) => <option key={s} value={s}>{s === 'pending' ? L.pendientes : L.estados[s]}</option>)
-            : QUALITY_STATES[filters.type].map((s) => <option key={s} value={s}>{states[filters.type as RecordType][s]}</option>)}
-          {filters.show === 'pending' && filters.type !== '' && <option value="pending">{L.pendientes}</option>}
-        </>)}
-        {select(L.tipo, filters.type, (type) => set({ type: type as RecordType | '' }), <>
-          <option value="">{L.todosTipos}</option>
-          {TYPES.map((t) => <option key={t} value={t}>{L.deTipo[t]}</option>)}
-        </>)}
-        <button type="button" className={overdue > 0 ? 'boton calidad-vencidos hay' : 'boton calidad-vencidos'} aria-pressed={filters.overdue} onClick={() => set({ overdue: !filters.overdue })}>
-          {L.vencidos(overdue)}
-        </button>
-        <button type="button" className="boton" aria-expanded={open} aria-controls={`${id}-mas`} onClick={() => setOpen(!open)}>
-          {L.masFiltros}<span aria-hidden="true">{open ? ' ▴' : ' ▾'}</span>
-        </button>
-      </div>
-      <div className="calidad-mas" id={`${id}-mas`} hidden={!open}>
-        {open && options !== null && <>
-          {kinds.length > 0 && select(L.clase, filters.kind, (kind) => set({ kind }), <>
-            <option value="">{L.cualquiera}</option>
-            {kinds.map((k) => <option key={k} value={k}>{L.clases[k]}</option>)}
+      {total > 0 && <>
+        <div className="calidad-filtros" role="group" aria-label={L.filtros}>
+          {select(L.mostrar, filters.show, (show) => set({ show }), <>
+            <option value="unfinished">{L.sinTerminar}</option>
+            <option value="all">{L.todosEstados}</option>
+            {filters.type === ''
+              ? STATES.map((s) => <option key={s} value={s}>{s === 'pending' ? L.pendientes : L.estados[s]}</option>)
+              : QUALITY_STATES[filters.type].map((s) => <option key={s} value={s}>{states[filters.type as RecordType][s]}</option>)}
+            {filters.show === 'pending' && filters.type !== '' && <option value="pending">{L.pendientes}</option>}
           </>)}
-          {select(L.proceso, filters.process, (process) => set({ process }), <>{any('process', options.process)}{optionsOf(options.process)}</>)}
-          {filters.process !== '' && <>
-            {select(L.elemento, filters.element, (element) => set({ element }), <>{any('element', options.element)}{optionsOf(options.element)}</>)}
-            {select(L.version, filters.version, (version) => set({ version }), <>{any('version', options.version)}{optionsOf(options.version)}</>)}
+          {select(L.tipo, filters.type, (type) => set({ type: type as RecordType | '' }), <>
+            <option value="">{L.todosTipos}</option>
+            {TYPES.map((t) => <option key={t} value={t}>{L.deTipo[t]}</option>)}
+          </>)}
+          <button type="button" className={overdue > 0 ? 'boton calidad-vencidos hay' : 'boton calidad-vencidos'} aria-pressed={filters.overdue} onClick={() => set({ overdue: !filters.overdue })}>
+            {L.vencidos(overdue)}
+          </button>
+          <button type="button" className="boton" aria-expanded={open} aria-controls={`${id}-mas`} onClick={() => setOpen(!open)}>
+            {L.masFiltros}<span aria-hidden="true">{open ? ' ▴' : ' ▾'}</span>
+          </button>
+        </div>
+        <div className="calidad-mas" id={`${id}-mas`} hidden={!open}>
+          {open && options !== null && <>
+            {kinds.length > 0 && select(L.clase, filters.kind, (kind) => set({ kind }), <>
+              <option value="">{L.cualquiera}</option>
+              {kinds.map((k) => <option key={k} value={k}>{L.clases[k]}</option>)}
+            </>)}
+            {select(L.proceso, filters.process, (process) => set({ process }), <>{any('process', options.process)}{optionsOf(options.process)}</>)}
+            {filters.process !== '' && <>
+              {select(L.elemento, filters.element, (element) => set({ element }), <>{any('element', options.element)}{optionsOf(options.element)}</>)}
+              {select(L.version, filters.version, (version) => set({ version }), <>{any('version', options.version)}{optionsOf(options.version)}</>)}
+            </>}
+            {select(L.objeto, filters.object, (object) => set({ object }), <>
+              {any('object', listOf('object'))}
+              {([['risk', L.riesgos], ['control', L.controles], ['role', L.responsables], ['document', L.evidencias]] as const).map(([name, label]) =>
+                options[name].length > 0 && <optgroup key={name} label={label}>{optionsOf(options[name])}</optgroup>)}
+            </>)}
+            {select(L.auditoria, filters.audit, (audit) => set({ audit }), <>{any('audit', options.audit)}{optionsOf(options.audit)}</>)}
+            {select(L.hallazgo, filters.finding, (finding) => set({ finding }), <>{any('finding', options.finding)}{optionsOf(options.finding)}</>)}
           </>}
-          {select(L.objeto, filters.object, (object) => set({ object }), <>
-            {any('object', listOf('object'))}
-            {([['risk', L.riesgos], ['control', L.controles], ['role', L.responsables], ['document', L.evidencias]] as const).map(([name, label]) =>
-              options[name].length > 0 && <optgroup key={name} label={label}>{optionsOf(options[name])}</optgroup>)}
-          </>)}
-          {select(L.auditoria, filters.audit, (audit) => set({ audit }), <>{any('audit', options.audit)}{optionsOf(options.audit)}</>)}
-          {select(L.hallazgo, filters.finding, (finding) => set({ finding }), <>{any('finding', options.finding)}{optionsOf(options.finding)}</>)}
-        </>}
-      </div>
+        </div>
+      </>}
       <div className="calidad-resumen">
-        <p ref={count} role="status" tabIndex={-1}>{L.cuenta(answer.total)}</p>
-        {chosen.length > 0 && options !== null && (
+        <p ref={count} className={total === 0 ? 'calidad-vacio' : undefined} role="status" tabIndex={-1}>{total === 0 ? L.vacio : L.cuenta(answer.total)}</p>
+        {total > 0 && chosen.length > 0 && options !== null && (
           <ul>
             {chosen.map((name) => {
               const text = `${name === 'object' ? objectWord(filters.object) : words[name]}: ${labelOf(name)}`;
@@ -380,12 +435,12 @@ export function QualityList({ host, document: project, onOpenRecord, onGoTo, ini
             })}
           </ul>
         )}
-        {!atFirst && <button type="button" className="boton" onClick={() => { set(FIRST); count.current?.focus(); }}>{L.limpiar}</button>}
+        {total > 0 && !atFirst && <button type="button" className="boton" onClick={() => { set(FIRST); count.current?.focus(); }}>{L.limpiar}</button>}
       </div>
-      {answer.total === 0 && (
+      {total > 0 && answer.total === 0 && (
         <p className="calidad-vacio">
-          {total === 0 ? L.vacio : atFirst ? L.nadaSinTerminar : L.sinCoincidencias}
-          {total > 0 && atFirst && <> <button type="button" className="boton" onClick={() => { set({ show: 'all' }); count.current?.focus(); }}>{L.verTodos}</button></>}
+          {atFirst ? L.nadaSinTerminar : L.sinCoincidencias}
+          {atFirst && <> <button type="button" className="boton" onClick={() => { set({ show: 'all' }); count.current?.focus(); }}>{L.verTodos}</button></>}
         </p>
       )}
       {answer.total > 0 && (
