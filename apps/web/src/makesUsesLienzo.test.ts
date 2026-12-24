@@ -9,8 +9,8 @@ import { annotateElement, LILA_MODDLE, readAnnotations } from '@lila-modeler/eng
 import { beforeAll, expect, it } from 'vitest';
 import { moduloDatosProceso } from './datosProceso';
 import { moduloLote } from './lote';
-import { OBJECT_ELEMENT, objectPlace, type ObjectList } from './MakesUses';
-import { escribirEntradas, type ElementoLienzo, type Escritor } from './PropertiesPanel';
+import type { ObjectList } from './MakesUses';
+import { escribirObjetos, type ElementoLienzo, type Escritor } from './PropertiesPanel';
 
 beforeAll(() => {
   class Matriz {
@@ -91,7 +91,7 @@ async function editor(xml: string) {
   const save = async (): Promise<string> => (await modeler.saveXML({ format: true })).xml!;
   const root = (): ElementoLienzo => get<{ getRootElement(): ElementoLienzo }>('canvas').getRootElement();
   const write = (element: ElementoLienzo, list: ObjectList, entries: { type: string; ref: string }[]): void => {
-    escribirEntradas(writer, element, OBJECT_ELEMENT[list], entries, (_, others) => objectPlace(others as never, list));
+    escribirObjetos(writer, element, list, entries);
   };
   return { get, registry, stack, save, root, write };
 }
@@ -128,15 +128,15 @@ it('the lists go after the customers and before the version tag, `uses` first, a
   expect(await save()).toBe(before);
 });
 
-it('a list on a pool counts for its process: the next change writes it there, in one undo step', async () => {
+it('a write on a pool changes the pool alone, as `annotateElement` does, in one undo step', async () => {
   const { registry, stack, save, write } = await editor(POOL);
   const before = await save();
-  const pool = registry.get('Pool_A');
-  const process = { id: 'Process_A', type: 'bpmn:Process', businessObject: pool.businessObject.processRef! };
-  write(process, 'makes', [{ type: 'product', ref: 'product-pool' }, { type: 'product', ref: 'product-new' }]);
+  const entries = [{ type: 'product', ref: 'product-pool' }, { type: 'product', ref: 'product-new' }];
+  write(registry.get('Pool_A'), 'makes', entries);
   const after = await readAnnotations(await save());
-  expect(after['Process_A']!.makes).toEqual([{ type: 'product', ref: 'product-pool' }, { type: 'product', ref: 'product-new' }]);
-  expect(after['Pool_A']).toBeUndefined();
+  expect(after['Pool_A']!.makes).toEqual(entries);
+  expect(after['Process_A']).toBeUndefined();
+  expect(after).toEqual(await readAnnotations(await annotateElement(before, 'Pool_A', { makes: entries })));
   stack.undo();
   expect(await save()).toBe(before);
 });

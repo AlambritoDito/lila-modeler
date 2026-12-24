@@ -2351,7 +2351,6 @@ export const en = {
     quitar: { uses: (nombre: string, tipo: string): string => `Remove ${nombre}${tipo === '' ? '' : ` (${tipo})`} from Uses`, makes: (nombre: string, tipo: string): string => `Remove ${nombre}${tipo === '' ? '' : ` (${tipo})`} from Makes` },
     pista: 'Add a product or data entity',
     tipoDesconocido: (tipo: string): string => `Its type${tipo === '' ? '' : ` «${tipo}»`} is neither a product nor a data entity`,
-    enElPool: 'Some are on the pool. The next change to this list moves them to its process.',
   },
 
   catalogo: {
