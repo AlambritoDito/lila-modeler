@@ -299,6 +299,8 @@ export interface AgentToolMessages {
   projectScenario: (entry: string, runnable: boolean) => string;
   // Catalog tools (#672)
   catalogNoObject: (id: string, type: string | null, file: string) => string;
+  catalogFileNotLoaded: (file: string, id: string, entries: string) => string;
+  catalogFilesNotLoaded: (count: number) => string;
   catalogAmbiguousId: (id: string, types: string) => string;
   catalogRevision: (key: string, expected: number, actual: number) => string;
   catalogInUse: (key: string, count: number, uses: string) => string;
@@ -1149,6 +1151,9 @@ const en: AgentToolMessages = {
   projectLaidOut: () => 'The model had no diagram; one was drawn.',
   projectScenario: (entry, runnable) => `  ${entry}: ${runnable ? 'can run' : 'draft, cannot run yet:'}`,
   catalogNoObject: (id, type, file) => `${file} has no catalog object ${type === null ? '' : `of type ${type} `}with the id "${id}".`,
+  catalogFileNotLoaded: (file, id, entries) => `${file}: the file of "${id}" was not loaded: ${entries}`,
+  catalogFilesNotLoaded: (count) =>
+    `${count} catalog ${count === 1 ? 'file was' : 'files were'} not loaded and ${count === 1 ? 'is' : 'are'} not listed; "lila project show" says which and why.`,
   catalogAmbiguousId: (id, types) => `"${id}" is the id of objects of several types (${types}); give the type.`,
   catalogRevision: (key, expected, actual) =>
     `${key} is at revision ${actual}, not ${expected}: it changed since it was read. Nothing was written; read it again.`,
@@ -1865,6 +1870,9 @@ const es: AgentToolMessages = {
   projectLaidOut: () => 'El modelo no tenía diagrama; se dibujó uno.',
   projectScenario: (entry, runnable) => `  ${entry}: ${runnable ? 'se puede correr' : 'borrador, todavía no se puede correr:'}`,
   catalogNoObject: (id, type, file) => `${file} no tiene ningún objeto de catálogo ${type === null ? '' : `de tipo ${type} `}con el id "${id}".`,
+  catalogFileNotLoaded: (file, id, entries) => `${file}: no se cargó el archivo de "${id}": ${entries}`,
+  catalogFilesNotLoaded: (count) =>
+    `${count === 1 ? 'No se cargó 1 archivo' : `No se cargaron ${count} archivos`} de catálogo, que no ${count === 1 ? 'figura' : 'figuran'} en la lista; "lila project show" dice cuáles y por qué.`,
   catalogAmbiguousId: (id, types) => `"${id}" es el id de objetos de varios tipos (${types}); indica el tipo.`,
   catalogRevision: (key, expected, actual) =>
     `${key} está en la revisión ${actual}, no en la ${expected}: cambió desde que se leyó. No se escribió nada; vuelve a leerlo.`,

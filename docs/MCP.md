@@ -159,9 +159,11 @@ export a saved version, opens none. With `dryRun`, a change the real call would 
 - **`delete_scenario({ project, process?, scenario, dryRun?, locale? })`** deletes a scenario with
   its saved runs. Returns `{ file, dryRun, written, process, entry, removedRuns, summary, notes }`.
 - **`list_catalog({ project, type?, locale? })`** lists the catalog objects of a `.lila`, writing
-  nothing. Returns `{ file, formatVersion, objects }`.
+  nothing. Returns `{ file, formatVersion, objects }`, plus `filesNotLoaded` when catalog files could
+  not be loaded: how many are not listed (`get_project` says which and why).
 - **`get_catalog_object({ project, id, type?, locale? })`** reads one catalog object, writing
   nothing. Returns `{ file, object }`, plus `attachmentState` for a document with an attached file.
+  Asking for an object whose file could not be loaded is an error that says so and names the file.
 - **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, dependsOnRefs?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, componentRefs?, dataFields?, relatesTo?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, attachment?, dryRun?, locale? })`**
   creates a role, unit, system, document, position, person, risk scale, risk, control, KPI, product or data entity. Returns `{ file, dryRun, changed, written, object,
   created, updated, deleted, processes, wouldUpgrade, note? }`.
