@@ -180,6 +180,9 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   const running = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // Deleted from outside: said at the top of a form that may be scrolled to its end.
+  const goneNote = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (gone) goneNote.current?.scrollIntoView?.({ block: 'nearest' }); }, [gone]);
   const alive = useRef(true);
   /** The project this form was opened on: a write never lands on another one. */
   const project = useRef<string | null>(null);
@@ -636,7 +639,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         {key !== null && host.showIds && <span className="registro-id">{key.id}</span>}
       </header>
       {notice != null && <p className="calidad-nota calidad-guardado">{notice}</p>}
-      {gone && <p className="calidad-atencion" role="alert">{F.borrado}</p>}
+      {gone && <p ref={goneNote} className="calidad-atencion" role="alert">{F.borrado}</p>}
       {elsewhere && !gone && <p className="calidad-atencion" role="status">{F.cambiado}</p>}
       {stored !== undefined && !gone && (
         <Estado
