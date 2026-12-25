@@ -242,6 +242,9 @@ describe('deleting a KPI (RM-05 § 10.4)', () => {
     expect((await deleteCatalogObject(empty, { id, type: 'kpi' })).document.measurements).toBeUndefined();
     const excluded = decodeLila(await hotelWith({ [SATISFACTION_ENTRY]: '{not json' }));
     expect(await problemOf(deleteCatalogObject(excluded, { id, type: 'kpi', deleteMeasurements: true }))).toEqual({ reason: 'unreadable', id, file: SATISFACTION_ENTRY });
+    // #1191: also when the document holds its measurements, as a recovery copy may.
+    const held = { ...decodeLila(await measuredHotel()), problems: [{ file: SATISFACTION_ENTRY, message: 'x' }] };
+    expect(await problemOf(deleteCatalogObject(held, { id, type: 'kpi', deleteMeasurements: true }))).toEqual({ reason: 'unreadable', id, file: SATISFACTION_ENTRY });
   });
 });
 
