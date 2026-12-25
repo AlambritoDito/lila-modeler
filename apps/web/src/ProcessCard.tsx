@@ -67,6 +67,15 @@ export function useAnfitrion(): () => void {
   return () => { if (anfitrion?.isConnected === true && !anfitrion.open) anfitrion.showModal(); };
 }
 
+/**
+ * #1016: whether a dialog mounted now may offer the impact report: not one opened over a report (or
+ * over what a report opened), where the shell's one report is already in use, under it.
+ */
+export function useSinInforme(): boolean {
+  const [sin] = useState(() => document.querySelector('dialog.impacto:not([data-cerrado])') === null);
+  return sin;
+}
+
 interface Props {
   /** The repository as it is now, and the slug of the process on the canvas. */
   leer: () => Promise<{ readonly documento: ProjectDocument; readonly enLienzo: string }>;
@@ -83,6 +92,10 @@ interface Props {
   onFicha: (objeto: { readonly type: string; readonly id: string }) => void;
   /** #972: the KPI detail on the series of a row, over this card. */
   onKpi?: ((kpi: string, lugar: KpiPlace | null) => void) | undefined;
+  /** #1015: the SIPOC of the process shown, over this card; no button without it. */
+  onSipoc?: ((slug: string) => void) | undefined;
+  /** #1016: the impact report of the process shown, over this card; no button without it. */
+  onImpacto?: ((slug: string) => void) | undefined;
   /** Which opened document this is: the card of another one is never shown. */
   apertura?: number | undefined;
   onCerrar: () => void;
@@ -93,7 +106,7 @@ const LISTAS = [
   ['outputs', 'document'], ['risks', 'risk'], ['controls', 'control'],
 ] as const;
 
-export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onKpi, apertura = 0, onCerrar }: Props): React.JSX.Element {
+export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onKpi, onSipoc, onImpacto, apertura = 0, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaProceso;
   const locale = useLocale();
@@ -103,6 +116,7 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
   const previo = useRef(document.activeElement as HTMLElement | null);
   const base = useId();
   const restaurar = useAnfitrion();
+  const sinInforme = useSinInforme();
   const [leido, setLeido] = useState<{ readonly documento: ProjectDocument; readonly enLienzo: string; readonly revision: unknown } | null>(null);
   const [slug, setSlug] = useState<string | null>(null);
   const [calculada, setCalculada] = useState<{ readonly ficha: Ficha; readonly kpis: LecturasDeProceso | string | null; readonly revision: unknown; readonly apertura: number } | null>(null);
@@ -357,6 +371,8 @@ export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, o
           </select>
         </label>
         <div className="ficha-acciones">
+          {onSipoc !== undefined && <button type="button" className="boton" disabled={slug === null} onClick={() => { if (slug !== null) onSipoc(slug); }}>{S.sipoc.abrir}</button>}
+          {onImpacto !== undefined && sinInforme && <button type="button" className="boton" disabled={slug === null} onClick={() => { if (slug !== null) onImpacto(slug); }}>{S.impacto.abrir}</button>}
           <button type="button" className="boton" disabled={ficha === null || vieja} onClick={() => { if (ficha !== null) void exportar(ficha); }}>{F.exportarXlsx}</button>
           <button type="button" className="boton" onClick={cerrar}>{F.cerrar}</button>
         </div>

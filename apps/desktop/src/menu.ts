@@ -36,7 +36,8 @@ export function menuTemplate(
     dev = false,
     abrirDocs = () => {},
     estado = { catalog: false, loose: false, undoCatalog: false, map: false, maps: false },
-  }: { dev?: boolean; abrirDocs?: () => void; estado?: MenuState } = {},
+    abrirClasica,
+  }: { dev?: boolean; abrirDocs?: () => void; estado?: MenuState; abrirClasica?: () => void } = {},
 ): MenuItemConstructorOptions[] {
   const mac = platform === 'darwin';
   const S = strings.menu;
@@ -141,8 +142,11 @@ export function menuTemplate(
         deCatalogo(S.registroRiesgos, 'registroRiesgos'),
         deCatalogo(S.mapaRiesgos, 'mapaRiesgos'),
         deCatalogo(S.matrizRiesgos, 'matrizRiesgosControles'),
+        // #1302: not there on a loose diagram (RM-10 § 3.2), as in the window.
+        estado.loose ? { label: S.registrosCalidad, enabled: false, visible: false } : deCatalogo(S.registrosCalidad, 'registrosCalidad'),
         deCatalogo(S.kpis, 'kpis'),
         deCatalogo(S.fichaProceso, 'fichaProceso'),
+        deCatalogo(S.sipoc, 'sipoc'),
         deCatalogo(S.resumenRepositorio, 'resumenRepositorio'),
         { label: S.deshacerCatalogo, enabled: estado.undoCatalog, click: () => send('deshacerCatalogo') },
         // #994: the Maps list. The window hides it on a loose diagram; a native item stays, disabled.
@@ -194,7 +198,13 @@ export function menuTemplate(
     {
       label: S.ayuda,
       role: 'help',
-      submenu: [{ label: S.documentacion, click: abrirDocs }, { label: S.reportarProblema, click: () => send('reportarProblema') }],
+      submenu: [
+        { label: S.documentacion, click: abrirDocs },
+        { label: S.reportarProblema, click: () => send('reportarProblema') },
+        // #1099: the way out of Studio that does not need the window to work. Only while `estudio` is
+        // stored, so that Classic's menu is the one it was. Handled here, not sent to the renderer.
+        ...(abrirClasica === undefined ? [] : [{ label: strings.estudio.abrirClasica, click: abrirClasica }]),
+      ],
     },
   ];
 }

@@ -2,9 +2,10 @@ import { expect, it } from 'vitest';
 import { nextScenarioRevisions } from '@lila-modeler/engine/project';
 import { compare, simulate } from '@lila-modeler/engine';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
-import { createMap, deleteMap, detachProcess, encodeLila, ProjectFormatError, updateMap } from '@lila-modeler/engine/project';
+import { createMap, deleteMap, detachProcess, encodeLila, ProjectFormatError, setQualityEnabled, updateMap, updateQualityRecord } from '@lila-modeler/engine/project';
+import { FINDING, qualityHotel } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 import { unzipSync, zipSync } from 'fflate';
-import { cargarConservadas, conservadasDe, conservadasListas, defaultScenarios, encodeProject, localizado, mapsToken, measurementsToken, newModelXml, readLila, readProject, seedModelXml } from './project';
+import { cargarConservadas, conservadasDe, conservadasListas, conservarEscrito, defaultScenarios, encodeProject, localizado, mapsToken, measurementsToken, newModelXml, qualityToken, readLila, readProject, seedModelXml, versionsToken } from './project';
 import { en } from './strings.en';
 import { es } from './strings.es';
 import { prepareSimulation } from './simulationGate';
@@ -163,4 +164,39 @@ it('#1361: a scenario that is not UTF-8 is reported, and a save of the file keep
   const leido = readLila(zipSync({ ...unzipSync(encodeLila(doc)), 'as-is.scenario.json': bytes }));
   expect(leido.problems).toEqual([expect.objectContaining({ file: 'as-is.scenario.json', encoding: { kind: 'replaced', readAs: 'UTF-8' } })]);
   expect(unzipSync(encodeProject({ ...leido, name: 'Other' }))['as-is.scenario.json']).toEqual(bytes);
+});
+
+it('#1233: a card created, changed or removed moves the change mark; the same cards do not', () => {
+  const card = { id: 'constructor', name: '1.0' } as unknown as NonNullable<ProjectDocument['versions']>[number];
+  const uno = versionsToken({ versions: [card] });
+  expect(versionsToken({})).toBe('');
+  expect(uno).not.toBe('');
+  expect(versionsToken({ versions: [card] })).toBe(uno);
+  expect(versionsToken({ versions: [{ ...card, name: '1.1' }] })).not.toBe(uno);
+  expect(versionsToken({ versions: [] })).not.toBe(uno);
+});
+
+it('#1233: a save without versions leaves what memory keeps as it was', () => {
+  const doc: ProjectDocument = { version: 1, id: 'sin-versiones', name: 'x', model: { id: 'm', name: 'model.bpmn', xml: seedModelXml(), revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [] };
+  readLila(zipSync({ ...unzipSync(encodeLila(doc)), 'notes.md': new Uint8Array([1]) }));
+  const antes = conservadasDe(doc.id);
+  conservarEscrito(doc, encodeProject(doc));
+  expect(antes).toBeDefined();
+  expect(conservadasDe(doc.id)).toBe(antes);
+});
+
+it('the quality token moves with any record or the switch, and comes back with the very objects (#1300)', () => {
+  const hotel = qualityHotel();
+  const token = qualityToken(hotel);
+  expect(qualityToken({})).toBe('');
+  // The same objects in another list, as an undo leaves them.
+  expect(qualityToken({ ...hotel, qualityRecords: [...hotel.qualityRecords!] })).toBe(token);
+  const renamed = updateQualityRecord(hotel, { type: 'quality-finding', id: FINDING }, { name: 'Another' }, { today: '2027-01-05' }).document;
+  expect(qualityToken(renamed)).not.toBe(token);
+  expect(qualityToken(setQualityEnabled(hotel, false))).not.toBe(token);
+  // Off and on again writes what was there: saved.
+  expect(qualityToken(setQualityEnabled(setQualityEnabled(hotel, false), true))).toBe(token);
+  expect(qualityToken({ ...hotel, qualityRecords: hotel.qualityRecords!.slice(1) })).not.toBe(token);
+  const { quality: _quality, qualityRecords: _records, ...without } = hotel;
+  expect(qualityToken(without as ProjectDocument)).toBe('');
 });

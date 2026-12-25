@@ -19,6 +19,7 @@ import type { ImportedBpmn, Recent, SaveOutcome } from '../../../desktop/src/bri
 import type { RunResult } from '@lila-modeler/engine';
 import type { Scenario } from '@lila-modeler/engine/schema';
 import type { AttachmentEntry, AttachmentRef, ProjectDocument } from '@lila-modeler/engine/project';
+import type { WriteReport } from '@lila-modeler/engine/project-fs';
 
 /** Lo mínimo para listar un proceso sin cargar su XML. */
 export interface ProcessSummary {
@@ -74,8 +75,14 @@ export interface ProjectSessionStore extends ProjectStore {
    * un `.lila` (ADR-027), que es lo que «Guardar como» elige por defecto. Como `fileOnly`, solo lo
    * usa `DesktopStore` —son dos diálogos nativos distintos— y `BrowserStore` lo ignora, porque en
    * el navegador guardar es siempre descargar un `.lila`.
+   *
+   * `options.onReport` (RM-04 § 14.2; #948): called once after a save that wrote, before the promise
+   * resolves, with what it did with the attachments. Never on a cancel or a refusal.
    */
-  saveProject(document: ProjectDocument, options?: { saveAs?: boolean; asFolder?: boolean }): Promise<ProjectDocument | null>;
+  saveProject(
+    document: ProjectDocument,
+    options?: { saveAs?: boolean; asFolder?: boolean; onReport?: (report: WriteReport) => void },
+  ): Promise<ProjectDocument | null>;
   /** Browser-only: last explicitly saved project, restored on startup without a file picker. */
   restoreSession?(): ProjectDocument | null;
   setDirty?(dirty: boolean): void;
@@ -128,21 +135,32 @@ export interface ProjectSessionStore extends ProjectStore {
   missingKeptEntries?(id: string): Promise<{ readonly entries: readonly string[]; readonly objects: number }>;
   /** #819: the user chose to save `id` without them. Only `BrowserStore`. */
   acceptMissingKeptEntries?(id: string): void;
+  /**
+   * #1233 (RM-09 § 2.5): the bytes of the frozen file `name` of the saved version `version` of
+   * project `id`, or `null` when this store does not have it. A version not saved yet has its
+   * texts in the document (`versionContents`), not here. `DesktopStore` asks the main process.
+   */
+  readVersionFile?(id: string, version: string, name: string): Promise<Uint8Array | null>;
 
   // Attachments (RM-04 § 5, § 14; #938). All optional: a store has only what it can really do.
-  // `DesktopStore` has `stage` and `presentEntries`; `open`, `export` and `read` arrive with #939,
-  // and the browser's with #940.
+  // `DesktopStore` has them all (#939); the browser's arrive with #940.
   /**
    * Asks for a file and stages it for the document `id` of the repository `project`. Resolves to the
    * `attachment` field to set, or `null` if cancelled; a refusal rejects with an `AttachmentError`.
    */
   stage?(project: string, id: string): Promise<AttachmentRef | null>;
-  /** The entries under `attachments/` of the open container as last read, names and sizes. */
+  /** The entries under `attachments/` of the open container as last read or saved, names and sizes. */
   presentEntries?(): readonly AttachmentEntry[];
-  /** Hands the file of the document `id` to the operating system (§ 6.3). */
-  open?(id: string, sha256: string): Promise<void>;
+  /** A recovery copy is on screen: the entries its source and the staging folder hold (#948). Only `DesktopStore`. */
+  restored?(attachments: readonly AttachmentEntry[]): void;
+  /**
+   * Hands the file of the document `id` to the operating system (§ 6.3). `project`, here and below:
+   * the repository on screen, as for `stage`. A refusal of the three rejects with an
+   * `AttachmentError`; any other failure, with the text to show.
+   */
+  open?(id: string, sha256: string, project: string): Promise<void>;
   /** Saves a copy of it where the user says; `null` if cancelled. `marked`: as downloaded (§ 16). */
-  export?(id: string, sha256: string): Promise<{ readonly marked: boolean } | null>;
+  export?(id: string, sha256: string, project: string): Promise<{ readonly marked: boolean } | null>;
   /** The verified bytes of a raster image, for its preview. */
-  read?(id: string, sha256: string): Promise<Uint8Array>;
+  read?(id: string, sha256: string, project: string): Promise<Uint8Array>;
 }

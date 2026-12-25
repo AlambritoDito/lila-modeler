@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeLilaArchive } from '../../src/project/index.js';
 import type { ProcessDocument, ProjectDocument } from '../../src/project/index.js';
 import {
+  diskState,
   keptFromFolder,
   preservedFromFolder,
   readProjectFolder,
@@ -280,6 +281,18 @@ describe('a writer that lost its lock', () => {
     onRead = onStat = async () => {};
     await rm(first === 'p.lila' ? join(dir, 'p.lila.lock') : lockOf(dir));
     await expect(again()).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+  });
+
+  it('loses it while it records a run it wrote: the record of the folder does not vouch for it (#1401)', async () => {
+    const run = { id: 'r1', scenarioName: AS_IS, inputs: {} } as unknown as ProjectDocument['runs'][number];
+    const file = join(dir, 'runs', 'r1.result.json');
+    // The commit is over once the run is there and no temporary file is left.
+    onStat = async (path) => {
+      if (path === file && !(await readdir(join(dir, 'runs'))).some((name) => name.includes('.tmp-'))) await writeFile(lockOf(dir), 'somebody else');
+    };
+    await writeProjectFolder(dir, { ...v1('new'), runs: [run] }, { saveAs: true });
+    onStat = async () => {};
+    expect(diskState(dir).find(([name]) => name.endsWith('r1.result.json'))).toEqual([`\0#${join('runs', 'r1.result.json')}`, -1, -1, false]);
   });
 
   it('because the folder was deleted: it says that, and not that another program took over', async () => {
