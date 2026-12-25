@@ -14,11 +14,12 @@ import {
   asVersion3,
   AttachmentError,
   attachFile,
+  attachmentIndexOf,
   attachmentOf,
   checkNewAttachment,
   copyLilaEntries,
   detachFile,
-  evidenceOf,
+  recordsCopyPlan,
   folderNameKey,
   getCatalogObject,
   isAttachmentEntry,
@@ -36,7 +37,7 @@ import { guarded, writeOperation, type LilaCatalogTarget, type LilaCatalogWrite 
 import { assertExportTarget, stageExportFile, writeExportFile } from './exports.js';
 import { lilaWriteError, openLilaProject, writeLilaProject } from './input.js';
 import { errorCode } from './lock.js';
-import { asProjectIOError, assertWritable, attachmentIndexOf, NewerLilaError, planLilaWrite, readLilaBytes, withLilaLock } from './lilaFile.js';
+import { asProjectIOError, assertWritable, NewerLilaError, planLilaWrite, readLilaBytes, withLilaLock } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { LeftoverError, ProjectIOError, writeReport } from './projectIO.js';
 
@@ -214,12 +215,6 @@ export interface LilaRecordsLeftOut {
   readonly unreferencedAttachments?: number;
 }
 
-/** The attachment entries `after` no longer refers to and `before` did (RM-04 § 4.3). */
-function filesOnlyOf(before: ProjectDocument, after: ProjectDocument, preserved: LilaPreserved): string[] {
-  const unused = new Set(attachmentIndexOf(before, preserved).unreferenced);
-  return attachmentIndexOf(after, preserved).unreferenced.filter((name) => !unused.has(name));
-}
-
 /**
  * `lila project copy` (§ 9.1, § 15): `file` written to `out`, a copy that never merges into what is
  * there. The input is only read. The destination rules are `writeExportFile`'s (an existing file
@@ -256,22 +251,13 @@ export async function copyLilaProject(request: {
   // Before the lock: a destination refused here, the input first of all, is not even locked.
   assertExportTarget(target, options);
 
-  // Any process carries the reader of the whole archive's frozen files.
-  const evidence = withoutRecords === true ? await evidenceOf(project.document, project.processes[0]!.readVersionFile, project.preserved.entries) : undefined;
-  const leftOut = new Set(withoutEvidence === true ? evidence!.only : []);
+  const plan = withoutRecords === true ? await recordsCopyPlan(project.document, project.preserved, withoutEvidence === true) : undefined;
   /** The document of the copy. */
-  const document: ProjectDocument =
-    leftOut.size === 0
-      ? project.document
-      : { ...project.document, catalog: project.document.catalog!.filter((o) => o.type !== 'document' || !leftOut.has(o.id)) };
-  const without =
-    leftOut.size === 0
-      ? []
-      : [...Array.from(leftOut, (id) => `catalog/document/${id}.json`), ...filesOnlyOf(project.document, document, project.preserved)];
+  const document = plan?.document ?? project.document;
 
   let copy: ReturnType<typeof copyLilaEntries>;
   try {
-    copy = copyLilaEntries(project.bytes, { withoutAttachments, withoutRecords, without });
+    copy = copyLilaEntries(project.bytes, { withoutAttachments, withoutRecords, without: plan?.without });
   } catch (error) {
     asProjectIOError(error);
   }
@@ -321,12 +307,13 @@ export async function copyLilaProject(request: {
     attachmentsDamaged: report.attachmentsDamaged,
     ...(copy.damaged.length > 0 ? { damagedCarried: copy.damaged } : {}),
   };
-  if (evidence === undefined) return answer;
+  if (plan === undefined) return answer;
+  const { evidence, leftOut } = plan;
   const unreferenced = attachmentIndexOf(document, { ...project.preserved, entries: copy.entries }).unreferenced.length;
   return {
     ...answer,
     recordsLeftOut: copy.recordsLeftOut,
-    ...(leftOut.size > 0 ? { evidenceLeftOut: leftOut.size } : {}),
+    ...(leftOut > 0 ? { evidenceLeftOut: leftOut } : {}),
     ...(evidence.only.length > 0 ? { evidenceOnly: evidence.only } : {}),
     ...(evidence.kept.length > 0 ? { evidenceKept: evidence.kept } : {}),
     ...(evidence.unreadable.length > 0 ? { recordsUnreadable: evidence.unreadable } : {}),

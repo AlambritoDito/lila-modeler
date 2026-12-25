@@ -5,14 +5,14 @@
  * could use a document was read. Not in `quality.ts`, which `lila.ts` imports.
  */
 import { readCatalogReferences } from '../bpmn/annotate.js';
-import { isLitter } from './attachments.js';
-import { folderNameKey } from './lila.js';
+import { filesOnlyOf, isLitter } from './attachments.js';
+import { folderNameKey, type LilaPreserved } from './lila.js';
 import { serializeMap, type MapDocument } from './maps.js';
 import { excludedRecordFiles } from './quality.js';
 import { processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
 import { decodedCharacterReferences } from './version-uses.js';
-import { readVersion, type ReadVersionFile } from './versions.js';
+import { readVersion, versionFileReader, type ReadVersionFile } from './versions.js';
 
 export interface Evidence {
   /** Ids of the evidence documents that no process, catalog object, map or version names, sorted. */
@@ -146,4 +146,22 @@ export async function evidenceOf(
     kept: ids.filter((id) => used.has(id)).map((id) => ({ id, reason: 'used' as const })),
     unreadable,
   };
+}
+
+/**
+ * What a copy without records does besides leaving the records out (§ 8.2), of a decoded archive:
+ * the evidence, the document of the copy, how many documents `withoutEvidence` leaves out of it, and
+ * the entries `copyLilaEntries` is to leave out for them.
+ */
+export async function recordsCopyPlan(
+  document: ProjectDocument,
+  preserved: LilaPreserved,
+  withoutEvidence: boolean,
+): Promise<{ readonly evidence: Evidence; readonly leftOut: number; readonly document: ProjectDocument; readonly without: readonly string[] }> {
+  const evidence = await evidenceOf(document, versionFileReader(preserved), preserved.entries);
+  const out = new Set(withoutEvidence ? evidence.only : []);
+  if (out.size === 0) return { evidence, leftOut: 0, document, without: [] };
+  const copied = { ...document, catalog: document.catalog!.filter((o) => o.type !== 'document' || !out.has(o.id)) };
+  const without = [...Array.from(out, (id) => `catalog/document/${id}.json`), ...filesOnlyOf(document, copied, preserved)];
+  return { evidence, leftOut: out.size, document: copied, without };
 }

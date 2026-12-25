@@ -776,7 +776,7 @@ export function copyLilaEntries(
 const QUALITY_PLACES = [QUALITY_SETTINGS_FILE, ...QUALITY_DIRS.values()].map(folderNameKey);
 
 /** `true` for an entry that a folder would store as the switch, or as or under a folder of records. */
-function isUnderQuality(name: string): boolean {
+export function isUnderQuality(name: string): boolean {
   const key = folderNameKey(name);
   return QUALITY_PLACES.some((place) => key === place || key.startsWith(`${place}/`));
 }

@@ -198,9 +198,9 @@ export const calidadEs: Widen<typeof calidadEn> = {
     conservar: 'Conservar',
     nombranAuditoria: (n: number): string => (n === 1 ? '1 hallazgo nombra esta auditoría. Se queda, sin ella.' : `${n} hallazgos nombran esta auditoría. Se quedan, sin ella.`),
     nombranHallazgo: (n: number): string => (n === 1 ? '1 acción nombra este hallazgo. Se queda, sin él.' : `${n} acciones nombran este hallazgo. Se quedan, sin él.`),
-    evidenciaQueda: (n: number): string => (n === 1
-      ? '1 documento de evidencia se queda en el catálogo.'
-      : `${n} documentos de evidencia se quedan en el catálogo.`),
+    evidenciaQueda: (n: number, copy = false): string => (n === 1
+      ? `1 documento de evidencia se queda en el catálogo.${copy ? ' Después, una copia sin registros ya no sabrá que era evidencia.' : ''}`
+      : `${n} documentos de evidencia se quedan en el catálogo.${copy ? ' Después, una copia sin registros ya no sabrá que eran evidencia.' : ''}`),
     seDescarta: 'Lo que cambiaste en este formulario también se pierde.',
     eliminado: (nombre: string): string => `Eliminado: ${nombre}`,
   },
@@ -213,5 +213,36 @@ export const calidadEs: Widen<typeof calidadEn> = {
     mas: (n: number): string => `${n} más`,
     verLista: 'Abrir en la lista',
     volver: 'Volver',
+  },
+  copia: {
+    command: 'Guardar una copia sin registros de calidad…',
+    /** Asked before the dialog when a reload lost kept entries (#819). */
+    missing: (names, more) => {
+      const what = names !== '' ? 'archivos que guardaba junto al documento' : more === 1 ? '1 archivo que guardaba junto al documento' : `${more} archivos que guardaba junto al documento`;
+      const list = names === '' ? '' : `: ${names}${more > 0 ? ` y ${more} más` : ''}`;
+      return `El proyecto se recargó y no se pudieron recuperar ${what}${list}. La copia no los incluirá. Para conservarlos, cancela y vuelve a abrir el .lila original.`;
+    },
+    missingConfirm: 'Copiar sin ellos',
+    title: 'Guardar una copia sin registros de calidad',
+    intro: 'La copia es un archivo .lila nuevo sin los registros de calidad. El proyecto abierto no cambia.',
+    stays: 'Las mediciones de KPI y las versiones se quedan en la copia.',
+    reading: 'Leyendo el proyecto…',
+    onlyEvidence: 'Solo evidencia',
+    leaveOut: 'Dejar fuera también estos documentos, con los archivos a los que ningún otro documento se refiere',
+    evidenceStays: 'Evidencia que se queda',
+    why: { used: 'La usa algo más.', unknown: 'Algo no se pudo leer y puede usarla.' },
+    unreadable: 'Archivos de registros que no se pudieron leer, así que su evidencia no aparece en la lista',
+    unreferenced: 'Archivos adjuntos sin documento',
+    more: (shown, total) => `Mostrar más (${shown} de ${total})`,
+    save: 'Guardar la copia',
+    changed: 'La evidencia cambió mientras esto estaba abierto. Revisa las listas y guarda de nuevo.',
+    failed: (why) => `No se guardó la copia. ${why}`,
+    fileName: (project) => `${project} (sin registros de calidad).lila`,
+  },
+  libro: {
+    button: 'Exportar',
+    label: 'Exportar los registros de calidad a Excel (.xlsx)',
+    failed: (why) => `No se exportó el libro. ${why}`,
+    fileName: (project) => `${project} registros de calidad.xlsx`,
   },
 };

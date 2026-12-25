@@ -641,6 +641,18 @@ export class BrowserStore implements ProjectSessionStore {
     this.restaurado = null;
   }
 
+  /** #1309: as `preparar`, over the remembered file if there is one, with nothing written and no state changed. */
+  async keptForCopy(document: ProjectDocument): Promise<LilaPreserved | null> {
+    await this.missingKeptEntries(document.id);
+    const sesion = [this.sesion, this.previa?.sesion].find((s) => s?.id === document.id);
+    const { preserved } = await settleSave(document, adjuntosDe(document).values(), conservadasDe(document.id), {
+      held: sesion?.bytes ?? new Map(),
+      baseline: this.destino?.projectId === document.id ? this.destino.base : null,
+      damaged: danadasDe(document.id),
+    });
+    return preserved ?? null;
+  }
+
   /** What `conservadas` holds under `attachments/`: read, or saved since. */
   presentEntries(): readonly AttachmentEntry[] {
     const entries = (this.sesion === null ? undefined : conservadasDe(this.sesion.id))?.entries ?? {};

@@ -673,7 +673,7 @@ export function useGuardarYAbrir(de: {
     enfocarTrasRecarga.current = false;
     modelador?.enfocar?.();
   }, [ioBusy, focoPendiente, modelador]);
-  return { guardar, saveWithOutcome, activate, projectAction, recargar };
+  return { guardar, saveWithOutcome, activate, projectAction, recargar, mapasAlGuardar };
 }
 
 /** What arrives from outside: a path, a launched file, the recovery offer. Called where the first of them was. */

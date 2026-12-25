@@ -165,6 +165,33 @@ describe('staging a picked file (§ 6.1)', () => {
   });
 });
 
+describe('what a copy keeps (#1309)', () => {
+  it('the files attached since the last save, not those no document names; nothing is written or changed', async () => {
+    const kept = new MemoryKeptStore();
+    const store = new BrowserStore(undefined, kept);
+    const doc = await attach(store, withDocument(), 'form', file(PDF, 'a.pdf'));
+    const staging = store.stage(doc.id, 'other');
+    pick(file(TXT, 'b.txt'));
+    await staging;
+    expect(Object.keys((await store.keptForCopy(doc))!.entries)).toEqual([PDF_ENTRY]);
+    expect(await store.keptForCopy(withDocument())).toBeNull();
+    expect([store.presentEntries(), downloads, kept.keys()]).toEqual([[], [], []]);
+  });
+
+  it('over a file saved in place it leaves out what that save would remove', async () => {
+    const h = handle('H.lila', HOTEL);
+    vi.stubGlobal('showSaveFilePicker', vi.fn());
+    const store = new BrowserStore(undefined, new MemoryKeptStore());
+    const doc = (await store.openHandle(h))!;
+    const without = detach(doc, ...PDF_USERS.filter((id) => id !== 'document-trav'));
+    const trimmed = { ...without, catalog: without.catalog!.filter((o) => o.id !== 'document-trav') };
+    const entries = Object.keys((await store.keptForCopy(trimmed))!.entries);
+    expect(entries).not.toContain(ENTRY.pdf);
+    expect(entries).toContain(ENTRY.txt);
+    expect([h.writes, store.presentEntries().some((e) => e.file === ENTRY.pdf)]).toEqual([0, true]);
+  });
+});
+
 describe('a reload (§ 5.3)', () => {
   it('(a) stage, Save, reload, Save: the file holds the entry', async () => {
     const kept = new MemoryKeptStore();

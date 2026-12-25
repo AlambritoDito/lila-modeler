@@ -770,3 +770,24 @@ export function withAttachments(
   for (const [name, bytes] of change.staged ?? []) if (isAttachmentEntry(name) && referred(name)) entries[name] = bytes;
   return { ...preserved, entries };
 }
+
+/** The kept `catalog/**\/*.json` of an archive, as `attachmentIndex` and `settleAttachments` take them (§ 4.3). @internal */
+export function unloadedCatalogOf({ entries }: LilaPreserved, damaged: readonly string[]): UnloadedCatalogFile[] {
+  const untrusted = new Set(damaged);
+  return Object.keys(entries)
+    .filter((name) => name.startsWith('catalog/') && name.toLowerCase().endsWith('.json'))
+    .map((name) => ({ file: name, text: untrusted.has(name) ? null : catalogTextOf(entries[name]!) }));
+}
+
+/** `attachmentIndex` of a decoded archive: the sizes and unloaded catalog files of what it keeps. */
+export function attachmentIndexOf(document: ProjectDocument, preserved: LilaPreserved): AttachmentIndex {
+  const { entries } = preserved;
+  const listed = Object.keys(entries).map((file) => ({ file, size: entries[file]!.length }));
+  return attachmentIndex(document, listed, unloadedCatalogOf(preserved, []));
+}
+
+/** The attachment entries `after` no longer refers to and `before` did (RM-04 § 4.3). */
+export function filesOnlyOf(before: ProjectDocument, after: ProjectDocument, preserved: LilaPreserved): string[] {
+  const unused = new Set(attachmentIndexOf(before, preserved).unreferenced);
+  return attachmentIndexOf(after, preserved).unreferenced.filter((name) => !unused.has(name));
+}

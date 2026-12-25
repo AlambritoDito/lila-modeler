@@ -176,3 +176,19 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 
 .calidad-seccion-escrito { margin: 0.25rem 0; }
 .calidad-seccion-escrito:empty { margin: 0; }
+
+/* CopyWithoutRecords.tsx, ExportWorkbook.tsx (#1309). */
+.calidad-copia p { margin: 0 0 10px; }
+.calidad-copia section { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 12px; }
+.calidad-copia h3 { font-size: 13px; margin: 0 0 6px; }
+.calidad-copia ul { margin: 0 0 8px; padding-left: 18px; }
+.calidad-copia li { margin: 2px 0; overflow-wrap: anywhere; }
+.calidad-copia section p { margin: 0; }
+.calidad-copia-casilla { align-items: flex-start; display: flex; gap: 8px; margin-top: 8px; }
+.calidad-copia-casilla input { accent-color: var(--accent-primary); flex: none; margin: 1px 0 0; }
+.calidad-copia .calidad-detalle { font-size: 12px; }
+.calidad-copia .calidad-id { color: var(--fg-muted); font-family: var(--font-mono); font-size: 12px; margin-left: 8px; }
+.calidad-copia .calidad-acciones { justify-content: flex-end; margin-top: 16px; }
+.calidad-copia .calidad-error { border-color: var(--status-error); margin: 12px 0 0; overflow-wrap: anywhere; }
+.calidad-nuevos .calidad-error { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.calidad-avisos { flex-basis: 100%; margin: 8px 0 0; overflow-wrap: anywhere; padding-left: 18px; }

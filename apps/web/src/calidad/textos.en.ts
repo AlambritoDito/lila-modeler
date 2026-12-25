@@ -205,9 +205,10 @@ export const calidadEn = {
     conservar: 'Keep it',
     nombranAuditoria: (n: number): string => (n === 1 ? '1 finding names this audit. It stays, without it.' : `${n} findings name this audit. They stay, without it.`),
     nombranHallazgo: (n: number): string => (n === 1 ? '1 action names this finding. It stays, without it.' : `${n} actions name this finding. They stay, without it.`),
-    evidenciaQueda: (n: number): string => (n === 1
-      ? '1 evidence document stays in the catalog.'
-      : `${n} evidence documents stay in the catalog.`),
+    /** `copy`: *Save a copy without quality records…* is offered here (#1309). */
+    evidenciaQueda: (n: number, copy = false): string => (n === 1
+      ? `1 evidence document stays in the catalog.${copy ? ' After this, a copy without records no longer knows it was evidence.' : ''}`
+      : `${n} evidence documents stay in the catalog.${copy ? ' After this, a copy without records no longer knows they were evidence.' : ''}`),
     seDescarta: 'What you changed in this form is discarded too.',
     eliminado: (nombre: string): string => `Deleted: ${nombre}`,
   },
@@ -220,5 +221,38 @@ export const calidadEn = {
     mas: (n: number): string => `${n} more`,
     verLista: 'Open in the list',
     volver: 'Back',
+  },
+  /** *Save a copy without quality records…* (#1309): the command and its dialog. */
+  copia: {
+    command: 'Save a copy without quality records…',
+    /** Asked before the dialog when a reload lost kept entries (#819). */
+    missing: (names: string, more: number): string => {
+      const what = names !== '' ? 'files it kept beside its document' : more === 1 ? '1 file it kept beside its document' : `${more} files it kept beside its document`;
+      const list = names === '' ? '' : `: ${names}${more > 0 ? ` and ${more} more` : ''}`;
+      return `The project was reloaded and ${what} could not be restored${list}. The copy will not include them. To keep them, cancel and open the original .lila again.`;
+    },
+    missingConfirm: 'Copy without them',
+    title: 'Save a copy without quality records',
+    intro: 'The copy is a new .lila file without the quality records. The open project does not change.',
+    stays: 'KPI measurements and versions stay in the copy.',
+    reading: 'Reading the project…',
+    onlyEvidence: 'Only evidence',
+    leaveOut: 'Leave these documents out too, with the files no other document refers to',
+    evidenceStays: 'Evidence that stays',
+    why: { used: 'Something else uses it.', unknown: 'Something could not be read and may use it.' },
+    unreadable: 'Record files that could not be read, so their evidence is not listed',
+    unreferenced: 'Attached files with no document',
+    more: (shown: number, total: number) => `Show more (${shown} of ${total})`,
+    save: 'Save the copy',
+    changed: 'The evidence changed while this was open. Check the lists and save again.',
+    failed: (why: string) => `The copy was not saved. ${why}`,
+    fileName: (project: string) => `${project} (without quality records).lila`,
+  },
+  /** *Export* of the list: the workbook (#1309). */
+  libro: {
+    button: 'Export',
+    label: 'Export the quality records to Excel (.xlsx)',
+    failed: (why: string) => `The workbook was not exported. ${why}`,
+    fileName: (project: string) => `${project} quality records.xlsx`,
   },
 } as const;

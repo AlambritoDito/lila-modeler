@@ -7,7 +7,7 @@ export { isProcessSlug, processesOf, processIds, processSlug, withProcesses } fr
 export { ProjectFormatError, readProjectDocument, runProblem } from './document.js';
 export type { ProjectErrorCode } from './document.js';
 export { JSON_CHARS_PER_VALUE, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason } from './json-bounds.js';
-export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, asideNames, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, isUtf8, manifestValue, scenarioOriginal, scenarioSource, writtenManifest, keepUnseenRecords, keepUnseenVersions, lilaRecordPaths, copyLilaEntries, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, unsupportedLilaVersion, version3ManifestOf } from './lila.js';
+export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, asideNames, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, isUtf8, manifestValue, scenarioOriginal, scenarioSource, writtenManifest, keepUnseenRecords, keepUnseenVersions, lilaRecordPaths, copyLilaEntries, isUnderQuality, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, unsupportedLilaVersion, version3ManifestOf } from './lila.js';
 export type { DecodedLila, LilaPreserved, ProcessManifest, RepositoryManifest } from './lila.js';
 export {
   ATTACHMENT_TYPES,
@@ -15,6 +15,7 @@ export {
   attachFile,
   attachmentExtension,
   attachmentIndex,
+  attachmentIndexOf,
   attachmentName,
   attachmentOf,
   attachmentPath,
@@ -168,7 +169,7 @@ export { createVersion, deleteProcessVersions, deleteVersion, notUtf8Scenarios, 
 export type { RecoverOptions, VersionChange, VersionFields } from './version-ops.js';
 export { versionUses } from './version-uses.js';
 export type { VersionUse, VersionUses } from './version-uses.js';
-export { evidenceOf } from './quality-evidence.js';
+export { evidenceOf, recordsCopyPlan } from './quality-evidence.js';
 export type { Evidence } from './quality-evidence.js';
 export { compareVersions, versionRuns } from './version-compare.js';
 export type { ComparedSide, ScenarioChange, ScenarioResults, VersionComparison } from './version-compare.js';

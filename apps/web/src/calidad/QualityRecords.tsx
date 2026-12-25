@@ -35,6 +35,8 @@ export interface QualityRecordsProps extends Pick<QualityListProps, 'onGoTo' | '
   readonly loose?: boolean | undefined;
   /** Told what the switch says each time it is read, for a window that has another size then. */
   readonly onEnabled?: ((enabled: boolean) => void) | undefined;
+  /** Beside the «new» buttons while the records are on: the export of the list (#1309). */
+  readonly tools?: React.ReactNode;
 }
 
 interface Read {
@@ -49,7 +51,7 @@ interface Read {
 
 const NEW: readonly FormTarget['type'][] = ['quality-finding', 'quality-audit', 'quality-action'];
 
-export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVersion, onGoTo, handle, guard, ...list }: QualityRecordsProps): React.JSX.Element {
+export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVersion, onGoTo, handle, guard, tools, ...list }: QualityRecordsProps): React.JSX.Element {
   const V = useStrings().calidad.vista;
   const F = useStrings().calidad.formulario;
   const C = useStrings().calidad.cambios;
@@ -198,6 +200,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
           <div className="calidad-nuevos" ref={creating}>
             {NEW.map((type, i) => <button type="button" key={type} className={i === 0 ? 'boton primario' : 'boton'} onClick={() => open({ type })}>{F.nuevos[type]}</button>)}
             <span className="calidad-nota calidad-guardado">{saved}</span>
+            {tools}
           </div>
         )}
         {read.enabled

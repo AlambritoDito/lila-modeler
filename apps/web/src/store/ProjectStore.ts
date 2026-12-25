@@ -18,7 +18,7 @@
 import type { ImportedBpmn, Recent, SaveOutcome } from '../../../desktop/src/bridge.js';
 import type { RunResult } from '@lila-modeler/engine';
 import type { Scenario } from '@lila-modeler/engine/schema';
-import type { AttachmentEntry, AttachmentRef, ProjectDocument } from '@lila-modeler/engine/project';
+import type { AttachmentEntry, AttachmentRef, ProjectDocument, LilaPreserved } from '@lila-modeler/engine/project';
 import type { WriteReport } from '@lila-modeler/engine/project-fs';
 
 /** Lo mínimo para listar un proceso sin cargar su XML. */
@@ -133,6 +133,11 @@ export interface ProjectSessionStore extends ProjectStore {
    * is `{ entries: [], objects: 0 }`. Only `BrowserStore`: Save asks before writing without them.
    */
   missingKeptEntries?(id: string): Promise<{ readonly entries: readonly string[]; readonly objects: number }>;
+  /**
+   * #1309: what a save of `document` would keep beside it, for a copy of it: the files attached since
+   * the last save included. Writes and changes nothing. Only `BrowserStore`.
+   */
+  keptForCopy?(document: ProjectDocument): Promise<LilaPreserved | null>;
   /** #819: the user chose to save `id` without them. Only `BrowserStore`. */
   acceptMissingKeptEntries?(id: string): void;
   /**
