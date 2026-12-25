@@ -71,3 +71,12 @@
 .versiones-formulario textarea { max-width: none; }
 .versiones-confirmar { display: flex; flex-direction: column; gap: 8px; }
 .versiones-formulario .campo { align-items: stretch; text-align: start; }
+
+/* RecoverVersion */
+.versiones-recuperar h3 { font-size: 14px; margin: 0; overflow-wrap: anywhere; }
+.versiones-recuperar p { margin: 0; overflow-wrap: anywhere; }
+.versiones-recuperar [role='status'] p + p { margin-top: 6px; }
+.versiones-destino { border: 1px solid var(--border); margin: 0; min-width: 0; padding: 6px 10px; }
+.versiones-destino label { align-items: baseline; display: flex; gap: 8px; overflow-wrap: anywhere; padding: 3px 0; }
+.campos .versiones-destino input[type='radio'] { flex: none; height: auto; margin: 0; width: auto; }
+.versiones-recuperar .boton { max-width: 100%; white-space: normal; }

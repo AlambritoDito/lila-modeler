@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { agentToolMessages } from '../messages/agent-tools.js';
 import { messages } from '../messages/index.js';
 import type { Locale } from '../messages/types.js';
-import { parseProjectJson } from '../project/json-bounds.js';
+import { entryText, parseProjectJson } from '../project/json-bounds.js';
 import { isUtf8, nextScenarioRevisions, readRepositoryManifest, type ScenarioDocument } from '../project/index.js';
 import { manifestText } from '../project/lila.js';
 import { sameValue } from '../project/versions.js';
@@ -268,7 +268,7 @@ export async function writeProjectFolderScenario(
         if (!(await exists(join(dir, 'model.bpmn')))) return false; // only a lock that is gone by now was there
         // No manifest, so no revision to raise: the file alone, under the folder's lock.
         await rememberSnapshot(target);
-        await commitProjectFiles(dir, [{ dest: target, content: `${JSON.stringify(scenario, null, 2)}\n` }], fsImpl, held);
+        await commitProjectFiles(dir, [{ dest: target, content: entryText(scenario) }], fsImpl, held);
         return 'alone';
       }
       if (info.isSymbolicLink() || target === manifestPath) throw new Error(M.patchManifestUnreadable(manifestPath));
@@ -308,7 +308,7 @@ export async function writeProjectFolderScenario(
         dir,
         [
           ...(raised ? [{ dest: manifestPath, content: manifestText(manifest, locale) }] : []),
-          { dest: target, content: `${JSON.stringify(scenario, null, 2)}\n` },
+          { dest: target, content: entryText(scenario) },
         ],
         fsImpl,
         held,

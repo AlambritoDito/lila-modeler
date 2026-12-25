@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { parseBpmn, undrawableIds, type EncodingNote } from '@lila-modeler/engine/bpmn';
-import { compareMeasurementFiles, formatVersionOf, localizedReason, processesOf, serializeMap, updateMap, withMaps, withoutSavedVersionContents, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
+import { attachmentOf, compareMeasurementFiles, formatVersionOf, localizedReason, processesOf, serializeMap, updateMap, withMaps, withoutSavedVersionContents, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
 import type { OpenPathRequest, Recent, SaveOutcome } from '../../desktop/src/bridge.js';
 import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { Escenarios, ExtrasRepositorio } from './App';
@@ -341,6 +341,8 @@ export function useGuardarYAbrir(de: {
       let informe = null as WriteReport | null;
       const saved = await adapter.saveProject(doc, { saveAs, ...(asFolder ? { asFolder: true } : {}), onReport: (report) => { informe = report; } });
       if (saved === null) return 'cancelled';
+      // #940: the browser copies what the file keeps in the background; if that failed, it is said once.
+      void adapter.recoveryNotice?.(doc.id).then((aviso) => { if (aviso !== null) setIoError((e) => (e === null ? aviso : `${e} · ${aviso}`)); });
       // A version 1 save: its old `processes/<slug>/` is no longer its own (#517). A diagram-only one has none.
       const enProcesos = formatVersionOf(doc) !== 1 && !(suelto && !saveAs && !repositorio);
       slugsEnDisco.current = new Set(enProcesos ? processesOf(doc).map((p) => p.slug) : []);
@@ -436,7 +438,7 @@ export function useGuardarYAbrir(de: {
     // #92: a `.lila` read with entries this version does not interpret says, once, that the
     // browser's automatic recovery will not carry them (owner decision 4 of #127). Not on the
     // desktop (`window.lila`), whose recovery copy is a `.lila` of its own.
-    const avisos = [...saltados, ...(doc.problems ?? []).map((p) => p.encoding ? S.app.avisoCodificacion(p.file, p.encoding.kind, p.encoding.readAs, p.encoding.declared) : S.app.problemaDeArchivo(p.file, localizedReason(p.message, getLocale()))), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc.id) : null].filter((a) => a !== null)];
+    const avisos = [...saltados, ...(doc.problems ?? []).map((p) => p.encoding ? S.app.avisoCodificacion(p.file, p.encoding.kind, p.encoding.readAs, p.encoding.declared) : S.app.problemaDeArchivo(p.file, localizedReason(p.message, getLocale()))), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc) : null].filter((a) => a !== null)];
     if (avisos.length) setIoError(avisos.join(' · '));
     setProjectId(doc.id); setProjectName(doc.name); setProcesoId(propio.model.id); setArchivo(propio.model.name);
     // Una carpeta sin `*.scenario.json` —un `.bpmn` suelto abierto por doble clic (LILA-072), o
@@ -491,7 +493,12 @@ export function useGuardarYAbrir(de: {
     // Nothing else runs before the first canvas, so the lock is free here.
     const soltar = tomarIoLock();
     if (soltar === null) return;
-    void activate(doc, true, tokenRef.current)
+    const token = tokenRef.current; // Before the wait: an edit made meanwhile is not replaced.
+    void (async () => {
+      // #940: `presentEntries` has the attachments only once they are read back (2 s at most).
+      if (doc.catalog?.some((o) => attachmentOf(o) !== null)) await adapter?.missingKeptEntries?.(doc.id);
+      await activate(doc, true, token);
+    })()
       .catch((error: unknown) => setIoError(error instanceof Error ? error.message : String(error)))
       .finally(soltar);
   }, [modelador, adapter]);
