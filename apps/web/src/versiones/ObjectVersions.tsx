@@ -5,8 +5,8 @@
  * refuses a delete. Without `source`, or without versions, nothing is held.
  *
  * A press is one turn: the object, the choice and the panel's question as they were then. Any change
- * or cancel of them, another object or the panel closing aborts it, so that what runs is what was on
- * screen when the button was pressed.
+ * or cancel of them, another object, another project or the panel closing aborts it, so that what runs
+ * is what was on screen when the button was pressed.
  */
 import { catalogKey, type CatalogObject, type ProjectDocument } from '@lila-modeler/engine/project';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -32,6 +32,8 @@ const markOf = (document: ProjectDocument): string => JSON.stringify([
 export type ObjectVersionsSource = Pick<VersionsHost, 'current' | 'read'> & {
   /** `anyVersion` of the project, known at once: a project without versions deletes as ever. */
   readonly any: () => boolean;
+  /** Which opening of a project this is: nothing read of one is said or done in another, a copy with the same ids included. */
+  readonly opening: () => unknown;
 };
 
 /** What is said of the versions, and of which cards it was read. */
@@ -70,12 +72,18 @@ export function useObjectVersions({ source, selected, question, objects, run }: 
   const cancelButton = useRef<HTMLButtonElement>(null);
   const latest = useRef({ objects, run });
   latest.current = { objects, run };
+  const latestSource = useRef(source);
+  latestSource.current = source;
+  const opening = source?.opening();
 
+  const openedAs = useRef(opening);
   // A layout effect: before a read that is waiting can go on.
   useLayoutEffect(() => {
-    setState((s) => (s === null || s.key !== selected ? null : s.phase === 'reading' ? s.before : s));
+    const other = openedAs.current !== opening;
+    openedAs.current = opening;
+    setState((s) => (s === null || other || s.key !== selected ? null : s.phase === 'reading' ? s.before : s));
     return () => turn.current?.abort();
-  }, [selected, question]);
+  }, [selected, question, opening]);
   // Not the delete button: a second press of it is ignored, and Cancel is what there is to press.
   const asks = state !== null && (state.phase !== 'found' || state.own);
   useEffect(() => { if (asks) cancelButton.current?.focus(); }, [asks, state?.phase]);
@@ -85,7 +93,9 @@ export function useObjectVersions({ source, selected, question, objects, run }: 
     turn.current?.abort();
     const mine = new AbortController();
     turn.current = mine;
-    const over = (): boolean => mine.signal.aborted;
+    // Read now, and not when it is rendered: the other project is there first.
+    const from = source!.opening();
+    const over = (): boolean => mine.signal.aborted || latestSource.current?.opening() !== from;
     const go = (says: VersionsStatement | null): void => {
       const { objects: now, run: remove } = latest.current;
       // As it is now: a field written on the way here has a new revision.
@@ -103,7 +113,7 @@ export function useObjectVersions({ source, selected, question, objects, run }: 
       setState({ phase: 'reading', key, choice: JSON.stringify(choice ?? null), before: answered });
       let files = 0;
       const says = await versionsStatement(document, async (id, name) => {
-        mine.signal.throwIfAborted();
+        if (over()) throw new DOMException('aborted', 'AbortError');
         // A turn for the page now and then, so that Cancel can be pressed.
         if (++files % 20 === 0) await new Promise((done) => setTimeout(done));
         return source!.read(id, name);

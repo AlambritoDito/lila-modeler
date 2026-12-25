@@ -60,7 +60,7 @@ function Objects({ host, close }: { host: MemoryHost; close: () => void }): Reac
       await host.change(async () => ({ document: made.result.document }));
       return 'deleted';
     }}
-    versiones={{ current: () => host.current(), read: (id, name) => host.read(id, name), any: () => anyVersion(host.document) }} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={close}
+    versiones={{ current: () => host.current(), read: (id, name) => host.read(id, name), any: () => anyVersion(host.document), opening: () => 0 }} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={close}
   />;
 }
 

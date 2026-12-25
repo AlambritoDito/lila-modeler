@@ -1431,7 +1431,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         }}
         adopcion={adopcionPedida}
         objeto={objetoPedido}
-        versiones={{ current: versiones.current, read: versiones.read, any: () => anyVersion({ ...extras, problems: projectProblems }) }}
+        versiones={{ current: versiones.current, read: versiones.read, any: () => anyVersion({ ...extras, problems: projectProblems }), opening: () => aperturaActual.current }}
         indice={indiceCatalogo}
         procesos={procesosDelCatalogo}
         documento={documentoDePools}
