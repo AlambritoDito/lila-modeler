@@ -490,6 +490,10 @@ describe('a press nobody meant', () => {
     act(() => { button(DISCARD).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); });
     await act(() => new Promise<void>((done) => { setTimeout(done, 50); }));
     expect(host.changes).toBe(0);
+    // Nor does it change where the version goes, when the second click lands on the choice.
+    const radio = document.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!;
+    act(() => { radio.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); });
+    expect(radio.checked).toBe(false);
   });
 
   it('does not let a held Enter press a button', async () => {

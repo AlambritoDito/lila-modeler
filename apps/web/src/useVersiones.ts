@@ -173,7 +173,9 @@ function crearFunciones(actual: Ref<VersionesDe>, montado: Ref<boolean>, repinta
       const alLienzo = nuevo || cambiados.has(enLienzo);
 
       // Every model rewritten or added is one the canvas can open, or nothing is kept.
-      for (const i of [...cambiados, ...(nuevo ? [despues.length - 1] : [])]) await modelador.comprobar?.(despues[i]!.model.xml);
+      for (const i of [...cambiados, ...(nuevo ? [despues.length - 1] : [])]) {
+        try { await modelador.comprobar?.(despues[i]!.model.xml); } catch (e) { throw new Error(S.app.errorAbrirDiagrama(e instanceof Error ? e.message : String(e))); }
+      }
       // Replacing or leaving the canvas writes its diagram back: what that loses is asked first.
       if (alLienzo && !await actual.current.aceptaPerdida('guardar')) return null;
       const sube = upgradesToVersion3(antes, result.document);

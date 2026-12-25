@@ -393,8 +393,8 @@ describe('results with processes (#1233, #1237)', () => {
     mocks.lienzo.ilegible = true;
     await expect(cambiar(async (document) => ({
       document: { ...document, processes: document.processes!.map((p, i) => (i === 0 ? { ...p, model: { ...p.model, xml: '<x/>' } } : p)) },
-    }))).rejects.toThrow('no diagram to display');
-    await expect(cambiar(recuperar(BILLING, 'process'))).rejects.toThrow('no diagram to display');
+    }))).rejects.toThrow(T.app.errorAbrirDiagrama('no diagram to display'));
+    await expect(cambiar(recuperar(BILLING, 'process'))).rejects.toThrow(T.app.errorAbrirDiagrama('no diagram to display'));
     expect(sinGuardar()).toBe(false);
   });
 

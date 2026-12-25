@@ -306,7 +306,7 @@ function Recover({ host, version, onBusy, onClose }: RecoverVersionProps): React
       </> : <>
         {question.integrity === 'changed' && <p className="versiones-aviso">{texts.changed()}</p>}
         {deleted ? <p className="versiones-aviso">{texto(R.deleted(question.process))}</p> : (
-          <fieldset className="versiones-destino">
+          <fieldset className="versiones-destino" onClickCapture={sinDobleClic}>
             <legend>{R.destination}</legend>
             {[false, true].map((value) => (
               <label key={String(value)}>
