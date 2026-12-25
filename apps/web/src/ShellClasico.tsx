@@ -25,6 +25,7 @@ import { RepositorySummary } from './RepositorySummary';
 import { devolverFoco, ProcessCard, type DestinoFicha } from './ProcessCard';
 import { RiskRegister } from './RiskRegister';
 import { qualityTexts } from './calidad/comun';
+import { qualityDeleteLines } from './calidad/DeleteQuality';
 import { QualityRecordWindow } from './calidad/QualityRecordWindow';
 import type { QualityCards, QualityOpenRecord } from './calidad/QualitySection';
 import { QualityRecordsWindow } from './calidad/QualityRecords';
@@ -32,6 +33,7 @@ import type { QualityFilters, QualityTarget } from '@lila-modeler/engine/project
 import { KpiBoard } from './KpiBoard';
 import { expiredNotice } from './versiones/comunVersiones';
 import { CompareVersionsWindow } from './versiones/CompareVersions';
+import { processVersionIds } from './versiones/DeleteProcessVersions';
 import type { SessionResults } from './versiones/VersionResults';
 import { DeleteWindow } from './versiones/DeleteVersion';
 import { anyVersion } from './versiones/ObjectVersions';
@@ -2461,6 +2463,12 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onRenombrar={renombrarProceso}
         onBorrar={(i, conVersiones) => void borrarProceso(i, conVersiones)}
         versionesDeProceso={versionesDeProceso}
+        registrosDeProceso={(i, conVersiones) => {
+          // #1308: with its problems, or a record file that was not read would go uncounted.
+          const documento = { ...documentoDelCatalogo(), problems: projectProblems };
+          const id = procesos[i]?.id;
+          return qualityDeleteLines(documento, id === undefined ? {} : conVersiones ? { process: id, versions: processVersionIds(documento, id) } : { process: id }, locale);
+        }}
         onCerrarProyecto={() => void projectAction('new')}
         mapas={mapas}
         mapa={mapaEnLienzo ?? null}

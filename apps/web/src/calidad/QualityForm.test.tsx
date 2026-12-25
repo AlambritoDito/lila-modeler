@@ -1725,6 +1725,22 @@ describe('the same meaning of typed text in the panels of a record (#1305)', () 
     expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(F.pregunta);
   });
 
+  it('the question before leaving goes once a change of state has saved what it asks about', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await type(field('description'), 'Mine');
+    await click(button(F.cancelar));
+    expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(F.pregunta);
+    await click(button(`${C.acciones['quality-finding'].closed}…`));
+    // Still unsaved while the change is only asked for.
+    expect(box.querySelector('.calidad-confirmar')).not.toBeNull();
+    await click(button(C.acciones['quality-finding'].closed));
+    await until(() => record(FINDING).state === 'closed' && box.querySelector('.calidad-confirmar') === null);
+    expect(record(FINDING).description).toBe('Mine');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(hayFormularioPendiente()).toBe(false);
+  });
+
   it('a delete question alone holds nothing typed; over typed text, leaving asks', async () => {
     await mount();
     await openRecord(FINDING_NAME);
@@ -1763,6 +1779,21 @@ describe('a change made elsewhere is said where the question is (#1306, from the
     expect(record(FINDING)).toBeDefined();
     await click(button(C.borrarSi));
     await until(() => host.document.qualityRecords!.every((r) => r.id !== FINDING));
+  });
+
+  it('a further change with the focus on the notice leaves it on the new notice', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(C.borrar));
+    await theirs('Theirs');
+    await click(button(C.borrarSi));
+    const first = note()!;
+    expect(document.activeElement).toBe(first);
+    await theirs('Theirs again');
+    await until(() => note() !== first);
+    await until(() => document.activeElement === note());
+    await click(button(C.borrarSi));
+    expect(record(FINDING)).toBeDefined();
   });
 
   it('a change made before the question was opened is said in it, and stops the first Delete too', async () => {

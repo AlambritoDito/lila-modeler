@@ -29,7 +29,7 @@ import { qualityTexts } from './calidad/comun';
 import { qualityUndo } from './catalogUndo';
 import type { QualityHost } from './calidad/host';
 import { hotelPoolsRepository } from '../../../packages/engine/test/project/fixtures/hotel-pools.js';
-import { hotelArchive, QUALITY_FILES, QUALITY_RECORDS } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
+import { hotelArchive, PHOTO, QUALITY_FILES, QUALITY_RECORDS, qualityHotel } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { insightsHotelRepository, SYSTEM_MISSING } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
@@ -12766,4 +12766,45 @@ it.each(['Delete', 'Close finding'])('an outside change is said at the %s questi
   // Said although the project was read again since the row was pressed.
   const dicho = () => seccionCalidad()!.querySelector('[role="status"]')!.textContent;
   await hayEspera(() => { expect(dicho()).toBe(C.eliminado('Changed on disk')); });
+});
+
+// ---------- delete confirmations say what quality records name the target (RM-10 § 5.3, #1308) ----------
+
+it('a version delete and a process delete say how many quality records name them, in one question (#1308)', async () => {
+  lienzoQueRecuerda();
+  const hotel = await (await cargarHotel!()).versionsHotel();
+  // «1.0» is released in the fixture, and only an archived version is deleted.
+  const tarjetas = hotel.cards!.map((card) => (card.name === '1.0' ? { ...card, state: 'archived' as const } : card));
+  await abrirRepositorio({ ...hotel.document, versions: tarjetas, quality: { formatVersion: 1, enabled: false }, qualityRecords: qualityHotel().qualityRecords! });
+  await asentarReparse();
+  await abrirListaParaRecuperar();
+  const dicho = () => ventanaBorrar()!.querySelector('.versiones-borrar')!.textContent!;
+  const una = hotel.cards!.find((card) => card.name === '1.0')!;
+  await pedirBorrarVersion(filaVersion(una.id)!);
+  expect(dicho()).toContain('Named by 2 quality records.');
+  await act(async () => { boton(ventanaBorrar()!, T.versiones.deleteVersion.cancel)!.click(); });
+  await cerrarVersiones();
+  await pedirBorrarProceso('Check-in');
+  expect(dialogoProceso()!.textContent).toContain('Named by 1 quality record.');
+  await act(async () => { casillaVersiones()!.click(); });
+  expect(dialogoProceso()!.textContent).toContain('Named by 3 quality records.');
+  await enviarDialogo();
+  expect(dialogoProceso()).toBeNull();
+});
+
+it('deleting an evidence document shows the text of § 5.3 and no text for the command line (#1308)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await abrirCatalogo();
+  const foto = qualityHotel().catalog!.find((o) => o.id === PHOTO)!;
+  await borrarEnCatalogo(foto.name);
+  expect(rechazoCatalogo()!.textContent).toContain('It is evidence of 1 quality records.');
+  expect(rechazoCatalogo()!.textContent).not.toMatch(/dropEvidence|--/);
+  await pulsarEnCatalogo(botonEnCatalogo(T.app.cancelar));
+  expect(filasCatalogo().map(([nombre]) => nombre)).toContain(foto.name);
+  await borrarEnCatalogo(foto.name);
+  await pulsarEnCatalogo([...rechazoCatalogo()!.querySelectorAll('button')].find((b) => b.textContent === T.catalogo.panel.borrarDe(foto.name))!);
+  expect(filasCatalogo().map(([nombre]) => nombre)).not.toContain(foto.name);
+  await pulsarEnCatalogo(botonEnCatalogo(T.catalogo.deshacer));
+  expect(filasCatalogo().map(([nombre]) => nombre)).toContain(foto.name);
 });

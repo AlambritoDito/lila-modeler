@@ -256,6 +256,57 @@ describe('PestanasProcesos: a dialog does what it showed, or asks again (#1045)'
   });
 });
 
+describe('PestanasProcesos: quality records in the delete confirmation (#1308)', () => {
+  const parrafos = () => [...container.querySelectorAll('dialog p')].map((p) => p.textContent);
+  const borrar = () => [...container.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === T.procesos.borrar)!;
+  const abrir = () => act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="${T.procesos.borrarProceso('Check-in')}"]`)!.click());
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; };
+  });
+
+  it('shows the lines it is given after the rest, and asks again when they changed', async () => {
+    let lineas = ['Named by 1 quality record.'];
+    const onBorrar = vi.fn();
+    await pintar({ onBorrar, registrosDeProceso: () => lineas });
+    await abrir();
+    expect(parrafos()).toEqual([T.procesos.confirmarBorrar('Check-in'), 'Named by 1 quality record.']);
+    lineas = ['Named by 2 quality records.'];
+    await act(async () => borrar().click());
+    expect(onBorrar).not.toHaveBeenCalled();
+    expect(parrafos()).toContain('Named by 2 quality records.');
+    await act(async () => borrar().click());
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0, false);
+  });
+
+  // A real browser turns a repeat that is not prevented into a click of the button with the focus.
+  it('an Enter held since the button that opened it does not answer it; a new one does', async () => {
+    await pintar({});
+    await abrir();
+    const enter = (repeat: boolean): boolean => borrar().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true }));
+    expect(enter(true)).toBe(false);
+    expect(enter(false)).toBe(true);
+  });
+
+  it('the box of the versions changes the number, and it is one question', async () => {
+    const onBorrar = vi.fn();
+    await pintar({ onBorrar, versionesDeProceso: () => ['version-a'], registrosDeProceso: (_i, conVersiones) => [conVersiones ? 'Named by 3 quality records.' : 'Named by 1 quality record.'] });
+    await abrir();
+    expect(parrafos().at(-1)).toBe('Named by 1 quality record.');
+    await act(async () => container.querySelector<HTMLInputElement>('dialog input[type="checkbox"]')!.click());
+    expect(parrafos()).toContain('Named by 3 quality records.');
+    expect(parrafos()).not.toContain('Named by 1 quality record.');
+    await act(async () => borrar().click());
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0, true);
+  });
+
+  it('none without them', async () => {
+    await pintar({ registrosDeProceso: () => [] });
+    await abrir();
+    expect(parrafos()).toEqual([T.procesos.confirmarBorrar('Check-in')]);
+  });
+});
+
 describe('PestanasProcesos: the versions in the delete confirmation (#1238)', () => {
   it('starts on the button with the box unticked, asks again when the ids change, and says what was answered', async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };

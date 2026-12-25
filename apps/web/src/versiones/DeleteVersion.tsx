@@ -5,8 +5,9 @@
 import { deleteVersion, processesOf, VersionError, type ProjectDocument } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { QualityDeleteLines, qualityDeleteLines } from '../calidad/DeleteQuality';
 import { sinDobleClic } from '../confirmacion';
-import { useLocale, useStrings } from '../i18n';
+import { useLocale, useStrings, type Locale } from '../i18n';
 import { texto } from '../KpiList';
 import { reason, swallowRestOfClick, versionTexts } from './comun';
 import type { VersionsHost } from './host';
@@ -26,12 +27,14 @@ export interface DeleteVersionProps {
 }
 
 /** What the person is asked about. `mark`: when it differs, it is asked again. */
-function question(document: ProjectDocument, id: string) {
+function question(document: ProjectDocument, id: string, locale: Locale) {
   const card = document.versions?.find((held) => held.id === id);
   if (card === undefined) throw new VersionError('no-version', id);
   const process = processesOf(document).find((p) => p.id === card.process);
   const of = process?.name || card.processName || card.name;
-  return { name: card.name, process: of, released: card.state === 'released', mark: JSON.stringify([document.id, card, process === undefined, of]) };
+  // #1308 (RM-10 § 5.3): the records that name it, part of the same question.
+  const registros = qualityDeleteLines(document, { versions: [id] }, locale);
+  return { name: card.name, process: of, released: card.state === 'released', registros, mark: JSON.stringify([document.id, card, process === undefined, of, registros]) };
 }
 
 /** The project is no longer what was asked about. */
@@ -68,7 +71,7 @@ function Delete({ host, version, onBusy, onClose, onDeleted }: DeleteVersionProp
     // Its own write changes the project too.
     if (writing.current || finished.current) return undefined;
     let current = true;
-    host.current().then(({ document }) => question(document, version)).then(
+    host.current().then(({ document }) => question(document, version, locale)).then(
       (next) => {
         if (!current) return;
         if (shown.current !== null && shown.current !== next.mark) setChanged(true);
@@ -100,7 +103,7 @@ function Delete({ host, version, onBusy, onClose, onDeleted }: DeleteVersionProp
     setChanged(false);
     try {
       const result = await host.change(async (latest) => {
-        if (question(latest, version).mark !== asked.mark) throw new Stale();
+        if (question(latest, version, locale).mark !== asked.mark) throw new Stale();
         return { document: deleteVersion(latest, version) };
       });
       if (!alive.current || result === null) return;
@@ -144,7 +147,7 @@ function Delete({ host, version, onBusy, onClose, onDeleted }: DeleteVersionProp
       {changed && <p ref={changedNotice} className="versiones-aviso" role="alert" tabIndex={-1}>{D.changed}</p>}
       {asked.released
         ? <p className="versiones-fallo versiones-mayuscula" role="alert">{reason(new VersionError('released'), locale)}</p>
-        : <p>{texts.deleteConfirm()} {texts.deleteSave()}</p>}
+        : <><p>{texts.deleteConfirm()} {texts.deleteSave()}</p><QualityDeleteLines lines={asked.registros} /></>}
       {error !== null && <p className="versiones-fallo versiones-mayuscula" role="alert">{error}</p>}
       {busy && <p role="status">{D.waiting}</p>}
       {/* The rest of a double click was meant for what was there before. */}

@@ -105,6 +105,8 @@ function Elsewhere(): React.JSX.Element {
   useEffect(() => {
     note.current?.parentElement?.scrollIntoView?.({ block: 'nearest' });
     note.current?.scrollIntoView?.({ block: 'nearest' });
+    // A further change draws a new notice: the focus that was on the old one comes to it.
+    if (globalThis.document.activeElement === globalThis.document.body) note.current?.focus();
   }, []);
   return <p ref={note} tabIndex={-1} className="calidad-atencion calidad-cambiado" role="alert">{text}</p>;
 }

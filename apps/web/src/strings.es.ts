@@ -2524,7 +2524,7 @@ export const es: Strings = {
       atributoNuevoValor: 'Valor del atributo nuevo',
       atributoAnadir: 'Añadir atributo',
       dondeSeUsa: 'Dónde se usa',
-      sinUsos: 'No se usa en ningún sitio',
+      sinUsos: 'Ningún proceso ni objeto del catálogo lo usa',
       /** RM-03 § 5.2: the element of a use by the process itself. */
       elProceso: 'el proceso',
       usoProceso: (proceso: string, elemento: string, relacion: string): string => `${proceso} · ${elemento} · ${relacion}`,

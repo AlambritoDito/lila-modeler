@@ -13,9 +13,12 @@ import {
   type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
-import { adoptionPlaces, adoptionRewrites, attemptDelete, referenceChanges, rewrittenProcesses } from './catalogDelete';
+import { adoptionPlaces, adoptionRewrites, attemptDelete, referenceChanges, rewrittenProcesses, type DeleteChoice } from './catalogDelete';
 import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { buildIndex, scanProcesses } from './catalogo';
+import { SHIFT_SUPERVISOR } from '../../../packages/engine/test/project/fixtures/hotel.js';
+import { qualityHotel } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
+import { RECONCILIATION } from '../../../packages/engine/test/project/fixtures/risk-hotel.js';
 
 const xml = (task: string, extensions: string): string => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="D_${task}" targetNamespace="urn:test">
@@ -56,7 +59,7 @@ describe('safe delete (#675)', () => {
 
   it('an object in use is refused with every use, in processes and in other objects; nothing changes', async () => {
     const intento = await attemptDelete(DOC, RECEPTIONIST);
-    expect(intento).toEqual({ state: 'asked', changed: false, says: { project: 'hotel', type: 'role', id: 'role-rec', name: 'Receptionist', measurements: 0, unreadable: null, repaired: false, replacement: null, uses: [
+    expect(intento).toEqual({ state: 'asked', changed: false, says: { project: 'hotel', type: 'role', id: 'role-rec', name: 'Receptionist', measurements: 0, unreadable: null, repaired: false, replacement: null, quality: { qualityUses: 0, unreadableRecords: 0 }, evidence: null, uses: [
       expect.objectContaining({ slug: 'check-in', element: 'Task_Welcome', relation: 'responsibility:R' }),
       expect.objectContaining({ slug: 'billing', element: 'Task_Charge', relation: 'responsibility:A' }),
       expect.objectContaining({ slug: 'check-out', element: 'Task_Farewell', relation: 'responsibility:R' }),
@@ -108,6 +111,71 @@ describe('safe delete (#675)', () => {
   });
 });
 
+describe('quality records and the delete of an object (#1308, RM-10 § 5.3)', () => {
+  const PHOTO_DOC: CatalogObject = { type: 'document', id: 'document-photo', name: 'Photo', revision: 1 };
+  const evidence: ProjectDocument = {
+    ...withCatalog(DOC, [...DOC.catalog!, PHOTO_DOC]),
+    qualityRecords: [{ formatVersion: 1, type: 'quality-action', id: 'quality-action-a', name: 'A', state: 'open', evidenceRefs: [PHOTO_DOC.id] }],
+  };
+  const hotel = qualityHotel();
+  const object = (doc: ProjectDocument, id: string): CatalogObject => doc.catalog!.find((o) => o.id === id)!;
+  const asked = async (doc: ProjectDocument, id: string) => {
+    const intento = await attemptDelete(doc, object(doc, id));
+    if (intento.state !== 'asked') throw new Error(intento.state);
+    return intento.says;
+  };
+
+  it('the control is named by 2 and the role by 4, with the switch off too', async () => {
+    for (const doc of [hotel, { ...hotel, quality: { formatVersion: 1, enabled: false } } as ProjectDocument]) {
+      expect((await asked(doc, RECONCILIATION)).quality).toEqual({ qualityUses: 2, unreadableRecords: 0 });
+      expect((await asked(doc, SHIFT_SUPERVISOR)).quality).toEqual({ qualityUses: 4, unreadableRecords: 0 });
+    }
+  });
+
+  it('an object only records name is asked about, and then it goes with every record as it was', async () => {
+    const doc: ProjectDocument = { ...DOC, qualityRecords: [{ formatVersion: 1, type: 'quality-action', id: 'constructor', name: 'A', state: 'open', ownerRef: TEMP.id }] };
+    const says = await asked(doc, TEMP.id);
+    expect(says.uses).toEqual([]);
+    expect(says.quality).toEqual({ qualityUses: 1, unreadableRecords: 0 });
+    const done = await attemptDelete(doc, TEMP, {}, says);
+    expect(done.state).toBe('deleted');
+    if (done.state === 'deleted') expect(done.result.document.qualityRecords).toBe(doc.qualityRecords);
+    // A record added behind the question is asked about.
+    const more = { ...doc, qualityRecords: [...doc.qualityRecords!, { ...doc.qualityRecords![0]!, id: '__proto__' }] };
+    expect(await attemptDelete(more, TEMP, {}, says)).toMatchObject({ state: 'asked', changed: true, says: { quality: { qualityUses: 2 } } });
+  });
+
+  it('an excluded record file is said, and asked about only for what a record could name', async () => {
+    const doc: ProjectDocument = { ...DOC, problems: [{ file: 'records/quality-finding/bad.json', message: 'x' }] };
+    expect((await asked(doc, TEMP.id)).quality).toEqual({ qualityUses: 0, unreadableRecords: 1 });
+    const crm = withCatalog(doc, [...doc.catalog!, { type: 'system', id: 'sys-free', name: 'Free', revision: 1 }]);
+    expect((await attemptDelete(crm, object(crm, 'sys-free'))).state).toBe('deleted');
+  });
+
+  it('evidence is a state, not an error, in use or not; it goes only as the answer to the question that said it', async () => {
+    const says = await asked(evidence, PHOTO_DOC.id);
+    expect(says.evidence).toEqual({ reason: 'is-evidence', id: PHOTO_DOC.id, records: 1, files: [], attachment: false, off: true });
+    // No choice made of what was never asked deletes it.
+    for (const choice of [undefined, {}, { removeReferences: true }] as (DeleteChoice | undefined)[]) {
+      expect(await attemptDelete(evidence, PHOTO_DOC, choice)).toMatchObject({ state: 'asked', changed: false });
+    }
+    // A record that names it only after the question: asked again, nothing goes.
+    const later = { ...evidence, qualityRecords: [...evidence.qualityRecords!, { ...evidence.qualityRecords![0]!, id: 'quality-action-b' }] };
+    expect(await attemptDelete(later, PHOTO_DOC, {}, says)).toMatchObject({ state: 'asked', changed: true });
+    // A question that did not say it was evidence does not let it go either.
+    const without = await asked({ ...evidence, qualityRecords: [], problems: [{ file: 'records/quality-action/x.json', message: 'x' }] }, PHOTO_DOC.id);
+    expect(without.evidence).toBeNull();
+    expect(await attemptDelete(evidence, PHOTO_DOC, {}, without)).toMatchObject({ state: 'asked', changed: true });
+    expect(evidence.catalog).toContainEqual(PHOTO_DOC);
+
+    const done = await attemptDelete(evidence, PHOTO_DOC, {}, says);
+    expect(done.state).toBe('deleted');
+    if (done.state !== 'deleted') return;
+    expect(done.result.document.catalog!.map((o) => o.id)).not.toContain(PHOTO_DOC.id);
+    expect(done.result.document.qualityRecords).toBe(evidence.qualityRecords);
+  });
+});
+
 describe('a KPI whose measurement file changed since it was read (#1191)', () => {
   const KPI: CatalogObject = { type: 'kpi', id: 'kpi-time', name: 'Time', revision: 1 };
   const OTHER: CatalogObject = { ...KPI, id: 'constructor', name: 'Other' };
@@ -141,16 +209,26 @@ describe('a KPI whose measurement file changed since it was read (#1191)', () =>
 });
 
 describe('evidence of a quality record (#1294)', () => {
-  it('a document a record names stays: the engine\'s refusal reaches the panel, in use or not', async () => {
-    const PHOTO: CatalogObject = { type: 'document', id: 'document-photo', name: 'Photo', revision: 1 };
+  it.each([
+    ['a document nothing uses', 'document-photo'],
+    ['a document a task uses', 'doc-x'],
+  ])('%s that a record names: asked, not refused; confirmed, one change that takes it and leaves the record', async (_what, id) => {
+    const PHOTO: CatalogObject = { type: 'document', id, name: 'Photo', revision: 1 };
     const doc: ProjectDocument = {
       ...withCatalog(DOC, [...DOC.catalog!, PHOTO]),
       qualityRecords: [{ formatVersion: 1, type: 'quality-action', id: 'quality-action-a', name: 'A', state: 'open', evidenceRefs: [PHOTO.id] }],
     };
-    const refused = 'document/document-photo: nothing was changed. It is evidence of 1 quality records.';
-    await expect(attemptDelete(doc, PHOTO)).rejects.toThrow(refused);
-    await expect(attemptDelete(doc, PHOTO, { removeReferences: true })).rejects.toThrow(refused);
+    for (const choice of [undefined, { removeReferences: true as const }]) {
+      expect(await attemptDelete(doc, PHOTO, choice)).toMatchObject({ state: 'asked', changed: false, says: { evidence: { records: 1 } } });
+    }
     expect(doc.catalog).toContainEqual(PHOTO);
+    const asked = await attemptDelete(doc, PHOTO);
+    if (asked.state !== 'asked') throw new Error(asked.state);
+    const done = await attemptDelete(doc, PHOTO, asked.says.uses.length === 0 ? {} : { removeReferences: true }, asked.says);
+    if (done.state !== 'deleted') throw new Error(done.state);
+    // One result, which the app writes as one catalog change: one undo takes it all back (CatalogPanel.delete.test.tsx).
+    expect(done.result.document.catalog).toEqual(DOC.catalog);
+    expect(done.result.document.qualityRecords).toBe(doc.qualityRecords);
   });
 });
 

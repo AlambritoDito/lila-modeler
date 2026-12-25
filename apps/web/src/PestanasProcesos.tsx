@@ -12,6 +12,7 @@
  * button, its list and the map tab are `MapsMenu.tsx` (#793), which adds New, Rename and Delete.
  */
 import { useEffect, useRef, useState } from 'react';
+import { QualityDeleteLines } from './calidad/DeleteQuality';
 import { AvisoConfirmacion, cerrarDialogo, mismoContenido, sinDobleClic, type Aviso } from './confirmacion';
 import { useStrings } from './i18n';
 import { MapsMenu } from './MapsMenu';
@@ -26,7 +27,7 @@ export interface PestanaProceso {
 
 /** #1045: a dialog keeps the process it names, never its position: a reload moves the others under it. */
 type Objetivo = { proyecto: string | undefined; proceso: PestanaProceso };
-type Peticion = { tipo: 'nuevo' } | ({ tipo: 'renombrar' } & Objetivo) | ({ tipo: 'borrar'; usos: readonly string[]; roles: readonly string[]; mediciones: number; versiones: readonly string[] } & Objetivo);
+type Peticion = { tipo: 'nuevo' } | ({ tipo: 'renombrar' } & Objetivo) | ({ tipo: 'borrar'; usos: readonly string[]; roles: readonly string[]; mediciones: number; versiones: readonly string[]; registros: readonly [readonly string[], readonly string[]] } & Objetivo);
 
 export function PestanasProcesos(props: {
   /** #1045: the project's id: a process of another one with the same slug is another process. */
@@ -70,6 +71,8 @@ export function PestanasProcesos(props: {
   rolesDeProceso?: (indice: number) => readonly string[];
   /** #970: how many KPI measurements the process at `indice` has: they are kept, and the same confirmation says so (RM-05 § 10.4). */
   medicionesDeProceso?: (indice: number) => number;
+  /** #1308: what the same confirmation says of the quality records about the process (`qualityDeleteLines`, RM-10 § 5.3), with its versions or without. */
+  registrosDeProceso?: (indice: number, conVersiones: boolean) => readonly string[];
   /** #1238: the ids of the versions of the process at `indice`: the same confirmation says how many. */
   versionesDeProceso?: (indice: number) => readonly string[];
 }): React.JSX.Element {
@@ -98,7 +101,8 @@ export function PestanasProcesos(props: {
     setConVersiones(false);
     setPeticion(p);
   };
-  const pedirBorrar = (i: number): void => pedir({ tipo: 'borrar', proyecto: props.proyecto, proceso: props.procesos[i]!, usos: props.usosDeProceso?.(i) ?? [], roles: props.rolesDeProceso?.(i) ?? [], mediciones: props.medicionesDeProceso?.(i) ?? 0, versiones: props.versionesDeProceso?.(i) ?? [] });
+  const registrosDe = (i: number): [readonly string[], readonly string[]] => [props.registrosDeProceso?.(i, false) ?? [], props.registrosDeProceso?.(i, true) ?? []];
+  const pedirBorrar = (i: number): void => pedir({ tipo: 'borrar', proyecto: props.proyecto, proceso: props.procesos[i]!, usos: props.usosDeProceso?.(i) ?? [], roles: props.rolesDeProceso?.(i) ?? [], mediciones: props.medicionesDeProceso?.(i) ?? 0, versiones: props.versionesDeProceso?.(i) ?? [], registros: registrosDe(i) });
   const aceptar = (): void => {
     // While a file operation holds the app nothing would be done: the dialog stays.
     if (peticion === null || props.deshabilitado) return;
@@ -110,7 +114,7 @@ export function PestanasProcesos(props: {
       const i = props.proyecto !== peticion.proyecto ? -1 : props.procesos.findIndex((p) => (proceso.id === undefined ? p.slug === proceso.slug : p.id === proceso.id));
       if (i < 0 || !varios) { setAviso({ texto: varios ? S.app.confirmarPerdido(proceso.name) : S.procesos.soloUno, fin: true }); return; }
       if (peticion.tipo === 'renombrar') props.onRenombrar(i, limpio);
-      else if (props.procesos[i]!.name === proceso.name && mismoContenido(props.usosDeProceso?.(i) ?? [], peticion.usos) && mismoContenido(props.rolesDeProceso?.(i) ?? [], peticion.roles) && (props.medicionesDeProceso?.(i) ?? 0) === peticion.mediciones && mismoContenido(props.versionesDeProceso?.(i) ?? [], peticion.versiones)) props.onBorrar(i, conVersiones);
+      else if (props.procesos[i]!.name === proceso.name && mismoContenido(props.usosDeProceso?.(i) ?? [], peticion.usos) && mismoContenido(props.rolesDeProceso?.(i) ?? [], peticion.roles) && (props.medicionesDeProceso?.(i) ?? 0) === peticion.mediciones && mismoContenido(props.versionesDeProceso?.(i) ?? [], peticion.versiones) && registrosDe(i).every((lineas, caja) => mismoContenido(lineas, peticion.registros[caja]!))) props.onBorrar(i, conVersiones);
       else { pedirBorrar(i); setAviso({ texto: S.app.confirmarCambio, fin: false }); return; }
     }
     cerrar();
@@ -150,7 +154,10 @@ export function PestanasProcesos(props: {
       <button ref={botonNuevo} type="button" className="boton icono" aria-label={S.procesos.nuevo} title={S.procesos.nuevo} disabled={props.deshabilitado} onClick={() => pedir({ tipo: 'nuevo' })}>+</button>
 
       {peticion !== null && (
-        <dialog ref={dialogo} className="confirmar-reemplazo dialogo-proceso" aria-labelledby="proceso-titulo" onClickCapture={aviso === null ? undefined : sinDobleClic} onCancel={(e) => { e.preventDefault(); cerrar(); }}>
+        <dialog ref={dialogo} className="confirmar-reemplazo dialogo-proceso" aria-labelledby="proceso-titulo" onClickCapture={aviso === null ? undefined : sinDobleClic}
+          // A key held since the button that opened this does not answer it: a deleted process has no undo.
+          onKeyDown={(e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); }}
+          onCancel={(e) => { e.preventDefault(); cerrar(); }}>
           <form method="dialog" onSubmit={(e) => { e.preventDefault(); aceptar(); }}>
             <h2 id="proceso-titulo">
               {peticion.tipo === 'nuevo' ? S.procesos.tituloNuevo : peticion.tipo === 'renombrar' ? S.procesos.tituloRenombrar : S.procesos.tituloBorrar}
@@ -168,6 +175,8 @@ export function PestanasProcesos(props: {
                 {peticion.roles.length > 0 && <p>{S.procesos.confirmarBorrarEnRoles(peticion.roles.length, peticion.roles.join(', '))}</p>}
                 {peticion.mediciones > 0 && <p>{S.procesos.confirmarBorrarMediciones(peticion.mediciones)}</p>}
                 <DeleteProcessVersions count={peticion.versiones.length} checked={conVersiones} onChange={setConVersiones} />
+                {/* The box changes what is counted. */}
+                <div aria-live="polite"><QualityDeleteLines lines={peticion.registros[conVersiones ? 1 : 0]} /></div>
               </div>
               : (
                 <label className="campo-proceso">
