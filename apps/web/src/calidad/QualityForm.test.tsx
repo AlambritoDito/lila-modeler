@@ -9,21 +9,23 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  ACTION_DONE, AUDIT_DONE, CHECK_IN, entryOf, FINDING, FINDING_KEYS, qualityHotel, SAVED_VERSION, withQuality,
+  ACTION_DONE, ACTION_VERIFIED, AUDIT_DONE, CHECK_IN, entryOf, FINDING, FINDING_KEYS, PHOTO, qualityHotel, SAVED_VERSION, withQuality,
 } from '../../../../packages/engine/test/project/fixtures/quality-hotel';
+import { NIGHT_AUDIT } from '../../../../packages/engine/test/project/fixtures/risk-hotel';
 import { qualityFieldNames } from '../../../../packages/engine/src/project/quality';
 import { hayFormularioPendiente } from '../edicionEnCurso';
 import { setLocale } from '../i18n';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
 import { qualityTexts } from './comun';
+import { FIELDS, NEXT } from './registro';
 import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
-import { FIELDS } from './QualityForm';
 import { QualityRecords, QualityRecordsWindow, type QualityRecordsProps } from './QualityRecords';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const F = en.calidad.formulario;
 const L = en.calidad.lista;
+const C = en.calidad.cambios;
 const T = qualityTexts('en');
 
 let root: Root;
@@ -44,7 +46,7 @@ async function mount(document_: ProjectDocument = qualityHotel(), props: Partial
   const view = (): React.JSX.Element => <QualityRecords onGoTo={() => {}} {...props} host={Object.create(host) as MemoryQualityHost} />;
   host = memoryQualityHost(document_, read, { onChange: () => { root.render(view()); } });
   await act(async () => { root.render(view()); });
-  await until(() => box.querySelector('table') !== null);
+  await until(() => box.querySelector('.calidad-resumen') !== null);
 }
 /** The project changed by somebody else: the view reads it again. */
 async function elsewhere(change: (now: ProjectDocument) => ProjectDocument): Promise<void> {
@@ -515,6 +517,279 @@ describe('at the bounds', () => {
   });
 });
 
+describe('the state (#1305)', () => {
+  const TYPES = ['quality-audit', 'quality-finding', 'quality-action'] as const;
+  const stored = (type: (typeof TYPES)[number], state: string): QualityRecord => ({
+    formatVersion: 1, type, id: 'constructor', name: 'The one', state,
+    ...(type === 'quality-audit' ? {} : { kind: type === 'quality-finding' ? 'observation' : 'preventive' }),
+  });
+  const only = (record: QualityRecord): ProjectDocument => ({ ...qualityHotel(), qualityRecords: [record] });
+  const transitions = (): string[] => [...box.querySelectorAll('.calidad-transiciones[role="group"] button')].map((b) => b.textContent!);
+  /** Opens the confirmation of a transition. */
+  const ask = async (name: string): Promise<void> => { await click(button(`${name}…`)); };
+  const panel = (): HTMLElement => box.querySelector<HTMLElement>('.calidad-panel')!;
+  const confirm = async (): Promise<void> => { await click(panel().querySelector('.boton.primario')); };
+  const dated = (name: string): HTMLInputElement => panel().querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+  const file = (type: string, id: string): Record<string, unknown> => JSON.parse(entries(host.document)[entryOf(type, id)]!) as Record<string, unknown>;
+
+  it('the table the form offers is what the engine accepts, from every state to every state', () => {
+    for (const type of TYPES) {
+      for (const from of QUALITY_STATES[type]) {
+        for (const to of QUALITY_STATES[type]) {
+          const record = { ...stored(type, from), ...(from === 'open' || from === 'planned' || from === 'cancelled' ? {} : from === 'closed' || from === 'dismissed' ? { closedOn: TODAY } : { doneOn: TODAY, ...(from === 'verified' ? { verifiedOn: TODAY, effective: true } : {}) }) };
+          let accepted = true;
+          try { updateQualityRecord(only(record), record, { state: to, ...(to === 'verified' ? { effective: true } : {}) }, { today: TODAY }); }
+          catch { accepted = false; }
+          expect([type, from, to, accepted]).toEqual([type, from, to, NEXT[type][from]!.includes(to)]);
+        }
+      }
+    }
+  });
+
+  it.each(TYPES.flatMap((type) => QUALITY_STATES[type].map((state) => [type, state] as const)))('%s %s offers exactly its transitions', async (type, state) => {
+    await mount(only(stored(type, state)));
+    await openRecord('The one');
+    expect(transitions()).toEqual(NEXT[type][state]!.map((to) => `${(C.acciones[type] as Record<string, string>)[to]}…`));
+    expect(form()!.querySelector('[data-field="state"]')).toBeNull();
+  });
+
+  it('Done proposes today, and Verified cannot be saved without yes or no', async () => {
+    await mount();
+    await openRecord('Add a second reader of the night log');
+    await ask(C.acciones['quality-action'].done);
+    expect(dated('doneOn').value).toBe(TODAY);
+    expect(document.activeElement).toBe(panel());
+    await confirm();
+    expect(record('quality-action-0verdue00001')).toMatchObject({ state: 'done', doneOn: TODAY });
+    expect(panel()).toBeNull();
+    expect(box.querySelector('.calidad-estado [role="status"]')!.textContent).toBe(C.ahora('Done, not verified'));
+    await ask(C.acciones['quality-action'].verified);
+    expect([dated('doneOn').value, dated('verifiedOn').value]).toEqual([TODAY, TODAY]);
+    await confirm();
+    expect(host.before).toHaveLength(1);
+    expect(panel().querySelector('[data-field="effective"] [role="alert"]')!.textContent).toContain(T.qualityInvalid('effective'));
+    await click(panel().querySelector('[data-field="effective"] input'));
+    await confirm();
+    expect(record('quality-action-0verdue00001')).toMatchObject({ state: 'verified', verifiedOn: TODAY, effective: true });
+    // Each change is one that the undo takes back.
+    expect(host.before).toHaveLength(2);
+  });
+
+  it('closing b7x1 says one action is done and not verified, and the date that will be written', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await ask(C.acciones['quality-finding'].closed);
+    expect(panel().textContent).toContain(C.sinVerificar(1));
+    expect(dated('closedOn').value).toBe('2027-01-05');
+    await confirm();
+    expect(file('quality-finding', FINDING)).toMatchObject({ state: 'closed', closedOn: '2027-01-05' });
+    expect(host.before).toHaveLength(1);
+  });
+
+  it('with a foundOn of 2027-03-01 in the file it shows and writes that day', async () => {
+    const project = qualityHotel();
+    await mount({ ...project, qualityRecords: project.qualityRecords!.map((r) => (r.id === FINDING ? { ...r, foundOn: '2027-03-01' } : r)) });
+    await openRecord(FINDING_NAME);
+    await ask(C.acciones['quality-finding'].closed);
+    expect(dated('closedOn').value).toBe('2027-03-01');
+    await confirm();
+    expect(record(FINDING)).toMatchObject({ state: 'closed', closedOn: '2027-03-01' });
+  });
+
+  it('a date typed in the confirmation is the one written; a refused one says why; Esc keeps the state', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await ask(C.acciones['quality-finding'].dismissed);
+    await type(dated('closedOn'), '2027-02-01');
+    await confirm();
+    expect(panel().querySelector('[data-field="closedOn"] [role="alert"]')!.textContent).toContain(T.qualityInvalid('closedOn'));
+    await type(dated('closedOn'), '');
+    // Left empty, the proposal comes back.
+    await act(async () => { dated('closedOn').dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    expect(dated('closedOn').value).toBe(TODAY);
+    await press(dated('closedOn'), 'Escape');
+
+    expect(panel()).toBeNull();
+    expect(form()).not.toBeNull();
+    expect(host.before).toEqual([]);
+    await ask(C.acciones['quality-finding'].dismissed);
+    await type(dated('closedOn'), '2027-01-02');
+    await press(dated('closedOn'), 'Enter');
+    expect(record(FINDING)).toMatchObject({ state: 'dismissed', closedOn: '2027-01-02' });
+  });
+
+  it('what else was typed is saved with the change, in the same one', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await type(field('cause'), 'Mine');
+    await ask(C.acciones['quality-finding'].closed);
+    expect(panel().textContent).toContain(C.conCambios);
+    await confirm();
+    expect(record(FINDING)).toMatchObject({ state: 'closed', cause: 'Mine' });
+    expect(host.before).toHaveLength(1);
+    expect(hayFormularioPendiente()).toBe(false);
+  });
+
+  /** Two more open actions of b7x1, beside the fixture's. */
+  const withOpen = (): ProjectDocument => ['First open', 'Second open'].reduce(
+    (project, name) => createQualityRecord(project, 'quality-action', { name, kind: 'corrective', findingRefs: [FINDING, FINDING_KEYS] }, { today: TODAY }).document, qualityHotel());
+  const choice = (name: string, at: number): Element => [...panel().querySelectorAll('.calidad-salidas li')].find((li) => li.querySelector('.calidad-nombre')!.textContent === name)!.querySelectorAll('input')[at]!;
+  const named = (name: string): QualityRecord => records().find((r) => r.name === name)!;
+
+  it('with open actions each one gets a choice, and one change applies them all and closes the finding', async () => {
+    await mount(withOpen());
+    const project = host.document;
+    await openRecord(FINDING_NAME);
+    await ask(C.acciones['quality-finding'].closed);
+    expect(panel().querySelector('.calidad-atencion')!.textContent).toBe(C.abiertas(2));
+    for (const name of ['First open', 'Second open']) expect(button(F.abrirDe(name), panel())).toBeDefined();
+    await confirm();
+    expect(panel().querySelector('[role="alert"]')!.textContent).toBe(C.elige);
+    expect(host.before).toEqual([]);
+    await click(choice('First open', 0));
+    await click(choice('Second open', 1));
+    // The one done already, and the one this marks.
+    expect(panel().textContent).toContain(C.sinVerificar(2));
+    await confirm();
+    expect(host.before).toEqual([project]);
+    expect(named('First open')).toMatchObject({ state: 'done', doneOn: TODAY, findingRefs: [FINDING, FINDING_KEYS] });
+    // Unlinking takes this finding only.
+    expect(named('Second open')).toMatchObject({ state: 'open', findingRefs: [FINDING_KEYS] });
+    expect(record(FINDING).state).toBe('closed');
+  });
+
+  it('nothing is written when an action that was not chosen appears before the write', async () => {
+    await mount(withOpen());
+    await openRecord(FINDING_NAME);
+    await ask(C.acciones['quality-finding'].closed);
+    await click(button(C.todasHechas, panel()));
+    const change = host.change;
+    (host as { change: typeof change }).change = async (operation) => {
+      (host as { change: typeof change }).change = change;
+      await change((now) => createQualityRecord(now, 'quality-action', { name: 'Late', kind: 'corrective', findingRefs: [FINDING] }, { today: TODAY }));
+      return change(operation);
+    };
+    await confirm();
+    expect([named('First open').state, record(FINDING).state]).toEqual(['open', 'open']);
+    await until(() => panel().querySelectorAll('.calidad-salidas li').length === 3);
+    expect(panel().querySelector('[role="alert"]')!.textContent).toBe(C.elige);
+  });
+
+  it('an action of a closed finding is not reopened: the way to the finding is offered', async () => {
+    const project = qualityHotel();
+    await mount({ ...project, qualityRecords: project.qualityRecords!.map((r) => (r.id === FINDING ? { ...r, state: 'closed', closedOn: TODAY } : r)) });
+    await openRecord('Photograph the printed form');
+    await ask(C.acciones['quality-action'].open);
+    expect(panel().textContent).toContain(C.hallazgoCerrado(FINDING_NAME, 'Closed'));
+    expect(panel().querySelector('.boton.primario')).toBeNull();
+    await click(button(C.abrirHallazgo(FINDING_NAME), panel()));
+    await until(() => form()?.querySelector('h3')?.textContent === FINDING_NAME);
+  });
+
+  it.each([
+    ['quality-action', ACTION_VERIFIED, 'Print the form when the booking is made', ['doneOn', 'verifiedOn', 'effective']],
+    ['quality-finding', FINDING, FINDING_NAME, ['closedOn']],
+  ] as const)('reopening a %s removes the dates of § 4.2 from the saved file', async (type, id, name, removed) => {
+    const project = qualityHotel();
+    await mount({ ...project, qualityRecords: project.qualityRecords!.map((r) => (r.id === FINDING ? { ...r, state: 'closed', closedOn: TODAY } : r)) });
+    if (type === 'quality-action') await elsewhere((now) => updateQualityRecord(now, { type: 'quality-finding', id: FINDING }, { state: 'open' }, { today: TODAY }).document);
+    await openRecord(name);
+    await ask(C.acciones[type].open);
+    expect(panel().textContent).toContain(C.seQuita('').slice(0, 10));
+    await confirm();
+    const saved = file(type, id);
+    expect(saved['state']).toBe('open');
+    for (const field_ of removed) expect(Object.hasOwn(saved, field_)).toBe(false);
+  });
+
+  it.each([true, false])('verified with "no", a new action is offered; accepting it is open only for an open finding (%s)', async (findingOpen) => {
+    await mount();
+    await openRecord('Photograph the printed form');
+    await ask(C.acciones['quality-action'].verified);
+    await click(panel().querySelectorAll('[data-field="effective"] input')[1]);
+    await confirm();
+    expect(record(ACTION_DONE)).toMatchObject({ state: 'verified', effective: false });
+    expect(document.activeElement).toBe(button(C.nuevaAccion));
+    if (!findingOpen) {
+      await elsewhere((now) => updateQualityRecord(now, { type: 'quality-finding', id: FINDING }, { state: 'closed' }, { today: TODAY }).document);
+      await until(() => box.textContent!.includes(C.hallazgoCerrado(FINDING_NAME, 'Closed')));
+    }
+    const before = host.document;
+    await click(button(C.nuevaAccion));
+    await until(() => form()?.querySelector('h3')?.textContent === F.nuevos['quality-action']);
+    await type(field('name'), 'Another way');
+    await submit();
+    if (findingOpen) {
+      expect(added(before)[0]).toMatchObject({ state: 'open', kind: 'corrective', findingRefs: [FINDING] });
+    } else {
+      expect(host.document).toBe(before);
+      expect(box.querySelector('.calidad-acciones [role="alert"]')!.textContent).toContain('cannot be closed');
+      expect(button(C.abrirHallazgo(FINDING_NAME))).toBeDefined();
+    }
+    expect(record(ACTION_DONE)).toMatchObject({ state: 'verified', effective: false });
+    expect(record(FINDING).state).toBe(findingOpen ? 'open' : 'closed');
+  });
+});
+
+describe('deleting (#1305)', () => {
+  const panel = (): HTMLElement => box.querySelector<HTMLElement>('.calidad-borrar, .calidad-panel[aria-labelledby]')!;
+
+  it('b7x1: says 2 actions and 1 evidence document; after it both stay, without the finding', async () => {
+    await mount();
+    const project = host.document;
+    await openRecord(FINDING_NAME);
+    await click(button(C.borrar));
+    const text = box.querySelector('.calidad-panel')!.textContent!;
+    expect(text).toContain(C.nombranHallazgo(2));
+    expect(text).toContain(C.evidenciaQueda(1));
+    expect(document.activeElement).toBe(button(C.conservar));
+    await press(document.activeElement!, 'Escape');
+    expect(box.querySelector('.calidad-panel')).toBeNull();
+    expect(panel()).not.toBeNull();
+    await click(button(C.borrar));
+    await click(button(C.borrarSi));
+    expect(form()).toBeNull();
+    expect(records().some((r) => r.id === FINDING)).toBe(false);
+    expect([record(ACTION_DONE).findingRefs, record(ACTION_VERIFIED).findingRefs]).toEqual([undefined, undefined]);
+    expect(host.document.catalog).toEqual(project.catalog);
+    expect(record(ACTION_DONE).evidenceRefs).toEqual([PHOTO]);
+    expect(host.before).toEqual([project]);
+    expect(box.querySelector('.calidad-nuevos .calidad-guardado')!.textContent).toBe(C.eliminado(FINDING_NAME));
+    await until(() => document.activeElement === box.querySelector('.calidad-resumen > p'));
+  });
+
+  it('an audit says its finding, which stays without it; a record nobody names asks and goes', async () => {
+    await mount();
+    await openRecord(AUDIT_NAME);
+    await click(button(C.borrar));
+    expect(box.querySelector('.calidad-panel')!.textContent).toContain(C.nombranAuditoria(1));
+    await click(button(C.borrarSi));
+    expect(record(FINDING).auditRef).toBeUndefined();
+    await openRecord('Keys handed over before payment');
+    await click(button(C.borrar));
+    expect(box.querySelectorAll('.calidad-panel p')).toHaveLength(0);
+    await click(button(C.borrarSi));
+    expect(records().some((r) => r.id === FINDING_KEYS)).toBe(false);
+  });
+
+  it('asks again when more records name it than it said', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(C.borrar));
+    // Another action appears between the question and the write, before the form reads it.
+    const change = host.change;
+    (host as { change: typeof change }).change = async (operation) => {
+      (host as { change: typeof change }).change = change;
+      await change((now) => createQualityRecord(now, 'quality-action', { name: 'Late', kind: 'corrective', findingRefs: [FINDING] }, { today: TODAY }));
+      return change(operation);
+    };
+    await click(button(C.borrarSi));
+    expect(records().some((r) => r.id === FINDING)).toBe(true);
+    await until(() => box.querySelector('.calidad-panel')!.textContent!.includes(C.nombranHallazgo(3)));
+    expect(box.querySelector('.calidad-panel [role="alert"]')!.textContent).toBe(C.masNombran(3));
+  });
+});
+
 describe('what the review of #1304 found', () => {
   const TYPES = ['quality-audit', 'quality-finding', 'quality-action'] as const;
   const refusal = (name: string): string => box.querySelector(`[data-field="${name}"] [role="alert"]`)!.textContent!;
@@ -665,17 +940,6 @@ describe('what the review of #1304 found', () => {
     expect(box.querySelector<HTMLSelectElement>(`select[aria-label="${F.version('Check-in')}"]`)!.selectedOptions[0]!.textContent).toBe(`${L.numeroDeVersion('1.0')} (${F.caducada})`);
   });
 
-  it('what was saved is said by a region that was there before its text', async () => {
-    await mount();
-    const region = box.querySelector('.calidad-vista > [role="status"]')!;
-    expect(region.textContent).toBe('');
-    await openRecord(FINDING_NAME);
-    await type(field('name'), 'Renamed');
-    await submit();
-    expect(box.querySelector('.calidad-vista > [role="status"]')).toBe(region);
-    expect(region.textContent).toBe(F.guardado('Renamed'));
-  });
-
   it('the second click of a double click and a held key press neither Create nor Save', async () => {
     await mount();
     const taken = (element: Element, event: Event): boolean => { act(() => { element.dispatchEvent(event); }); return event.defaultPrevented; };
@@ -692,6 +956,250 @@ describe('what the review of #1304 found', () => {
     await type(field('name'), 'Once');
     for (const event of [twice(), held('Enter'), held(' ')]) expect(taken(button(F.guardar)!, event)).toBe(true);
     expect(records().some((r) => r.name === 'Once')).toBe(false);
+  });
+});
+
+describe('what the review of #1305 found', () => {
+  const panel = (): HTMLElement => box.querySelector<HTMLElement>('.calidad-panel[aria-labelledby]')!;
+  const ask = async (name: string): Promise<void> => { await click(button(`${name}…`)); };
+  const confirm = async (): Promise<void> => { await click(panel().querySelector('.boton.primario')); };
+  const dated = (name: string): HTMLInputElement => panel().querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+  const halve = (input: Element): void => { Object.defineProperty(input, 'validity', { configurable: true, value: { badInput: true } }); };
+  const DONE_ACTION = 'Photograph the printed form';
+
+  it('half a date stops a transition too', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await type(field('dueOn'), '');
+    halve(field('dueOn'));
+    await ask(C.acciones['quality-finding'].dismissed);
+    await confirm();
+    await click(button(C.todasHechas, panel()) ?? panel());
+    expect(panel().querySelector('[role="alert"]')!.textContent).toBe(F.fechaDelFormulario(F.dueOn['quality-finding'], F.pistaFechaReal));
+    expect(record(FINDING)).toMatchObject({ state: 'open', dueOn: '2027-01-31' });
+    expect(host.before).toEqual([]);
+  });
+
+  it('with a panel open there is no Save, a submit writes nothing and leaving asks about its answers', async () => {
+    await mount();
+    await openRecord(DONE_ACTION);
+    await ask(C.acciones['quality-action'].verified);
+    expect(button(F.guardar)).toBeUndefined();
+    expect(box.querySelectorAll('.boton.primario:not([hidden])')).toHaveLength(box.querySelectorAll('.calidad-portada .boton.primario').length + 1);
+    await click(panel().querySelector('[data-field="effective"] input'));
+    expect(hayFormularioPendiente()).toBe(true);
+    await submit();
+    expect(host.before).toEqual([]);
+    expect(panel()).not.toBeNull();
+    for (const way of [C.dejar, F.cancelar, F.volverLista]) {
+      await click(button(way));
+      expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(way === C.dejar ? C.preguntaRespuestas : F.pregunta);
+      await click(button(F.seguir));
+      expect(panel().querySelector<HTMLInputElement>('[data-field="effective"] input')!.checked).toBe(true);
+    }
+    await click(button(C.dejar));
+    await click(button(C.descartarRespuestas));
+    expect(panel()).toBeNull();
+    expect(form()).not.toBeNull();
+    expect(button(F.guardar)).toBeDefined();
+  });
+
+  it('the second click of a double click takes nothing', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const twice = async (element: Element): Promise<void> => { await act(async () => { element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); }); };
+    await twice(button(C.borrar)!);
+    expect(panel()).toBeNull();
+    await click(button(C.borrar));
+    await twice(button(C.borrarSi)!);
+    expect(host.before).toEqual([]);
+  });
+
+  it('a key held down presses no button, and still writes lines in a text', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const repeated = (element: Element, key = 'Enter'): boolean => {
+      const event = new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true });
+      act(() => { element.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect(repeated(button(C.borrar)!)).toBe(true);
+    await ask(C.acciones['quality-finding'].closed);
+    expect(repeated(dated('closedOn'))).toBe(true);
+    expect(host.before).toEqual([]);
+    expect(repeated(form()!.querySelector('textarea')!)).toBe(false);
+    expect(repeated(button(C.borrar)!, ' ')).toBe(true);
+    expect(repeated(form()!.querySelector('input[name="name"]')!, ' ')).toBe(false);
+  });
+
+  it('the date kept by the state left is shown and stays', async () => {
+    await mount();
+    await openRecord(DONE_ACTION);
+    await ask(C.acciones['quality-action'].verified);
+    expect(dated('doneOn').value).toBe('2026-12-15');
+    await click(panel().querySelector('[data-field="effective"] input'));
+    await confirm();
+    expect(record(ACTION_DONE)).toMatchObject({ doneOn: '2026-12-15', verifiedOn: TODAY });
+  });
+
+  it('a date emptied in the form and then verified: what the panel shows is written', async () => {
+    await mount();
+    await openRecord(DONE_ACTION);
+    await type(field('doneOn'), '');
+    await ask(C.acciones['quality-action'].verified);
+    expect(dated('doneOn').value).toBe(TODAY);
+    await click(panel().querySelector('[data-field="effective"] input'));
+    await confirm();
+    expect(record(ACTION_DONE)).toMatchObject({ state: 'verified', doneOn: TODAY });
+  });
+
+  it('a panel left open past midnight asks today again, and shows the new date before writing it', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await ask(C.acciones['quality-finding'].closed);
+    (host as { today: () => string }).today = () => '2027-01-06';
+    await confirm();
+    expect(host.before).toEqual([]);
+    expect(dated('closedOn').value).toBe('2027-01-06');
+    expect(panel().querySelector('[role="alert"]')!.textContent).toBe(C.otroDia);
+    await confirm();
+    expect(record(FINDING)).toMatchObject({ state: 'closed', closedOn: '2027-01-06' });
+  });
+
+  it('the new action keeps the kind, and once added it is not offered again', async () => {
+    const project = qualityHotel();
+    await mount({ ...project, qualityRecords: project.qualityRecords!.map((r) => (r.id === ACTION_DONE ? { ...r, kind: 'preventive' } : r)) });
+    await openRecord(DONE_ACTION);
+    await ask(C.acciones['quality-action'].verified);
+    await click(panel().querySelectorAll('[data-field="effective"] input')[1]);
+    await confirm();
+    const before = host.document;
+    await click(button(C.nuevaAccion));
+    await until(() => form()?.querySelector('h3')?.textContent === F.nuevos['quality-action']);
+    await type(field('name'), 'Another way');
+    await submit();
+    await until(() => form()?.querySelector('h3')?.textContent === DONE_ACTION);
+    expect(added(before)[0]).toMatchObject({ kind: 'preventive' });
+    expect(box.textContent).toContain(C.yaSigue('Another way'));
+    expect(box.textContent).toContain(F.guardado('Another way'));
+    expect(button(C.nuevaAccion)).toBeUndefined();
+  });
+
+  it('the delete question counts only the evidence that resolves, and says what could not be read', async () => {
+    const project = qualityHotel();
+    await mount({
+      ...project,
+      qualityRecords: project.qualityRecords!.map((r) => (r.id === FINDING ? { ...r, evidenceRefs: [...r.evidenceRefs!, 'document-gone'] } : r)),
+      problems: [...(project.problems ?? []), { file: 'records/quality-action/broken.json', message: 'broken' }],
+    });
+    await openRecord(FINDING_NAME);
+    await click(button(C.borrar));
+    expect(panel().textContent).toContain(C.evidenciaQueda(1));
+    expect(panel().textContent).toContain(C.ilegibles(1));
+  });
+});
+
+describe('what the second look at #1305 found', () => {
+  const panel = (): HTMLElement => box.querySelector<HTMLElement>('.calidad-estado > .calidad-panel')!;
+  const ask = async (name: string): Promise<void> => { await click(button(`${name}…`)); };
+  const confirm = async (): Promise<void> => { await click(panel().querySelector('.boton.primario')); };
+  const halve = (input: Element): void => { Object.defineProperty(input, 'validity', { configurable: true, value: { badInput: true } }); };
+  const DONE_ACTION = 'Photograph the printed form';
+  const named = (name: string): QualityRecord => host.document.qualityRecords!.find((r) => r.name === name)!;
+  /** Somebody else writes just before the next write of this form, which is the first to see it. */
+  const meanwhile = (type: QualityRecord['type'], id: string, change: Parameters<typeof updateQualityRecord>[2]): void => {
+    const original = host.change;
+    (host as { change: typeof original }).change = async (operation) => {
+      (host as { change: typeof original }).change = original;
+      host.document = updateQualityRecord(host.document, { type, id }, change, { today: TODAY }).document;
+      return original(operation);
+    };
+  };
+  const withOpen = (): ProjectDocument =>
+    createQualityRecord(qualityHotel(), 'quality-action', { name: 'Still open', kind: 'corrective', findingRefs: [FINDING, FINDING_KEYS] }, { today: TODAY }).document;
+  const choose = async (at: number): Promise<void> => { await click([...panel().querySelectorAll('.calidad-salidas input')][at]); };
+
+  it('half a date of the form that the panel hid is named, shown and reached', async () => {
+    await mount();
+    await openRecord(DONE_ACTION);
+    const inForm = field('doneOn');
+    await type(inForm, '');
+    halve(inForm);
+    await ask(C.acciones['quality-action'].verified);
+    await click(panel().querySelector('[data-field="effective"] input'));
+    await confirm();
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(host.before).toEqual([]);
+    expect(panel().querySelector('.catalogo-error')!.textContent).toBe(F.fechaDelFormulario(F.doneOn, F.pistaFechaReal));
+    expect(inForm.closest('.del-estado')!.classList.contains('a-la-vista')).toBe(true);
+    expect(document.activeElement).toBe(inForm);
+  });
+
+  it('half a date does not stop Delete', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    halve(field('dueOn'));
+    await click(button(C.borrar));
+    await click(button(C.borrarSi));
+    expect(host.document.qualityRecords!.some((r) => r.id === FINDING)).toBe(false);
+  });
+
+  it('a transition keeps what somebody else added to a list meanwhile', async () => {
+    await mount();
+    await openRecord(DONE_ACTION);
+    await click(button(F.quitar(named('Identity not checked for late arrivals').name)));
+    const theirs = host.document.qualityRecords!.find((r) => r.type === 'quality-finding' && r.id !== FINDING)!.id;
+    meanwhile('quality-action', ACTION_DONE, { findingRefs: [...(named(DONE_ACTION).findingRefs as readonly string[]), theirs] });
+    await ask(C.acciones['quality-action'].verified);
+    await click(panel().querySelector('[data-field="effective"] input'));
+    await confirm();
+    expect(named(DONE_ACTION).state).toBe('verified');
+    // Theirs stays, and what was removed here stays removed.
+    expect(named(DONE_ACTION).findingRefs).toEqual([theirs]);
+  });
+
+  it('a save keeps what was added elsewhere and does not bring back what was removed here', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(F.quitar(host.document.catalog!.find((o) => o.id === NIGHT_AUDIT)!.name)));
+    meanwhile('quality-finding', FINDING, { evidenceRefs: [NIGHT_AUDIT, PHOTO] });
+    await submit();
+    expect(named(FINDING_NAME).evidenceRefs).toEqual([PHOTO]);
+  });
+
+  it('what was removed here stays removed when the list changed elsewhere and was read again', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(F.quitar(host.document.catalog!.find((o) => o.id === NIGHT_AUDIT)!.name)));
+    await elsewhere((now) => updateQualityRecord(now, { type: 'quality-finding', id: FINDING }, { evidenceRefs: [NIGHT_AUDIT, PHOTO] }, { today: TODAY }).document);
+    await until(() => box.querySelector('[data-field="evidenceRefs"] li') !== null);
+    await submit();
+    expect(named(FINDING_NAME).evidenceRefs).toEqual([PHOTO]);
+  });
+
+  it('the panel says the day Mark done will write, and an action finished meanwhile is still unlinked', async () => {
+    await mount(withOpen());
+    await openRecord(FINDING_NAME);
+    await ask(C.acciones['quality-finding'].closed);
+    await choose(0);
+    expect(panel().textContent).toContain(C.hechasEl(TODAY));
+    await choose(1);
+    expect(panel().textContent).not.toContain(C.hechasEl(TODAY));
+    const open = named('Still open').id;
+    meanwhile('quality-action', open, { state: 'done' });
+    await confirm();
+    expect(named('Still open').findingRefs).toEqual([FINDING_KEYS]);
+  });
+
+  it('what was saved is said by a region that was there before its text', async () => {
+    await mount();
+    const region = box.querySelector('.calidad-vista > [role="status"]')!;
+    expect(region.textContent).toBe('');
+    await openRecord(FINDING_NAME);
+    await type(field('name'), 'Renamed');
+    await submit();
+    expect(box.querySelector('.calidad-vista > [role="status"]')).toBe(region);
+    expect(region.textContent).toBe(F.guardado('Renamed'));
   });
 });
 
@@ -760,6 +1268,49 @@ describe('what the early QA of #1304 found', () => {
   });
 });
 
+describe('what the early QA of #1305 found', () => {
+  const ask = async (to: string): Promise<HTMLButtonElement> => {
+    const opener = button(`${(C.acciones['quality-finding'] as Record<string, string>)[to]}…`)!;
+    await act(async () => { opener.focus(); opener.click(); });
+    return opener;
+  };
+  const closedOn = (): HTMLInputElement => box.querySelector<HTMLInputElement>('.calidad-panel input[name="closedOn"]')!;
+
+  it('an answer changed and put back asks nothing', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await ask('closed');
+    const proposed = closedOn().value;
+    await type(closedOn(), '2027-01-03');
+    expect(hayFormularioPendiente()).toBe(true);
+    await type(closedOn(), proposed);
+    expect(hayFormularioPendiente()).toBe(false);
+    await click(button(C.dejar));
+    expect(box.querySelector('.calidad-confirmar')).toBeNull();
+    expect(box.querySelector('.calidad-panel')).toBeNull();
+  });
+
+  it('"Keep as it is" and Escape give the focus back to the button that opened the panel', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const closing = await ask('closed');
+    await act(async () => { button(C.dejar)!.focus(); button(C.dejar)!.click(); });
+    expect(document.activeElement).toBe(closing);
+    const dismissing = await ask('dismissed');
+    await press(document.activeElement!, 'Escape');
+    expect(document.activeElement).toBe(dismissing);
+  });
+
+  it('a record deleted elsewhere while the focus is in what goes with it leaves the focus on the notice', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await act(async () => { button(C.borrar)!.focus(); });
+    await elsewhere((now) => ({ ...now, qualityRecords: now.qualityRecords!.filter((r) => r.id !== FINDING) }));
+    await until(() => box.textContent!.includes(F.borrado));
+    expect(document.activeElement!.textContent).toBe(F.borrado);
+  });
+});
+
 describe('what the first QA round of #1304 found', () => {
   const owner = (): HTMLInputElement => field('ownerRef', 'input');
 
@@ -809,5 +1360,32 @@ describe('what the first QA round of #1304 found', () => {
     // The key is still down: it repeats on the picker the focus went to.
     for (let i = 0; i < 4; i++) await act(async () => { picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })); });
     expect([rows().length, picker.getAttribute('aria-expanded')]).toEqual([before.length - 1, 'false']);
+  });
+});
+
+describe('the same meaning of typed text in the panels of a record (#1305)', () => {
+  it('half a date in the panel of a change of state is unsaved and asked about', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(`${C.acciones['quality-finding'].closed}…`));
+    const date = box.querySelector<HTMLInputElement>('.calidad-panel input[name="closedOn"]')!;
+    Object.defineProperty(date, 'validity', { value: { badInput: true } });
+    await act(async () => { date.dispatchEvent(new KeyboardEvent('keyup', { key: '1', bubbles: true })); });
+    expect(hayFormularioPendiente()).toBe(true);
+    await click(button(F.cancelar));
+    expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(F.pregunta);
+  });
+
+  it('a delete question alone holds nothing typed; over typed text, leaving asks', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(C.borrar));
+    expect(hayFormularioPendiente()).toBe(false);
+    await click(button(C.conservar));
+    await type(field('cause'), 'Mine');
+    await click(button(C.borrar));
+    expect(hayFormularioPendiente()).toBe(true);
+    await click(button(F.cancelar));
+    expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(F.pregunta);
   });
 });

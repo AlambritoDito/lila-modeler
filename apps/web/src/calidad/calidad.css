@@ -128,6 +128,23 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-acciones p { flex: 1 1 100%; }
 .calidad-acciones .calidad-confirmar { border: 0; margin: 0; padding: 0; width: 100%; }
 
+/* QualityState (#1305): the state, its transitions, the panel that confirms one, and Delete. */
+.calidad-estado { display: flex; flex-direction: column; gap: 8px; }
+.calidad-estado > p { font-weight: 600; }
+.calidad-estado > p:focus-visible, .calidad-panel:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: 2px; }
+.calidad-transiciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.calidad-panel { border: 1px solid var(--border-strong); display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.calidad-panel { scroll-margin-bottom: 72px; }
+.calidad-panel h4 { font-size: 14px; margin: 0; }
+/* While a transition is being confirmed its dates are in the panel, not twice on screen. */
+.calidad-estado:has(> .calidad-panel[tabindex]) ~ .calidad-fila.del-estado:not(.a-la-vista) { display: none; }
+.calidad-salidas { list-style: none; margin: 0; max-height: 40vh; overflow-y: auto; padding: 0; }
+.calidad-salidas > li { align-items: center; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 0; }
+.calidad-salidas .calidad-nombre { flex: 0 0 100%; overflow-wrap: anywhere; }
+.calidad-salidas .calidad-opciones { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.calidad-salidas button { margin-left: auto; white-space: nowrap; }
+.calidad-todas { display: flex; flex-wrap: wrap; gap: 14px; }
+.calidad-borrar { border-top: 1px solid var(--border); display: flex; justify-content: flex-end; padding-top: 10px; }
 .calidad-botones { display: contents; }
 .calidad-botones[hidden] { display: none; }
 /* A placeholder says something here ("No owner", "The whole process"): it is read like any note. */
