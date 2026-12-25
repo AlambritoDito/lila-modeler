@@ -177,6 +177,9 @@ vi.mock('./versiones/VersionCanvas', async () => {
   } };
 });
 vi.mock('./simulationClient', () => ({ runInWorker: mocks.worker }));
+// #1239: jsdom has no `Worker`; `compareClient.test.ts` covers the one that runs.
+vi.mock('./versiones/compareClient', () => ({ compareInWorker: async (...[document, read, before, after]: Parameters<import('./versiones/compareClient').Compare>) =>
+  (await import('./versiones/compareWithNames')).compareWithNames(document, read, before, after) }));
 vi.mock('./exportarDiagrama', async (real) => ({ ...(await real<object>()), imprimirSvg: mocks.imprimir, aPng: mocks.aPng, descargar: mocks.descargar }));
 // Mock parcial: `applyTheme` es un espía, pero `tokenToCssVar` sigue siendo el de verdad porque
 // `App.tsx` lo usa para borrar las variables del tema anterior (QA de #277).
@@ -7785,12 +7788,11 @@ describe('a map on the canvas (#791)', () => {
     // ⌘K: no BPMN command, and one «Open map: …» per map.
     await abrirConTeclado();
     const filas = opciones();
-    expect(filas).toContain(T.mapas.abrir('Back office'));
     for (const t of [T.app.modos.simular, T.app.modos.resultados, T.app.exportarDocx, T.atajos.ejecutar,
       T.atajos.zoomMas, T.c5.validarRutas, T.texto.abrir, 'Revisar', 'AS-IS']) expect(filas, t).not.toContain(t);
     // #797: the image exports and Print are the map's.
     for (const t of [T.app.exportarSvg, T.app.exportarPng, T.atajos.imprimir]) expect(filas, t).toContain(t);
-    // The unfiltered list stops at 30 rows, and #1235 added one: the second map is asked for.
+    // The unfiltered list stops at 30 rows, which #1235 and #1239 filled: the maps are asked for.
     await escribir(T.mapas.abrir(''));
     expect(opciones()).toEqual(expect.arrayContaining([T.mapas.abrir('Back office'), T.mapas.abrir('Hotel')]));
     await escribir('');
@@ -11497,12 +11499,15 @@ it('a version created from the window is saved with the project, and the canvas 
 
 const ventanaVersion = () => container.querySelector<HTMLElement>('.versiones-visor')?.closest('dialog') ?? null;
 const botonVer = () => ventanaVersiones()!.querySelector<HTMLButtonElement>('[data-version="version-4k9w2m7q1z8c"] button')!;
-async function verUnoPuntoCero(): Promise<void> {
+async function archivosDelHotel(): Promise<void> {
   const hotel = await (await cargarHotel!()).versionsHotel() as unknown as { files: Record<string, string> };
   Object.assign(session, { readVersionFile: async (_project: string, id: string, name: string) => {
     const text = hotel.files[`records/process-version/${id}/${name}`];
     return text === undefined ? null : new TextEncoder().encode(text);
   } });
+}
+async function verUnoPuntoCero(): Promise<void> {
+  await archivosDelHotel();
   // jsdom's click does not focus, as a browser's does.
   await act(async () => { botonVer().focus(); botonVer().click(); });
   await vi.waitFor(() => { expect(ventanaVersion()?.querySelector('[data-mock="version"]')).toBeTruthy(); });
@@ -11602,6 +11607,104 @@ it('the document of the draft carries the origin lines, and without versions is 
   } finally {
     vi.useRealTimers();
   }
+});
+
+// ---------- comparing versions: from the list, the open version and the draft (#1239) ----------
+
+const ventanaComparar = () => container.querySelector<HTMLElement>('.versiones-compare')?.closest('dialog') ?? null;
+const lados = () => [...ventanaComparar()!.querySelectorAll('select')].map((s) => s.value);
+const cerrarComparacion = () => act(async () => { ventanaComparar()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+const entradaComparar = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.versiones.compare.abrir)!;
+const comparado = () => vi.waitFor(() => {
+  expect(ventanaComparar()?.querySelector('.versiones-grupo')).toBeTruthy();
+});
+const UNO = 'version-4k9w2m7q1z8c';
+
+it('Compare in the list and in the open version puts it against the draft, over that window, and gives the focus back (#1239)', async () => {
+  await abrirHotel();
+  await act(async () => { botonVersiones().click(); });
+  await versionesListas();
+  await verUnoPuntoCero();
+  await act(async () => { ventanaVersion()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  const cargas = mocks.abrir.mock.calls.length;
+  // Not the newest, which is what is offered when none is asked for.
+  const enFila = ventanaVersiones()!.querySelector<HTMLButtonElement>(`[data-version="constructor"] button[aria-label="${T.versiones.versionsView.actionOf(T.versiones.versionsView.compare, 'Before the audit')}"]`)!;
+  await act(async () => { enFila.focus(); enFila.click(); });
+  await comparado();
+  expect(lados()).toEqual(['constructor', '']);
+  await cerrarComparacion();
+  expect(ventanaComparar()).toBeNull();
+  expect(document.activeElement).toBe(enFila);
+
+  await verUnoPuntoCero();
+  const enVersion = [...ventanaVersion()!.querySelectorAll('button')].find((b) => b.textContent === T.versiones.versionsView.compare)!;
+  await act(async () => { enVersion.focus(); enVersion.click(); });
+  await comparado();
+  expect(lados()).toEqual([UNO, '']);
+  await cerrarComparacion();
+  expect(document.activeElement).toBe(enVersion);
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+  expect(mocks.abrir.mock.calls).toHaveLength(cargas);
+});
+
+it('Compare with a version opens from the File menu, ⌘K and the native menu with both sides free; the keys leave the draft alone (#1239)', async () => {
+  const otro = { ...proyecto('otro', 'Otro'), scenarios: {} };
+  (session as unknown as { openRecent: unknown }).openRecent = vi.fn().mockResolvedValue(otro);
+  const menu = await remontarConMenu();
+  await abrirHotel();
+  const listo = () => vi.waitFor(() => { expect(ventanaComparar()?.querySelectorAll('option').length).toBeGreaterThan(0); });
+  await act(async () => { entradaComparar().focus(); entradaComparar().click(); });
+  await listo();
+  const [antes, despues] = [...ventanaComparar()!.querySelectorAll('select')];
+  expect(despues!.value).toBe('');
+  expect(antes!.value).not.toBe('');
+  // Either side takes the draft or any version of the process.
+  expect([antes!.options.length, despues!.options.length]).toEqual([3, 3]);
+  await cerrarComparacion();
+  expect(document.activeElement).toBe(container.querySelector('.menu-archivo > summary'));
+
+  await abrirConTeclado();
+  await escribir(T.versiones.compare.abrir);
+  await teclaPaleta('Enter');
+  await listo();
+  await cerrarComparacion();
+
+  await act(async () => { menu('compararVersiones'); });
+  await listo();
+  for (const accion of [{ atajo: 'ejecutar' }, { atajo: 'modo:simular' }, { atajo: 'paleta' }, { atajo: 'renombrar' }, 'deshacerCatalogo'] as const) {
+    await act(async () => { menu(accion); });
+  }
+  for (const key of ['Delete', 'k', 'v', 'z']) {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: key !== 'Delete', bubbles: true })); });
+  }
+  expect(document.querySelectorAll('dialog[open]')).toHaveLength(1);
+  expect(container.querySelector('.modo.activo')!.textContent).toBe(T.app.modos.modelar);
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+  expect(mocks.worker).not.toHaveBeenCalled();
+
+  await act(async () => { menu({ openRecent: '/otro' }); });
+  await vi.waitFor(() => { expect(ventanaComparar()).toBeNull(); });
+  // Nor does it come back with the next project.
+  await abrirHotel();
+  expect(ventanaComparar()).toBeNull();
+});
+
+// The panel is mocked here: a name still being typed on the canvas is committed by the same call.
+it('the draft side of a comparison has the value still being typed (#1239)', async () => {
+  await abrirHotel();
+  let enLienzo = lienzoQueRecuerda().xml();
+  let escribiendo = true;
+  mocks.abrir.mockImplementation(async (xml: string) => { enLienzo = xml; return true; });
+  mocks.exportXml.mockImplementation(async () => enLienzo);
+  mocks.edicionActiva.mockImplementation(() => escribiendo);
+  mocks.completarEdicion.mockImplementation(() => {
+    escribiendo = false;
+    enLienzo = enLienzo.replace('name="', 'name="Half typed ');
+    mocks.changed();
+  });
+  await archivosDelHotel();
+  await act(async () => { entradaComparar().click(); });
+  await vi.waitFor(() => { expect(ventanaComparar()?.textContent).toContain('Half typed '); });
 });
 
 // ---------- recovering a saved version from the list and from the open version (#1237) ----------

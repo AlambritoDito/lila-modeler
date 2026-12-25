@@ -418,6 +418,8 @@ export type MenuAction =
   | 'fichaProceso'
   // #1235: the versions of a process.
   | 'versiones'
+  // #1239: a version of the process against its working draft, or two versions.
+  | 'compararVersiones'
   // #1015: the SIPOC view, enabled as «RACI matrix…».
   | 'sipoc'
   | 'resumenRepositorio'
