@@ -675,7 +675,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
           // is here because something else changed (#1045).
           <div ref={rechazo} className="campo catalogo-en-uso" role="group" aria-label={P.borrarDe(dice.name)} tabIndex={-1} onClickCapture={pedido?.cambio === true ? sinDobleClic : undefined}>
             {pedido?.cambio === true && <p className="catalogo-aviso" role="alert">{S.app.confirmarCambio}</p>}
-            {(dice.unreadable !== null || dice.measurements > 0) && <p className="catalogo-aviso" role="alert">{dice.unreadable === null ? S.kpi.confirmarBorrado(dice.name, dice.measurements) : S.kpi.ilegible(dice.name, dice.unreadable)}</p>}
+            {(dice.unreadable !== null || dice.measurements > 0) && <p className="catalogo-aviso" role="alert">{dice.unreadable === null ? S.kpi.confirmarBorrado(dice.name, dice.measurements) : (dice.repaired ? S.kpi.sinCargar : S.kpi.ilegible)(dice.name, dice.unreadable)}</p>}
             <div className="acciones">
               {dice.unreadable === null && <button type="button" className="boton" onClick={() => borrar(objeto, {})}>{dice.measurements > 0 ? S.kpi.borrarConMediciones : P.borrarDe(dice.name)}</button>}
               <button type="button" className="boton" onClick={() => { setPedido(null); buscador.current?.focus(); }}>{S.app.cancelar}</button>

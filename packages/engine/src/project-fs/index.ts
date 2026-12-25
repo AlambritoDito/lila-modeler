@@ -33,6 +33,7 @@ export {
   rememberSnapshot,
   isUnreadableScenario,
   writeProjectFolder,
+  ExcludedMeasurementsError,
   FolderGoneError,
   LeftoverError,
   NotRegularFileError,
