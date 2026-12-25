@@ -108,13 +108,13 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
       setForms((all) => [...all, { target, n: ++opened.current, name }]);
     }
   }
-  function closeForm(written?: { readonly key: RecordKey; readonly name: string; readonly deleted?: boolean }): void {
+  function closeForm(written?: { readonly key: RecordKey; readonly name: string; readonly deleted?: boolean; readonly unchanged?: boolean }): void {
     // The row of the record the person opened from the list, or of the one just written.
     const [first] = forms;
     if (forms.length === 1) back.current = written?.key ?? ('id' in first!.target ? first!.target : 'new');
     const { target: done } = forms.at(-1)!;
     if (written !== undefined && 'after' in done && done.after !== undefined) setFollowed((all) => new Map(all).set(done.after!, written.key.id));
-    if (written !== undefined) setSaved(written.deleted === true ? C.eliminado(written.name) : F.guardado(written.name));
+    if (written !== undefined && written.unchanged !== true) setSaved(written.deleted === true ? C.eliminado(written.name) : F.guardado(written.name));
     // A form under this one is read again: what was just written is in it.
     setForms((all) => all.slice(0, -1));
   }
@@ -211,7 +211,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
           <label className="calidad-interruptor">
             <input
               ref={control} type="checkbox" role="switch" checked={read.enabled}
-              aria-disabled={blocked} aria-describedby={read.enabled ? `${id}-notas` : `${id}-recomendacion ${id}-notas`}
+              aria-disabled={blocked} aria-describedby={[...(read.broken ? [`${id}-ilegible`] : []), ...(read.enabled ? [] : [`${id}-recomendacion`]), `${id}-notas`].join(' ')}
               onChange={() => {
                 if (blocked || asking) return;
                 if (read.enabled && read.count > 0) setAsking(true);
@@ -229,7 +229,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
           )}
         </div>
         <p className="calidad-nota" id={`${id}-notas`}>{texts.qualityOwnNotes()}</p>
-        {read.broken && <p className="catalogo-error" role="status">{reason(new RecordError({ reason: 'settings-unreadable' }), locale)}</p>}
+        {read.broken && <p id={`${id}-ilegible`} className="catalogo-error" role="status">{reason(new RecordError({ reason: 'settings-unreadable' }), locale)}</p>}
         {error !== null && <p className="catalogo-error" role="alert">{error}</p>}
       </div>
       {/* Never hidden and there before its text, so that what was written is announced. */}
@@ -240,9 +240,9 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
 
 /**
  * The view in the window Classic opens it in. It closes before going to a process or an element. The card
- * of a risk or a control opens over it and gives the focus back; a record opens over the list.
+ * of a risk or a control, and a saved version, open over it and give the focus back; a record opens over the list.
  */
-export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, salir, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & {
+export function QualityRecordsWindow({ onClose, onGoTo, salir, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & {
   readonly onClose: () => void;
   /** How the app asks a form with typed text before it replaces the window with another list (#1307). */
   readonly salir?: Ref<Pick<QualityRecordsGuard, 'mayLeave'>> | undefined;
@@ -269,7 +269,6 @@ export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, salir, ..
         <QualityRecords
           {...props} guard={view} onEnabled={setEnabled}
           onGoTo={(target) => { if (!('object' in target)) flushSync(onClose); onGoTo(target); }}
-          onOpenVersion={onOpenVersion && ((target) => { flushSync(onClose); onOpenVersion(target); })}
         />
       </div>
     </Ventana>

@@ -732,8 +732,9 @@ Las mediciones no son usos en el índice de usos de RM-01 § 4.
 - **Borrar un KPI que tiene mediciones se rechaza**, `LILA-CATALOG` con el motivo `has-measurements` y su
   número, salvo que quien llama pase `deleteMeasurements`. Entonces el objeto y su archivo se van en un
   solo comando que se puede deshacer. En la app, la confirmación dice cuántas son y es esa opción. Un
-  archivo excluido nunca se borra, así que con uno el borrado se rechaza (`unreadable`).
-  Un archivo sin mediciones (`[]`) se va con su KPI y no impide nada.
+  archivo excluido nunca se borra, así que con uno el borrado se rechaza (`unreadable`), también cuando
+  el documento tiene mediciones de ese KPI, como puede pasar con una copia de recuperación (#1191). La
+  app de escritorio vuelve a mirar el archivo en cada borrado. Un archivo sin mediciones (`[]`) se va con su KPI y no impide nada.
 - La regla de RM-01 § 3.4 sobre los vínculos va primero y no cambia (`E-OBJETO-EN-USO`). `replaceWith` y
   `removeReferences` reescriben el BPMN y **nunca pasan mediciones** al sustituto: medían otro indicador.
 - **Borrar un proceso o un elemento conserva sus mediciones**, que se muestran entonces como no

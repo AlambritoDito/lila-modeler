@@ -1526,3 +1526,111 @@ describe('what the second look at #1305 found', () => {
     expect(region.textContent).toBe(F.guardado('Renamed'));
   });
 });
+
+describe('what the early QA of #1304 found', () => {
+  const owner = (): HTMLInputElement => field('ownerRef', 'input');
+  const asked = (): boolean => box.textContent!.includes(F.pregunta);
+  const keep = async (): Promise<void> => { await click(button(F.seguir)); };
+
+  it('a card or a saved version opens over the form and asks nothing; a process asks', async () => {
+    const onGoTo = vi.fn();
+    const onOpenVersion = vi.fn();
+    const { document: project, read } = withVersions();
+    await mount(project, { onGoTo, onOpenVersion }, read);
+    await openRecord(FINDING_NAME);
+    await type(field('name'), 'Typed, not saved');
+    const version = F.abrirDe(`Check-in · ${L.numeroDeVersion('1.0')} · Verify booking`);
+    await until(() => button(version) !== undefined);
+    await click(button(version));
+    await click(button(F.abrirDe('Daily booking reconciliation')));
+    expect([asked(), onOpenVersion.mock.calls.length, onGoTo.mock.calls.length, field('name').value]).toEqual([false, 1, 1, 'Typed, not saved']);
+    await click(button(F.cancelar));
+    await click(button(F.descartar));
+    await openRecord('Billing, spring round');
+    await type(field('name'), 'Typed, not saved');
+    await click(button(F.abrirDe('Billing')));
+    expect([asked(), onGoTo.mock.calls.length]).toEqual([true, 1]);
+  });
+
+  it('half a date is something typed: leaving asks', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    Object.defineProperty(field('dueOn'), 'validity', { value: { badInput: true } });
+    await press(box.querySelector('h3')!, 'Escape');
+    expect(asked()).toBe(true);
+  });
+
+  it('a name typed in a picker and not chosen stays, is asked about, and nothing is written over it', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const held = owner().value;
+    await act(async () => { owner().focus(); });
+    await type(owner(), 'Night man');
+    await act(async () => { owner().blur(); });
+    expect(owner().value).toBe('Night man');
+    await type(field('name'), 'Renamed');
+    await submit();
+    expect(box.querySelector('[data-field="ownerRef"] .calidad-error')!.textContent).toBe(F.pistaElegir);
+    expect(host.before).toEqual([]);
+    await press(box.querySelector('h3')!, 'Escape');
+    expect(asked()).toBe(true);
+    await keep();
+    // Cleared, or written as what is held, it is no longer typed text.
+    await type(owner(), held);
+    await act(async () => { owner().focus(); owner().blur(); });
+    await submit();
+    expect(host.before).toHaveLength(1);
+  });
+
+  it('a Save with nothing changed does not say that anything was saved', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await submit();
+    expect(form()).toBeNull();
+    expect(box.textContent).not.toContain(F.guardado(FINDING_NAME));
+    expect(host.before).toEqual([]);
+  });
+});
+
+describe('what the early QA of #1305 found', () => {
+  const ask = async (to: string): Promise<HTMLButtonElement> => {
+    const opener = button(`${(C.acciones['quality-finding'] as Record<string, string>)[to]}…`)!;
+    await act(async () => { opener.focus(); opener.click(); });
+    return opener;
+  };
+  const closedOn = (): HTMLInputElement => box.querySelector<HTMLInputElement>('.calidad-panel input[name="closedOn"]')!;
+
+  it('an answer changed and put back asks nothing', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await ask('closed');
+    const proposed = closedOn().value;
+    await type(closedOn(), '2027-01-03');
+    expect(hayFormularioPendiente()).toBe(true);
+    await type(closedOn(), proposed);
+    expect(hayFormularioPendiente()).toBe(false);
+    await click(button(C.dejar));
+    expect(box.querySelector('.calidad-confirmar')).toBeNull();
+    expect(box.querySelector('.calidad-panel')).toBeNull();
+  });
+
+  it('"Keep as it is" and Escape give the focus back to the button that opened the panel', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const closing = await ask('closed');
+    await act(async () => { button(C.dejar)!.focus(); button(C.dejar)!.click(); });
+    expect(document.activeElement).toBe(closing);
+    const dismissing = await ask('dismissed');
+    await press(document.activeElement!, 'Escape');
+    expect(document.activeElement).toBe(dismissing);
+  });
+
+  it('a record deleted elsewhere while the focus is in what goes with it leaves the focus on the notice', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await act(async () => { button(C.borrar)!.focus(); });
+    await elsewhere((now) => ({ ...now, qualityRecords: now.qualityRecords!.filter((r) => r.id !== FINDING) }));
+    await until(() => box.textContent!.includes(F.borrado));
+    expect(document.activeElement!.textContent).toBe(F.borrado);
+  });
+});

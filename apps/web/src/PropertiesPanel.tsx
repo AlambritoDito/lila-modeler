@@ -584,6 +584,8 @@ interface Props {
    * slug of the canvas process. Without it there is no section.
    */
   quality?: (QualityCards & { readonly proceso: string }) | undefined;
+  /** #1235: the released version of the process expired; said in the header of the process. */
+  vencida?: string | null | undefined;
 }
 
 /** #735: another process of the project, as the «Called process» field offers it. */
@@ -614,7 +616,7 @@ export function procesosLlamables(procesos: readonly ProcessDocument[], activo: 
   });
 }
 
-export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo, llamables, kpis, quality }: Props): React.JSX.Element {
+export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo, llamables, kpis, vencida, quality }: Props): React.JSX.Element {
   const S = useStrings();
   const [seleccion, setSeleccion] = useState<ElementoLienzo[]>([]);
   // El moddle no es estado de React: se lee en cada render. Este contador es lo que fuerza a
@@ -669,7 +671,7 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
   }
 
   if (elemento === undefined) {
-    return <PanelVacio registro={modelador.servicios.elementRegistry} avisos={avisos} />;
+    return <PanelVacio registro={modelador.servicios.elementRegistry} avisos={avisos} vencida={vencida} />;
   }
 
   // The element records name: a floating label stands for what it labels; the process itself has its card.
@@ -677,7 +679,7 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
 
   return (
     <>
-      <CabeceraElemento elemento={elemento} avanzado={avanzado} simulacion={simulacion} />
+      <CabeceraElemento elemento={elemento} avanzado={avanzado} simulacion={simulacion} vencida={vencida} />
       {pestana === 'propiedades' ? (
         <Propiedades elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} avanzado={avanzado} pintar={modelador.servicios.colores?.pintar} ancho={modelador.servicios.ancho} carriles={modelador.servicios.carriles} raiz={modelador.servicios.rootElement?.() as ElementoLienzo | undefined} llamables={llamables} />
       ) : (
@@ -699,7 +701,7 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
  * La vista rápida de simulación (#396) va en la cabecera **con** un elemento elegido
  * (`VistaRapida`), que es donde el diseño la pone: sin selección no hay actividad de la que hablar.
  */
-function PanelVacio({ registro, avisos }: { registro: Servicios['elementRegistry']; avisos: number }): React.JSX.Element {
+function PanelVacio({ registro, avisos, vencida }: { registro: Servicios['elementRegistry']; avisos: number; vencida?: string | null | undefined }): React.JSX.Element {
   const S = useStrings();
   // Una figura, no una conexión: `Paleta.tsx` distingue una conexión por que no tiene caja
   // —sin `width`/`height`—, pero bpmn-js sí le pone un `width`/`height` de fábrica a una
@@ -727,6 +729,7 @@ function PanelVacio({ registro, avisos }: { registro: Servicios['elementRegistry
       <p className="propiedades-vacio-pista">{S.propiedades.pistaSeleccion}</p>
       <section className="propiedades-seccion">
         <h3>{S.propiedades.proceso}</h3>
+        {vencida != null && <p className="propiedades-vencida">{vencida}</p>}
         <FilaResumen etiqueta={S.propiedades.elementos} valor={elementos} />
         <FilaResumen etiqueta={S.propiedades.carriles} valor={poolsYCarriles} />
         <FilaResumen etiqueta={S.propiedades.avisos} valor={avisos} />
@@ -764,10 +767,11 @@ function FilaResumen({ etiqueta, valor }: { etiqueta: string; valor: React.React
  * nombre repetiría «Sequence flow / Sequence flow»). El id sigue visible (y copiable, no
  * editable) en la fila «Id» de `Propiedades` cuando el ajuste está encendido, coherente con #447.
  */
-function CabeceraElemento({ elemento, avanzado, simulacion }: {
+function CabeceraElemento({ elemento, avanzado, simulacion, vencida }: {
   elemento: ElementoLienzo;
   avanzado: boolean;
   simulacion?: Props['simulacion'];
+  vencida?: string | null | undefined;
 }): React.JSX.Element {
   // Un clic en la etiqueta flotante selecciona la etiqueta, no la figura: sin esto el encabezado
   // enseñaría el `type` genérico `'label'` y el id con el sufijo `_label` en vez de los de verdad.
@@ -791,6 +795,7 @@ function CabeceraElemento({ elemento, avanzado, simulacion }: {
               {lineaTecnica}
             </div>
           )}
+          {real.type === 'bpmn:Process' && vencida != null && <p className="propiedades-vencida">{vencida}</p>}
         </div>
       </div>
       {datos !== null && simulacion !== undefined && <VistaRapida datos={datos} onEditar={simulacion.onEditar} />}

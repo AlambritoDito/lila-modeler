@@ -38,7 +38,7 @@
  *   (the copy could not be written; the system's code is in the text). None names a path.
  */
 import type { EncodingNote } from '@lila-modeler/engine/bpmn';
-import type { AttachmentEntry, AttachmentRef, VersionCard } from '@lila-modeler/engine/project';
+import type { AttachmentEntry, AttachmentRef, MeasurementFile, VersionCard } from '@lila-modeler/engine/project';
 import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { ProjectDocument, ProjectProblem } from './projectTypes.js';
 
@@ -257,7 +257,8 @@ export interface LilaBridge {
    * Asks once per launch, with a native dialog, whether to restore the copy the previous session
    * left behind. Resolves to its bytes on «Restore», and to `null` when there was no copy or the
    * user discarded it (which deletes it). `attachments` (#948): the entries its source and the
-   * staging folder hold, for `presentEntries`.
+   * staging folder hold, for `presentEntries`. `measurements` (#1191): the measurement files the crashed
+   * session could not read and can be read now, which the copy lacks.
    */
   takeRecovery?(): Promise<{
     readonly bytes: Uint8Array;
@@ -265,21 +266,24 @@ export interface LilaBridge {
     /** #1234: version cards of the source that the copy lacks, loaded again (RM-09 § 2.5). */
     readonly versions?: readonly VersionCard[];
     readonly attachments?: readonly AttachmentEntry[];
+    readonly measurements?: readonly MeasurementFile[];
   } | null>;
   /**
    * #1234: the frozen files of version `version` of the open project `project`, as `[name, bytes]`;
    * only the names its card lists, a missing one left out. `null` when there is no such version.
    */
   readVersion?(project: string, version: string): Promise<readonly (readonly [string, Uint8Array])[] | null>;
+  /** #1191: the measurement file of `kpi` where the project `project` is stored, as it is now; `null` when that cannot be known. */
+  measurementFile?(project: string, kpi: string): Promise<'absent' | 'readable' | 'unreadable' | null>;
 }
 
 /**
  * What `exportar` saves: the diagram (#451), the process document (#454), and the results'
- * workbook and CSV and a theme (#564).
+ * workbook and CSV and a theme (#564), and the BPMN of a saved version as its bytes (#1236).
  */
 export type Exportacion =
   | { readonly nombre: string; readonly tipo: 'svg' | 'pdf' | 'html' | 'csv' | 'json'; readonly datos: string }
-  | { readonly nombre: string; readonly tipo: 'png' | 'docx' | 'xlsx'; readonly datos: Uint8Array };
+  | { readonly nombre: string; readonly tipo: 'png' | 'docx' | 'xlsx' | 'bpmn'; readonly datos: Uint8Array };
 
 /**
  * Preferencias de apariencia persistidas (LILA-113). Las dos son opcionales: un `estado.json`
@@ -411,6 +415,8 @@ export type MenuAction =
   // #994: the organization chart, the process card and the repository summary, enabled as «RACI matrix…».
   | 'organigrama'
   | 'fichaProceso'
+  // #1235: the versions of a process.
+  | 'versiones'
   // #1015: the SIPOC view, enabled as «RACI matrix…».
   | 'sipoc'
   | 'resumenRepositorio'

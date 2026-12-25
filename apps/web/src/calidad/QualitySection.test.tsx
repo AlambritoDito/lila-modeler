@@ -247,14 +247,10 @@ describe('a row opens the form', () => {
     expect(cancelled).not.toHaveBeenCalled();
   });
 
-  it('going to what a record is about closes the window, then what the row is in, then goes', async () => {
-    const order: string[] = [];
-    onLeave.mockImplementation(() => { order.push(`leave ${dialog()?.open === true}`); });
-    onGoTo.mockReset();
-    onGoTo.mockImplementation(() => { order.push('go'); });
-    await mount(OF_CONTROL);
-    const open = (): HTMLButtonElement | undefined => [...dialog()!.querySelectorAll<HTMLButtonElement>('.calidad-sobre-botones button')].find((b) => b.textContent === en.calidad.formulario.abrir);
-    // The first record of the control that is about an object or a process that can be opened.
+  /** Opens the first record with a button to open a process, or a catalog object, that it is about. */
+  async function toEntry(process: boolean): Promise<HTMLButtonElement> {
+    const open = (): HTMLButtonElement | undefined => [...dialog()!.querySelectorAll<HTMLButtonElement>('.calidad-sobre-botones button')]
+      .find((b) => b.textContent === en.calidad.formulario.abrir && (b.closest('li')!.querySelector('.calidad-tipo')?.textContent === en.calidad.formulario.proceso) === process);
     for (const name of names()) {
       await act(async () => row(name).querySelector('button')!.click());
       await settle(100);
@@ -262,12 +258,24 @@ describe('a row opens the form', () => {
       await act(async () => { closeButton().click(); });
       await settle();
     }
-    const go = open()!;
+    return open()!;
+  }
+
+  it.each([
+    ['a process closes the window, then what the row is in, then goes', true, ['leave false', 'go']],
+    ['a catalog object goes with the window still there, for the card to open over it', false, ['go']],
+  ])('going to %s', async (_what, process, expected) => {
+    const order: string[] = [];
+    onLeave.mockImplementation(() => { order.push(`leave ${dialog()?.open === true}`); });
+    onGoTo.mockReset();
+    onGoTo.mockImplementation(() => { order.push('go'); });
+    await mount(process ? { process: 'billing' } : OF_CONTROL);
+    const go = await toEntry(process);
     await act(async () => { go.click(); });
     await settle();
-    expect(order).toEqual(['leave false', 'go']);
-    expect(dialog()).toBeNull();
-    expect(onGoTo.mock.calls[0]![0]).toBeDefined();
+    expect(order).toEqual(expected);
+    expect(dialog() === null).toBe(process);
+    expect('object' in onGoTo.mock.calls[0]![0]).toBe(!process);
   });
 
   it('a change made in the form is in the section', async () => {

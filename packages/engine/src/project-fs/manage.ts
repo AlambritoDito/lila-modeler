@@ -7,15 +7,14 @@
  * `SelectorEscenario.tsx`); the app has no scenario delete, and the `calledElement` and `extends`
  * refusals are this module's own (#634), so a delete never leaves a dangling reference:
  *
- * - A process is renamed by its `name`; its slug never changes. A one-process project has no
- *   process name of its own (it is written as version 1, named after the project), so a rename is
- *   refused there.
+ * - A process is renamed by its `name`; its slug never changes. The only process of a project is
+ *   not renamed, as in the app.
  * - The last process cannot be deleted, and neither can one that a call activity of another process
  *   names in its `calledElement`. Its scenarios and runs go with it. One that map nodes target is
  *   refused with a code unless `removeReferences`, which turns those nodes into placeholders in
  *   the same write (RM-02 § 7.3, #778). The `role.poolLinks` that name it are removed in that
  *   write too (RM-03 § 7, #96). Deleting down to one process
- *   writes a version 1 archive (`withProcesses`).
+ *   writes a version 1 archive only when that one is named as the project (`formatVersionOf`, #1175).
  * - A scenario is renamed by its `"name"`; its entry stays. Its revision goes up, and so do those
  *   of the scenarios that extend it, as in the app (`nextScenarioRevisions`). A name another
  *   scenario of the process already answers to is refused: `findLilaScenario` would no longer find
@@ -32,7 +31,7 @@ import { resolve } from 'node:path';
 
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { mapUseKeys, processMapUses } from '../project/map-ops.js';
-import { callActivitiesOf, detachProcess, MapError, nextScenarioRevisions, processesOf, processIds, withoutPoolLinksTo, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
+import { callActivitiesOf, detachProcess, formatVersionOf, MapError, nextScenarioRevisions, processesOf, processIds, withoutPoolLinksTo, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
 import { resolveScenarioPath } from '../scenario.js';
 import { deleteProcessVersions } from '../project/version-ops.js';
 import { hasVersions, unreadCards } from '../project/version-uses.js';
@@ -163,7 +162,7 @@ function withProcess(input: LilaProcess, change: (process: ProcessDocument) => P
 
 /** Writes `next` unless `dryRun`; returns the slug of `input`'s process in the file after it. */
 async function save(input: LilaProcess, next: ProjectDocument, dryRun: boolean, locale: Locale): Promise<string> {
-  // #613: a one-process version 2 archive is written as version 1, and its slug follows its name.
+  // #613: a one-process version 2 archive named as its process is written as version 1, and the slug follows the name.
   // A dry run reports the slug as it is now, as `edit_process` and `import_scenario_sheet` do.
   // #1311: it refuses what the write would refuse.
   if (dryRun) {
@@ -262,10 +261,10 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
     process: deleted.id,
     versions: request.deleteVersions === true ? versions?.deleted : undefined,
   });
-  // Written with the survivor's slug (`repository`; the bytes are the same version 1 archive), so
+  // Written with the survivor's slug (`repository`; a version 1 archive has the same bytes), so
   // the entries it kept as is move to the root with it (#725, `encodeLila`).
   if (!dryRun) await writeLilaProject(input, withProcesses(without, rest, { repository: true }), locale);
-  // Down to one process the project is version 1, whose process is named after the project.
+  // Down to one process named as the project, the archive is version 1 and the slug follows the name.
   const slugs = processesOf(next).map((p) => p.slug);
   const removedScenarios = Object.keys(deleted.scenarios).sort();
   const removedRuns = deleted.runs.map((run) => run.id);
@@ -293,7 +292,7 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
       // A file name may hold control characters.
       ...(unread.length > 0 ? [T.manageVersionsUnread(unread.length, printableVersionText(unread.join(', ')))] : []),
       ...deleteQualityLines(quality, locale),
-      ...(rest.length === 1 ? [T.manageOneProcessLeft(rest[0]!.name, slugs[0]!)] : []),
+      ...(rest.length === 1 && formatVersionOf(next) === 1 ? [T.manageOneProcessLeft(rest[0]!.name, slugs[0]!)] : []),
     ],
   };
 }

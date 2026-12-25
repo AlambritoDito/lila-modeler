@@ -8,6 +8,7 @@ import type { QualityTarget } from '@lila-modeler/engine/project';
 import { useRef, useState } from 'react';
 import { useStrings } from '../i18n';
 import { Ventana } from '../versiones/Ventana';
+import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import type { QualityHost } from './host';
 import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
 import type { QualityOpenRecord } from './QualitySection';
@@ -29,6 +30,8 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
   const F = S.formulario;
   const [forms, setForms] = useState<readonly { readonly target: FormTarget; readonly n: number; readonly name: string }[]>(() => [{ target: { type: record.type, id: record.id }, n: 0, name: record.name }]);
   const [written, setWritten] = useState<string | null>(null);
+  /** The action added here after one that did not work, by the id of that one: its offer is not made twice. */
+  const [followed, setFollowed] = useState<ReadonlyMap<string, string>>(new Map());
   const opened = useRef(0);
   const form = useRef<QualityFormHandle>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -49,7 +52,7 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
 
   return (
     // Its keys are not the app's: nothing behind the window hears them.
-    <div onKeyDown={(e) => e.stopPropagation()}>
+    <div onClickCapture={ignoreSecondClick} onKeyDownCapture={ignoreHeldKey} onKeyDown={(e) => e.stopPropagation()}>
       <Ventana
         title={S.ventana.titulo} size="ancha" onClose={onClose}
         canClose={() => leaving.current || form.current === null || form.current.mayLeave(close)}
@@ -59,6 +62,7 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
           {written !== null && <p role="status" className="calidad-nota">{written}</p>}
           <QualityForm
             key={shown.n} handle={form} host={host} target={shown.target} opensVersions={onOpenVersion !== undefined}
+            followedBy={'id' in shown.target ? followed.get(shown.target.id) : undefined}
             backLabel={forms.length > 1 ? F.volver(forms.at(-2)!.name) : S.seccion.volver}
             onOpen={(target) => void open(target)}
             onGoTo={(target) => {
@@ -73,7 +77,9 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
               onGoTo(target);
             }}
             onClose={(result) => {
-              if (result !== undefined) setWritten(result.deleted === true ? S.cambios.eliminado(result.name) : F.guardado(result.name));
+              const done = shown.target;
+              if (result !== undefined && 'after' in done && done.after !== undefined) setFollowed((all) => new Map(all).set(done.after!, result.key.id));
+              if (result !== undefined && result.unchanged !== true) setWritten(result.deleted === true ? S.cambios.eliminado(result.name) : F.guardado(result.name));
               if (forms.length > 1) setForms((all) => all.slice(0, -1));
               else close();
             }}
