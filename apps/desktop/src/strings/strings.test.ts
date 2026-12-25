@@ -105,6 +105,7 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       // #994: the views the native menu lacked.
       organigrama: 'Organigrama…',
       fichaProceso: 'Ficha del proceso…',
+      versiones: 'Versiones…',
       sipoc: 'SIPOC…',
       resumenRepositorio: 'Resumen del repositorio',
       mapas: 'Abrir mapa…',
@@ -114,6 +115,7 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       mapaRiesgos: 'Mapa de calor de riesgos…',
       // #787: the risk–control matrix is new.
       matrizRiesgos: 'Matriz riesgo–control…',
+      registrosCalidad: 'Registros de calidad…',
       kpis: 'KPIs',
       deshacerCatalogo: 'Deshacer el último cambio del catálogo',
       // #797: new.

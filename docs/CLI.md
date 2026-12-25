@@ -486,7 +486,7 @@ Tidying up a `.lila` — the MCP tools `rename_process`, `delete_process`, `rena
 `delete_scenario` ([`docs/MCP.md`](MCP.md#renaming-and-deleting)), with the same rules:
 
 - `lila process rename <project.lila> <slug> --name <name>` renames a process; its slug stays. A
-  project with a single process (named after the project) exits `1`.
+  project with a single process exits `1`.
 - The versions of a deleted process stay; `--delete-versions` deletes them too, released ones included. With a
   saved version in the project, the answer has `keptVersions` or `deletedVersions` (ids), and, only when there
   are some, `unreadableVersions`: cards that could not be read, which stay and may be of the process. A refusal
@@ -499,8 +499,9 @@ Tidying up a `.lila` — the MCP tools `rename_process`, `delete_process`, `rena
   `--delete-versions`.
 - `lila process delete <project.lila> <slug>` deletes a process with its scenarios and saved runs.
   The last process, or one a call activity of another process names in its `calledElement`, exits
-  `1` (the refusal lists those call activities). Down to one process, the project is written as a
-  version 1 archive. A process that nodes of a map target (RM-02 § 7.3) exits `1` with
+  `1` (the refusal lists those call activities). Down to one process, that one keeps its
+  name and slug; if it is named as the project, the project is written as a version 1 archive, where
+  the slug follows the name. A process that nodes of a map target (RM-02 § 7.3) exits `1` with
   `E-PROCESO-EN-USO` and those nodes as `<map id>/<node id>`, and a hint naming
   `--remove-references`; with `--remove-references` the process is deleted and those nodes become
   placeholders named after it, in the same write (`detached` in `--json`). It never overrides the

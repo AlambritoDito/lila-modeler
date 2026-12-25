@@ -103,8 +103,8 @@ mezcla que un archivo por objeto quiere evitar.
 
 | El repositorio tiene | Se escribe como |
 | --- | --- |
-| Un proceso, nada que necesite la versión 3 | Versión 1, byte a byte como hoy (más las entradas desconocidas, que ahora se conservan, § 1.4) |
-| Dos o más procesos, nada que necesite la versión 3 | Versión 2, como hoy (más las entradas desconocidas, que ahora se conservan, § 1.4) |
+| Un proceso que se llama como el proyecto, nada que necesite la versión 3 | Versión 1, byte a byte como hoy (más las entradas desconocidas, que ahora se conservan, § 1.4) |
+| Dos o más procesos, o uno con nombre propio (#1175), nada que necesite la versión 3 | Versión 2, como hoy (más las entradas desconocidas, que ahora se conservan, § 1.4) |
 | Algún objeto de catálogo, adjunto o miembro `limits`, o alguna entrada bajo un nombre reservado de § 1.1 (`maps/`, `analysis/`, `dashboards/`, `records/`, `processes/<slug>/process.json`), **o se leyó como versión 3** | Versión 3 |
 
 - **La versión 3 se escribe solo cuando hace falta, y después se queda.** A diferencia del paso de
@@ -352,7 +352,7 @@ La identidad estable de un proceso es el `processes[].id` del manifiesto (§ 1.2
 `process-<12 caracteres de [0-9a-z]>`. No es ninguna de las dos claves que existen hoy:
 
 - **No es el slug.** El slug es un nombre de carpeta, y las rutas nunca son claves (ADR-029). Ya
-  cambia en un caso documentado (un proceso solitario de versión 2 guardado como versión 1), y un
+  cambia en un caso documentado (un proceso solitario de versión 2, que se llama como el proyecto, guardado como versión 1), y un
   proceso importado debe tomar otro slug cuando el suyo está ocupado.
 - **No es el id del proceso BPMN** (`model.id`). El usuario puede editarlo (ids tras «Avanzado»,
   #447), y los modelos importados coinciden en él (`Process_1`). Los modelos nuevos reciben uno al

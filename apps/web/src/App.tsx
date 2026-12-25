@@ -5,7 +5,9 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { projectStore } from './project';
-import { processSlug, withProcesses, type CatalogObject, type ProcessDocument } from '@lila-modeler/engine/project';
+import { processSlug, qualityEnabled, withProcesses, type CatalogObject, type ProcessDocument } from '@lila-modeler/engine/project';
+import { useQualityHost } from './calidad/appHost';
+import { hiddenCount } from './calidad/comun';
 import { useIndiceDeUsos } from './mapa/useIndiceDeUsos';
 import type { PestanaDock } from './DockSimular';
 import type { ProjectDocument } from './store/ProjectStore';
@@ -28,7 +30,7 @@ import type { Ajustes } from '../../desktop/src/bridge.js';
 import { AlAparecer, AvisoEstudio, LimiteEstudio } from './LimiteEstudio';
 // Only the type: what it draws comes by `import()`.
 import type { ShellStudio } from './studio/ShellStudio';
-import { useVersiones } from './useVersiones';
+import { ocupada, useVersiones } from './useVersiones';
 import { useAbrirDesdeFuera, useArchivo, useFaltantes, useGuardadoPendiente, useGuardarYAbrir } from './useArchivo';
 import { extrasDe, marcaDeMapas, useOperacionesDeProyecto, usePreguntaMejora, useProyecto, useSinGuardar, type ExtrasRepositorio } from './useProyecto';
 import { accionesDeSimulacion, escenarioResuelto, useAbortarAlSalir, useCorridas, useProblemas, useSembrado, useSimulacion, useSimular, type Escenarios } from './useSimulacion';
@@ -201,6 +203,8 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setDeshacerCatalogo, setRastro, fijarExtras, tomarIoLock, aceptaPerdida, preguntarMejora, alCambiarModelo,
     cargarProceso, volverAlProceso, abrirMapa, sembrar, sinRastro: SIN_RASTRO, confirmarEdicion,
   });
+  /** #1302: the records the opened project hides, for the notice of the status bar (RM-10 § 3.3); 0 says nothing. */
+  const [registrosOcultos, setRegistrosOcultos] = useState(0);
   useEnfocarBpmn(navegacion, { ioBusy, modelador });
   const hayMapa = mapaEnLienzo !== undefined;
   const { LienzoMapa, conLienzoMapa } = useMapCanvas({ modelador, hayMapa, bpmnEnLienzo, keeper, mapa: mapaEnLienzo?.id });
@@ -256,7 +260,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     escenarioId, baseId, modo, tokenRef, revisionRef, aperturaActual, extrasDelRepositorio, slugsEnDisco, slugsBorrados, procesoEnLienzo, idSinLista,
     respuestaMejora, origenDuplicado, nodosVistos, conocidos, sembrados, setIoError, ioBusy, ioLock, tomarIoLock, pendingAction, setPendingAction,
     setBienvenida, setCambioExterno, respuestaPerdida, aceptaPerdida, respuestaFaltantes, setFaltantes, setSuelto, setArchivo, setEscenarios,
-    setProcesos, setSavedToken, setCatalogoGuardado, setMapasGuardados, setTablasAbierto, setActivo, setRastro, setAvisoLlamada, setProjectProblems,
+    setProcesos, setSavedToken, setCatalogoGuardado, setMapasGuardados, setTablasAbierto, setActivo, setRastro, setAvisoLlamada, setRegistrosOcultos, setProjectProblems,
     setApertura, setDeshacerCatalogo, setProjectId, setProjectName, setProcesoId, setComparacion, setFallaComparar, setScenarioRevisions, setRuns,
     setEscenarioId, setBaseId, setSeleccion, setCorrida, setIr, setModo, snapshot, snapshotConRevision, partesDelToken, fijarExtras, extrasDe,
     marcaDeMapas, sinRastro: SIN_RASTRO, cargarProceso, volverAlProceso, anunciarCarga, cancelarCorrida, confirmarEdicion, responderMejora,
@@ -305,6 +309,19 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     snapshotConRevision, aceptaPerdida, preguntarMejora, cargarProceso, volverAlProceso, cancelarCorrida, setProcesos, setRastro,
     setDeshacerCatalogo, fijarExtras,
   });
+  /** #1300: what the screens of quality records take from the app (RM-10). A new `revision` when what they show may have changed. */
+  const qualityHost = useQualityHost({
+    revision: useMemo(() => ({}), [extras, procesos, projectName, revision]),
+    snapshot, showIds: avanzado, loose: suelto, document: documentoDeMediciones, ask: preguntarMejora, read: versiones.read,
+    busy: () => ocupada({ ioLock, respuestaPerdida, respuestaFaltantes, respuestaMejora, pendingAction }),
+    opening: () => aperturaActual.current, extras: () => extrasDelRepositorio.current,
+    apply: (documento, entrada) => { fijarExtras(extrasDe(documento)); setDeshacerCatalogo(entrada); },
+  });
+
+  // #1302: the notice "hidden" speaks of the document shown. Records turned on by any means (the
+  // switch, a reload of a file changed outside) end it until another project is opened.
+  if (registrosOcultos > 0 && qualityEnabled(extras)) setRegistrosOcultos(0);
+  const ocultosAhora = registrosOcultos > 0 ? hiddenCount(documentoDeMediciones()) : 0;
 
   function elegirModo(m: ModoId): void {
     if (!bpmnEnLienzo && m !== 'modelar') return; // #791: Simulate and Results are a process's.
@@ -315,7 +332,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   const { exportarRaci, exportarInformeRol, exportarImagen, exportarDocumento, exportar } = accionesDeExportacion({
     projectName, setIoError, modelador, mapaEnLienzo, confirmarEdicion, extrasDelRepositorio, documentoDeMapas,
     relacionesParaExportar, tema, ioLock, procesos, activo, procesoEnLienzo, S, tomarIoLock, corridaActual, documentoDelCatalogo, escenarios,
-    escenarioId, modelosDeEscenarios, locale, logs, aceptaPerdida, store, procesoId,
+    escenarioId, modelosDeEscenarios, locale, logs, aceptaPerdida, store, procesoId, idSinLista,
   });
   return {
     ...disposicion,
@@ -343,7 +360,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken, versiones,
+    savedToken, versiones, qualityHost, registrosOcultos: ocultosAhora, setRegistrosOcultos,
   };
 }
 
