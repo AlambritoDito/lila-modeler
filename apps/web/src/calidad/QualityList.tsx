@@ -122,12 +122,17 @@ function apart(list: readonly Choice[], more: (value: string) => string | undefi
   let twice = repeated(list);
   const named = list.map((c) => (twice(c.label) ? { value: c.value, label: [c.label, more(c.value)].filter(Boolean).join(' · ') } : c));
   twice = repeated(named);
+  // A number never makes the text of another choice: a name may itself end in "(1)".
+  const taken = new Set(named.map((c) => c.label));
   const numbers = new Map<string, number>();
   return named.map((c) => {
     if (!twice(c.label)) return c;
-    const n = (numbers.get(c.label) ?? 0) + 1;
+    let n = numbers.get(c.label) ?? 0;
+    let label: string;
+    do label = `${c.label} (${++n})`; while (taken.has(label));
     numbers.set(c.label, n);
-    return { value: c.value, label: `${c.label} (${n})` };
+    taken.add(label);
+    return { value: c.value, label };
   });
 }
 
@@ -137,7 +142,7 @@ function apart(list: readonly Choice[], more: (value: string) => string | undefi
  */
 function choices(data: Data, today: string, process: string, showIds: boolean, locale: 'en' | 'es', said: (ref: QualityReference) => string, version: (name: string) => string, gone: (id: string) => string) {
   const rows = qualityList(data.document, data.models, { today, locale, persons: true, references: Number.MAX_SAFE_INTEGER }).records;
-  /** The day that tells an audit or a finding from another of the same name. */
+  /** The day that tells an audit or a finding from another of the same name; by `name/id`, since another kind may have the same id. */
   const days = new Map<string, string | undefined>();
   type Name = 'process' | 'element' | 'version' | 'risk' | 'control' | 'role' | 'document' | 'audit' | 'finding';
   const found: Record<Name, Map<string, string>> = {
@@ -147,7 +152,7 @@ function choices(data: Data, today: string, process: string, showIds: boolean, l
     if (better || !found[name].has(id)) found[name].set(id, label);
   };
   for (const row of rows) {
-    if (row.type !== 'quality-action') days.set(row.id, row.foundOn ?? row.doneOn ?? row.dueOn ?? row.closedOn);
+    if (row.type !== 'quality-action') days.set(`${row.type === 'quality-audit' ? 'audit' : 'finding'}/${row.id}`, row.foundOn ?? row.doneOn ?? row.dueOn ?? row.closedOn);
     if (row.type === 'quality-audit') add('audit', row.id, row.name, true);
     if (row.type === 'quality-finding') add('finding', row.id, row.name, true);
     if (row.owner?.resolved === true) add('role', row.owner.id, said(row.owner), true);
@@ -165,7 +170,7 @@ function choices(data: Data, today: string, process: string, showIds: boolean, l
   }
   const sorted = (name: Name): Choice[] => [...found[name]].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, locale));
   // Two of one name are two choices: each is told apart, by the day of an audit or a finding, by the id when ids show.
-  const told = (name: Name): Choice[] => apart(sorted(name), (value) => (showIds ? value : days.get(value)));
+  const told = (name: Name): Choice[] => apart(sorted(name), (value) => (showIds ? value : days.get(`${name}/${value}`)));
   const objects = (name: 'risk' | 'control' | 'role' | 'document'): Choice[] => told(name).map((c) => ({ value: `${name}/${c.value}`, label: c.label }));
   return {
     process: told('process'), element: told('element'), version: told('version'), audit: told('audit'), finding: told('finding'),

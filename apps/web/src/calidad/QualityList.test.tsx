@@ -405,6 +405,22 @@ describe('ways out and focus', () => {
     expect([...select(L.version).options].slice(1).map((o) => o.textContent)).toEqual([`version-gone — ${L.noEsta}`]);
   });
 
+  it('a number skips a text already taken, and only an audit or a finding is told by a day', async () => {
+    const audit = (id: string, name: string, dueOn?: string): QualityRecord => ({ formatVersion: 1, type: 'quality-audit', id, name, state: 'planned', ...(dueOn === undefined ? {} : { dueOn }) });
+    const risk = HOTEL.catalog!.find((o) => o.type === 'risk')!;
+    // Two risks of one name, one of them with the id of an audit that has a day.
+    const catalog = [...HOTEL.catalog!.filter((o) => o !== risk), { ...risk, id: 'shared', name: 'Twin' }, { ...risk, id: 'other', name: 'Twin' }];
+    const finding: QualityRecord = { formatVersion: 1, type: 'quality-finding', id: 'quality-finding-x', name: 'X', state: 'open', kind: 'observation',
+      about: [{ object: { type: 'risk', id: 'shared' } }, { object: { type: 'risk', id: 'other' } }] };
+    const records = [finding, audit('shared', 'Plain', '2026-12-15'), audit('a', 'Dup'), audit('b', 'Dup'), audit('c', 'Dup (1)'),
+      audit('d', 'Day', '2026-01-10'), audit('e', 'Day', '2026-01-10'), audit('f', 'Day · 2026-01-10 (1)')];
+    await mount({}, { ...HOTEL, catalog, qualityRecords: records });
+    await click(button(L.masFiltros));
+    const labels = (name: string): string[] => [...select(name).options].slice(1).map((o) => o.textContent!).sort();
+    expect(labels(L.auditoria)).toEqual(['Day · 2026-01-10 (1)', 'Day · 2026-01-10 (2)', 'Day · 2026-01-10 (3)', 'Dup (1)', 'Dup (2)', 'Dup (3)', 'Plain']);
+    expect(labels(L.objeto)).toEqual(['Twin (1)', 'Twin (2)']);
+  });
+
   it('shows ids when the settings ask for them', async () => {
     await mount({ showIds: true });
     expect(row(F).textContent).toContain(F);
