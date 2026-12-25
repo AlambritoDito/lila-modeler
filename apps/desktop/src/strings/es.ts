@@ -182,7 +182,7 @@ export const es: Strings = {
   },
   copiaOrigen: {
     noCopiable: (entrada, origen) =>
-      `La copia no se guardó: "${entrada}", en ${origen}, no se pudo leer o su nombre no se puede copiar (mira los problemas que se mostraron al abrir el proyecto). No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,
+      `La copia no se guardó: "${entrada}", en ${origen}, no se pudo leer o su nombre no se puede copiar. No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,
     cambiado: (entrada, origen) =>
       `La copia no se guardó: "${entrada}" cambió o desapareció en ${origen}, de donde se abrió el proyecto, mientras se copiaba. No se escribió nada. Revisa esa carpeta y vuelve a guardar.`,
     symlink: (entrada, origen) =>

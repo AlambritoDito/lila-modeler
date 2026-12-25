@@ -17,7 +17,7 @@
  */
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import {
   compareMeasurementFiles,
   decodeLilaArchive,
@@ -242,12 +242,22 @@ type SourceNow = { readonly document: ProjectDocument } & ({ readonly kept: Fold
  * The listing is re-done at write time (#816), so an entry added to or removed from the source since
  * it was read is carried as it is now. If a folder cannot be read any more, what was listed when it
  * was read is used, and the engine refuses the copy with `E-CAMBIO-EXTERNO` if one of those entries is gone.
+ * A folder that cannot be listed, or a permission refused under a folder of the source (#1505), may hide
+ * what that listing lacks: the copy is refused naming it.
  */
 async function sourceNow(source: Source): Promise<SourceNow | null> {
   try {
     return await readQuietly<SourceNow>(() => (source.kind === 'lila' ? readLilaFile(source.path) : readProjectFolder(source.path)));
-  } catch {
-    return null;
+  } catch (error) {
+    if (source.kind === 'lila') return null;
+    const { code, syscall, path = source.path } = error as NodeJS.ErrnoException;
+    const inSource = (to: string): string => relative(source.path, to).split(sep).join('/');
+    // Not a file of the root itself: a root with no access leaves the document to be saved elsewhere.
+    const denied = (code === 'EACCES' || code === 'EPERM') && inSource(path).includes('/');
+    if (syscall !== 'scandir' && !denied) return null;
+    // `lstat` is refused by the folder that holds what was asked for.
+    const entry = inSource(syscall === 'lstat' ? dirname(path) : path);
+    throw new CopySourceError('uncarried', entry || basename(source.path), source.path, { cause: error });
   }
 }
 
