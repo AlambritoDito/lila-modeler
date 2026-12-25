@@ -190,13 +190,18 @@ vi.mock('./versiones/VersionCanvas', async () => {
 });
 vi.mock('./simulationClient', () => ({ runInWorker: mocks.worker }));
 // #1239: jsdom has no `Worker`; `compareClient.test.ts` covers the one that runs.
-vi.mock('./versiones/compareClient', () => ({ compareInWorker: async (...[document, read, before, after]: Parameters<import('./versiones/compareClient').Compare>) =>
-  (await import('./versiones/compareWithNames')).compareWithNames(document, read, before, after) }));
+vi.mock('./versiones/compareClient', () => {
+  type Args = Parameters<import('./versiones/compareClient').Compare>;
+  return {
+    compareInWorker: async (...[document, read, before, after]: Args) => (await import('./versiones/compareWithNames')).compareWithNames(document, read, before, after),
+    resultsInWorker: async (...[document, read, before, after]: Args) => (await import('./versiones/compareWithNames')).resultsOfSides(document, read, before, after),
+  };
+});
 vi.mock('./exportarDiagrama', async (real) => ({ ...(await real<object>()), imprimirSvg: mocks.imprimir, aPng: mocks.aPng, descargar: mocks.descargar }));
 // Mock parcial: `applyTheme` es un espía, pero `tokenToCssVar` sigue siendo el de verdad porque
 // `App.tsx` lo usa para borrar las variables del tema anterior (QA de #277).
 vi.mock('./theme/applyTheme', async (real) => ({ ...(await real<object>()), applyTheme: vi.fn() }));
-vi.mock('./ResultsView', () => ({ ResultsView: ({ result }: { result: { warnings: string[] } }) => <div>Resultado actual {result.warnings.join(' ')}</div> }));
+vi.mock('./ResultsView', async (real) => ({ ...(await real<object>()), ResultsView: ({ result }: { result: { warnings: string[] } }) => <div>Resultado actual {result.warnings.join(' ')}</div> }));
 // The results table reads a full `RunResult`; this suite's runs are stubs, so it is a marker with
 // the callbacks the shell wires (its real rendering is `DockSimular.test.tsx`).
 vi.mock('./DockSimular', () => ({ TablaResultados: (props: NonNullable<typeof mocks.dock> & { id: string; plegada: boolean; onPlegar: () => void; detalle: React.ReactNode }) => {
@@ -11966,6 +11971,35 @@ it('the draft side of a comparison has the value still being typed (#1239)', asy
   await vi.waitFor(() => { expect(ventanaComparar()?.textContent).toContain('Half typed '); });
 });
 
+it('a version simulated in the comparison keeps its result while the project is open, and nothing of it is the project\'s (#1241)', async () => {
+  const { simulate } = await import('@lila-modeler/engine');
+  mocks.worker.mockImplementation(async (ir: never, scenario: never) => ({ result: simulate(ir, scenario, { log: false }) }));
+  await abrirHotel();
+  await archivosDelHotel();
+  const { prepareSimulation } = await vi.importActual<typeof import('./simulationGate')>('./simulationGate');
+  mocks.gate.mockImplementation(prepareSimulation as never);
+  const enSesion = () => ventanaComparar()!.textContent!.split(T.versiones.results.session).length - 1;
+  const abrirComparacion = async (): Promise<void> => {
+    await act(async () => { entradaComparar().click(); });
+    await comparado();
+    await vi.waitFor(() => { expect(ventanaComparar()!.querySelector('[data-simulate]')).toBeTruthy(); });
+  };
+  await abrirComparacion();
+  expect(enSesion()).toBe(0);
+  await act(async () => { ventanaComparar()!.querySelector<HTMLButtonElement>('[data-simulate]')!.click(); });
+  await vi.waitFor(() => { expect(enSesion()).toBe(1); });
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+  await cerrarComparacion();
+  await abrirComparacion();
+  expect(enSesion()).toBe(1);
+  expect(mocks.worker).toHaveBeenCalledOnce();
+  await cerrarComparacion();
+
+  await abrirHotel();
+  await abrirComparacion();
+  expect(enSesion()).toBe(0);
+});
+
 // ---------- recovering a saved version from the list and from the open version (#1237) ----------
 
 const RECUPERADA = 'version-4k9w2m7q1z8c';
@@ -12647,6 +12681,91 @@ it('a row of a report opened from the card over a record window brings that wind
   await act(async () => { ventana(1).dispatchEvent(new Event('cancel', { cancelable: true })); });
   await hayEspera(() => { expect(ventanasDeRegistro()).toHaveLength(1); });
   await hayEspera(() => { expect([abiertos(), ventana(0).open, nombre.value]).toEqual([1, true, 'Typed over']); });
+});
+
+it('a key held on the button that closed a record window does not press the row that gets the focus back (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  teclear(await abrirRegistro('quality-finding/constructor'), 'Held');
+  await act(async () => { botonEn(ventanasDeRegistro()[0]!, T.calidad.formulario.guardar).click(); });
+  const dicho = () => seccionCalidad()!.querySelector('[role="status"]')!.textContent;
+  await hayEspera(() => { expect(dicho()).toBe(T.calidad.formulario.guardado('Held')); });
+  const fila = seccionCalidad()!.querySelector<HTMLButtonElement>('[data-record="quality-finding/constructor"]')!;
+  // A browser turns a repeat that is not prevented into a click of the button with the focus.
+  for (const key of ['Enter', ' ']) {
+    expect(fila.dispatchEvent(new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true }))).toBe(false);
+  }
+  expect(fila.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))).toBe(true);
+});
+
+it('what a record window of a card wrote is no longer said once it is undone (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  const dicho = () => seccionCalidad()!.querySelector('[role="status"]')!.textContent;
+  teclear(await abrirRegistro('quality-finding/constructor'), 'Undone soon');
+  await act(async () => { botonEn(ventanasDeRegistro()[0]!, T.calidad.formulario.guardar).click(); });
+  await hayEspera(() => { expect(dicho()).toBe(T.calidad.formulario.guardado('Undone soon')); });
+  // Still said when the section has read the write.
+  await hayEspera(() => { expect(seccionCalidad()!.textContent).toContain('Undone soon' + T.calidad.lista.tipos['quality-finding']); });
+  expect(dicho()).toBe(T.calidad.formulario.guardado('Undone soon'));
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  await hayEspera(() => { expect(dicho()).toBe(''); });
+});
+
+it('a record window closed after its card left leaves the focus on the canvas (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  teclear(await abrirRegistro('quality-finding/quality-finding-b7x1n5t9c3ld'), 'Typed, then dropped');
+  const ventana = () => ventanasDeRegistro()[0]!;
+  await hayEspera(() => { expect(ventana().querySelector('button[aria-label*="reconciliation"]')).not.toBeNull(); });
+  await act(async () => { botonEn(ventana().querySelector('button[aria-label*="reconciliation"]')!.parentElement!, T.calidad.formulario.abrir).click(); });
+  const tarjeta = () => container.querySelector<HTMLDialogElement>('dialog.ficha-de-objeto')!;
+  await hayEspera(() => { expect(tarjeta()?.querySelector('[data-seccion="quality"]')).toBeTruthy(); });
+  await act(async () => { botonEn(tarjeta().querySelector('[data-seccion="quality"]')!, T.calidad.seccion.verLista).click(); });
+  await act(async () => { botonEn(ventana(), T.calidad.formulario.seguir).click(); });
+  mocks.enfocar.mockClear();
+  await act(async () => { botonEn(ventana(), T.versiones.ventana.cerrar).click(); });
+  await act(async () => { botonEn(ventana(), T.calidad.formulario.descartar).click(); });
+  await hayEspera(() => { expect(ventanasDeRegistro()).toEqual([]); });
+  expect(mocks.enfocar).toHaveBeenCalled();
+});
+
+it.each(['Delete', 'Close finding'])('an outside change is said at the %s question of a record window, which needs a second press (#1307)', async (pregunta) => {
+  const reload = vi.fn();
+  let avisar: () => void = () => {};
+  session = { ...session, onExternalChange: (cb: () => void) => { avisar = cb; return () => {}; }, reload } as unknown as ProjectSessionStore;
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<App store={session} />));
+  lienzoQueRecuerda();
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  await fichaConRegistros();
+  await abrirRegistro('quality-finding/constructor');
+  const ventana = () => ventanasDeRegistro()[0]!;
+  const C = T.calidad.cambios;
+  const abrir = () => ventana().querySelector<HTMLButtonElement>(pregunta === 'Delete' ? '.calidad-borrar button, button[data-to]' : 'button[data-to]')!;
+  await act(async () => { (pregunta === 'Delete' ? botonEn(ventana(), C.borrar) : abrir()).click(); });
+  const otro = readLila(hotelArchive(QUALITY_FILES));
+  reload.mockResolvedValueOnce({ ...otro, qualityRecords: otro.qualityRecords!.map((r) => (r.id === 'constructor' && r.type === 'quality-finding' ? { ...r, name: 'Changed on disk' } : r)) });
+  await act(async () => { avisar(); await new Promise((r) => setTimeout(r, 0)); });
+  await hayEspera(() => { expect(ventana().querySelector('.calidad-cambiado')).not.toBeNull(); });
+  expect(ventana().querySelector('.calidad-cambiado')!.textContent).toBe(T.calidad.formulario.cambiado);
+  if (pregunta !== 'Delete') return;
+  await hayEspera(() => { expect(seccionCalidad()!.textContent).toContain('Changed on disk'); });
+  // The first press only takes to the notice; the second deletes.
+  await act(async () => { botonEn(ventana(), C.borrarSi).click(); });
+  expect(ventanasDeRegistro()).toHaveLength(1);
+  expect(document.activeElement).toBe(ventana().querySelector('.calidad-cambiado'));
+  await act(async () => { botonEn(ventana(), C.borrarSi).click(); });
+  await hayEspera(() => { expect(ventanasDeRegistro()).toEqual([]); });
+  // Said although the project was read again since the row was pressed.
+  const dicho = () => seccionCalidad()!.querySelector('[role="status"]')!.textContent;
+  await hayEspera(() => { expect(dicho()).toBe(C.eliminado('Changed on disk')); });
 });
 
 // ---------- delete confirmations say what quality records name the target (RM-10 § 5.3, #1308) ----------

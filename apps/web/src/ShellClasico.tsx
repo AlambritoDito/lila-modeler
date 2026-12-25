@@ -34,6 +34,7 @@ import { KpiBoard } from './KpiBoard';
 import { expiredNotice } from './versiones/comunVersiones';
 import { CompareVersionsWindow } from './versiones/CompareVersions';
 import { processVersionIds } from './versiones/DeleteProcessVersions';
+import type { SessionResults } from './versiones/VersionResults';
 import { DeleteWindow } from './versiones/DeleteVersion';
 import { anyVersion } from './versiones/ObjectVersions';
 import { RecoverWindow } from './versiones/RecoverVersion';
@@ -386,6 +387,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const [versionBorrada, setVersionBorrada] = useState<string | null>(null);
   /** #1239: the comparison on screen; `version` against the draft, or `null` to choose. `en` as `versionesEn`. */
   const [versionesComparadas, setVersionesComparadas] = useState<{ readonly en: number; readonly version: string | null } | null>(null);
+  /** #1241: what *Simulate this version* gave, never saved: it lasts as long as the project is open. */
+  const resultadosDeVersiones = useMemo<SessionResults>(() => new Map(), [apertura]);
   /** #929: the object card, and whether the catalog panel it asked for is over it. */
   const [fichaObjeto, setFichaObjeto] = useState<ObjetoFicha | null>(null);
   const [fichaTapada, setFichaTapada] = useState(false);
@@ -1614,7 +1617,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         {versionRecuperada !== null && <RecoverWindow host={versiones} version={versionRecuperada} onClose={() => setVersionRecuperada(null)} />}
         {versionBorrada !== null && <DeleteWindow host={versiones} version={versionBorrada} onClose={() => setVersionBorrada(null)} />}
       </Fragment>}
-      {versionesComparadas?.en === apertura && <CompareVersionsWindow key={`comparar:${apertura}`} host={versiones} before={versionesComparadas.version} after={null} onClose={() => setVersionesComparadas(null)} />}
+      {versionesComparadas?.en === apertura && <CompareVersionsWindow key={`comparar:${apertura}`} host={versiones} before={versionesComparadas.version} after={null} session={resultadosDeVersiones} onClose={() => setVersionesComparadas(null)} />}
       {sipocDe !== null && <SipocView
         leer={leerParaRaci}
         revision={revisionDeKpis}
@@ -1712,7 +1715,12 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         // Before going to the canvas, every view under the window goes too.
         onGoTo={(target) => { if ('object' in target) irACalidad(target); else soltarVistas(() => irACalidad(target)); }}
         onOpenVersion={(target) => { if (!('object' in target) && target.version !== undefined) setVersionDeCalidad({ id: target.version.id, apertura }); }}
-        onClose={() => setRegistrosDeFicha((all) => all.filter((o) => o.n !== r.n))}
+        onClose={() => {
+          setRegistrosDeFicha((all) => all.filter((o) => o.n !== r.n));
+          // What had the focus before it may have left (its card, through «Open in the list»): the canvas takes it.
+          const foco = document.activeElement;
+          if (foco === null || foco === document.body || foco.closest('dialog:not([open])') !== null) modelador?.enfocar?.();
+        }}
       />)}
       {(calidadAbierta || registrosDeFicha.length > 0) && versionDeCalidad?.apertura === apertura && <VersionWindow host={versiones} version={versionDeCalidad.id} onExport={exportarDeVersion} onClose={() => setVersionDeCalidad(null)} />}
       {kpisAbierto && <KpiBoard
