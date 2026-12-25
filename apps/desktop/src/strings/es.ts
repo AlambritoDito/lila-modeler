@@ -37,6 +37,7 @@ export const es: Strings = {
     organigrama: 'Organigrama…',
     fichaProceso: 'Ficha del proceso…',
     versiones: 'Versiones…',
+    compararVersiones: 'Comparar con una versión…',
     sipoc: 'SIPOC…',
     resumenRepositorio: 'Resumen del repositorio',
     deshacerCatalogo: 'Deshacer el último cambio del catálogo',

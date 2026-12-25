@@ -158,6 +158,7 @@ export const versionesEs: Widen<typeof versionesEn> = {
     failed: (why: string) => `No se pudo revisar qué versiones guardadas lo usan y no se eliminó nada. ${why}`,
   },
   compare: {
+    abrir: 'Comparar con una versión…',
     title: 'Comparar versiones',
     before: 'Antes',
     after: 'Después',

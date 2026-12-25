@@ -159,6 +159,7 @@ export const versionesEn = {
     failed: (why: string) => `It could not be checked which saved versions use it, and nothing was deleted. ${why}`,
   },
   compare: {
+    abrir: 'Compare with a version…',
     title: 'Compare versions',
     before: 'Before',
     after: 'After',
