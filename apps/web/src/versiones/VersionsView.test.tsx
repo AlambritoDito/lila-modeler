@@ -239,6 +239,17 @@ describe('creating', () => {
     expect(rows()).toHaveLength(4);
   });
 
+  it('stops saying that it was created once it is deleted on another screen', async () => {
+    const host = await show();
+    await openCreate();
+    click(button('Create'));
+    await says('Version "Version 3" created');
+    await elsewhere(host, withCard('constructor', { note: 'Another note' }));
+    expect(page()).toContain('Version "Version 3" created');
+    await elsewhere(host, (d) => ({ ...d, versions: d.versions!.filter((c) => c.name !== 'Version 3') }));
+    expect(page()).not.toContain('Version "Version 3" created');
+  });
+
   it('never shows the figures of a name that is no longer in the field', async () => {
     await show();
     await openCreate();

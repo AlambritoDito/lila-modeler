@@ -187,7 +187,7 @@ describe('PestanasProcesos: a dialog does what it showed, or asks again (#1045)'
     await pulsar(T.procesos.borrar, 2);
     expect(onBorrar).not.toHaveBeenCalled();
     await pulsar(T.procesos.borrar);
-    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1, false);
     expect(dialogo()).toBeNull();
   });
 
@@ -196,7 +196,7 @@ describe('PestanasProcesos: a dialog does what it showed, or asks again (#1045)'
     await abrir(T.procesos.borrarProceso('Beta'));
     await ver([BETA, GAMMA, ALFA], { roles: ['B', 'A'], usos: ['N › y', 'M › x'], activo: 2 });
     await pulsar(T.procesos.borrar);
-    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0, false);
     expect(dialogo()).toBeNull();
   });
 
@@ -209,7 +209,7 @@ describe('PestanasProcesos: a dialog does what it showed, or asks again (#1045)'
     expect(onBorrar).not.toHaveBeenCalled();
     expect(dialogo()!.textContent).toContain(T.procesos.confirmarBorrar('Beta 2'));
     await pulsar(T.procesos.borrar);
-    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1, false);
   });
 
   it.each([
@@ -252,6 +252,37 @@ describe('PestanasProcesos: a dialog does what it showed, or asks again (#1045)'
     expect(dialogo()!.open).toBe(true);
     await ver([ALFA, BETA]);
     await pulsar(T.procesos.borrar);
-    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1, false);
   });
 });
+
+describe('PestanasProcesos: the versions in the delete confirmation (#1238)', () => {
+  it('starts on the button with the box unticked, asks again when the ids change, and says what was answered', async () => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+    const onBorrar = vi.fn();
+    const con = (ids: readonly string[]) => pintar({ onBorrar, versionesDeProceso: () => ids });
+    const pulsar = (texto: string) => act(async () => { [...container.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === texto)!.click(); });
+    const casilla = () => container.querySelector<HTMLInputElement>('dialog input[type="checkbox"]')!;
+    const abrir = () => act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="${T.procesos.borrarProceso('Check-in')}"]`)!.click());
+
+    await con([]);
+    await abrir();
+    expect(casilla()).toBeNull();
+    await pulsar(T.app.cancelar);
+
+    await con(['version-a', 'constructor']);
+    await abrir();
+    expect([casilla().checked, document.activeElement!.textContent]).toEqual([false, T.procesos.borrar]);
+    await act(async () => casilla().click());
+    // As many as before, but another one.
+    await con(['version-b', 'constructor']);
+    await pulsar(T.procesos.borrar);
+    expect(onBorrar).not.toHaveBeenCalled();
+    expect(casilla().checked).toBe(false);
+    await act(async () => casilla().click());
+    await pulsar(T.procesos.borrar);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0, true);
+  });
+});
+
