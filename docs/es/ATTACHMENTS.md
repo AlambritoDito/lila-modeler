@@ -490,7 +490,7 @@ previsualiza.
 | Quitado por un guardado | Copiado a la carpeta de preparación antes de salir del contenedor, salvo que ya haya preparada una copia cuyos bytes corresponden a ese nombre, y registrado en el índice de preparación con cada id de documento que se refería a él en la base (para el deshacer del § 4.3) | **Nuevo** (#948) |
 | Abierto o exportado | Verificado y luego escrito en un archivo temporal (abrir) o en la ruta elegida (exportar) por el proceso principal, y marcado como descargado (§ 16) | Canales **nuevos** (#939) |
 | Repositorio cerrado, o app cerrada sin nada que recuperar | Se borra la carpeta de preparación de ese repositorio | **Nuevo** (#938) |
-| Arranque | Se borran todas las carpetas de preparación salvo la que nombra `recovery-source.json` (§ 11) | **Nuevo** (#938, #948) |
+| Arranque | Se borran todas las carpetas de preparación salvo las de los proyectos que nombran `recovery-source.json` y los registros de las copias guardadas aparte (§ 11) | **Nuevo** (#938, #948) |
 
 **La base** del § 4.3 también es nueva (#948): hoy el registro tiene la ruta y las entradas
 conservadas del origen, no su documento. Cada origen guarda el documento que se leyó de él por
@@ -661,7 +661,7 @@ bytes por IPC.
 - **Cuando IndexedDB no está disponible** (modo privado en algunos navegadores, cuota agotada,
   almacenamiento bloqueado) no se rechaza nada: los bytes quedan en memoria, y se muestra el aviso
   que ya existe de que la recuperación automática no incluirá estos archivos
-  (`avisoEntradasSinRecuperacion`), como hoy.
+  (`avisoEntradasSinRecuperacion`): los adjuntos por nombre de archivo y de documento, el resto por nombre de entrada.
 - **Memoria (leído, no medido en una pestaña).** Con el códec de archivo entero de hoy la pestaña
   tiene los bytes conservados una vez mientras el repositorio está abierto (`unzipSync` copia cada
   entrada almacenada: `slc` en fflate 0.8.3), el búfer del archivo elegido una vez más hasta que
@@ -1187,6 +1187,26 @@ Lo que estos números dicen y lo que no:
   lista en cada cambio del origen. Los adjuntos que solo tenía el origen se muestran como no
   incluidos, documento a documento; los preparados siguen ahí. La restauración nunca falla por una
   entrada conservada.
+- **Una copia que no se puede abrir se conserva** (#1271). Al restaurar, una copia que esta versión
+  no puede leer (una versión de formato más nueva, o un archivo dañado) se mueve, con su
+  `recovery-source.json`, a una carpeta `recovery-kept-*` nueva a su lado, y el mensaje dice dónde.
+  Lo mismo pasa con una copia que la ventana no consigue abrir: cuando la ventana informa después de
+  un documento limpio, o antes del primer autoguardado de otro proyecto. Si el documento en pantalla
+  ya estaba sin guardar cuando se entregó la copia (editado mientras Restaurar leía su origen), puede
+  que nada diga al escritorio si la copia se abrió; hasta que algo lo diga, se mueve en vez de
+  borrarse, también al descartar, y el mensaje dice que Lila no puede saberlo. Mientras Restaurar lee
+  el origen (puede tardar, en una carpeta de red), nada escribe sobre la copia ni la borra, y el
+  autoguardado sigue para el proyecto que esté en pantalla: su primer autoguardado mueve antes la
+  copia a una de esas carpetas, y el mensaje dice dónde. Restaurar termina igual, pero si la app se
+  cierra antes, el siguiente arranque ofrece el autoguardado (o nada, si guardaste o descartaste), y
+  la copia movida se abre a mano. Lila nunca borra esas carpetas, ni las carpetas de preparación de
+  sus proyectos. Una copia que no se puede mover, o que
+  no se puede leer del disco al arrancar, se queda donde está y el autoguardado queda desactivado
+  hasta el siguiente arranque. Descartar borra la copia, como antes. Lo que falte del origen o de
+  los adjuntos se dice solo cuando la copia restaurada muestra que se abrió (un documento con cambios
+  sin guardar). El barrido lee solo `project` de cada `recovery-source.json`, también de las
+  guardadas aparte, sea cual sea su versión; si hay un registro y no se puede leer de él ningún
+  proyecto, no se borra nada.
 - **Un `recovery.lila` escrito por una versión anterior** es un proyecto entero y se restaura como
   hoy.
 - **Navegador.** El espejo de `localStorage` restaura el documento; el almacén de bytes en

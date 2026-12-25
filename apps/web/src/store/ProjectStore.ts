@@ -136,6 +136,12 @@ export interface ProjectSessionStore extends ProjectStore {
   /** #819: the user chose to save `id` without them. Only `BrowserStore`. */
   acceptMissingKeptEntries?(id: string): void;
   /**
+   * After a save (RM-04 § 6.4, #940): the warning that a reload will not bring back what the file
+   * keeps beside the document, once the browser's copy of it failed; `null` otherwise, and when it was
+   * already given for those entries. Only `BrowserStore`.
+   */
+  recoveryNotice?(id: string): Promise<string | null>;
+  /**
    * #1233 (RM-09 § 2.5): the bytes of the frozen file `name` of the saved version `version` of
    * project `id`, or `null` when this store does not have it. A version not saved yet has its
    * texts in the document (`versionContents`), not here. `DesktopStore` asks the main process.
@@ -149,13 +155,19 @@ export interface ProjectSessionStore extends ProjectStore {
   measurementFile?(project: string, kpi: string): Promise<'absent' | 'readable' | 'unreadable' | null>;
 
   // Attachments (RM-04 § 5, § 14; #938). All optional: a store has only what it can really do.
-  // `DesktopStore` has them all (#939); the browser's arrive with #940.
+  // `DesktopStore` has them all (#939). `BrowserStore` has all but `open` (#940): there, opening a file
+  // is downloading it, `export` (§ 16), always `marked`: the browser marks what it downloads.
   /**
-   * Asks for a file and stages it for the document `id` of the repository `project`. Resolves to the
+   * Asks for a file, with the system's dialog or the page's file input (call it from the user's
+   * click), and stages it for the document `id` of the repository `project`. Resolves to the
    * `attachment` field to set, or `null` if cancelled; a refusal rejects with an `AttachmentError`.
    */
   stage?(project: string, id: string): Promise<AttachmentRef | null>;
-  /** The entries under `attachments/` of the open container as last read or saved, names and sizes. */
+  /**
+   * The entries under `attachments/` of the open container as last read or saved, names and sizes; not the
+   * staged ones, which are those `stage` answered with. In the browser, after a reload they are there
+   * once `missingKeptEntries` resolved.
+   */
   presentEntries?(): readonly AttachmentEntry[];
   /** A recovery copy is on screen: the entries its source and the staging folder hold (#948). Only `DesktopStore`. */
   restored?(attachments: readonly AttachmentEntry[]): void;
