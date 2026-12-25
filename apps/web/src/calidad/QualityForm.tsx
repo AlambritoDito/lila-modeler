@@ -278,6 +278,13 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     setAsking({ then });
     return false;
   };
+  // A write made while the question was up may have saved all it asks about.
+  useLayoutEffect(() => {
+    if (asking === null || (asking.only === undefined ? hasTyped() : answered(asked))) return;
+    setAsking(null);
+    // Once the question is gone: the focus it held does not stay on the page.
+    setTimeout(() => { if (globalThis.document.activeElement === globalThis.document.body) heading.current?.focus(); });
+  });
   const leave = (then: () => void): void => { if (mayLeave(then)) then(); };
   const keep = (): void => {
     setAsking(null);
