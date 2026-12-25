@@ -1,9 +1,10 @@
 import { marcarExportador } from '@lila-modeler/engine/bpmn';
 import type { ProcessIR } from '@lila-modeler/engine';
-import { ARCHIVE_BYTES, compareVersionCards, decodeLilaArchive, deletedVersionFiles, encodeLila, processesOf, ProjectFormatError, readProjectDocument, VERSIONS_DIR } from '@lila-modeler/engine/project';
+import { ARCHIVE_BYTES, compareVersionCards, decodeLilaArchive, deletedVersionFiles, encodeLila, isAttachmentEntry, processesOf, ProjectFormatError, readProjectDocument, VERSIONS_DIR } from '@lila-modeler/engine/project';
 import type { LilaPreserved, MeasurementFile, ProcessDocument, QualityRecord, VersionCard } from '@lila-modeler/engine/project';
 import type { ProjectErrorCode } from '@lila-modeler/engine/project';
 import type { ProjectDocument, ProjectSessionStore, ProjectStore, ScenarioDocument } from './store/ProjectStore';
+import { attachmentNames } from './avisoAdjuntos';
 import { strings } from './i18n';
 
 export function projectStore(store: ProjectStore): ProjectSessionStore | null {
@@ -41,6 +42,8 @@ const MENSAJES: Record<ProjectErrorCode, (S: ReturnType<typeof strings>) => stri
 export function localizado(error: unknown): never {
   if (error instanceof ProjectFormatError) {
     const { proyecto } = strings();
+    // Read, not written (RM-04 § 10.1): the file is intact, and the text of a refused save is not true of it.
+    if (error.reason === 'inflated') throw new Error(proyecto.errorLimiteDescomprimido);
     throw new Error(error.damagedEntry === undefined ? MENSAJES[error.code](strings()) : proyecto.errorSumaArchivo(JSON.stringify(error.damagedEntry)));
   }
   throw error;
@@ -64,6 +67,9 @@ export function readProject(value: unknown): ProjectDocument {
  * them, which is what `tomarAvisoRecuperacion` warns about.
  */
 const conservadas = new Map<string, LilaPreserved>();
+
+/** Of those entries, the ones that did not match their CRC-32 when read, with the bytes found. */
+const danadas = new Map<string, ReadonlyMap<string, Uint8Array>>();
 
 /** Projects read with kept entries whose warning has not been shown yet. */
 const avisosPendientes = new Map<string, readonly string[]>();
@@ -118,6 +124,30 @@ export function conservadasDe(id: string): LilaPreserved | undefined {
   return conservadas.get(id);
 }
 
+export function danadasDe(id: string): ReadonlyMap<string, Uint8Array> {
+  return danadas.get(id) ?? new Map();
+}
+
+/** What `encodeProject` passes for `id` from now on: a save changed its attachments (#940). */
+export function fijarConservadas(id: string, preserved: LilaPreserved): void {
+  if (Object.keys(preserved.entries).length > 0 || Object.keys(preserved.objects).length > 0) conservadas.set(id, preserved);
+  else conservadas.delete(id);
+}
+
+/** What memory holds beside project `id`, to put it back when a file read over it does not open (#940). */
+export function fotoConservadas(id: string): () => void {
+  const mapas = [conservadas, danadas, cargas, avisosPendientes] as Map<string, unknown>[];
+  const antes = mapas.map((mapa) => mapa.get(id));
+  return () => mapas.forEach((mapa, i) => { if (antes[i] === undefined) mapa.delete(id); else mapa.set(id, antes[i]); });
+}
+
+/** Project `id` was left for another one: its bytes are not held for the rest of the session (#940). */
+export function olvidarConservadas(id: string): void {
+  conservadas.delete(id);
+  danadas.delete(id);
+  cargas.delete(id);
+}
+
 /**
  * The browser's byte store took the kept entries of `id` (#818): a reload will bring them back, so
  * the recovery warning is no longer true.
@@ -147,11 +177,12 @@ export function readLila(bytes: Uint8Array): ProjectDocument {
   } catch (error) {
     localizado(error);
   }
-  const { document, preserved } = leido;
+  const { document, preserved, damaged } = leido;
   cargas.delete(document.id);
   const nombres = Object.keys(preserved.entries);
-  if (nombres.length > 0 || Object.keys(preserved.objects).length > 0) conservadas.set(document.id, preserved);
-  else conservadas.delete(document.id);
+  fijarConservadas(document.id, preserved);
+  if (damaged === undefined) danadas.delete(document.id);
+  else danadas.set(document.id, new Map(damaged.map((nombre) => [nombre, preserved.entries[nombre]!])));
   if (nombres.length > 0) avisosPendientes.set(document.id, nombres);
   else avisosPendientes.delete(document.id);
   return document;
@@ -189,28 +220,18 @@ export function readRecovery(bytes: Uint8Array, cards: readonly VersionCard[] = 
 /**
  * `encodeLila` with what the last `readLila` of the same project kept beside it: what every save
  * to a file and the desktop autosave write, so an entry this version does not interpret survives
- * them byte for byte.
+ * them byte for byte. A browser save passes `preserved` with its attachments settled (#940).
  */
-export function encodeProject(doc: ProjectDocument): Uint8Array<ArrayBuffer> {
+export function encodeProject(
+  doc: ProjectDocument,
+  preserved: LilaPreserved | null = conservadas.get(doc.id) ?? null,
+  onKept?: (name: string, source: string) => void,
+): Uint8Array<ArrayBuffer> {
   try {
-    return encodeLila(doc, conservadas.get(doc.id) ?? null);
+    return encodeLila(doc, preserved, onKept);
   } catch (error) {
     localizado(error);
   }
-}
-
-/**
- * What memory keeps now, for an open that may not take: the function returned puts it back. Another
- * copy of the open project has its id, and `readLila` had replaced what this one keeps (QA of #1233).
- */
-export function recordarConservadas(): () => void {
-  const antes = [conservadas, cargas, avisosPendientes].map((mapa) => ({ mapa: mapa as Map<string, unknown>, copia: [...mapa] }));
-  return () => {
-    for (const { mapa, copia } of antes) {
-      mapa.clear();
-      for (const [id, valor] of copia) mapa.set(id, valor);
-    }
-  };
 }
 
 /**
@@ -221,19 +242,26 @@ export function recordarConservadas(): () => void {
 export function conservarEscrito(doc: ProjectDocument, datos: Uint8Array): void {
   const previo = conservadas.get(doc.id);
   if (doc.versionContents === undefined && (previo === undefined || deletedVersionFiles(doc, Object.entries(previo.objects)).size === 0)) return;
-  conservadas.set(doc.id, decodeLilaArchive(datos).preserved);
+  fijarConservadas(doc.id, decodeLilaArchive(datos).preserved);
 }
 
 /**
- * The warning that automatic recovery in the browser will not include the entries the file of `id`
+ * The warning that automatic recovery in the browser will not include the entries the file of `doc`
  * kept (owner decision 4 of #127), or `null`. Once per read: it is taken, not peeked.
  */
-export function tomarAvisoRecuperacion(id: string): string | null {
-  const nombres = avisosPendientes.get(id);
+export function tomarAvisoRecuperacion(doc: ProjectDocument): string | null {
+  const nombres = avisosPendientes.get(doc.id);
   if (nombres === undefined) return null;
-  avisosPendientes.delete(id);
-  const lista = nombres.length > 3 ? `${nombres.slice(0, 3).join(', ')}, …` : nombres.join(', ');
-  return strings().app.avisoEntradasSinRecuperacion(lista);
+  avisosPendientes.delete(doc.id);
+  return avisoRecuperacion(nombres, doc);
+}
+
+/** That warning, for `nombres`; `null` when there is nothing to say. An attachment no document names is nobody's file: left out. */
+export function avisoRecuperacion(nombres: readonly string[], doc: Pick<ProjectDocument, 'catalog'> = {}): string | null {
+  const nombreDe = attachmentNames(doc);
+  const lista = nombres.map((nombre) => (isAttachmentEntry(nombre) ? nombreDe(nombre) : nombre)).filter((nombre) => nombre !== null);
+  if (lista.length === 0) return null;
+  return strings().app.avisoEntradasSinRecuperacion(lista.length > 3 ? `${lista.slice(0, 3).join(', ')}, …` : lista.join(', '));
 }
 
 /**

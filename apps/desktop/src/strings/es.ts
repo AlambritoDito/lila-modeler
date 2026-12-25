@@ -139,6 +139,19 @@ export const es: Strings = {
     mensaje: 'Lila Modeler no se cerró correctamente.',
     detalle: (cuando) => `Hay cambios sin guardar del ${cuando}. ¿Quieres restaurarlos? El proyecto restaurado no se guarda hasta que elijas dónde con «Guardar como…».`,
   },
+  copiaGuardada: {
+    masNueva: (version) =>
+      `La copia de recuperación de la última sesión declara la versión de formato ${version}, que esta versión de Lila Modeler no puede leer (puede ser de una más nueva).`,
+    danada: 'No se pudo leer la copia de recuperación de la última sesión; puede estar dañada.',
+    noAbierta: 'No se pudo abrir la copia de recuperación de la última sesión.',
+    sinConfirmar: 'Lila Modeler no puede saber si se abrió la copia de recuperación de la última sesión.',
+    enEspera: 'La copia de recuperación de la última sesión todavía se está abriendo, y en pantalla hay cambios nuevos que autoguardar.',
+    sinLeer: 'No se pudo leer del disco la copia de recuperación de la última sesión (permisos o un error de disco).',
+    guardada: (ruta) => `No se borró. Está guardada aquí:\n${ruta}`,
+    yaNoEsta: (ruta) => `Ya no está donde estaba:\n${ruta}`,
+    enSuSitio: (ruta) =>
+      `No se modificó. Sigue aquí y se te ofrecerá de nuevo la próxima vez que abras Lila Modeler:\n${ruta}\n\nHasta entonces el autoguardado queda desactivado: guarda tu trabajo tú mismo.`,
+  },
   recuperacionOrigen: {
     perdido: (ruta) =>
       `El trabajo recuperado venía de ${ruta}, que ya no está o ahora es otro proyecto. La copia recuperada solo tiene el documento: los archivos que el original guardaba al lado (adjuntos, mapas, entradas que esta versión no lee) no se incluyen.`,
