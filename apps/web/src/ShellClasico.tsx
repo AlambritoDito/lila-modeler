@@ -347,6 +347,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #1302: the quality records view, a dialog mounted while open. */
   const [calidadAbierta, setCalidadAbierta] = useState(false);
   /** #1303: the filters the list opens with. They are read when it mounts, so `vez` is in its key: another `vez`, another list. */
+  /** #1303: the saved version a row of the quality records opened, over them, and the opening it belongs to. */
+  const [versionDeCalidad, setVersionDeCalidad] = useState<{ readonly id: string; readonly apertura: number } | null>(null);
   const [filtroCalidad, setFiltroCalidad] = useState<{ readonly filtros?: QualityFilters; readonly vez: number }>({ vez: 0 });
   /** #968: the KPI board. */
   const [kpisAbierto, setKpisAbierto] = useState(false);
@@ -469,9 +471,10 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setRegistrosOcultos(0);
     // The menu opens the first view, whatever the list was last opened with.
     setFiltroCalidad(({ vez }) => ({ vez }));
+    setVersionDeCalidad(null);
     setCalidadAbierta(true);
   }
-  /** #1303: what a record is about, from its row: a card opens over the window, which has closed itself for anything else. A target in a version is not offered. */
+  /** #1303: what a record is about, from its row: a card opens over the window, which has closed itself for anything else. A version opens its own way. */
   function irACalidad(target: QualityTarget): void {
     if ('object' in target) setFichaObjeto({ type: target.object.type as 'risk' | 'control', id: target.object.id });
     else void irAUso({ slug: target.process.slug!, element: target.element?.id ?? '' }, target.element === undefined);
@@ -1587,7 +1590,10 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onAbrirRiesgo={(id) => { if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'risk', id })); }}
         onCerrar={() => setRegistroAbierto(false)}
       />}
-      {calidadAbierta && <QualityRecordsWindow key={`${apertura}:${filtroCalidad.vez}`} host={qualityHost} loose={suelto} initialFilter={filtroCalidad.filtros} onGoTo={irACalidad} onClose={() => setCalidadAbierta(false)} />}
+      {calidadAbierta && <QualityRecordsWindow key={`${apertura}:${filtroCalidad.vez}`} host={qualityHost} loose={suelto} initialFilter={filtroCalidad.filtros} onGoTo={irACalidad}
+        onOpenVersion={(target) => { if (!('object' in target) && target.version !== undefined) setVersionDeCalidad({ id: target.version.id, apertura }); }}
+        onClose={() => { setVersionDeCalidad(null); setCalidadAbierta(false); }} />}
+      {calidadAbierta && versionDeCalidad?.apertura === apertura && <VersionWindow host={versiones} version={versionDeCalidad.id} onExport={exportarDeVersion} onClose={() => setVersionDeCalidad(null)} />}
       {kpisAbierto && <KpiBoard
         leer={leerParaRaci}
         revision={revisionDeKpis}

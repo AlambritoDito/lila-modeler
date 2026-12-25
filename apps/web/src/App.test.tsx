@@ -14,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { asVersion3, catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, createQualityRecord, deleteQualityRecord, setQualityEnabled, updateQualityRecord, processSipoc, type ProcessSipoc } from '@lila-modeler/engine/project';
+import { asVersion3, catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, createQualityRecord, deleteQualityRecord, setQualityEnabled, updateQualityRecord, processSipoc, type ProcessSipoc, type QualityRecord } from '@lila-modeler/engine/project';
 import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
@@ -11206,6 +11206,36 @@ it('the list of quality records goes to what a record is about, and the menu ope
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('a saved version in the list of quality records opens its viewer over it, and the focus comes back to the row (#1303)', async () => {
+  const hotel = await (await cargarHotel!()).versionsHotel();
+  const released = hotel.cards!.find((card) => card.id === 'version-4k9w2m7q1z8c')!;
+  const finding = (version: string): QualityRecord => ({ formatVersion: 1, type: 'quality-finding', id: `quality-finding-${version.slice(-12)}`,
+    name: `About ${version}`, state: 'open', kind: 'observation', about: [{ process: released.process, version }] });
+  lienzoQueRecuerda();
+  await abrirRepositorio({ ...hotel.document, versions: hotel.cards!, quality: { formatVersion: 1, enabled: true }, qualityRecords: [finding(released.id), finding('version-deleted0000')] });
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+  const enlaces = () => [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')];
+  // The deleted version is text.
+  expect(ventanaCalidad()!.textContent).toContain('version-deleted0000 — version not in this repository');
+  expect(enlaces()).toHaveLength(1);
+  const visor = () => [...container.querySelectorAll<HTMLDialogElement>('dialog.versiones-ventana[open]')].find((d) => d.querySelector('h2')!.textContent === T.versiones.visor.title);
+  const enlace = enlaces()[0]!;
+  await act(async () => { enlace.focus(); enlace.click(); });
+  await hayEspera(() => { expect(visor()?.textContent).toContain(released.name); });
+  // Never a second modal: the list is closed while the viewer is up, and comes back as it was.
+  expect(ventanaCalidad()).toBeNull();
+  await act(async () => { visor()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  expect(visor()).toBeUndefined();
+  expect(ventanaCalidad()).not.toBeNull();
+  expect(enlace.isConnected).toBe(true);
+  expect(document.activeElement).toBe(enlace);
+  await cerrarCalidad();
+  await abrirVistaCalidad();
+  expect(visor()).toBeUndefined();
 });
 
 it('a risk or a control in the list of quality records opens its card (#1303)', async () => {
