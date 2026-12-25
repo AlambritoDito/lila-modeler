@@ -65,6 +65,12 @@ export interface VersionesDe {
   readonly fijarExtras: (siguiente: ExtrasRepositorio) => void;
 }
 
+/** A save, an opening, a tab switch or one of their questions is under way. */
+export function ocupada(d: Pick<VersionesDe, 'ioLock' | 'respuestaPerdida' | 'respuestaFaltantes' | 'respuestaMejora' | 'pendingAction'>): boolean {
+  return d.ioLock.current !== null || d.respuestaPerdida.current !== null || d.respuestaFaltantes.current !== null
+    || d.respuestaMejora.current !== null || d.pendingAction !== null;
+}
+
 /** How often a waiting call looks again, and how long it waits for the reparse of an edit. */
 const PAUSA_MS = 50;
 const PAUSAS_DE_REPARSEO = 40;
@@ -90,12 +96,7 @@ function crearFunciones(actual: Ref<VersionesDe>, montado: Ref<boolean>, repinta
   /** An operation of `change` is running: the lock is its own and the project is in step. */
   let operando = false;
 
-  /** A save, an opening, a tab switch or one of their questions is under way. */
-  const ocupado = (): boolean => {
-    const d = actual.current;
-    return d.ioLock.current !== null || d.respuestaPerdida.current !== null || d.respuestaFaltantes.current !== null
-      || d.respuestaMejora.current !== null || d.pendingAction !== null;
-  };
+  const ocupado = (): boolean => ocupada(actual.current);
   const libre = (pausas: number): boolean => !ocupado() && (!actual.current.reparseandoRef.current || pausas >= PAUSAS_DE_REPARSEO);
   /**
    * Waits its turn, and for the reparse of the last edit and what it seeds (#420). It then renders
