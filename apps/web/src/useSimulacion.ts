@@ -348,8 +348,10 @@ export function useProblemas(simulacion: Simulacion, de: {
   readonly locale: Locale;
   readonly estado: EstadoLienzo;
   readonly projectProblems: NonNullable<ProjectDocument['problems']>;
+  /** #1303: the warnings of the quality records, none while they are off (`calidad/problems.ts`). */
+  readonly problemasCalidad: readonly Problema[];
 }) {
-  const { modo, locale, estado, projectProblems } = de;
+  const { modo, locale, estado, projectProblems, problemasCalidad } = de;
   const { escenarioId, escenarios, otrosProcesos, ir, erroresModelo } = simulacion;
   /** Task ids of the IR: the heat map tints and labels tasks only (the result has no node types). */
   const tareasIr = useMemo(() => (ir === null ? [] : Object.keys(ir.nodes).filter((id) => ir.nodes[id]!.type === 'task')), [ir]);
@@ -385,6 +387,8 @@ export function useProblemas(simulacion: Simulacion, de: {
       // ponytail (#409): an empty process («New») is not an error yet; the live reparse leaves its
       // `E-SIN-START`/`E-SIN-END` out (`erroresDeModeloEnVivo`) and Run says them.
       if (error !== null) problemas.unshift({ ruta: 'extends', mensaje: error, severidad: 'error' });
+      // Not with the model's: those count in the badge of «Simulate» and go to the scenario panel.
+      problemas.push(...problemasCalidad);
       // Sin figura: archivos ilegibles del proyecto, el diagrama que no abrió y los avisos de importar.
       // The list itself also goes to the Simulate dock's Warnings tab (#394).
       return { ...problemasPorElemento(problemas, { avisos: estado.avisos + projectProblems.filter((p) => p.encoding).length, errores: projectProblems.filter((p) => !p.encoding).length + (estado.error === null ? 0 : 1) }), problemas };
@@ -393,7 +397,7 @@ export function useProblemas(simulacion: Simulacion, de: {
     // `strings()` inside and this `useMemo` caches the text it returned (LILA-210), and since
     // #280 it also picks the language of the engine messages. Without it a broken `extends` —and
     // the whole lint— would stay in the language it was resolved in.
-    [escenarioId, escenarios, ir, otrosProcesos, estado.avisos, estado.error, projectProblems, locale, problemasModelo],
+    [escenarioId, escenarios, ir, otrosProcesos, estado.avisos, estado.error, projectProblems, locale, problemasModelo, problemasCalidad],
   );
   return { tareasIr, nombresModelo, problemasModelo, validacion };
 }

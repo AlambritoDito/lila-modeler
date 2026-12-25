@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { attachmentsHotel } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
 
 const electron = vi.hoisted(() => {
   const state = {
@@ -66,6 +67,8 @@ const electron = vi.hoisted(() => {
 vi.mock('electron', () => electron.module);
 
 const { state } = electron;
+/** A copy that opens: Restore hands over no other (#1271). */
+const copy = attachmentsHotel();
 const argv = process.argv;
 const invoke = (channel: string, ...args: unknown[]): Promise<any> =>
   Promise.resolve().then(() => state.handlers.get(channel)!({ senderFrame: state.frame }, ...args));
@@ -150,7 +153,7 @@ it('a second launch with the argument reaches a hung window: after 5 s the recov
   await stored('estudio');
   await launch();
   await invoke('lila:setDirty', true);
-  await invoke('lila:writeRecovery', new Uint8Array([1, 2, 3]));
+  await invoke('lila:writeRecovery', copy);
   state.hung = true;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   state.app.get('second-instance')!({}, ['lila', '--interfaz=clasica']);
@@ -159,20 +162,20 @@ it('a second launch with the argument reaches a hung window: after 5 s the recov
   // The new page is told the document is clean, which must not delete what it is about to be offered.
   await invoke('lila:setDirty', false);
   state.answers = [0];
-  expect([...(await invoke('lila:takeRecovery')).bytes]).toEqual([1, 2, 3]);
+  expect([...(await invoke('lila:takeRecovery')).bytes]).toEqual([...copy]);
 });
 
 it('a copy the window took and could not restore (no canvas) is offered again to the new page, not deleted', async () => {
   await stored('estudio');
-  await writeFile(join(state.userData, 'recovery.lila'), new Uint8Array([1, 2, 3]));
+  await writeFile(join(state.userData, 'recovery.lila'), copy);
   await launch();
   state.answers = [0]; // Restore: the copy is in the page's memory, and stays on disk.
-  expect([...(await invoke('lila:takeRecovery')).bytes]).toEqual([1, 2, 3]);
+  expect([...(await invoke('lila:takeRecovery')).bytes]).toEqual([...copy]);
   openInClassic();
   await vi.waitFor(() => expect(state.log).toContain('reload'));
   await invoke('lila:setDirty', false); // The new page's first, clean document.
   state.answers = [0];
-  expect([...(await invoke('lila:takeRecovery')).bytes]).toEqual([1, 2, 3]);
+  expect([...(await invoke('lila:takeRecovery')).bytes]).toEqual([...copy]);
 });
 
 it('a hung window with unsaved changes and no copy is asked about, and Cancel leaves it', async () => {

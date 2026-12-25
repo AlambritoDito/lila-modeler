@@ -177,6 +177,20 @@ export const en = {
     mensaje: 'Lila Modeler did not close properly.',
     detalle: (cuando: string) => `There are unsaved changes from ${cuando}. Restore them? The restored project is not saved until you choose where with “Save as…”.`,
   },
+  /** #1271: a copy that Restore could not open: why, and where it is now. */
+  copiaGuardada: {
+    masNueva: (version: number) =>
+      `The recovery copy of the last session declares format version ${version}, which this version of Lila Modeler cannot read (a newer one may have written it).`,
+    danada: 'The recovery copy of the last session could not be read; it may be damaged.',
+    noAbierta: 'The recovery copy of the last session could not be opened.',
+    sinConfirmar: 'Lila Modeler cannot tell whether the recovery copy of the last session was opened.',
+    enEspera: 'The recovery copy of the last session is still being opened, and there are new changes on screen to autosave.',
+    sinLeer: 'The recovery copy of the last session could not be read from disk (permissions or a disk error).',
+    guardada: (ruta: string) => `It was not deleted. It is kept here:\n${ruta}`,
+    yaNoEsta: (ruta: string) => `It is no longer where it was:\n${ruta}`,
+    enSuSitio: (ruta: string) =>
+      `It was not changed. It stays here and will be offered again the next time you open Lila Modeler:\n${ruta}\n\nAutosave is off until then, so save your work yourself.`,
+  },
   /** #817: a restored copy whose source (`recovery-source.json`, RM-04 § 11) is gone or is now another project. */
   recuperacionOrigen: {
     perdido: (ruta: string) =>
