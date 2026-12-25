@@ -12178,3 +12178,38 @@ it('what leaves a record window from the card over it asks about the typed text 
   await hayEspera(() => { expect(container.querySelector('input[role="switch"]')).not.toBeNull(); });
   expect(ventanasDeRegistro()).toEqual([]);
 });
+
+it('typed text in a record window is the project\'s: opening another one asks, and so does a reload (#1307)', async () => {
+  const menu = await remontarConMenu();
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  await fichaConRegistros();
+  teclear(await abrirRegistro('quality-finding/constructor'), 'Typed only');
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  vi.mocked(session.openProject).mockResolvedValueOnce(readLila(hotelArchive(QUALITY_FILES)));
+  await act(async () => { menu('abrir'); });
+  expect(container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')!.open).toBe(true);
+});
+
+it('saving from a record window of a card is said in its section (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  const escrito = () => seccionCalidad()!.querySelector('[role="status"]')!.textContent;
+  expect(escrito()).toBe('');
+  teclear(await abrirRegistro('quality-finding/constructor'), 'Said on the card');
+  await act(async () => { botonEn(ventanasDeRegistro()[0]!, T.calidad.formulario.guardar).click(); });
+  await hayEspera(() => { expect(escrito()).toBe(T.calidad.formulario.guardado('Said on the card')); });
+});
+
+it('closing the list a card opened leaves the focus on the canvas, not on the page (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  await act(async () => { botonEn(seccionCalidad()!, T.calidad.seccion.verLista).click(); });
+  mocks.enfocar.mockClear();
+  (document.activeElement as HTMLElement | null)?.blur();
+  await cerrarCalidad();
+  expect(mocks.enfocar).toHaveBeenCalled();
+});

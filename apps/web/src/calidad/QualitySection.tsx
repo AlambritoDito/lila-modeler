@@ -21,6 +21,8 @@ export type QualityOpenRecord = RecordKey & {
   readonly name: string;
   /** Closes what the row is in, before the app goes to what an entry of the record is about. */
   readonly leave?: (() => void) | undefined;
+  /** The window closed after a write: the section says what was written, as the list does. */
+  readonly onWritten?: ((said: string) => void) | undefined;
 };
 
 /** What the app gives a card or the panel so that it shows the records; without it there is no section. */
@@ -153,6 +155,7 @@ export function QualitySection({ on, host, subject, onShowAll, onOpen, onLeave, 
 
   /** The record whose window was asked for from here, so that the focus is not lost with its row. */
   const from = useRef<string | null>(null);
+  const [written, setWritten] = useState<{ readonly of: string; readonly said: string } | null>(null);
   // A change made in the window can take that row away, or move it, a moment after the focus went back to it.
   useLayoutEffect(() => {
     const at = window.document.activeElement;
@@ -189,7 +192,8 @@ export function QualitySection({ on, host, subject, onShowAll, onOpen, onLeave, 
               // The window gives the focus back to what had it, and a click does not give it in every browser.
               e.currentTarget.focus();
               from.current = `${r.type}/${r.id}`;
-              onOpen({ type: r.type, id: r.id, name: r.name, leave: onLeave });
+              setWritten(null);
+              onOpen({ type: r.type, id: r.id, name: r.name, leave: onLeave, onWritten: (said) => setWritten({ of: key, said }) });
             }}
           >{names.get(`${r.type}/${r.id}`) ?? r.name}</button>
           {host.showIds && <span className="registro-id">{r.id}</span>}
@@ -208,6 +212,8 @@ export function QualitySection({ on, host, subject, onShowAll, onOpen, onLeave, 
   return (
     <section className={`ficha-seccion calidad-seccion ${className}`} data-seccion="quality" aria-labelledby={id}>
       <h3 ref={heading} id={id} tabIndex={-1}>{S.ventana.titulo}{view.total > 0 && <span className="ficha-conteo">{view.total}</span>}</h3>
+      {/* There before its text, so that it is announced. */}
+      <p role="status" className="calidad-nota calidad-seccion-escrito">{written?.of === key ? written.said : ''}</p>
       {view.pending > 0 && (
         <p className="calidad-seccion-resumen">
           <span>{T.pendientes(view.pending)}</span>

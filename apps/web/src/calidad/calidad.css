@@ -173,3 +173,6 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-seccion-pie > span { color: var(--fg-muted); }
 /* In the panel of an element, set off like its other blocks. */
 .calidad-en-panel { padding: 12px; }
+
+.calidad-seccion-escrito { margin: 0.25rem 0; }
+.calidad-seccion-escrito:empty { margin: 0; }

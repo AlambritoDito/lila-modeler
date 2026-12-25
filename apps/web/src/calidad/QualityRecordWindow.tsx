@@ -90,8 +90,11 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
               const done = shown.target;
               if (result !== undefined && 'after' in done && done.after !== undefined) setFollowed((all) => new Map(all).set(done.after!, result.key.id));
               if (result !== undefined && result.unchanged !== true) setWritten(result.deleted === true ? S.cambios.eliminado(result.name) : F.guardado(result.name));
-              if (forms.length > 1) setForms((all) => all.slice(0, -1));
-              else close();
+              if (forms.length > 1) { setForms((all) => all.slice(0, -1)); return; }
+              close();
+              // The window is gone: what was written is said where its row was, also what a form over the first one wrote.
+              const said = result !== undefined && result.unchanged !== true ? (result.deleted === true ? S.cambios.eliminado(result.name) : F.guardado(result.name)) : written;
+              if (said !== null) record.onWritten?.(said);
             }}
           />
         </div>

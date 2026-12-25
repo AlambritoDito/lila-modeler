@@ -1661,7 +1661,12 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       />}
       {calidadAbierta && <QualityRecordsWindow key={`${apertura}:${filtroCalidad.vez}`} host={qualityHost} salir={salidaCalidad} loose={suelto} initialFilter={filtroCalidad.filtros} onGoTo={irACalidad}
         onOpenVersion={(target) => { if (!('object' in target) && target.version !== undefined) setVersionDeCalidad({ id: target.version.id, apertura }); }}
-        onClose={() => { setVersionDeCalidad(null); setCalidadAbierta(false); }} />}
+        onClose={() => {
+          setVersionDeCalidad(null);
+          setCalidadAbierta(false);
+          // #1307: opened from a card, what had the focus went with it: the canvas takes it.
+          if (document.activeElement === document.body) modelador?.enfocar?.();
+        }} />}
       {/* #1307: beside the cards, not inside one, and keyed by the opening: nothing typed reaches another project. */}
       {registrosDeFicha.filter((r) => r.apertura === apertura).map((r) => <QualityRecordWindow
         key={`${r.apertura}:${r.n}`} host={qualityHost} record={r.record}

@@ -11,10 +11,10 @@
  * mounted and closed, and reads the repository again when it comes back.
  */
 import {
-  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, readableField,
+  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, qualityList, readableField,
   type CardReference, type ObjectCard as Ficha, type ProjectDocument, type RiskAssessment,
 } from '@lila-modeler/engine/project';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { QualitySection, type QualityCards } from './calidad/QualitySection';
 import { useLocale, useStrings } from './i18n';
 import { BotonMas, devolverFoco, useAnfitrion, useFocoDentro, useSinInforme, type DestinoFicha } from './ProcessCard';
@@ -161,6 +161,11 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
     );
     return () => { vigente = false; };
   }, [repositorio, type, id, locale]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // #1307: a record can name an object no process uses; the card does not say «not used» above the list of it.
+  const registrado = useMemo(() => quality?.on === true && documento !== null
+    && qualityList(documento, { drafts: new Map(), versions: new Map() }, { object: `${type}/${id}`, today: quality.host.today(), limit: 0 }).total > 0,
+  [quality?.on, documento?.qualityRecords, type, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Never export a card older than the repository: off until it has been read again.
   const vieja = leida !== null && leida.revision !== revision;
@@ -387,7 +392,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
             ? <p className="ficha-descripcion">{object.description}</p>
             : <p className="catalogo-vacio">{F.sinDescripcion}</p>}
         </div>
-        {!usado && <p className="ficha-sin-uso">{f.unreadable.length === 0 ? F.sinUso : F.sinUsoLegible}</p>}
+        {!usado && !(registrado && f.unreadable.length === 0) && <p className="ficha-sin-uso">{f.unreadable.length === 0 ? F.sinUso : F.sinUsoLegible}</p>}
         {datos(object)}
         {lista('references', f.references, referencia)}
         {f.inherent !== undefined && f.residual !== undefined && evaluacion(f.inherent, f.residual)}

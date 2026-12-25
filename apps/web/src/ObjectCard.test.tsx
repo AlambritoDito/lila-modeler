@@ -356,14 +356,14 @@ describe('#1164: «On maps»', () => {
 
 describe('quality records beside the card (#1307)', () => {
   const nada = (): void => {};
-  async function ficha(documento: ProjectDocument, type: string, id: string) {
+  async function ficha(documento: ProjectDocument, type: string, id: string, on = true) {
     const contenedor = document.createElement('div');
     document.body.append(contenedor);
     const raiz = createRoot(contenedor);
     const exportar = vi.fn<(datos: Uint8Array) => Promise<string | null>>(async () => null);
     const host = memoryQualityHost(documento, async () => null);
     await act(async () => { raiz.render(<ObjectCard leer={async () => ({ documento })} pedido={{ type, id }} mostrarIds={false} tapada={false}
-      quality={{ on: true, host, onShowAll: nada, onOpen: nada }} onExportar={exportar} onIr={nada} onCatalogo={() => 'no'} onMapa={nada} onCerrar={nada} />); });
+      quality={{ on, host, onShowAll: nada, onOpen: nada }} onExportar={exportar} onIr={nada} onCatalogo={() => 'no'} onMapa={nada} onCerrar={nada} />); });
     desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
     await leido(documento.catalog!.find((o) => o.id === id)!.name);
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
@@ -382,5 +382,11 @@ describe('quality records beside the card (#1307)', () => {
     const sin = await ficha(withoutQuality(hotelPoolsRepository()), type, id);
     expect(dialogo().querySelector('[data-seccion="quality"]')).toBeNull();
     expect(sin.bytes).toEqual(con.bytes);
+  });
+
+  it.each([true, false])('a document only a record names is not called unused above that record (switch %s)', async (on) => {
+    const documento = qualityHotel();
+    await ficha(on ? documento : { ...documento, quality: { ...documento.quality!, enabled: false } }, 'document', PHOTO, on);
+    expect(dialogo().textContent!.includes(T.fichaObjeto.sinUso)).toBe(!on);
   });
 });
