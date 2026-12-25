@@ -153,7 +153,9 @@ export const calidadEn = {
     agregarArchivo: 'Add file…',
     alGuardar: 'Files are added to the project when you save the record.',
     porAgregar: 'added when you save',
-    leyendo: 'Reading the file…',
+    // True while the picker is open and while the file is read: no store says which.
+    leyendo: 'Waiting for the file…',
+    agregado: (nombre: string): string => `Added: ${nombre}. It is saved when you save the record.`,
     archivoInvalido: 'the attached file is not valid',
     archivoFalta: 'not included in this copy',
     rechazado: (nombre: string, por: string): string => (nombre === '' ? `Not added: ${por}.` : `Not added, ${nombre}: ${por}.`),

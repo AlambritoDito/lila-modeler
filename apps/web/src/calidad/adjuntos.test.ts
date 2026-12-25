@@ -46,6 +46,15 @@ describe('addDocuments', () => {
 });
 
 describe('storeFiles', () => {
+  it('holds what was kept until the project is opened again, the same one too (RM-04 § 5)', async () => {
+    const one = await attachment('a.png', 'aa');
+    const store = { stage: async () => one, presentEntries: () => [] };
+    const picked = await storeFiles(store, () => 'p', 1)!.pick(() => 'document-a');
+    (picked as { keep: () => void }).keep();
+    expect(storeFiles(store, () => 'p', 1)!.entries()).toHaveLength(1);
+    expect(storeFiles(store, () => 'p', 2)!.entries()).toHaveLength(0);
+  });
+
   it('is left out for a store that cannot stage, and given for one that can', () => {
     expect(storeFiles({}, () => 'p')).toBeUndefined();
     const desktop = new DesktopStore({ stageAttachment: async () => null } as unknown as ConstructorParameters<typeof DesktopStore>[0]);

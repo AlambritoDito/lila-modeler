@@ -3,7 +3,7 @@
  * The form of one audit, finding or action (#1304): the acceptance criteria over the quality Hotel
  * and the versions Hotel, through the view that shows it, at `today` 2027-01-05.
  */
-import { ATTACHMENT_TYPES, attachmentExtension, attachmentName, attachmentOf, attachmentPath, checkNewAttachment, createQualityRecord, encodeLila, processesOf, QUALITY_STATES, sha256Hex, updateCatalogObject, updateQualityRecord, withProcesses, type AttachmentRef, type ProjectDocument, type QualityRecord, type QualityTarget, type ReadVersionFile, type VersionCard } from '@lila-modeler/engine/project';
+import { ATTACHMENT_TYPES, attachmentExtension, attachmentName, attachmentOf, attachmentPath, AttachmentError, checkNewAttachment, createQualityRecord, encodeLila, processesOf, QUALITY_STATES, sha256Hex, updateCatalogObject, updateQualityRecord, withProcesses, type AttachmentRef, type ProjectDocument, type QualityRecord, type QualityTarget, type ReadVersionFile, type VersionCard } from '@lila-modeler/engine/project';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -1120,7 +1120,12 @@ describe('evidence with files', () => {
     const file = queue.shift();
     await answer;
     if (file === undefined) return null;
-    checkNewAttachment({ limits }, [], file);
+    try {
+      checkNewAttachment({ limits }, [], file);
+    } catch (e) {
+      // As the stores do: the refusal names the file.
+      throw new AttachmentError({ ...(e as AttachmentError).problem, name: file.name });
+    }
     const data = new Uint8Array(await file.arrayBuffer());
     const [name, sha256] = [attachmentName(file.name), await sha256Hex(data)];
     return { file: attachmentPath(sha256, name), name, mediaType: ATTACHMENT_TYPES.get(attachmentExtension(name)!)!, size: data.length, sha256 };
@@ -1210,7 +1215,7 @@ describe('evidence with files', () => {
     await addFile();
     dialog([fake('run.exe')]);
     await addFile();
-    expect(notes()).toEqual([expect.stringContaining('Not added: files with this extension cannot be attached.')]);
+    expect(notes()).toEqual([expect.stringContaining('Not added, run.exe: files with this extension cannot be attached.')]);
     expect(list()).toHaveLength(2);
     // The same file again.
     dialog([fake('one.png')]);
@@ -1226,6 +1231,21 @@ describe('evidence with files', () => {
     expect(documents(host.document).map((o) => o.name)).not.toContain('one');
   });
 
+  it('announces a file that was added, until it is saved', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    const region = (): string => box.querySelector('[data-field="evidenceRefs"] [role="status"]')!.textContent!;
+    dialog([fake('one.png')]);
+    await addFile();
+    expect(region()).toBe(E.agregado('one.png'));
+    dialog([fake('run.exe')]);
+    await addFile();
+    expect(region()).not.toContain(E.agregado('one.png'));
+    dialog([fake('two.png')]);
+    await addFile();
+    await submit();
+    expect(box.textContent).not.toContain(E.agregado('two.png'));
+  });
+
   it('refuses a full repository and a too large file before anything is written', async () => {
     await start(() => openRecord(record(FINDING).name));
     limits = { repositoryBytes: 8, attachmentBytes: 8 };
@@ -1235,7 +1255,7 @@ describe('evidence with files', () => {
     expect(notes()).toEqual([expect.stringContaining('two.png: the attachments of the repository would be too large together (at most 8 B).')]);
     dialog([fake('a-long-name.png')]);
     await addFile();
-    expect(notes()).toEqual([expect.stringContaining('Not added: the file is too large (at most 8 B).')]);
+    expect(notes()).toEqual([expect.stringContaining('Not added, a-long-name.png: the file is too large (at most 8 B).')]);
     expect(host.before).toHaveLength(0);
   });
 
