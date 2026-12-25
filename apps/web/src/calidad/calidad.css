@@ -31,8 +31,10 @@
 .calidad-campo { color: var(--fg-muted); display: flex; flex-direction: column; font-size: 11px; gap: 2px; min-width: 0; }
 .calidad-campo select { background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 0; color: var(--fg-primary); font: inherit; font-size: 13px; height: 32px; max-width: 100%; min-width: 11rem; padding: 0 6px; }
 .calidad-filtros > .boton { height: 32px; }
-.calidad-vencidos.hay { border-color: var(--status-warning); }
-.calidad-vencidos[aria-pressed='true'] { background: var(--fg-primary); border-color: var(--fg-primary); color: var(--bg-elevated); font-weight: 600; }
+/* A button of the app (`.boton`) is styled by `app.css`, which is read after this file: a rule of ours that colours one
+   needs more weight than `.boton:hover` (`calidad.css.test.ts`). */
+.boton.calidad-vencidos.hay { border-color: var(--status-warning); }
+.boton.calidad-vencidos[aria-pressed='true'] { background: var(--fg-primary); border-color: var(--fg-primary); color: var(--bg-elevated); font-weight: 600; }
 .calidad-mas { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
 .calidad-mas[hidden] { display: none; }
 .calidad-mas select { min-width: 0; width: 100%; }
@@ -110,7 +112,8 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-sobre-que { min-width: 0; overflow-wrap: anywhere; }
 .calidad-sobre-botones { align-self: start; display: flex; gap: 6px; }
 .calidad-sobre-donde { display: flex; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; }
-.calidad-sobre-donde > * { flex: 1 1 14rem; }
+/* Two classes: `.selector-catalogo` of app.css comes later and would squeeze the element picker beside the version. */
+.calidad-sobre-donde > select, .calidad-sobre-donde > .selector-catalogo { flex: 1 1 14rem; min-width: 0; }
 .calidad-sobre-donde > select { width: auto; }
 .calidad-agregar { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
 .calidad-formulario .no-resuelto { color: var(--fg-muted); font-style: italic; }

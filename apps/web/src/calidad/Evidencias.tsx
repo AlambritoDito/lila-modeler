@@ -22,7 +22,7 @@ export interface EvidenciasProps {
   /** The documents of the catalog, by name. */
   readonly choices: readonly Choice[];
   readonly onChange: (chosen: readonly string[]) => void;
-  /** The entries the repository holds; left out where the app cannot tell. */
+  /** The entries the repository holds; left out where files cannot be added: then nothing is said of it. */
   readonly present?: readonly AttachmentEntry[] | undefined;
   /** Files picked and not yet in the project. */
   readonly pending: readonly StagedFile[];

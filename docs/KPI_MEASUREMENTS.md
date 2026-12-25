@@ -722,8 +722,10 @@ Measurements are not uses in the usage index of RM-01 § 4.
 - **Deleting a KPI that has measurements is refused**, `LILA-CATALOG` with the reason
   `has-measurements` and their number, unless the caller passes `deleteMeasurements`. Then the object
   and its file go in one undoable command. In the app, the confirmation says how many and is that
-  option. An excluded file is never deleted, so with one the deletion is refused (`unreadable`). A
-  file with no measurements (`[]`) goes with its KPI and refuses nothing.
+  option. An excluded file is never deleted, so with one the deletion is refused (`unreadable`), also
+  when the document holds measurements of that KPI, as a recovery copy may (#1191). The desktop app
+  looks at the file again at each deletion. A file with no measurements (`[]`) goes with its KPI and
+  refuses nothing.
 - The rule of RM-01 § 3.4 about links comes first and is unchanged (`E-OBJETO-EN-USO`).
   `replaceWith` and `removeReferences` rewrite the BPMN and **never move measurements** to the
   replacement: they measured another indicator.

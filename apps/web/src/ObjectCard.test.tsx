@@ -19,6 +19,7 @@ import { PHOTO, qualityHotel, withoutQuality } from '../../../packages/engine/te
 import { RECONCILIATION } from '../../../packages/engine/test/project/fixtures/risk-hotel.js';
 import { hotelPoolsRepository } from '../../../packages/engine/test/project/fixtures/hotel-pools.js';
 import { memoryQualityHost } from './calidad/fixture';
+import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { setLocale } from './i18n';
 import { ObjectCard, type ObjetoFicha } from './ObjectCard';
 import type { DestinoFicha } from './ProcessCard';
@@ -60,6 +61,7 @@ async function montar(documento: ProjectDocument, nombre: string, catalogo: 'esp
   const exportar = vi.fn<(datos: Uint8Array, nombre: string) => Promise<string | null>>(async () => null);
   const ir = vi.fn<(destino: DestinoFicha) => void>();
   const alCatalogo = vi.fn<(objeto: ObjetoFicha) => 'esperar' | 'cerrar' | 'no'>(() => catalogo);
+  const mapa = vi.fn<(mapa: string, nodo: string) => void>();
   const objeto = documento.catalog!.find((o) => o.name === nombre)!;
   const pedido = { type: objeto.type, id: objeto.id };
   let reabrir!: () => void;
@@ -68,12 +70,12 @@ async function montar(documento: ProjectDocument, nombre: string, catalogo: 'esp
     reabrir = () => setAbierto(true);
     if (!abierto) return null;
     return <ObjectCard leer={async () => ({ documento })} pedido={pedido} mostrarIds={false} tapada={false}
-      onExportar={exportar} onIr={ir} onCatalogo={alCatalogo} onCerrar={() => setAbierto(false)} />;
+      onExportar={exportar} onIr={ir} onMapa={mapa} onCatalogo={alCatalogo} onCerrar={() => setAbierto(false)} />;
   }
   await act(async () => { raiz.render(<Arnes />); });
   desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
   await leido(nombre);
-  return { antes, exportar, ir, alCatalogo, reabrir: async () => { await act(async () => reabrir()); await leido(nombre); } };
+  return { antes, exportar, ir, mapa, alCatalogo, reabrir: async () => { await act(async () => reabrir()); await leido(nombre); } };
 }
 
 function comparar(card: Ficha): void {
@@ -357,5 +359,28 @@ describe('quality records beside the card (#1307)', () => {
     const sin = await ficha(withoutQuality(hotelPoolsRepository()), type, id);
     expect(dialogo().querySelector('[data-seccion="quality"]')).toBeNull();
     expect(sin.bytes).toEqual(con.bytes);
+  });
+});
+
+describe('#1164: «On maps»', () => {
+  it('the card of a document lists its node; the row closes the card and opens the map there', async () => {
+    const m = await montar(mapKindsHotel(), 'Registration card');
+    expect(pares('mapUses')).toEqual([['Documents › Registration card', '']]);
+    await act(async () => { boton('Documents › Registration card', seccion('mapUses')).click(); });
+    expect(m.mapa).toHaveBeenCalledWith(DOCUMENTS_MAP_ID, 'node-r3g000000001');
+    expect(dialogo().open).toBe(false);
+  });
+
+  it('the card of the Property system says the group of its node', async () => {
+    const m = await montar(mapKindsHotel(), 'Property system');
+    expect(pares('mapUses')).toEqual([['Applications › Property system', 'Group: Front office']]);
+    await act(async () => { boton('Applications › Property system', seccion('mapUses')).click(); });
+    expect(m.mapa).toHaveBeenCalledWith(APPLICATIONS_MAP_ID, 'node-pms000000001');
+  });
+
+  it('an object on no map has no section', async () => {
+    await montar(mapKindsHotel(), 'Receptionist');
+    expect(seccion('mapUses')).toBeNull();
+    expect(dialogo().textContent).not.toContain(F.secciones.mapUses);
   });
 });

@@ -3,7 +3,7 @@
  * The form of one audit, finding or action (#1304): the acceptance criteria over the quality Hotel
  * and the versions Hotel, through the view that shows it, at `today` 2027-01-05.
  */
-import { attachmentOf, createQualityRecord, encodeLila, processesOf, QUALITY_STATES, updateCatalogObject, updateQualityRecord, withProcesses, type ProjectDocument, type QualityRecord, type QualityTarget, type ReadVersionFile, type VersionCard } from '@lila-modeler/engine/project';
+import { ATTACHMENT_TYPES, attachmentExtension, attachmentName, attachmentOf, attachmentPath, checkNewAttachment, createQualityRecord, encodeLila, processesOf, QUALITY_STATES, sha256Hex, updateCatalogObject, updateQualityRecord, withProcesses, type AttachmentRef, type ProjectDocument, type QualityRecord, type QualityTarget, type ReadVersionFile, type VersionCard } from '@lila-modeler/engine/project';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -18,7 +18,7 @@ import { hayFormularioPendiente } from '../edicionEnCurso';
 import { setLocale } from '../i18n';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
-import { browserFiles, storeFiles } from './adjuntos';
+import { storeFiles } from './adjuntos';
 import { qualityTexts } from './comun';
 import { FIELDS, NEXT } from './registro';
 import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
@@ -941,6 +941,24 @@ describe('what the review of #1304 found', () => {
     await openRecord(FINDING_NAME);
     expect(box.querySelector<HTMLSelectElement>(`select[aria-label="${F.version('Check-in')}"]`)!.selectedOptions[0]!.textContent).toBe(`${L.numeroDeVersion('1.0')} (${F.caducada})`);
   });
+
+  it('the second click of a double click and a held key press neither Create nor Save', async () => {
+    await mount();
+    const taken = (element: Element, event: Event): boolean => { act(() => { element.dispatchEvent(event); }); return event.defaultPrevented; };
+    const twice = (): Event => new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 });
+    const held = (key: string): Event => new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true });
+    await openNew(F.nuevos['quality-finding']);
+    await type(field('name'), 'Once');
+    for (const event of [twice(), held('Enter'), held(' ')]) expect(taken(button(F.crear)!, event)).toBe(true);
+    expect(taken(field('name'), held(' '))).toBe(false);
+    expect(records().some((r) => r.name === 'Once')).toBe(false);
+    await click(button(F.cancelar));
+    await click(button(F.descartar));
+    await openRecord(FINDING_NAME);
+    await type(field('name'), 'Once');
+    for (const event of [twice(), held('Enter'), held(' ')]) expect(taken(button(F.guardar)!, event)).toBe(true);
+    expect(records().some((r) => r.name === 'Once')).toBe(false);
+  });
 });
 
 describe('what the review of #1305 found', () => {
@@ -997,6 +1015,23 @@ describe('what the review of #1305 found', () => {
     await click(button(C.borrar));
     await twice(button(C.borrarSi)!);
     expect(host.before).toEqual([]);
+  });
+
+  it('a key held down presses no button, and still writes lines in a text', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const repeated = (element: Element, key = 'Enter'): boolean => {
+      const event = new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true });
+      act(() => { element.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect(repeated(button(C.borrar)!)).toBe(true);
+    await ask(C.acciones['quality-finding'].closed);
+    expect(repeated(dated('closedOn'))).toBe(true);
+    expect(host.before).toEqual([]);
+    expect(repeated(form()!.querySelector('textarea')!)).toBe(false);
+    expect(repeated(button(C.borrar)!, ' ')).toBe(true);
+    expect(repeated(form()!.querySelector('input[name="name"]')!, ' ')).toBe(false);
   });
 
   it('the date kept by the state left is shown and stays', async () => {
@@ -1066,30 +1101,36 @@ describe('what the review of #1305 found', () => {
   });
 });
 
-/** #1306: files as evidence, over the real picker of the browser. */
+/** #1306: files as evidence, over a store that stages one file at a time, as both of the app's do. */
 describe('evidence with files', () => {
   const E = en.calidad.evidencias;
   const fake = (name: string, content = name): File => {
     const data = new TextEncoder().encode(content);
     return { name, size: data.length, arrayBuffer: async () => data.buffer } as unknown as File;
   };
-  /** The next file dialog answers `files`, once `answer` says so. */
-  function dialog(files: readonly File[], answer: Promise<void> = Promise.resolve()): void {
-    const click = HTMLElement.prototype.click;
-    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-      if (this.type !== 'file') { click.call(this); return; }
-      Object.defineProperty(this, 'files', { value: files });
-      void answer.then(() => { this.dispatchEvent(new Event('change')); });
-    });
+  /** The files the next dialogs of the store answer with, one each, once `answer` says so; none: cancelled. */
+  let queue: File[] = [];
+  let answer = Promise.resolve();
+  function dialog(files: readonly File[], after: Promise<void> = Promise.resolve()): void {
+    queue = [...files];
+    answer = after;
   }
-  afterEach(() => { vi.restoreAllMocks(); });
-
   let limits: ProjectDocument['limits'];
-  const stored = new Map<string, number>();
+  const stage = vi.fn(async (_project: string, _id: string): Promise<AttachmentRef | null> => {
+    const file = queue.shift();
+    await answer;
+    if (file === undefined) return null;
+    checkNewAttachment({ limits }, [], file);
+    const data = new Uint8Array(await file.arrayBuffer());
+    const [name, sha256] = [attachmentName(file.name), await sha256Hex(data)];
+    return { file: attachmentPath(sha256, name), name, mediaType: ATTACHMENT_TYPES.get(attachmentExtension(name)!)!, size: data.length, sha256 };
+  });
+  /** A store that holds nothing yet. */
   const withFiles = (): void => {
     limits = undefined;
-    stored.clear();
-    host = Object.assign(host, { files: browserFiles({ savesStaged: true, limits: () => ({ limits }), open: () => (entry, bytes) => { stored.set(entry, bytes.length); }, entries: () => [...stored].map(([file, size]) => ({ file, size })) }) });
+    dialog([]);
+    stage.mockClear();
+    host = Object.assign(host, { files: storeFiles({ stage }, () => host.document.id) });
   };
   async function start(open: () => Promise<void>): Promise<void> {
     await mount();
@@ -1098,10 +1139,13 @@ describe('evidence with files', () => {
   }
   const list = (): string[] => [...box.querySelectorAll('[data-field="evidenceRefs"] li > span')].map((s) => s.textContent!);
   const notes = (): string[] => [...box.querySelectorAll('[data-field="evidenceRefs"] .calidad-error')].map((s) => s.textContent!);
+  /** *Add file* once for each file of the dialog. */
   const addFile = async (): Promise<void> => {
-    await click(button(E.agregarArchivo));
-    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
-    await until(() => button(E.agregarArchivo)!.getAttribute('aria-disabled') === 'false');
+    do {
+      await click(button(E.agregarArchivo));
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+      await until(() => button(E.agregarArchivo)!.getAttribute('aria-disabled') === 'false');
+    } while (queue.length > 0);
   };
   const documents = (document: ProjectDocument) => (document.catalog ?? []).filter((o) => o.type === 'document');
 
@@ -1121,7 +1165,7 @@ describe('evidence with files', () => {
     expect(list()[1]).toBe(`oneone.png · 7 B · ${E.porAgregar}`);
     expect(host.document).toBe(before);
     // What the screen accepted is staged for good.
-    expect(stored.size).toBe(3);
+    expect(host.files!.entries()).toHaveLength(3);
     await submit();
     expect(host.before).toHaveLength(1);
     expect(record(FINDING).evidenceRefs).toHaveLength(4);
@@ -1160,17 +1204,22 @@ describe('evidence with files', () => {
     expect(documents(host.document).find((o) => o.id === made.evidenceRefs![0])!.name).toBe('desk');
   });
 
-  it('says which files were not added and why, and keeps the others', async () => {
+  it('says why a file was not added, and keeps the others', async () => {
     await start(() => openRecord(record(FINDING).name));
-    dialog([fake('one.png'), fake('run.exe'), fake('three.png')]);
+    dialog([fake('one.png')]);
     await addFile();
-    expect(notes()).toEqual([expect.stringContaining('Not added, run.exe: files with this extension cannot be attached.'), E.losDemas]);
-    expect(list()).toHaveLength(3);
+    dialog([fake('run.exe')]);
+    await addFile();
+    expect(notes()).toEqual([expect.stringContaining('Not added: files with this extension cannot be attached.')]);
+    expect(list()).toHaveLength(2);
     // The same file again.
     dialog([fake('one.png')]);
     await addFile();
     expect(notes()).toEqual([E.repetido('one.png')]);
-    expect(list()).toHaveLength(3);
+    expect(list()).toHaveLength(2);
+    // A cancelled dialog adds and says nothing.
+    await addFile();
+    expect([list().length, notes()]).toEqual([2, []]);
     // Removed before Save, it is never written.
     await click(button(F.quitar('one')));
     await submit();
@@ -1181,10 +1230,12 @@ describe('evidence with files', () => {
     await start(() => openRecord(record(FINDING).name));
     limits = { repositoryBytes: 8, attachmentBytes: 8 };
     host = Object.assign(host, { current: async () => ({ ...host.document, limits }) });
-    dialog([fake('one.png'), fake('two.png'), fake('a-long-name.png')]);
+    dialog([fake('one.png'), fake('two.png')]);
     await addFile();
-    expect(notes()[0]).toContain('two.png: the attachments of the repository would be too large together (at most 8 B).');
-    expect(notes()[1]).toContain('a-long-name.png: the file is too large (at most 8 B).');
+    expect(notes()).toEqual([expect.stringContaining('two.png: the attachments of the repository would be too large together (at most 8 B).')]);
+    dialog([fake('a-long-name.png')]);
+    await addFile();
+    expect(notes()).toEqual([expect.stringContaining('Not added: the file is too large (at most 8 B).')]);
     expect(host.before).toHaveLength(0);
   });
 
@@ -1192,8 +1243,7 @@ describe('evidence with files', () => {
     await start(() => openRecord(record(FINDING).name));
     let answer!: () => void;
     const slow = new Promise<void>((resolve) => { answer = resolve; });
-    const one = fake('one.png');
-    dialog([{ name: one.name, size: one.size, arrayBuffer: async () => { await slow; return one.arrayBuffer(); } } as unknown as File]);
+    dialog([fake('one.png')], slow);
     await click(button(E.agregarArchivo));
     expect(box.textContent).toContain(E.leyendo);
     await submit();
@@ -1203,20 +1253,6 @@ describe('evidence with files', () => {
     await until(() => notes().length > 0);
     expect(notes()).toEqual([E.otroProyecto]);
     expect(list()).toHaveLength(1);
-  });
-
-  it('blocks nothing while the dialog is open, and the button stays usable and keeps the focus', async () => {
-    await start(() => openRecord(record(FINDING).name));
-    // A dialog that never answers.
-    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
-    const add = button(E.agregarArchivo)!;
-    add.focus();
-    await click(add);
-    expect([add.getAttribute('aria-disabled'), add.disabled, document.activeElement]).toEqual(['false', false, add]);
-    expect(box.textContent).not.toContain(E.leyendo);
-    await type(field('name'), 'Edited while the picker is lost');
-    await submit();
-    expect(host.before).toHaveLength(1);
   });
 
   it('keeps the focus on the button while reading and after', async () => {
@@ -1282,22 +1318,22 @@ describe('evidence with files', () => {
     dialog([fake('one.png')]);
     await addFile();
     await submit();
-    stored.clear();
+    withFiles();
     await openRecord(record(FINDING).name);
     dialog([fake('one.png')]);
     await addFile();
-    expect([notes(), stored.size]).toEqual([[E.sinReponer('one.png')], 0]);
+    expect([notes(), host.files!.entries()]).toEqual([[E.sinReponer('one.png')], []]);
     await click(button(F.quitar('one')));
+    dialog([fake('one.png')]);
     await addFile();
-    expect([notes(), stored.size, list().length]).toEqual([[E.sinReponer('one.png')], 0, 2]);
+    expect([notes(), host.files!.entries(), list().length]).toEqual([[E.sinReponer('one.png')], [], 2]);
   });
 
   it('writes no transition and no delete while files are being read', async () => {
     await start(() => openRecord(record(FINDING).name));
     let answer!: () => void;
     const slow = new Promise<void>((resolve) => { answer = resolve; });
-    const one = fake('one.png');
-    dialog([{ name: one.name, size: one.size, arrayBuffer: async () => { await slow; return one.arrayBuffer(); } } as unknown as File]);
+    dialog([fake('one.png')], slow);
     await click(button(E.agregarArchivo));
     const ways = [...box.querySelectorAll('.calidad-transiciones button'), button(C.borrar)!];
     for (const way of ways) await click(way);
@@ -1311,7 +1347,7 @@ describe('evidence with files', () => {
     await mount();
     let answer!: (ref: null) => void;
     const stage = vi.fn(() => new Promise<null>((resolve) => { answer = resolve; }));
-    host = Object.assign(host, { files: storeFiles({ savesStaged: true, stage }, () => host.document.id) });
+    host = Object.assign(host, { files: storeFiles({ stage }, () => host.document.id) });
     await openRecord(record(FINDING).name);
     await click(button(E.agregarArchivo));
     await click(button(E.agregarArchivo));
@@ -1329,21 +1365,17 @@ describe('evidence with files', () => {
     dialog([fake('one.png')]);
     await addFile();
     await submit();
-    stored.clear();
+    withFiles();
     await openRecord(record(FINDING).name);
     expect(list()[1]).toBe(`oneone.png · 7 B · ${E.archivoFalta}`);
   });
 
-  it('says it too where no file can be added, and nothing where the app cannot tell', async () => {
+  it('says nothing of a file where the app can add none', async () => {
     await start(() => openRecord(record(FINDING).name));
     dialog([fake('one.png')]);
     await addFile();
     await submit();
-    host = Object.assign(host, { files: undefined, attachments: () => [] });
-    await openRecord(record(FINDING).name);
-    expect(list()[1]).toContain(E.archivoFalta);
-    await click(button(F.cancelar));
-    host = Object.assign(host, { attachments: undefined });
+    host = Object.assign(host, { files: undefined });
     await openRecord(record(FINDING).name);
     expect(list()[1]).toBe('oneone.png · 7 B');
   });
@@ -1368,6 +1400,7 @@ describe('evidence with files', () => {
     await openRecord(record(FINDING).name);
     dialog([fake('one.png'), fake('run.exe')]);
     await addFile();
+    expect(list()).toHaveLength(2);
     // Whoever asked to leave does nothing that takes the form down.
     await act(async () => { guard.current!.mayLeave(() => {}); });
     await click(button(F.descartar));
@@ -1489,5 +1522,192 @@ describe('what the second look at #1305 found', () => {
     await submit();
     expect(box.querySelector('.calidad-vista > [role="status"]')).toBe(region);
     expect(region.textContent).toBe(F.guardado('Renamed'));
+  });
+});
+
+describe('what the early QA of #1304 found', () => {
+  const owner = (): HTMLInputElement => field('ownerRef', 'input');
+  const asked = (): boolean => box.textContent!.includes(F.pregunta);
+  const keep = async (): Promise<void> => { await click(button(F.seguir)); };
+
+  it('a card or a saved version opens over the form and asks nothing; a process asks', async () => {
+    const onGoTo = vi.fn();
+    const onOpenVersion = vi.fn();
+    const { document: project, read } = withVersions();
+    await mount(project, { onGoTo, onOpenVersion }, read);
+    await openRecord(FINDING_NAME);
+    await type(field('name'), 'Typed, not saved');
+    const version = F.abrirDe(`Check-in · ${L.numeroDeVersion('1.0')} · Verify booking`);
+    await until(() => button(version) !== undefined);
+    await click(button(version));
+    await click(button(F.abrirDe('Daily booking reconciliation')));
+    expect([asked(), onOpenVersion.mock.calls.length, onGoTo.mock.calls.length, field('name').value]).toEqual([false, 1, 1, 'Typed, not saved']);
+    await click(button(F.cancelar));
+    await click(button(F.descartar));
+    await openRecord('Billing, spring round');
+    await type(field('name'), 'Typed, not saved');
+    await click(button(F.abrirDe('Billing')));
+    expect([asked(), onGoTo.mock.calls.length]).toEqual([true, 1]);
+  });
+
+  it('half a date is something typed: leaving asks', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    Object.defineProperty(field('dueOn'), 'validity', { value: { badInput: true } });
+    await press(box.querySelector('h3')!, 'Escape');
+    expect(asked()).toBe(true);
+  });
+
+  it('a name typed in a picker and not chosen stays, is asked about, and nothing is written over it', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const held = owner().value;
+    await act(async () => { owner().focus(); });
+    await type(owner(), 'Night man');
+    await act(async () => { owner().blur(); });
+    expect(owner().value).toBe('Night man');
+    await type(field('name'), 'Renamed');
+    await submit();
+    expect(box.querySelector('[data-field="ownerRef"] .calidad-error')!.textContent).toBe(F.pistaElegir);
+    expect(host.before).toEqual([]);
+    await press(box.querySelector('h3')!, 'Escape');
+    expect(asked()).toBe(true);
+    await keep();
+    // Cleared, or written as what is held, it is no longer typed text.
+    await type(owner(), held);
+    await act(async () => { owner().focus(); owner().blur(); });
+    await submit();
+    expect(host.before).toHaveLength(1);
+  });
+
+  it('a Save with nothing changed does not say that anything was saved', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await submit();
+    expect(form()).toBeNull();
+    expect(box.textContent).not.toContain(F.guardado(FINDING_NAME));
+    expect(host.before).toEqual([]);
+  });
+});
+
+describe('what the early QA of #1305 found', () => {
+  const ask = async (to: string): Promise<HTMLButtonElement> => {
+    const opener = button(`${(C.acciones['quality-finding'] as Record<string, string>)[to]}…`)!;
+    await act(async () => { opener.focus(); opener.click(); });
+    return opener;
+  };
+  const closedOn = (): HTMLInputElement => box.querySelector<HTMLInputElement>('.calidad-panel input[name="closedOn"]')!;
+
+  it('an answer changed and put back asks nothing', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await ask('closed');
+    const proposed = closedOn().value;
+    await type(closedOn(), '2027-01-03');
+    expect(hayFormularioPendiente()).toBe(true);
+    await type(closedOn(), proposed);
+    expect(hayFormularioPendiente()).toBe(false);
+    await click(button(C.dejar));
+    expect(box.querySelector('.calidad-confirmar')).toBeNull();
+    expect(box.querySelector('.calidad-panel')).toBeNull();
+  });
+
+  it('"Keep as it is" and Escape give the focus back to the button that opened the panel', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const closing = await ask('closed');
+    await act(async () => { button(C.dejar)!.focus(); button(C.dejar)!.click(); });
+    expect(document.activeElement).toBe(closing);
+    const dismissing = await ask('dismissed');
+    await press(document.activeElement!, 'Escape');
+    expect(document.activeElement).toBe(dismissing);
+  });
+
+  it('a record deleted elsewhere while the focus is in what goes with it leaves the focus on the notice', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await act(async () => { button(C.borrar)!.focus(); });
+    await elsewhere((now) => ({ ...now, qualityRecords: now.qualityRecords!.filter((r) => r.id !== FINDING) }));
+    await until(() => box.textContent!.includes(F.borrado));
+    expect(document.activeElement!.textContent).toBe(F.borrado);
+  });
+});
+
+describe('what the first QA round of #1304 found', () => {
+  const owner = (): HTMLInputElement => field('ownerRef', 'input');
+
+  it('a name not chosen, or half a date, is unsaved for the whole app when it is all there is', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const held = owner().value;
+    await act(async () => { owner().focus(); });
+    await type(owner(), 'Night man');
+    await act(async () => { owner().blur(); });
+    expect(hayFormularioPendiente()).toBe(true);
+    await type(owner(), held);
+    await act(async () => { owner().focus(); owner().blur(); });
+    expect(hayFormularioPendiente()).toBe(false);
+    // A half date changes no value: the key that typed it is all the form hears.
+    let badInput = true;
+    Object.defineProperty(field('dueOn'), 'validity', { get: () => ({ badInput }) });
+    await act(async () => { field('dueOn').dispatchEvent(new KeyboardEvent('keyup', { key: '1', bubbles: true })); });
+    expect(hayFormularioPendiente()).toBe(true);
+    badInput = false;
+    await act(async () => { field('dueOn').dispatchEvent(new KeyboardEvent('keyup', { key: 'Backspace', bubbles: true })); });
+    expect(hayFormularioPendiente()).toBe(false);
+  });
+
+  it('a refused picker under a closed "More details" is shown before it takes the focus', async () => {
+    await mount();
+    await openNew(F.nuevos['quality-finding']);
+    await type(field('name'), 'A name');
+    const details = box.querySelector<HTMLDetailsElement>('.calidad-detalles')!;
+    await click(details.querySelector('summary'));
+    await type(owner(), 'Night man');
+    await act(async () => { details.open = false; details.dispatchEvent(new Event('toggle')); });
+    const openAtFocus: boolean[] = [];
+    owner().addEventListener('focus', () => openAtFocus.push(details.open));
+    await submit();
+    expect([openAtFocus, document.activeElement === owner()]).toEqual([[true], true]);
+  });
+
+  it('a held Enter on the button of a row removes that row and chooses nothing', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const rows = (): string[] => [...box.querySelectorAll('[data-field="evidenceRefs"] li')].map((li) => li.textContent!);
+    const before = rows();
+    await click(box.querySelector('[data-field="evidenceRefs"] li button[aria-label^="Remove"]'));
+    const picker = combo(F.agregarEvidencia);
+    expect(document.activeElement).toBe(picker);
+    // The key is still down: it repeats on the picker the focus went to.
+    for (let i = 0; i < 4; i++) await act(async () => { picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })); });
+    expect([rows().length, picker.getAttribute('aria-expanded')]).toEqual([before.length - 1, 'false']);
+  });
+});
+
+describe('the same meaning of typed text in the panels of a record (#1305)', () => {
+  it('half a date in the panel of a change of state is unsaved and asked about', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(`${C.acciones['quality-finding'].closed}…`));
+    const date = box.querySelector<HTMLInputElement>('.calidad-panel input[name="closedOn"]')!;
+    Object.defineProperty(date, 'validity', { value: { badInput: true } });
+    await act(async () => { date.dispatchEvent(new KeyboardEvent('keyup', { key: '1', bubbles: true })); });
+    expect(hayFormularioPendiente()).toBe(true);
+    await click(button(F.cancelar));
+    expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(F.pregunta);
+  });
+
+  it('a delete question alone holds nothing typed; over typed text, leaving asks', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(C.borrar));
+    expect(hayFormularioPendiente()).toBe(false);
+    await click(button(C.conservar));
+    await type(field('cause'), 'Mine');
+    await click(button(C.borrar));
+    expect(hayFormularioPendiente()).toBe(true);
+    await click(button(F.cancelar));
+    expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(F.pregunta);
   });
 });

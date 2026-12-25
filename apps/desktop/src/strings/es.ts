@@ -29,6 +29,7 @@ export const es: Strings = {
     registroRiesgos: 'Registro de riesgos…',
     mapaRiesgos: 'Mapa de calor de riesgos…',
     matrizRiesgos: 'Matriz riesgo–control…',
+    registrosCalidad: 'Registros de calidad…',
     kpis: 'KPIs',
     raci: 'Matriz RACI…',
     tablas: 'Tablas…',
@@ -36,6 +37,8 @@ export const es: Strings = {
     arbolProcesos: 'Árbol de procesos…',
     organigrama: 'Organigrama…',
     fichaProceso: 'Ficha del proceso…',
+    versiones: 'Versiones…',
+    sipoc: 'SIPOC…',
     resumenRepositorio: 'Resumen del repositorio',
     deshacerCatalogo: 'Deshacer el último cambio del catálogo',
     abrirElMapa: 'Abrir el mapa',
@@ -86,6 +89,8 @@ export const es: Strings = {
     tipoJson: 'Archivo JSON',
     adjuntar: 'Adjuntar un archivo',
     adjuntables: 'Archivos que se pueden adjuntar',
+    guardarCopia: 'Guardar una copia',
+    archivoAdjunto: 'Archivo adjunto',
   },
   adjunto: {
     demasiadoGrande: (bytes: number) => `El archivo es demasiado grande (como máximo ${bytes} bytes).`,
@@ -95,6 +100,21 @@ export const es: Strings = {
     nombre: 'El nombre del archivo es demasiado largo o tiene caracteres que no puede llevar.',
     ilegible: 'No se pudo leer el archivo.',
     noPreparado: 'No se pudo copiar el archivo; no se adjuntó nada.',
+    perdido: (nombre: string, documentos: string) =>
+      `El archivo adjunto ${nombre} ya no se puede leer (lo usan: ${documentos}). No se guardó nada. Vuelve a adjuntar el archivo, o quita el adjunto, y después guarda.`,
+    noConservado:
+      'Los archivos adjuntos que este guardado quita no se pudieron copiar antes, y sin esa copia no se podría deshacer. No se guardó nada. Revisa que el disco no esté lleno y que Lila Modeler pueda escribir en su propia carpeta de datos, y guarda otra vez.',
+    yMas: (n: number) => `y ${n} más`,
+    falta: 'El archivo adjunto no está incluido en este proyecto, o no se puede leer.',
+    distinto: 'El archivo adjunto está dañado: no es el que describe el documento.',
+    noAbrible: 'Los archivos con esta extensión no se abren desde aquí.',
+    noMarcado: 'El archivo no se pudo marcar como descargado, así que no se abrió. Usa «Guardar una copia».',
+    destino: 'No se escribió la copia: el lugar elegido es el proyecto abierto, o no es un archivo. Elige otro.',
+    noAbierto: (detalle: string) => `El sistema no pudo abrir el archivo: ${detalle}`,
+    noEscrito: (codigo: string) => `No se pudo escribir la copia del archivo (${codigo}).`,
+  },
+  estudio: {
+    abrirClasica: 'Abrir en la interfaz clásica',
   },
   cierre: {
     guardar: 'Guardar',
@@ -122,6 +142,8 @@ export const es: Strings = {
   recuperacionOrigen: {
     perdido: (ruta) =>
       `El trabajo recuperado venía de ${ruta}, que ya no está o ahora es otro proyecto. La copia recuperada solo tiene el documento: los archivos que el original guardaba al lado (adjuntos, mapas, entradas que esta versión no lee) no se incluyen.`,
+    sinAdjuntos: (nombres) =>
+      `Estos archivos adjuntos no se incluyen: ${nombres}. Los documentos los siguen nombrando: vuelve a adjuntar los archivos, o quita los adjuntos.`,
   },
   /** #951: an archive entry that does not match its CRC-32 (`E-ARCHIVO-DANADO`). */
   archivoDanado: (entrada: string) =>
@@ -129,10 +151,21 @@ export const es: Strings = {
   /** #977: a write to a folder on Windows refused for its names; `list` is quoted names. */
   nombresWindows: (list: string, more: number) =>
     `No se escribió nada. Windows no puede usar estos nombres en una carpeta: ${list}${more > 0 ? ` y ${more} más` : ''} (nombres reservados como CON o NUL, un punto o espacio final, o < > : " | ? *). Cámbialos, o guarda el proyecto como archivo .lila, que los conserva.`,
+  noEsArchivo: (file: string) => `${file} no es un archivo normal (es una carpeta, un dispositivo, una tubería o un socket), así que no se abrió.`,
   carpetaDesaparecida: (folder: string, wrote: boolean) =>
     `La carpeta se movió o se borró mientras se guardaba, así que el guardado no terminó: ${folder}. ${wrote ? 'Si está ahora en otro sitio, puede tener archivos nuevos y anteriores.' : 'No se guardó nada.'} Usa «Guardar como» para conservar tu trabajo.`,
   archivoMasNuevo: (archivo: string, version: number) =>
     `No se escribió nada: "${archivo}" declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Guárdalo con otro nombre.`,
+  medicionesIlegibles: (archivo, contenedor) =>
+    `No se guardó nada: el archivo de mediciones ${archivo}, en ${contenedor}, no se puede leer, y al guardar se perdería lo que contiene o tus mediciones de ese KPI. Repara o quita ese archivo y luego usa «Guardar como».`,
+  medicionesSinCargar: {
+    mensaje: 'La copia no tendrá las últimas mediciones',
+    detalle: (archivos, contenedor) =>
+      `Se reparó o cambió en ${contenedor} después de que Lila lo leyó: ${archivos}.\n\nLa copia solo recibe las mediciones que tienes en pantalla, y ${contenedor} conserva las suyas. Para traerlas, vuelve a abrir ese proyecto: se pierden los cambios que no hayas guardado.`,
+    guardar: 'Guardar sin ellas',
+    cancelado: (archivos, contenedor) =>
+      `No se guardó nada: el proyecto en pantalla no tiene las mediciones que ${contenedor} tiene ahora en ${archivos}. Vuelve a abrir ese proyecto para traerlas, o usa «Guardar como» para guardar sin ellas.`,
+  },
   copiaOrigen: {
     noCopiable: (entrada, origen) =>
       `La copia no se guardó: "${entrada}", en ${origen}, no se pudo leer o su nombre no se puede copiar (mira los problemas que se mostraron al abrir el proyecto). No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,

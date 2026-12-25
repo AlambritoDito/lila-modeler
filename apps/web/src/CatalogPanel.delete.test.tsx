@@ -14,6 +14,7 @@ import {
   withProcesses,
   type CatalogObject,
   type CatalogOperationResult,
+  type MapUse,
   type ProcessUse,
   type ProjectDocument,
 } from '@lila-modeler/engine/project';
@@ -26,6 +27,7 @@ import { buildIndex, scanProcesses, type CatalogIndexState, type ProcessScan } f
 import { confirmUpgrade } from './catalogUpgrade';
 import { recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { setLocale } from './i18n';
+import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { en as T } from './strings.en';
 import { es as ES } from './strings.es';
@@ -72,7 +74,7 @@ interface Montado {
 }
 
 /** Mounts the panel over a whole repository: every operation gets the document with its processes, as #675 needs. */
-function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersion: string }) => Promise<boolean>; adopcion?: { type: 'system'; id: string }; mapas?: boolean } = {}): Montado {
+function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersion: string }) => Promise<boolean>; adopcion?: { type: 'system'; id: string }; mapas?: boolean; mapa?: (uso: MapUse) => void } = {}): Montado {
   const contenedor = document.createElement('div');
   document.body.append(contenedor);
   const raiz = createRoot(contenedor);
@@ -134,6 +136,7 @@ function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersi
       puedeDeshacer={entrada !== null}
       onDeshacer={() => { if (entrada !== null) { setDoc(undoCatalogChange(doc, entrada)); setEntrada(null); } }}
       onIr={ir}
+      {...(opciones.mapa === undefined ? {} : { documento: doc, onMapa: opciones.mapa })}
       onCerrar={() => setAbierto(false)}
     />;
   }
@@ -670,5 +673,40 @@ describe('catalog panel: quality records (#1308)', () => {
     expect([...dialogo().querySelectorAll('.catalogo-objeto')].find((b) => b.querySelector('.nombre')!.textContent === 'Photo')!.querySelector('.conteo')!.textContent).toBe(P.usos(1));
     await pulsar(porEtiqueta(dialogo(), P.borrarDe('Photo')));
     expect(rechazo(dialogo())!.textContent).toContain(P.usoMapa('map-a', 'node-photo'));
+  });
+});
+
+describe('#1164: objects the maps show', () => {
+  const elegir = (m: Montado, nombre: string): void => {
+    act(() => { [...m.dialogo().querySelectorAll<HTMLButtonElement>('button.catalogo-objeto')].find((b) => b.querySelector('.nombre')!.textContent === nombre)!.click(); });
+  };
+  const filas = (m: Montado, rotulo: string): string[] => {
+    const lista = [...m.dialogo().querySelectorAll('ul.catalogo-usos')].find((ul) => (ul.getAttribute('aria-label')
+      ?? document.getElementById(ul.getAttribute('aria-labelledby')!)?.textContent) === rotulo);
+    return [...(lista?.querySelectorAll('li') ?? [])].map((li) => li.textContent!);
+  };
+
+  it('the refusal names each node `<map> › <node>`, and «On maps» is apart from the uses; a row closes the panel and opens the map', async () => {
+    const mapa = vi.fn<(uso: MapUse) => void>();
+    const m = montar(mapKindsHotel(), { mapa });
+    await m.indexado();
+    elegir(m, 'Payment gateway');
+    expect(filas(m, P.dondeSeUsa)).toHaveLength(1);
+    expect(filas(m, T.arbolProcesos.enMapas)).toEqual(['Applications › Payment gateway']);
+    await act(async () => { boton(m.dialogo(), P.borrar).click(); });
+    await vi.waitFor(() => expect(filas(m, P.enUsoLista)).toHaveLength(2));
+    expect(filas(m, P.enUsoLista)[1]).toBe('Applications › Payment gateway');
+    expect(filas(m, P.enUsoLista)[0]).toContain('Property system');
+    const fila = [...m.dialogo().querySelectorAll<HTMLButtonElement>('ul.catalogo-usos button')].filter((b) => b.textContent === 'Applications › Payment gateway').at(-1)!;
+    await act(async () => { fila.click(); });
+    expect(mapa).toHaveBeenCalledWith({ map: APPLICATIONS_MAP_ID, node: 'node-pay000000001' });
+    expect(m.doc().catalog!.some((o) => o.name === 'Payment gateway')).toBe(true);
+  });
+
+  it('an object on no map has no «On maps»', async () => {
+    const m = montar(mapKindsHotel(), { mapa: vi.fn() });
+    await m.indexado();
+    elegir(m, 'Receptionist');
+    expect(m.dialogo().textContent).not.toContain(T.arbolProcesos.enMapas);
   });
 });

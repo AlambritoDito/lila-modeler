@@ -576,3 +576,20 @@ it('#807: the read-only grey of the tables is `--fg-muted` on the dialog (AA in 
   expect(editor).toContain('border-radius: 0');
   expect(editor).toContain('outline: 2px solid var(--fg-primary)');
 });
+
+it('#1166: the refusals of the picker are fg text with a status rule, and the map rail scrolls over the minimap', () => {
+  const error = bloqueDeLinea('.selector-varios .error');
+  expect(error).toContain('color: var(--fg-primary)');
+  expect(error).toContain('border-left: 3px solid var(--status-error)');
+  expect(appCss).toContain('.lienzo.lienzo-mapa .djs-palette { max-height: calc(100% - 28px); overflow-y: auto;');
+  // Minimap < rail < name editor < context pad (100 in diagram-js.css): the rail hides nothing being used.
+  const capas = ['djs-minimap', 'djs-palette', 'djs-direct-editing-parent'].map((c) => Number(new RegExp(`\\.lienzo\\.lienzo-mapa \\.${c} \\{[^}]*z-index: (\\d+)`).exec(appCss)![1]));
+  expect(capas).toEqual([...capas].sort((a, b) => a - b));
+  expect(new Set(capas).size).toBe(3);
+  expect(capas[2]).toBeLessThan(100);
+});
+
+it('the title of the impact report is cut at three lines, so a long name leaves the controls in the dialog (#1016)', () => {
+  const titulo = bloqueDeLinea('.impacto h2');
+  for (const regla of ['display: -webkit-box', '-webkit-box-orient: vertical', '-webkit-line-clamp: 3', 'overflow: hidden', 'overflow-wrap: anywhere', 'min-width: 0']) expect(titulo).toContain(regla);
+});

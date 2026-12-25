@@ -274,6 +274,16 @@ describe('BrowserStore', () => {
       expect(store.restoreSession()).toEqual(repo);
     });
 
+    it('an only process with a name of its own keeps it in the file and after a reload (#1175)', async () => {
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      const named: ProjectDocument = { ...DOC, process: { slug: 'archivo', name: 'Archivo' } };
+      await new BrowserStore().saveProject(named);
+
+      const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Blob;
+      expect(decodeLila(new Uint8Array(await blob.arrayBuffer()))).toEqual(named);
+      expect(new BrowserStore().restoreSession()).toEqual(named);
+    });
+
     it('openProject abre el .lila que acaba de descargarse', async () => {
       const store = new BrowserStore();
       const promesa = store.openProject();
@@ -816,7 +826,7 @@ describe('kept entries across reloads (#818)', () => {
     const kept = new MemoryKeptStore();
     const store = new BrowserStore(undefined, kept);
     await store.openHandle(archivo(SIX));
-    expect(tomarAvisoRecuperacion('qa-project')).toBeNull();
+    expect(tomarAvisoRecuperacion(decodeLila(SIX))).toBeNull();
     // The open leaves the mirror alone, and the store and kept.v1 follow the mirror: nothing yet.
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     expect(kept.keys()).toEqual([]);
@@ -951,14 +961,15 @@ describe('kept entries across reloads (#818)', () => {
   }, 10_000);
 
   it('IndexedDB unavailable: the open warns as today in both languages, the same session still saves them, kept.v1 is written with the mirror', async () => {
-    const nombres = Object.keys(decodeLilaArchive(SIX).preserved.entries).join(', ');
+    // The attachment by its name and its document's, the rest by entry name.
+    const nombres = Object.keys(decodeLilaArchive(SIX).preserved.entries).map((n) => (n === ATTACHMENT ? '"Check-in form.pdf" ("Check-in form")' : n)).join(', ');
     const previa = getPreferencia();
     try {
       for (const [idioma, S] of [['en', en], ['es', es]] as const) {
         setLocale(idioma);
         const store = new BrowserStore(undefined, new MemoryKeptStore(false));
         const doc = await store.openHandle(archivo(SIX));
-        expect(tomarAvisoRecuperacion('qa-project')).toBe(S.app.avisoEntradasSinRecuperacion(nombres));
+        expect(tomarAvisoRecuperacion(decodeLila(SIX))).toBe(S.app.avisoEntradasSinRecuperacion(nombres));
         await store.saveProject(doc);
         const guardado = await ultimaDescarga();
         for (const nombre of KEPT) expect(sha(guardado[nombre]!), nombre).toBe(sha(fuente[nombre]!));
@@ -1139,18 +1150,19 @@ describe('kept entries across reloads (#818)', () => {
   });
 
   it('QA M4: a .lila that keeps something warns when the database cannot be opened or does not answer', async () => {
-    const nombres = Object.keys(decodeLilaArchive(SIX).preserved.entries).join(', ');
+    // The attachment by its name and its document's, the rest by entry name.
+    const nombres = Object.keys(decodeLilaArchive(SIX).preserved.entries).map((n) => (n === ATTACHMENT ? '"Check-in form.pdf" ("Check-in form")' : n)).join(', ');
     const falla = new MemoryKeptStore();
     falla.ready = async () => false;
     await new BrowserStore(undefined, falla).openHandle(archivo(SIX));
-    expect([en.app.avisoEntradasSinRecuperacion(nombres), es.app.avisoEntradasSinRecuperacion(nombres)]).toContain(tomarAvisoRecuperacion('qa-project'));
+    expect([en.app.avisoEntradasSinRecuperacion(nombres), es.app.avisoEntradasSinRecuperacion(nombres)]).toContain(tomarAvisoRecuperacion(decodeLila(SIX)));
 
     const colgada = new MemoryKeptStore();
     colgada.ready = () => new Promise(() => undefined);
     const inicio = Date.now();
     await new BrowserStore(undefined, colgada).openHandle(archivo(SIX));
     expect(Date.now() - inicio).toBeGreaterThanOrEqual(1900);
-    expect([en.app.avisoEntradasSinRecuperacion(nombres), es.app.avisoEntradasSinRecuperacion(nombres)]).toContain(tomarAvisoRecuperacion('qa-project'));
+    expect([en.app.avisoEntradasSinRecuperacion(nombres), es.app.avisoEntradasSinRecuperacion(nombres)]).toContain(tomarAvisoRecuperacion(decodeLila(SIX)));
 
     // A project with nothing kept does not open the database at all.
     const sinNada = new MemoryKeptStore();
@@ -1230,5 +1242,106 @@ describe('kept entries across reloads (#818)', () => {
     expect(new Uint8Array(await descargas.at(-1)!.arrayBuffer())).toEqual(encodeLila(ejemplo));
     await vi.waitFor(() => expect(kept.keys()).toEqual([]));
     expect(localStorage.getItem('lila.kept.v1')).toBeNull();
+  });
+});
+
+describe('saved versions (#1233)', () => {
+  const sha = (data: Uint8Array | string): string => createHash('sha256').update(data).digest('hex');
+  /** The part of the fixture this suite reads: importing its types would break the type check. */
+  const [fixture] = Object.values(import.meta.glob<{ versionsHotel: () => Promise<{ files: Record<string, string> }>; versionsHotelLila: () => Promise<Uint8Array<ArrayBuffer>> }>(
+    '../../../../packages/engine/test/project/fixtures/versions-hotel.ts',
+  ));
+  const de = (id: string) => `records/process-version/${id}/model.bpmn`;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:mock'), revokeObjectURL: vi.fn() });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  /** A `.lila` open for writing: what was written ends up in `escrito`. */
+  async function abierto(kept = new MemoryKeptStore()) {
+    const contenido = await (await fixture!()).versionsHotelLila();
+    const h = {
+      name: 'Hotel.lila', mtime: 1_000, escrito: [] as Uint8Array[],
+      getFile: async () => new File([contenido], 'Hotel.lila', { lastModified: h.mtime }),
+      queryPermission: async (): Promise<PermissionState> => 'granted',
+      createWritable: async () => ({ write: async (datos: BlobPart) => { h.escrito.push(datos as Uint8Array); }, close: async () => { h.mtime += 1_000; }, abort: async () => {} }),
+    };
+    vi.stubGlobal('showSaveFilePicker', async () => h);
+    const store = new BrowserStore(undefined, kept);
+    const doc = await store.openHandle(h as unknown as ManejadorArchivo);
+    return { store, doc, h, kept, escrito: () => unzipSync(h.escrito.at(-1)!) };
+  }
+  /** `doc` with a new version `id` whose texts are not written yet. */
+  function conNueva(doc: ProjectDocument, id = 'version-new000000000'): ProjectDocument {
+    const model = 'new model';
+    const card = { ...doc.versions!.find((v) => v.id === 'constructor')!, id, files: [{ name: 'model.bpmn', size: model.length, sha256: sha(model) }] };
+    return { ...doc, versions: [...doc.versions!, card], versionContents: { [id]: { model, scenarios: {} } } };
+  }
+  const sinEsa = (doc: ProjectDocument, id: string): ProjectDocument => ({ ...doc, versions: doc.versions!.filter((v) => v.id !== id) });
+
+  it('readVersionFile gives the bytes of the file that was opened, null for what it does not have', async () => {
+    const { store, doc } = await abierto();
+    const { files } = await (await fixture!()).versionsHotel();
+    expect(new TextDecoder().decode((await store.readVersionFile(doc.id, 'constructor', 'model.bpmn'))!)).toBe(files[de('constructor')]);
+    expect(await store.readVersionFile(doc.id, 'toString', 'model.bpmn')).toBeNull();
+    expect(await store.readVersionFile(doc.id, 'constructor', 'constructor')).toBeNull();
+    expect(await store.readVersionFile('another', 'constructor', 'model.bpmn')).toBeNull();
+  });
+
+  it('an older copy of the project that did not open leaves the frozen files of this one', async () => {
+    const { store, doc, h, escrito } = await abierto();
+    const { files } = await (await fixture!()).versionsHotel();
+    const vieja = zipSync(Object.fromEntries(Object.entries(unzipSync(new Uint8Array(await (await h.getFile()).arrayBuffer()))).filter(([n]) => !n.includes('/constructor'))));
+    await store.openHandle({ ...h, getFile: async () => new File([vieja as BlobPart], 'Older.lila') } as unknown as ManejadorArchivo);
+    store.undoOpen();
+    await store.saveProject(doc);
+    expect(new TextDecoder().decode(escrito()[de('constructor')])).toBe(files[de('constructor')]);
+  });
+
+  it('a new version is written, read back and left out of the returned document and the mirror; a deleted one leaves with the save', async () => {
+    const { store, doc, h, kept, escrito } = await abierto();
+    const guardado = await store.saveProject(conNueva(doc));
+    expect(guardado!.versionContents).toBeUndefined();
+    expect(new TextDecoder().decode(escrito()[de('version-new000000000')])).toBe('new model');
+    expect(localStorage.getItem('lila.project.v1')).not.toContain('new model');
+    expect(new TextDecoder().decode((await store.readVersionFile(doc.id, 'version-new000000000', 'model.bpmn'))!)).toBe('new model');
+    await vi.waitFor(() => expect(kept.keys().some((k) => k[2] === de('version-new000000000'))).toBe(true));
+    // The next save writes it again from what memory keeps.
+    await store.saveProject(guardado!);
+    expect(escrito()[de('version-new000000000')]).toBeDefined();
+
+    // «Save as» closed: nothing is written, nothing leaves memory or the byte store.
+    vi.stubGlobal('showSaveFilePicker', async () => { throw new DOMException('closed', 'AbortError'); });
+    expect(await store.saveProject(sinEsa(guardado!, 'constructor'), { saveAs: true })).toBeNull();
+    expect(await store.readVersionFile(doc.id, 'constructor', 'model.bpmn')).not.toBeNull();
+    expect(kept.keys().some((k) => k[2] === de('constructor'))).toBe(true);
+    await store.saveProject(sinEsa(guardado!, 'constructor'));
+    expect(escrito()[de('constructor')]).toBeUndefined();
+    expect(await store.readVersionFile(doc.id, 'constructor', 'model.bpmn')).toBeNull();
+    await vi.waitFor(() => expect(kept.keys().some((k) => k[2].includes('/constructor'))).toBe(false));
+  });
+
+  it('a reload reads the frozen files back from the byte store; without one they are not there', async () => {
+    for (const disponible of [true, false]) {
+      localStorage.clear();
+      const { store, doc, kept } = await abierto(new MemoryKeptStore(disponible));
+      await store.saveProject(doc);
+      if (disponible) await vi.waitFor(() => expect(kept.keys().length).toBeGreaterThan(0));
+      vi.resetModules();
+      const { BrowserStore: Recargado } = await import('./BrowserStore');
+      const otro = new Recargado(undefined, kept);
+      expect(otro.restoreSession()!.versions).toHaveLength(4);
+      expect(await otro.readVersionFile(doc.id, 'constructor', 'model.bpmn') !== null).toBe(disponible);
+    }
+  });
+
+  it('a file another program changed is not overwritten, and reopening it brings its versions', async () => {
+    const { store, doc, h } = await abierto();
+    h.mtime += 5_000;
+    await expect(store.saveProject(conNueva(doc))).rejects.toThrow(en.almacen.errorCambioExternoWeb('Hotel.lila'));
+    expect(h.escrito).toHaveLength(0);
+    expect((await store.openHandle(h as unknown as ManejadorArchivo)).versions).toHaveLength(4);
   });
 });

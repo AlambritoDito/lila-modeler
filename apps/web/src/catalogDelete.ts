@@ -60,6 +60,8 @@ export interface DeleteStatement {
   readonly measurements: number;
   /** The measurement file of a KPI that cannot be read: it cannot be deleted. */
   readonly unreadable: string | null;
+  /** #1191: `unreadable` was repaired since, with measurements the document does not have: opening the project again loads them. */
+  readonly repaired: boolean;
   readonly replacement: { readonly id: string; readonly name: string } | null;
   /** RM-10 § 5.3: how many quality records name the object, and how many record files could not be read. */
   readonly quality: { readonly qualityUses: number; readonly unreadableRecords: number };
@@ -89,7 +91,7 @@ function evidenceOfDelete(document: ProjectDocument, object: CatalogObject): Del
 }
 
 /** What `document` holds now of what the panel states about `object`; `null` when the object is gone. */
-async function statementOf(document: ProjectDocument, { id, type, revision }: Target, replaceWith?: string): Promise<DeleteStatement | null> {
+async function statementOf(document: ProjectDocument, { id, type, revision }: Target, now: FileNow, replaceWith?: string): Promise<DeleteStatement | null> {
   const find = (wanted: string | undefined): CatalogObject | undefined => document.catalog?.find((o) => o.type === type && o.id === wanted);
   const object = find(id);
   if (object === undefined) return null;
@@ -104,13 +106,29 @@ async function statementOf(document: ProjectDocument, { id, type, revision }: Ta
   const file = measurementPath(id);
   const measured = type === 'kpi' ? document.measurements?.find((m) => m.id === id) : undefined;
   const replacement = find(replaceWith);
+  const unreadable = type === 'kpi' && document.problems?.some((p) => p.file === file) === true ? file : null;
   return {
     project: document.id, type, id, name: object.name, uses, measurements: measured?.measurements.length ?? 0,
-    unreadable: type === 'kpi' && measured === undefined && document.problems?.some((p) => p.file === file) === true ? file : null,
+    unreadable, repaired: unreadable !== null && now === 'readable',
     replacement: replacement === undefined ? null : { id: replacement.id, name: replacement.name },
     quality: qualityUses(document, { object: { type, id } }),
     evidence: evidenceOfDelete(document, object),
   };
+}
+
+/** What a store answers of the measurement file of a KPI now (`measurementFile`); `null`: not known. */
+type FileNow = 'absent' | 'readable' | 'unreadable' | null;
+
+/**
+ * #1191: `document` with what its store says `now` of the measurement file of `kpi`: it may have been
+ * damaged or repaired since it was read. One repaired whose measurements `document` does not have
+ * still refuses: the delete would leave them without their KPI.
+ */
+function withMeasurementFile(document: ProjectDocument, kpi: string, now: FileNow): ProjectDocument {
+  if (now === null || (now === 'readable' && document.measurements?.some((m) => m.id === kpi) !== true)) return document;
+  const file = measurementPath(kpi);
+  const problems = (document.problems ?? []).filter((p) => p.file !== file);
+  return { ...document, problems: now === 'unreadable' ? [...problems, { file, message: '' }] : problems };
 }
 
 /**
@@ -122,9 +140,12 @@ async function statementOf(document: ProjectDocument, { id, type, revision }: Ta
  * #1045: `seen` is the statement `choice` answers. When `document`, the one deleted from, no longer
  * says the same, it is asked again and nothing changes. An object that lost all its uses and is the
  * same in the rest goes: less happens than was announced.
+ *
+ * `now` (#1191): the measurement file of a KPI as the store of `opened` has it now.
  */
-export async function attemptDelete(document: ProjectDocument, object: Target, choice?: DeleteChoice, seen?: DeleteStatement): Promise<DeleteAttempt> {
-  const says = await statementOf(document, object, seen?.replacement?.id);
+export async function attemptDelete(opened: ProjectDocument, object: Target, choice?: DeleteChoice, seen?: DeleteStatement, now: FileNow = null): Promise<DeleteAttempt> {
+  const document = object.type === 'kpi' ? withMeasurementFile(opened, object.id, now) : opened;
+  const says = await statementOf(document, object, now, seen?.replacement?.id);
   if (says === null || (seen !== undefined && says.project !== seen.project)) return { state: 'gone' };
   if (seen !== undefined) {
     const same = mismoContenido([{ ...says, uses: [] }], [{ ...seen, uses: [] }]) && (says.uses.length === 0 || mismoContenido(says.uses, seen.uses));
