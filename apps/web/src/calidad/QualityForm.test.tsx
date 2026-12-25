@@ -1231,6 +1231,13 @@ describe('evidence with files', () => {
     expect(documents(host.document).map((o) => o.name)).not.toContain('one');
   });
 
+  it('shortens a very long name in a refusal, keeping its end and the reason', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake(`${'x'.repeat(1000)}.exe`)]);
+    await addFile();
+    expect(notes()).toEqual([`Not added, ${'x'.repeat(100)}…${'x'.repeat(8)}.exe: the file name is empty, too long, or holds characters it cannot have.`]);
+  });
+
   it('announces a file that was added, until it is saved', async () => {
     await start(() => openRecord(record(FINDING).name));
     const region = (): string => box.querySelector('[data-field="evidenceRefs"] [role="status"]')!.textContent!;
@@ -1729,5 +1736,66 @@ describe('the same meaning of typed text in the panels of a record (#1305)', () 
     expect(hayFormularioPendiente()).toBe(true);
     await click(button(F.cancelar));
     expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(F.pregunta);
+  });
+});
+
+describe('a change made elsewhere is said where the question is (#1306, from the QA of #1581)', () => {
+  const note = (): HTMLElement | null => box.querySelector('.calidad-panel .calidad-cambiado');
+  const theirs = async (text: string): Promise<void> => {
+    await elsewhere((now) => updateQualityRecord(now, { type: 'quality-finding', id: FINDING }, { description: text }, { today: TODAY }).document);
+    await until(() => note() !== null);
+  };
+
+  it('the first Delete after a change only shows the notice, and the next one deletes', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(C.borrar));
+    expect(note()).toBeNull();
+    await theirs('Theirs');
+    expect([note()!.textContent, note()!.getAttribute('role')]).toEqual([F.cambiado, 'alert']);
+    await click(button(C.borrarSi));
+    expect(record(FINDING)).toBeDefined();
+    expect(document.activeElement).toBe(note());
+    // A further change stops the next press again.
+    await theirs('Theirs again');
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await click(button(C.borrarSi));
+    expect(record(FINDING)).toBeDefined();
+    await click(button(C.borrarSi));
+    await until(() => host.document.qualityRecords!.every((r) => r.id !== FINDING));
+  });
+
+  it('a change made before the question was opened is said in it, and stops the first Delete too', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await elsewhere((now) => updateQualityRecord(now, { type: 'quality-finding', id: FINDING }, { description: 'Theirs' }, { today: TODAY }).document);
+    await until(() => box.textContent!.includes(F.cambiado));
+    await click(button(C.borrar));
+    await click(button(C.borrarSi));
+    expect(record(FINDING)).toBeDefined();
+  });
+
+  it('a change after one of this form own writes stops Delete again', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(C.borrar));
+    await theirs('Theirs');
+    await click(button(C.borrarSi));
+    await click(button(C.conservar));
+    await click(button(`${C.acciones['quality-finding'].dismissed}…`));
+    await click(button(C.acciones['quality-finding'].dismissed));
+    await until(() => record(FINDING).state === 'dismissed' && !box.textContent!.includes(F.cambiado));
+    await click(button(C.borrar));
+    await theirs('Theirs again');
+    await click(button(C.borrarSi));
+    expect(record(FINDING)).toBeDefined();
+  });
+
+  it('the panel of a change of state says it too', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(`${C.acciones['quality-finding'].closed}…`));
+    await theirs('Theirs');
+    expect(note()!.textContent).toBe(F.cambiado);
   });
 });

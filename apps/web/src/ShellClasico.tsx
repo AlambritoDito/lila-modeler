@@ -40,6 +40,7 @@ import { KpiBoard } from './KpiBoard';
 import { expiredNotice } from './versiones/comunVersiones';
 import { CompareVersionsWindow } from './versiones/CompareVersions';
 import { processVersionIds } from './versiones/DeleteProcessVersions';
+import type { SessionResults } from './versiones/VersionResults';
 import { DeleteWindow } from './versiones/DeleteVersion';
 import { anyVersion } from './versiones/ObjectVersions';
 import { RecoverWindow } from './versiones/RecoverVersion';
@@ -372,6 +373,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const [registrosDeFicha, setRegistrosDeFicha] = useState<readonly { readonly record: QualityOpenRecord; readonly apertura: number; readonly n: number }[]>([]);
   const registrosPedidos = useRef(0);
   /** #1307: how each of them is asked before it is taken away, as the list is (`salidaCalidad`). */
+  const muestrasDeFicha = useRef(new Map<number, () => void>());
   const salidasDeFicha = useRef(new Map<number, (then: () => void) => boolean>());
   /** #1309: the copy without quality records, the opening it was asked in and what a reload left out. */
   const [copia, setCopia] = useState<{ readonly apertura: number; readonly faltan: { readonly entries: readonly string[]; readonly objects: number } | undefined } | null>(null);
@@ -395,6 +397,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const [versionBorrada, setVersionBorrada] = useState<string | null>(null);
   /** #1239: the comparison on screen; `version` against the draft, or `null` to choose. `en` as `versionesEn`. */
   const [versionesComparadas, setVersionesComparadas] = useState<{ readonly en: number; readonly version: string | null } | null>(null);
+  /** #1241: what *Simulate this version* gave, never saved: it lasts as long as the project is open. */
+  const resultadosDeVersiones = useMemo<SessionResults>(() => new Map(), [apertura]);
   /** #929: the object card, and whether the catalog panel it asked for is over it. */
   const [fichaObjeto, setFichaObjeto] = useState<ObjetoFicha | null>(null);
   const [fichaTapada, setFichaTapada] = useState(false);
@@ -410,6 +414,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const salidaPanel = useRef<(() => Promise<boolean>) | null>(null);
   /** #1304: asks the quality records, when a form there holds typed text, before they are taken away. */
   const salidaCalidad = useRef<((then: () => void) => boolean) | null>(null);
+  /** #1304: shows the window of the quality records again, as it was. */
+  const mostrarCalidad = useRef<(() => void) | null>(null);
   /** #785: the risk heatmap. */
   const [mapaAbierto, setMapaAbierto] = useState(false);
   const [matrizAbierta, setMatrizAbierta] = useState(false);
@@ -526,6 +532,22 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       pidiendoCopia.current = false;
     }
   }
+  /**
+   * #1304: the one rule of what is under what. A card or a report closes the window it opens over and
+   * shows it again when it closes, but one that is taken away (a row that leads to another card) shows
+   * nothing: whatever went, and by whatever way, the quality records are on screen while they are open
+   * and nothing is over them. After every render, once what was drawn has opened its own dialog.
+   */
+  useEffect(() => {
+    if (document.querySelector('dialog[open]') !== null) return;
+    const [ultima] = [...muestrasDeFicha.current].sort(([a], [b]) => b - a);
+    if (ultima !== undefined) ultima[1]();
+    else if (calidadAbierta) mostrarCalidad.current?.();
+  });
+  // Another project: the cards of the one before do not stay under the window it opens, where they could not be asked for again.
+  useEffect(() => {
+    if (calidadAbierta) cerrarSobreCalidad();
+  }, [apertura]); // eslint-disable-line react-hooks/exhaustive-deps
   /** #1303: what a record is about, from its row: a card opens over the window, which has closed itself for anything else. A version opens its own way. */
   function irACalidad(target: QualityTarget): void {
     if ('object' in target) setFichaObjeto({ type: target.object.type as 'risk' | 'control', id: target.object.id });
@@ -1624,7 +1646,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         {versionRecuperada !== null && <RecoverWindow host={versiones} version={versionRecuperada} onClose={() => setVersionRecuperada(null)} />}
         {versionBorrada !== null && <DeleteWindow host={versiones} version={versionBorrada} onClose={() => setVersionBorrada(null)} />}
       </Fragment>}
-      {versionesComparadas?.en === apertura && <CompareVersionsWindow key={`comparar:${apertura}`} host={versiones} before={versionesComparadas.version} after={null} onClose={() => setVersionesComparadas(null)} />}
+      {versionesComparadas?.en === apertura && <CompareVersionsWindow key={`comparar:${apertura}`} host={versiones} before={versionesComparadas.version} after={null} session={resultadosDeVersiones} onClose={() => setVersionesComparadas(null)} />}
       {sipocDe !== null && <SipocView
         leer={leerParaRaci}
         revision={revisionDeKpis}
@@ -1706,7 +1728,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onAbrirRiesgo={(id) => { if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'risk', id })); }}
         onCerrar={() => setRegistroAbierto(false)}
       />}
-      {calidadAbierta && <QualityRecordsWindow key={`${apertura}:${filtroCalidad.vez}`} host={qualityHost} salir={salidaCalidad} loose={suelto} initialFilter={filtroCalidad.filtros} onGoTo={irACalidad}
+      {calidadAbierta && <QualityRecordsWindow key={`${apertura}:${filtroCalidad.vez}`} host={qualityHost} salir={salidaCalidad} mostrar={mostrarCalidad} loose={suelto} initialFilter={filtroCalidad.filtros} onGoTo={irACalidad}
         tools={<ExportWorkbook host={qualityHost} onFile={async (datos, nombre) => (await guardarArchivo(nombre, { tipo: 'xlsx', datos })) !== null || window.lila === undefined} />}
         onOpenVersion={(target) => { if (!('object' in target) && target.version !== undefined) setVersionDeCalidad({ id: target.version.id, apertura }); }}
         onClose={() => {
@@ -1719,10 +1741,16 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       {registrosDeFicha.filter((r) => r.apertura === apertura).map((r) => <QualityRecordWindow
         key={`${r.apertura}:${r.n}`} host={qualityHost} record={r.record}
         salir={(guarda) => { if (guarda === null) return undefined; salidasDeFicha.current.set(r.n, guarda); return () => { salidasDeFicha.current.delete(r.n); }; }}
+        mostrar={(muestra) => { if (muestra === null) return undefined; muestrasDeFicha.current.set(r.n, muestra); return () => { muestrasDeFicha.current.delete(r.n); }; }}
         // Before going to the canvas, every view under the window goes too.
         onGoTo={(target) => { if ('object' in target) irACalidad(target); else soltarVistas(() => irACalidad(target)); }}
         onOpenVersion={(target) => { if (!('object' in target) && target.version !== undefined) setVersionDeCalidad({ id: target.version.id, apertura }); }}
-        onClose={() => setRegistrosDeFicha((all) => all.filter((o) => o.n !== r.n))}
+        onClose={() => {
+          setRegistrosDeFicha((all) => all.filter((o) => o.n !== r.n));
+          // What had the focus before it may have left (its card, through «Open in the list»): the canvas takes it.
+          const foco = document.activeElement;
+          if (foco === null || foco === document.body || foco.closest('dialog:not([open])') !== null) modelador?.enfocar?.();
+        }}
       />)}
       {(calidadAbierta || registrosDeFicha.length > 0) && versionDeCalidad?.apertura === apertura && <VersionWindow host={versiones} version={versionDeCalidad.id} onExport={exportarDeVersion} onClose={() => setVersionDeCalidad(null)} />}
       {copia !== null && copia.apertura === apertura && <CopyWithoutRecords

@@ -38,7 +38,7 @@ import { EvaluacionRiesgo, type PeticionEvaluacion } from './EvaluacionRiesgo';
 import { sinDobleClic } from './confirmacion';
 import { useLocale, useStrings } from './i18n';
 import { useObjectVersions, type ObjectVersionsSource } from './versiones/ObjectVersions';
-import { useSinInforme } from './ProcessCard';
+import { useAnfitrion, useSinInforme } from './ProcessCard';
 import { etiquetasDeUsos } from './mapa/MapNodePanel';
 import { ListaCatalogo } from './ListaCatalogo';
 import { cicloAlReemplazar, ProductFields } from './ProductFields';
@@ -139,6 +139,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   const cerrando = useRef(false);
   // Captured on the first render, before `showModal` moves the focus into the dialog.
   const previo = useRef(document.activeElement as HTMLElement | null);
+  // #1304: over the quality records it takes their place, as a card does.
+  const restaurar = useAnfitrion();
   const base = useId();
   const [consulta, setConsulta] = useState('');
   const [seleccion, setSeleccion] = useState<string | null>(objeto ?? null);
@@ -207,6 +209,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     }
     cerrando.current = true;
     dialogo.current?.close();
+    restaurar();
     const menu = previo.current?.closest('details:not([open])');
     (menu?.querySelector<HTMLElement>(':scope > summary') ?? previo.current)?.focus?.();
     onCerrar();
@@ -693,7 +696,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             {(dice.unreadable !== null || dice.measurements > 0) && <p className="catalogo-aviso" role="alert">{dice.unreadable === null ? S.kpi.confirmarBorrado(dice.name, dice.measurements) : (dice.repaired ? S.kpi.sinCargar : S.kpi.ilegible)(dice.name, dice.unreadable)}</p>}
             {calidad}
             <div className="acciones">
-              {dice.unreadable === null && <button type="button" className="boton" onClick={() => borrar(objeto, {})}>{dice.measurements > 0 ? S.kpi.borrarConMediciones : P.borrarDe(dice.name)}</button>}
+              {dice.unreadable === null && <button type="button" className="boton" onClick={() => borrar(objeto, {})}>{dice.measurements > 0 ? S.kpi.borrarConMediciones : <span className="nombre-recortado">{P.borrarDe(dice.name)}</span>}</button>}
               <button type="button" className="boton" onClick={() => { setPedido(null); buscador.current?.focus(); }}>{S.app.cancelar}</button>
             </div>
           </div>

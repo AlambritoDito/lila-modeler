@@ -140,6 +140,14 @@ describe('deleting a catalog object that versions use', () => {
     expect(eliminar).not.toHaveBeenCalled();
   });
 
+  it('says how many record files could not be read in the question it asks on its own (#1308)', async () => {
+    const shown = await show({ ...project(), problems: [{ file: 'records/quality-audit/broken.json', message: 'x' }] }, `system/${PROPERTY_SYSTEM}`);
+    press('Property system');
+    await until(() => { expect(page()).toContain(APPEARS); });
+    expect(page()).toContain('1 file of quality records could not be read and may name it.');
+    expect(shown.deletes()).toBe(0);
+  });
+
   it('deletes without a question what no version uses, as before', async () => {
     const made = await createCatalogObject(project(), { type: 'system', name: 'Spare' });
     const shown = await show(made.document, `system/${made.object.id}`);
