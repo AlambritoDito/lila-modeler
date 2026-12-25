@@ -92,48 +92,33 @@ function parseWithin(text: string, unchecked: number): unknown {
 }
 
 /**
- * `true` when `value` nests more than `JSON_DEPTH` arrays and objects inside one another. Iterative,
- * and it holds only the arrays and objects still to visit.
- */
-export function isDeeper(value: unknown): boolean {
-  const open: object[] = [];
-  const depths: number[] = [];
-  const add = (inner: unknown, depth: number): void => {
-    if (typeof inner !== 'object' || inner === null) return;
-    open.push(inner);
-    depths.push(depth);
-  };
-  add(value, 1);
-  for (let next = open.pop(); next !== undefined; next = open.pop()) {
-    const depth = depths.pop()!;
-    if (depth > JSON_DEPTH) return true;
-    if (Array.isArray(next)) for (const inner of next) add(inner, depth + 1);
-    else for (const key of Object.keys(next)) add((next as Record<string, unknown>)[key], depth + 1);
-  }
-  return false;
-}
-
-/**
  * The name of the first scenario of `processes` that `parseProjectEntry` would refuse for its depth, or
- * `undefined`. A scenario is the one document a writer takes as given, a draft included, so it is
- * looked at before it is indented: the text of a very deep one can be too long to make.
+ * `undefined`. A scenario is the one document a writer takes as given, a draft included. Holds only the
+ * arrays and objects still to visit.
  */
 export function tooDeepScenario(processes: readonly { readonly scenarios: Readonly<Record<string, unknown>> }[]): string | undefined {
   for (const { scenarios } of processes) {
-    for (const [name, scenario] of Object.entries(scenarios)) if (isDeeper(scenario)) return name;
+    for (const [name, scenario] of Object.entries(scenarios)) {
+      const open: [object, number][] = [];
+      const add = (value: unknown, depth: number): void => {
+        if (typeof value === 'object' && value !== null) open.push([value, depth]);
+      };
+      add(scenario, 1);
+      for (let next = open.pop(); next !== undefined; next = open.pop()) {
+        const [value, depth] = next;
+        if (depth > JSON_DEPTH) return name;
+        for (const inner of Object.values(value)) add(inner, depth + 1);
+      }
+    }
   }
   return undefined;
 }
-
-/** How `JSON.stringify(…, null, 2)` indents a member of an array or object `JSON_DEPTH` levels down. */
-const DEEP_INDENT = ' '.repeat(2 * JSON_DEPTH);
 
 /**
  * `false` only when `text` cannot be over `JSON_VALUES`. It counts what strings hold too, and takes
  * native searches: about a quarter of the time of `excess`.
  */
 function mayHoldTooMany(text: string): boolean {
-  if (text.length <= JSON_VALUES) return false;
   let values = 0;
   for (const mark of [',', '[', '{']) {
     for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + 1)) if (++values > JSON_VALUES) return true;
@@ -145,18 +130,24 @@ function mayHoldTooMany(text: string): boolean {
 const MOST_CHARS = 2 ** 29 - 24;
 
 /**
- * The spaces `made`, the entry a writer composed, needs at its end for `parseProjectEntry` to take its
- * values (#1440), or the bound that no space gets it past. A string is `JSON.stringify(…, null, 2)`
- * output, scanned only when a line of it is that deep or it may hold too many values; bytes may be
- * laid out any way, and are always scanned.
+ * `made`, a scenario, run, catalog object, measurement file or version card as a writer composed it,
+ * with the spaces at its end that `parseProjectEntry` needs to take its values (#1440). One that no
+ * space would help, for its depth or for more values than any text may hold, stays as it is.
  */
-export function roomToRead(made: string | Uint8Array): number | 'depth' | 'values' {
-  if (typeof made === 'string' && !made.includes(DEEP_INDENT) && !mayHoldTooMany(made)) return 0;
+export function withRoom<T extends string | Uint8Array>(made: T): T {
+  if (made.length <= JSON_VALUES) return made; // at least a character each
   const text = typeof made === 'string' ? made : new TextDecoder().decode(made);
-  const values = count(text, MOST_CHARS / JSON_CHARS_PER_VALUE);
-  if (typeof values !== 'number') return values;
-  return values <= JSON_VALUES ? 0 : Math.max(0, values * JSON_CHARS_PER_VALUE - text.length);
+  const values = mayHoldTooMany(text) ? count(text, MOST_CHARS / JSON_CHARS_PER_VALUE) : 0;
+  const room = typeof values === 'number' && values > JSON_VALUES ? values * JSON_CHARS_PER_VALUE - text.length : 0;
+  if (room <= 0) return made;
+  if (typeof made === 'string') return (made + ' '.repeat(room)) as T;
+  const padded = new Uint8Array(made.length + room).fill(32);
+  padded.set(made);
+  return padded as T;
 }
+
+/** What every writer puts in the file of a scenario or run. */
+export const entryText = (value: unknown): string => withRoom(`${JSON.stringify(value, null, 2)}\n`);
 
 export class JsonBoundsError extends Error {}
 

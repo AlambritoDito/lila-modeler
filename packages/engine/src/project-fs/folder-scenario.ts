@@ -5,15 +5,14 @@
  * current. Node only.
  */
 import { lstat, readdir, realpath } from 'node:fs/promises';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { agentToolMessages } from '../messages/agent-tools.js';
 import { messages } from '../messages/index.js';
 import type { Locale } from '../messages/types.js';
-import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
-import { ProjectFormatError } from '../project/document.js';
+import { entryText, parseProjectJson } from '../project/json-bounds.js';
 import { isUtf8, nextScenarioRevisions, readRepositoryManifest, type ScenarioDocument } from '../project/index.js';
-import { composeEntry, manifestText, readableEntry } from '../project/lila.js';
+import { manifestText } from '../project/lila.js';
 import { sameValue } from '../project/versions.js';
 import { withLilaLock } from './lock.js';
 import { assertNotFrozen, commitProjectFiles, isGone, ProjectIOError, rememberSnapshot, type WriteProjectFsImpl } from './projectIO.js';
@@ -228,15 +227,6 @@ export interface FolderScenarioWrite {
   readonly note?: string | undefined;
 }
 
-/** The text of the scenario file `name` as the next open reads it (`readableEntry`). */
-function scenarioText(name: string, scenario: unknown, locale: Locale): string {
-  try {
-    return readableEntry(name, composeEntry(name, scenario, () => `${JSON.stringify(scenario, null, 2)}\n`));
-  } catch (error) {
-    throw error instanceof ProjectFormatError ? new Error(localizedReason(error.message, locale)) : error;
-  }
-}
-
 /**
  * Writes `scenario` over `file` when `file` belongs to a project folder, raising in the same commit
  * (`commitProjectFiles`) its revision and those of the scenarios that extend it, in any process of
@@ -267,7 +257,6 @@ export async function writeProjectFolderScenario(
   const manifestPath = join(dir, MANIFEST_FILE);
   const C = messages(locale).cli;
   const M = agentToolMessages(locale);
-  const text = scenarioText(relative(dir, target).split(sep).join('/'), scenario, locale);
 
   try {
     const written = await withLilaLock(manifestPath, async (held): Promise<boolean | 'alone'> => {
@@ -279,7 +268,7 @@ export async function writeProjectFolderScenario(
         if (!(await exists(join(dir, 'model.bpmn')))) return false; // only a lock that is gone by now was there
         // No manifest, so no revision to raise: the file alone, under the folder's lock.
         await rememberSnapshot(target);
-        await commitProjectFiles(dir, [{ dest: target, content: text }], fsImpl, held);
+        await commitProjectFiles(dir, [{ dest: target, content: entryText(scenario) }], fsImpl, held);
         return 'alone';
       }
       if (info.isSymbolicLink() || target === manifestPath) throw new Error(M.patchManifestUnreadable(manifestPath));
@@ -319,7 +308,7 @@ export async function writeProjectFolderScenario(
         dir,
         [
           ...(raised ? [{ dest: manifestPath, content: manifestText(manifest, locale) }] : []),
-          { dest: target, content: text },
+          { dest: target, content: entryText(scenario) },
         ],
         fsImpl,
         held,

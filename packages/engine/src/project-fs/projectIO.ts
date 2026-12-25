@@ -119,13 +119,13 @@ import {
 } from '../project/index.js';
 import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest, VersionCard } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
-import { assertNotSkipped, assertSafeEntryName, composeEntry, excludedMeasurementEntry, excludedVersionEntry, manifestText, MAX_SEGMENT_BYTES, readableEntry, SEGMENT_BYTES, TEMP_SUFFIX_BYTES } from '../project/lila.js';
+import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry, excludedVersionEntry, manifestText, MAX_SEGMENT_BYTES, SEGMENT_BYTES, TEMP_SUFFIX_BYTES } from '../project/lila.js';
 import type { QualityRecord, QualitySettings, QualityWriteRefusal } from '../project/index.js';
 import { orphanVersionFolders, VersionError, type ReadVersionFile } from '../project/versions.js';
 import type { Locale } from '../messages/types.js';
 import { agentToolMessages } from '../messages/agent-tools.js';
 import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
-import { JSON_DEPTH, JsonBoundsError, localizedReason, parseProjectEntry, parseProjectJson, tooDeepScenario } from '../project/json-bounds.js';
+import { entryText, JSON_DEPTH, JsonBoundsError, localizedReason, parseProjectEntry, parseProjectJson, tooDeepScenario, withRoom } from '../project/json-bounds.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 import { readFile, textOf } from './read-file.js';
 import { adoptProcessRows, known, knownAt, matchProcesses, noteProcesses, processRows, type Matched } from './unseen.js';
@@ -3691,55 +3691,6 @@ export async function writeProjectFolder(
   }
 }
 
-/** A refusal of what a writer composed (#1440), as a folder save says it; anything else as it is. */
-function inFolderWords(error: unknown): unknown {
-  if (!(error instanceof ProjectFormatError) || error.reason !== 'unreadable') return error;
-  return new ProjectIOError('E-DOCUMENTO', localizedReason(error.message, 'es'));
-}
-
-/** The name a folder save gives `dest` in a refusal: its path in the project. */
-const entryName = (dir: string, dest: string): string => relative(dir, dest).split(sep).join('/');
-
-/** The text of the scenario or run file `dest`. */
-function entryJson(dir: string, dest: string, value: unknown): string {
-  try {
-    return composeEntry(entryName(dir, dest), value, () => `${JSON.stringify(value, null, 2)}\n`);
-  } catch (error) {
-    throw inFolderWords(error);
-  }
-}
-
-/**
- * The content of the file `dest` of a catalog object, measurement file or version card as the next
- * open reads it (`readableEntry`); `original`, the bytes it was read from, needs no look.
- */
-function composed<T extends string | Uint8Array | null>(dir: string, dest: string, value: unknown, make: () => T, original?: Uint8Array): T {
-  const name = entryName(dir, dest);
-  try {
-    const made = composeEntry(name, value, make);
-    return made === null || made === original ? made : (readableEntry(name, made) as T);
-  } catch (error) {
-    throw inFolderWords(error);
-  }
-}
-
-/**
- * Gives each composed scenario and run of `writes` the text the next open reads (`readableEntry`),
- * refusing before anything is written one that none would do for. After `keepReadBytes` and
- * `keepMarked`: one that keeps the bytes it was read from is not composed.
- */
-function makeReadable(dir: string, writes: readonly PendingWrite[]): void {
-  for (const write of writes) {
-    const { dest, content } = write;
-    if (typeof content !== 'string' || !(dest.endsWith(SCENARIO_SUFFIX) || dest.endsWith(RUN_SUFFIX))) continue;
-    try {
-      write.content = readableEntry(entryName(dir, dest), content);
-    } catch (error) {
-      throw inFolderWords(error);
-    }
-  }
-}
-
 async function writeFolder(
   dir: string,
   document: ProjectDocument,
@@ -3821,7 +3772,7 @@ async function writeFolder(
   for (const run of diagramOnly ? [] : document.runs) {
     const dest = join(runsDir, `${run.id}${RUN_SUFFIX}`);
     await assertValidDestination(dest, runsDir);
-    const content = entryJson(dir, dest, run);
+    const content = entryText(run);
     let existing: string | null = null;
     try {
       existing = await readFile(dest, 'utf8');
@@ -3856,7 +3807,7 @@ async function writeFolder(
           manifestWrite,
           ...Object.entries(document.scenarios).map(([name, scenario]) => ({
             dest: join(dir, name),
-            content: entryJson(dir, join(dir, name), scenario),
+            content: entryText(scenario),
           })),
         ]),
   ];
@@ -3878,7 +3829,6 @@ async function writeFolder(
   if (copy !== null) await assertCopyKnows(dir, [...copy.writes, ...removals], options.overwrite === true);
   await keepReadBytes(dir, [...trackedWrites, ...runWrites], document, options.kept, diagramOnly ? modelFile : undefined);
   await keepMarked(trackedWrites);
-  makeReadable(dir, [...trackedWrites, ...runWrites]);
   // #1441. A copy places what the source could not read itself (`placeKeptEntries`), and replaces a
   // project whole; elsewhere it keeps what it finds too (#1562).
   const aside = (copy === null || !occupied) && !diagramOnly ? (await keptAside(dir, dir, [...(copy?.writes ?? []), ...trackedWrites], false)).writes : [];
@@ -4263,8 +4213,7 @@ async function writeRepositoryFolder(
     const own = trackedWrites.length;
     trackedWrites.push({ dest: join(processDir, MODEL_FILE), content: process.model.xml });
     for (const [name, scenario] of Object.entries(process.scenarios)) {
-      const dest = join(processDir, name);
-      trackedWrites.push({ dest, content: entryJson(dir, dest, scenario) });
+      trackedWrites.push({ dest: join(processDir, name), content: entryText(scenario) });
     }
     const runsDir = join(processDir, RUNS_DIR);
     if (process.runs.length > 0) {
@@ -4274,7 +4223,7 @@ async function writeRepositoryFolder(
     for (const run of process.runs) {
       const dest = join(runsDir, `${run.id}${RUN_SUFFIX}`);
       await assertValidDestination(dest, creatable);
-      const content = entryJson(dir, dest, run);
+      const content = entryText(run);
       let existing: string | null = null;
       try {
         existing = await readFile(dest, 'utf8');
@@ -4427,11 +4376,10 @@ async function writeRepositoryFolder(
   // The version 1 → repository move also removes the root scenarios: one that appeared at the root
   // holds something else than what moves to the process folder (#1028).
   const moved = (fromRoot ? Object.entries(processes[0]!.scenarios) : []).map(
-    ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` }),
+    ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: entryText(scenario) }),
   );
   await keepReadBytes(dir, [manifestWrite, ...trackedWrites, ...moved, ...runWrites], document, options.kept);
   await keepMarked([manifestWrite, ...trackedWrites, ...moved]);
-  makeReadable(dir, [...trackedWrites, ...moved, ...runWrites]);
   await assertNothingAppeared(dir, [...trackedWrites, ...catalog.writes, ...moved], options.overwrite === true);
   unseen?.refuse();
   // #1441, after those two: a file that appeared or changed is said to have changed.
@@ -4530,10 +4478,7 @@ async function catalogChanges(
         unreadable ??= catalogObjectPath(object);
       }
     }
-    writes.push({
-      dest,
-      content: original ?? composed(dir, dest, object, () => catalogObjectText(object)),
-    });
+    writes.push({ dest, content: original ?? withRoom(catalogObjectText(object)) });
   }
   const removals: PendingWrite[] = [];
   if (await isSymlink(catalogDir)) return { writes, removals, kept, unreadable };
@@ -4654,11 +4599,11 @@ async function measurementChanges(
         }
       }
     }
-    const content = composed(dir, dest, file, () => measurementFileBytes(file, originals?.get(entry)), originals?.get(entry));
+    const content = measurementFileBytes(file, originals?.get(entry));
     if (content !== null) {
       kept.add(dest);
       for (const path of [dirname(folder), folder]) creatable.add(path);
-      writes.push({ dest, content });
+      writes.push({ dest, content: withRoom(content) });
     } else if (exists) removals.push({ dest, content: null });
   }
   for (const name of names) {
@@ -4779,7 +4724,7 @@ async function versionChanges(
     }
     kept.add(dest);
     for (const path of [dirname(folder), folder]) creatable.add(path);
-    writes.push({ dest, content: composed(dir, dest, card, () => versionCardBytes(card, originals?.get(entry)), originals?.get(entry)) });
+    writes.push({ dest, content: withRoom(versionCardBytes(card, originals?.get(entry))) });
   }
   const frozen: PendingWrite[] = [];
   for (const [entry, text] of versionContentFiles(document)!) {

@@ -4,10 +4,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import { adoptReference, asVersion3, decodeLila, decodeLilaArchive, encodeLila, JSON_DEPTH, JSON_SMALL, JSON_VALUES, createVersion, localizedReason, measurementFileText, processesOf, readProjectDocument, storedRun, type ProjectDocument } from '../../src/project/index.js';
-import { parseProjectEntry, parseProjectJson, roomToRead } from '../../src/project/json-bounds.js';
-import { createLilaProject, readProjectFolder, writeLilaFile, writeProjectFolder, writeProjectFolderScenario } from '../../src/project-fs/index.js';
-import { openLilaProcess, writeLilaProject } from '../../src/project-fs/input.js';
+import { adoptReference, asVersion3, createVersion, decodeLila, decodeLilaArchive, encodeLila, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason, measurementFileText, processesOf, readProjectDocument, storedRun, type ProjectDocument } from '../../src/project/index.js';
+import { parseProjectEntry, parseProjectJson, withRoom } from '../../src/project/json-bounds.js';
+import { createLilaProject, readProjectFolder, writeProjectFolder, writeProjectFolderScenario } from '../../src/project-fs/index.js';
 
 const example = unzipSync(readFileSync(new URL('../../../../examples/pedido.lila', import.meta.url)));
 const pad = ' '.repeat(JSON_SMALL);
@@ -346,7 +345,7 @@ describe('a save writes nothing that the next open leaves out (#1414)', () => {
 
 // A run, catalog object, measurement file or version card comes this way from a `.lila.json` or from
 // browser storage, as a document; a scenario also from a file whose padding let it be read.
-describe('what a writer composes, the next open reads (#1440)', () => {
+describe('an entry with many values is written so that the next open reads it (#1440)', () => {
   const dirs: string[] = [];
   afterAll(() => Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true }))));
   const temporary = async (): Promise<string> => {
@@ -408,27 +407,6 @@ describe('what a writer composes, the next open reads (#1440)', () => {
   ];
   /** `levels` arrays and objects, the one that holds them not counted. */
   const nest = (levels: number): unknown => JSON.parse(`${'['.repeat(levels)}${']'.repeat(levels)}`);
-  const deeply = 'is nested more than 100 levels deep, so the next open would leave it out. Nothing was written.';
-
-  const refused = async (document: ProjectDocument, file: string, why: string): Promise<void> => {
-    const read = readProjectDocument(document);
-    let message = '';
-    try {
-      encodeLila(read);
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(message).toContain(`${file}" ${why}`);
-    expect(localizedReason(message, 'es')).toContain('No se escribió nada.');
-    const dir = await temporary();
-    await expect(writeProjectFolder(dir, read)).rejects.toMatchObject({ code: 'E-DOCUMENTO', message: localizedReason(message, 'es') });
-    expect(await readdir(dir)).toEqual([]);
-  };
-
-  test.each(kinds)('a %s nested too deeply is refused by name and nothing is written', async (_, file, document) => {
-    for (const levels of [JSON_DEPTH, 100_000]) await refused(document(nest(levels)), file, deeply);
-  }, 60_000);
-
   /** Each entry of a `.lila` or a folder, as bytes. */
   const inFolder = async (dir: string): Promise<Record<string, string>> => {
     const names = (await readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
@@ -460,24 +438,50 @@ describe('what a writer composes, the next open reads (#1440)', () => {
   test('space is added only past the values any text may hold, and as little as is read', () => {
     const text = (values: number): string => `${JSON.stringify({ x: new Array(values - 1).fill(0) }, null, 2)}\n`;
     const at = text(JSON_VALUES);
-    expect(roomToRead(at)).toBe(0);
+    expect(withRoom(at) === at).toBe(true);
     const over = text(JSON_VALUES + 1);
-    const room = roomToRead(over) as number;
-    expect(over.length + room).toBe(8 * (JSON_VALUES + 1));
-    expect(() => parseProjectEntry(over + ' '.repeat(room))).not.toThrow();
-    expect(() => parseProjectEntry(over + ' '.repeat(room - 1))).toThrow('too many values');
+    const made = withRoom(over);
+    expect(made.length).toBe(8 * (JSON_VALUES + 1));
+    expect(made.trimEnd() === over.trimEnd()).toBe(true);
+    expect(() => parseProjectEntry(made)).not.toThrow();
+    expect(() => parseProjectEntry(made.slice(0, -1))).toThrow('too many values');
+    // Commas in strings are not values.
+    const words = JSON.stringify(','.repeat(JSON_VALUES + 1));
+    expect(withRoom(words) === words).toBe(true);
     // Past the longest text a reader takes, no space helps.
-    expect(roomToRead(`[${'0,'.repeat(2 ** 26)}0]`)).toBe('values');
+    const most = `[${'0,'.repeat(2 ** 26)}0]`;
+    expect(withRoom(most) === most).toBe(true);
   }, 60_000);
 
-  test.each(kinds)('a %s at the depth bound is written and read back', async (_, __, document) => {
-    // The deepest holds `extra` three arrays and objects down: file, list, measurement.
-    const made = readProjectDocument(document(nest(JSON_DEPTH - 3)));
-    expect(decodeLila(encodeLila(made)).problems ?? []).toEqual([]);
+  // Still open in #1440: the save goes on, and the next open leaves the entry out by name.
+  test.each(kinds.flatMap(([kind, file, document]) => [
+    [kind, 'deep', file, () => document(nest(JSON_DEPTH))],
+    [kind, 'deep, with too many values', file, () => document([nest(JSON_DEPTH), new Array(JSON_VALUES).fill(0)])],
+  ] as const))('a %s, %s, is saved without spaces, named by the next open and kept by the saves after it', async (_, __, file, document) => {
+    const made = readProjectDocument(document());
+    const entryOf = (saved: Uint8Array): Uint8Array => Object.entries(unzipSync(saved)).find(([name]) => name.endsWith(file))![1];
+    const saved = encodeLila(made);
+    expect(strFromU8(entryOf(saved).slice(-3))).not.toMatch(/ $/);
+    let read = decodeLilaArchive(saved);
+    for (const name of ['Second', 'Third']) {
+      expect(read.document.problems).toEqual([{ file: expect.stringContaining(file), message: expect.stringContaining('Not loaded; kept as is.') }]);
+      const again = encodeLila({ ...read.document, name }, read.preserved);
+      expect(same(entryOf(again), entryOf(saved))).toBe(true);
+      read = decodeLilaArchive(again);
+    }
+
     const dir = await temporary();
     await writeProjectFolder(dir, made);
-    expect((await readProjectFolder(dir)).problems).toEqual([]);
-  });
+    const kept = (entries: Record<string, string>): string => Object.entries(entries).find(([name]) => name.endsWith(file))![1];
+    const first = kept(await inFolder(dir));
+    expect(first === strFromU8(entryOf(saved))).toBe(true);
+    for (const name of ['Second', 'Third']) {
+      const folder = await readProjectFolder(dir);
+      expect(folder.problems).toEqual([expect.objectContaining({ file: expect.stringContaining(file) })]);
+      await writeProjectFolder(dir, { ...folder.document, name });
+      expect(kept(await inFolder(dir)) === first).toBe(true);
+    }
+  }, 60_000);
 
   // 22 MB of text, 11 characters a value: read. Written indented it has 7, over the bound.
   const padded = `{"version":1,"x":[${'0,         '.repeat(JSON_VALUES)}0]}`;
@@ -514,18 +518,6 @@ describe('what a writer composes, the next open reads (#1440)', () => {
     expect(parseProjectEntry(frozen)).toEqual(document.scenarios['x.scenario.json']);
     expect(decodeLila(encodeLila(made.document)).problems ?? []).toEqual([]);
   }, 60_000);
-
-  test('the desktop, the CLI and the MCP server name the file of a refused save, each in its language', async () => {
-    const file = join(await temporary(), 'x.lila');
-    const archive = zipSync(example);
-    await writeFile(file, archive);
-    const input = await openLilaProcess(file);
-    const document = { ...input.document, runs: [run(nest(JSON_DEPTH))] };
-    await expect(writeLilaProject(input, document, 'en')).rejects.toThrow(`E-DOCUMENTO: "runs/r.result.json" ${deeply}`);
-    await expect(writeLilaProject(input, document, 'es')).rejects.toThrow('E-DOCUMENTO: "runs/r.result.json" está anidado');
-    await expect(writeLilaFile(file, document)).rejects.toMatchObject({ code: 'E-DOCUMENTO', message: expect.stringMatching(/^"runs\/r\.result\.json" está anidado/) });
-    expect((await readFile(file)).equals(archive)).toBe(true);
-  });
 
   // A save keeps the bytes of these, so it goes on.
   test('a folder whose padded file a save does not rewrite is saved as before', async () => {
