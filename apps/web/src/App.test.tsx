@@ -10839,8 +10839,6 @@ it('the list of quality records goes to what a record is about, and the menu ope
     expect(ventanaCalidad()!.textContent).toContain('Overdue: 2');
     const filas = () => ventanaCalidad()!.querySelectorAll('tr[data-record]').length;
     expect(filas()).toBe(5);
-    // No form yet: a name is text.
-    expect(ventanaCalidad()!.querySelector('button.calidad-nombre')).toBeNull();
     const goal = [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')].find((b) => b.textContent === 'Billing')!;
     mocks.seleccionar.mockClear();
     await act(async () => { goal.click(); });
@@ -10881,6 +10879,67 @@ it('the warnings of the quality records are among the problems of the app only w
   await pulsarEnCalidad(T.calidad.vista.apagar);
   await cerrarCalidad();
   await hayEspera(() => { expect(avisos()).toBeLessThan(antes); });
+});
+
+const formularioCalidad = () => ventanaCalidad()!.querySelector('form');
+const campoCalidad = (nombre: string) => formularioCalidad()!.querySelector<HTMLInputElement>(`input[name="${nombre}"]`)!;
+async function nuevoHallazgo(): Promise<void> {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  await abrirVistaCalidad();
+  await pulsarEnCalidad(T.calidad.formulario.nuevos['quality-finding']);
+  await hayEspera(() => { expect(formularioCalidad()).not.toBeNull(); });
+}
+
+it('a finding written in the window is one unsaved change that the catalog undo takes back (#1304)', async () => {
+  await nuevoHallazgo();
+  teclear(campoCalidad('name'), 'Late arrivals');
+  await act(async () => { formularioCalidad()!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(); });
+  await hayEspera(() => { expect(container.textContent).toContain(T.app.sinGuardar); });
+  await cerrarCalidad();
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+  await click(T.app.guardar);
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].qualityRecords).toEqual(QUALITY_RECORDS);
+});
+
+it('typed text in a quality form is named by a save, asked about on another opening, and not written into the copy (#1304)', async () => {
+  const menu = await remontarConMenu();
+  await nuevoHallazgo();
+  teclear(campoCalidad('name'), 'Typed, not saved');
+  await act(async () => { menu('guardar'); });
+  await hayEspera(() => { expect(container.textContent).toContain(T.app.formularioSinGuardar); });
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].qualityRecords).toEqual(QUALITY_RECORDS);
+  // A copy with the same id: the app asks first, and the form left open belongs to no project.
+  vi.mocked(session.openProject).mockResolvedValueOnce(readLila(hotelArchive(QUALITY_FILES)));
+  await act(async () => { menu('abrir'); });
+  await hayEspera(() => { expect(container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open).toBe(true); });
+  await click(T.app.descartar);
+  await asentarReparse();
+  await hayEspera(() => { expect(interruptor()).not.toBeNull(); });
+  expect(formularioCalidad()).toBeNull();
+  await cerrarCalidad();
+  await click(T.app.guardar);
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].qualityRecords).toEqual(QUALITY_RECORDS);
+});
+
+it('a target picked in a quality form closes the window and selects the element (#1304)', async () => {
+  lienzoQueRecuerda();
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('button.calidad-nombre')).not.toBeNull(); });
+  const fila = ventanaCalidad()!.querySelector<HTMLButtonElement>('tr[data-record="quality-audit/quality-audit-0p1an0000001"] button.calidad-nombre')!;
+  await act(async () => { fila.click(); });
+  await hayEspera(() => { expect(formularioCalidad()).not.toBeNull(); });
+  mocks.seleccionar.mockClear();
+  const abrir = () => formularioCalidad()!.querySelector<HTMLButtonElement>('[data-field="about"] button[aria-label^="Open "]');
+  await hayEspera(() => { expect(abrir()).not.toBeNull(); });
+  await act(async () => { abrir()!.click(); });
+  expect(ventanaCalidad()).toBeNull();
+  await hayEspera(() => { expect(pestanasProceso()[1]!.getAttribute('aria-current')).toBe('true'); });
+  expect(mocks.seleccionar).toHaveBeenLastCalledWith([]);
 });
 
 describe('the relations of a map (#1167)', () => {
