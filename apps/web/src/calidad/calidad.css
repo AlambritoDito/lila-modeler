@@ -153,3 +153,26 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-botones[hidden] { display: none; }
 /* A placeholder says something here ("No owner", "The whole process"): it is read like any note. */
 .calidad-formulario input::placeholder { color: var(--fg-muted); opacity: 1; }
+
+/* QualitySection (#1307): the section of a card or of the element panel. Name and state side by side where there is room. */
+.calidad-seccion { display: flex; flex-direction: column; line-height: 1.5; min-width: 0; }
+.calidad-seccion p, .calidad-seccion h4 { margin: 0; }
+.calidad-seccion h3:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: 2px; }
+.calidad-seccion p.calidad-seccion-resumen { color: var(--fg-muted); padding-top: 6px; }
+.calidad-seccion-resumen > strong { color: var(--fg-primary); }
+.calidad-seccion h4 { color: var(--fg-muted); font-size: 11px; font-weight: 600; padding-top: 8px; }
+.calidad-seccion ul { list-style: none; margin: 0; padding: 0; }
+.calidad-seccion li { border-bottom: 1px solid var(--border); column-gap: 16px; display: flex; flex-wrap: wrap; padding: calc(5px * var(--espacio, 1)) 0; }
+.calidad-seccion-que { display: flex; flex: 2 1 14rem; flex-direction: column; align-items: flex-start; min-width: 0; overflow-wrap: anywhere; }
+.calidad-seccion-via { color: var(--fg-muted); font-size: 11px; }
+.calidad-seccion-estado { align-content: flex-start; display: flex; flex: 3 1 14rem; flex-wrap: wrap; column-gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.calidad-seccion-estado > span + span::before { color: var(--fg-muted); content: '·'; margin-right: 8px; }
+.calidad-seccion-estado > span:first-child, .calidad-seccion-vacio, .calidad-seccion-ilegibles { color: var(--fg-muted); }
+.calidad-seccion-vacio, .calidad-seccion-ilegibles { padding-top: 6px; }
+.calidad-seccion-pie { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-top: 6px; }
+.calidad-seccion-pie > span { color: var(--fg-muted); }
+/* In the panel of an element, set off like its other blocks. */
+.calidad-en-panel { padding: 12px; }
+
+.calidad-seccion-escrito { margin: 0.25rem 0; }
+.calidad-seccion-escrito:empty { margin: 0; }

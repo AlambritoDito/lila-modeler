@@ -16,6 +16,9 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { insightsHotelRepository, SYSTEM_MISSING } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
+import { qualityHotel, withoutQuality } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
+import { hotelPoolsRepository } from '../../../packages/engine/test/project/fixtures/hotel-pools.js';
+import { memoryQualityHost } from './calidad/fixture';
 import { formatDisplay, formatDisplayDurationWithUnit } from './formatDisplay';
 import { BOOKING, HOTEL_STAY, productsHotel, RELATED_BOOKING, withMakesAndUses } from '../../../packages/engine/test/project/fixtures/products-hotel.js';
 import { readWorkbook } from '../../../packages/engine/src/xlsx-read.js';
@@ -317,5 +320,40 @@ describe('products and data (#1256)', () => {
     expect(texto(seccion('uses').querySelector('h3'))).toBe('Usa1');
     expect(texto(seccion('makes').querySelector('h3'))).toBe('Produce2');
     expect(texto(filas('makes')[0]!.querySelector('.ficha-campo'))).toBe('Entidad de datos');
+  });
+});
+
+describe('quality records beside the card (#1307)', () => {
+  const nada = (): void => {};
+  async function ficha(documento: ProjectDocument, con: boolean) {
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const raiz = createRoot(contenedor);
+    const exportar = vi.fn<(datos: Uint8Array) => void>();
+    const host = memoryQualityHost(documento, async () => null);
+    await act(async () => { raiz.render(<ProcessCard leer={async () => ({ documento, enLienzo: 'check-in' })} mostrarIds={false}
+      {...(con ? { quality: { on: true, host, onShowAll: nada, onOpen: nada } } : {})} onExportar={exportar} onIr={nada} onFicha={nada} onCerrar={nada} />); });
+    desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
+    await leido();
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => boton(F.exportarXlsx).click());
+    return { filas: [...dialogo().querySelectorAll('[data-seccion="quality"] li button')].map((b) => b.textContent), bytes: exportar.mock.calls[0]![0] };
+  }
+
+  it('lists what concerns the process, and the XLSX is the same bytes with and without records', async () => {
+    const con = await ficha(qualityHotel(), true);
+    expect(con.filas).toHaveLength(5);
+    for (const d of desmontar.splice(0)) d();
+    const sinRegistros = await ficha(withoutQuality(hotelPoolsRepository()), true);
+    expect(dialogo().querySelector('[data-seccion="quality"]')).toBeNull();
+    expect(sinRegistros.bytes).toEqual(con.bytes);
+  });
+
+  it('without the prop, or with the switch off, there is no section', async () => {
+    expect((await ficha(qualityHotel(), false)).filas).toEqual([]);
+    expect(dialogo().querySelector('[data-seccion="quality"]')).toBeNull();
+    for (const d of desmontar.splice(0)) d();
+    await ficha({ ...qualityHotel(), quality: { formatVersion: 1, enabled: false } }, true);
+    expect(dialogo().querySelector('[data-seccion="quality"]')).toBeNull();
   });
 });

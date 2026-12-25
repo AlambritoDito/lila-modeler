@@ -44,6 +44,8 @@ import { confirmUpgrade } from './catalogUpgrade';
 import { LilaCarrilRol } from './carrilRol';
 import { AUDITOR as AUDITOR_ID, HOUSEKEEPING_CATALOG, HOUSEKEEPING_XML } from './carrilRol.fixture';
 import { recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
+import { CHECK_IN, qualityHotel, SAVED_VERSION } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
+import { memoryQualityHost, withVersion } from './calidad/fixture';
 import { setLocale } from './i18n';
 import type { Modelador, Servicios } from './Modeler.js';
 import { leerExtensiones, PanelPropiedades, type ElementoLienzo, type ElementoModdle, type Escritor } from './PropertiesPanel.js';
@@ -1114,5 +1116,47 @@ describe('makes and uses in the properties panel (#1255)', () => {
     desmontar.push(() => { act(() => { root.unmount(); }); advanced.remove(); });
     b.clic('Task_Verify');
     for (const title of ['Uses', 'Makes']) expect(section(advanced, title)!.innerHTML.replace(/_r_\w+_/g, '')).toBe(section(contenedor, title)!.innerHTML.replace(/_r_\w+_/g, ''));
+  });
+});
+
+describe('quality records of an element (#1307)', () => {
+  const nada = (): void => {};
+  async function panel(documento: ProjectDocument, pestana: 'propiedades' | 'documentacion' = 'documentacion') {
+    const b = await banco(XML.replaceAll('Task_Receive', 'Task_Verify'));
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const raiz = createRoot(contenedor);
+    const host = memoryQualityHost(documento, async () => null);
+    act(() => { raiz.render(<PanelPropiedades modelador={b.modelador} pestana={pestana} quality={{ on: true, host, proceso: 'check-in', onShowAll: nada, onOpen: nada }} />); });
+    desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
+    b.clic('Task_Verify');
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    return { b, contenedor, seccion: () => contenedor.querySelector('[data-seccion="quality"]') };
+  }
+
+  it('under Documentation, the finding and its two actions under the name of version 1.0; nothing for the process or the other tab', async () => {
+    const versiones = withVersion(qualityHotel(), SAVED_VERSION, CHECK_IN);
+    const { b, contenedor, seccion } = await panel(versiones);
+    expect(seccion()!.querySelector('h4')!.textContent).toBe('Version 1.0');
+    expect(seccion()!.querySelectorAll('li')).toHaveLength(3);
+    b.clicVarios(['Task_Verify', 'Task_Charge']);
+    expect(seccion()).toBeNull();
+    act(() => { b.modelador.servicios.selection.select([] as never); });
+    expect(contenedor.querySelector('[data-seccion="quality"]')).toBeNull();
+    expect((await panel(versiones, 'propiedades')).seccion()).toBeNull();
+  });
+
+  it('a selected label stands for the element it labels', async () => {
+    const { b, seccion } = await panel(withVersion(qualityHotel(), SAVED_VERSION, CHECK_IN));
+    const element = (b.modelador.servicios.selection as unknown as { get(): { businessObject: object }[] }).get()[0]!;
+    act(() => { b.modelador.servicios.selection.select({ id: 'Task_Verify_label', type: 'label', labelTarget: element, businessObject: element.businessObject } as never); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(seccion()!.querySelectorAll('li')).toHaveLength(3);
+  });
+
+  it('with the switch off there is nothing', async () => {
+    const { contenedor } = await panel({ ...qualityHotel(), quality: { formatVersion: 1, enabled: false } });
+    expect(contenedor.querySelector('[data-seccion="quality"]')).toBeNull();
+    expect(contenedor.querySelector('[class*="calidad"]')).toBeNull();
   });
 });

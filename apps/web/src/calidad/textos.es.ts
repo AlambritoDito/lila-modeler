@@ -204,4 +204,14 @@ export const calidadEs: Widen<typeof calidadEn> = {
     seDescarta: 'Lo que cambiaste en este formulario también se pierde.',
     eliminado: (nombre: string): string => `Eliminado: ${nombre}`,
   },
+  /** `QualitySection.tsx` (#1307). */
+  seccion: {
+    pendientes: (n: number): string => (n === 1 ? '1 pendiente' : `${n} pendientes`),
+    vencidos: (n: number): string => (n === 1 ? '1 vencido' : `${n} vencidos`),
+    ninguno: 'Ninguno',
+    version: (nombre: string): string => `Versión ${nombre}`,
+    mas: (n: number): string => `${n} más`,
+    verLista: 'Abrir en la lista',
+    volver: 'Volver',
+  },
 };

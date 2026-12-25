@@ -12486,3 +12486,284 @@ it('a file added as evidence is one change that the save writes and the catalog 
   expect(app().document().catalog ?? []).toEqual([]);
   expect(app().document().qualityRecords ?? []).toEqual([]);
 });
+
+// ---------- quality records on the cards (RM-10, #1307) ----------
+
+const seccionCalidad = () => ficha()?.querySelector<HTMLElement>('[data-seccion="quality"]') ?? null;
+/** The record windows on screen, the list apart: it has its switch. */
+const ventanasDeRegistro = () => [...container.querySelectorAll<HTMLDialogElement>('dialog.versiones-ventana')].filter((d) => d.querySelector('input[role="switch"]') === null);
+const PROCESO_CON_REGISTROS = 'check-in';
+
+async function fichaConRegistros(): Promise<void> {
+  await abrirFichaDe(PROCESO_CON_REGISTROS);
+  await hayEspera(() => { expect(seccionCalidad()).not.toBeNull(); });
+}
+async function abrirRegistro(id: string): Promise<HTMLInputElement> {
+  await act(async () => { seccionCalidad()!.querySelector<HTMLButtonElement>(`[data-record="${id}"]`)!.click(); });
+  await hayEspera(() => { expect(ventanasDeRegistro().at(-1)?.querySelector('input[type="text"], input:not([type])')).toBeTruthy(); });
+  return ventanasDeRegistro().at(-1)!.querySelector<HTMLInputElement>('input[type="text"], input:not([type])')!;
+}
+const botonEn = (raiz: Element, texto: string) => [...raiz.querySelectorAll('button')].find((b) => b.textContent === texto)!;
+
+it('the process card lists its quality records; a write in the window of a row is unsaved and can be undone (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  await fichaConRegistros();
+  const nombre = await abrirRegistro('quality-finding/constructor');
+  teclear(nombre, 'Renamed from the card');
+  await act(async () => { botonEn(ventanasDeRegistro()[0]!, T.calidad.formulario.guardar).click(); });
+  await hayEspera(() => { expect(container.textContent).toContain(T.app.sinGuardar); });
+  // Saved, the window goes and the card is back.
+  await hayEspera(() => { expect(ventanasDeRegistro()).toEqual([]); });
+  expect(ficha()!.open).toBe(true);
+  await click(T.app.guardar);
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].qualityRecords!.map((r) => r.name)).toContain('Renamed from the card');
+});
+
+it('«Open in the list» closes the card and shows the list filtered by its process (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  const listados = seccionCalidad()!.querySelectorAll('[data-record]').length;
+  await act(async () => { botonEn(seccionCalidad()!, T.calidad.seccion.verLista).click(); });
+  expect(ficha()).toBeNull();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+  expect(ventanaCalidad()!.querySelectorAll('tr[data-record]').length).toBeLessThanOrEqual(listados);
+  expect([...ventanaCalidad()!.querySelectorAll('button.calidad-ficha')].map((b) => b.textContent).join()).toContain('Check-in');
+});
+
+it('a control opened from a record window that is over its card comes on top of it (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+  const enlace = [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')].find((b) => b.textContent!.startsWith('Control: '))!;
+  const control = enlace.textContent!.slice('Control: '.length);
+  await act(async () => { enlace.click(); });
+  const tarjeta = () => [...container.querySelectorAll<HTMLDialogElement>('dialog:not(.versiones-ventana)')].find((d) => d.textContent!.includes(control))!;
+  await hayEspera(() => { expect(tarjeta()?.querySelector('[data-seccion="quality"] [data-record]')).toBeTruthy(); });
+  await act(async () => { tarjeta().querySelector<HTMLButtonElement>('[data-record^="quality-action/"]')!.click(); });
+  await hayEspera(() => { expect(ventanasDeRegistro()).toHaveLength(1); });
+  expect(tarjeta().open).toBe(false);
+  await hayEspera(() => { expect(ventanasDeRegistro()[0]!.querySelector(`button[aria-label="${T.calidad.formulario.abrirDe(control)}"]`)).not.toBeNull(); });
+  await act(async () => { ventanasDeRegistro()[0]!.querySelector<HTMLButtonElement>(`button[aria-label="${T.calidad.formulario.abrirDe(control)}"]`)!.click(); });
+  await hayEspera(() => { expect(tarjeta().open).toBe(true); });
+  expect(ventanasDeRegistro()).toHaveLength(1);
+  const abiertos = () => [...container.querySelectorAll<HTMLDialogElement>('dialog')].filter((d) => d.open);
+  // The card over the window, then the window over the card again, then the card over the list.
+  expect(abiertos()).toEqual([tarjeta()]);
+  const escape = (d: HTMLDialogElement) => act(async () => { d.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  await escape(tarjeta());
+  expect(abiertos()).toEqual([ventanasDeRegistro()[0]]);
+  await escape(ventanasDeRegistro()[0]!);
+  await hayEspera(() => { expect(abiertos()).toEqual([tarjeta()]); });
+  await escape(tarjeta());
+  await hayEspera(() => { expect(abiertos()).toEqual([ventanaCalidad()]); });
+});
+
+it('a copy of the project opened with a record window open and typed in drops the window and is not written (#1307)', async () => {
+  const menu = await remontarConMenu();
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  await fichaConRegistros();
+  teclear(await abrirRegistro('quality-finding/constructor'), 'Typed, never saved');
+  vi.mocked(session.openProject).mockResolvedValueOnce(readLila(hotelArchive(QUALITY_FILES)));
+  await act(async () => { menu('abrir'); });
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  await asentarReparse();
+  await hayEspera(() => { expect(ventanasDeRegistro()).toEqual([]); });
+  expect(ficha()).toBeNull();
+  await click(T.app.guardar);
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].qualityRecords).toEqual(QUALITY_RECORDS);
+});
+
+it('with quality records off a card has no section for them (#1307)', async () => {
+  const apagado = hotelArchive({ ...QUALITY_FILES, 'records/quality.json': '{"formatVersion":1,"enabled":false}\n' });
+  await abrirConCambios(readLila(apagado));
+  await asentarReparse();
+  await abrirFichaDe(PROCESO_CON_REGISTROS);
+  await asentarReparse();
+  expect(seccionCalidad()).toBeNull();
+});
+
+it('what leaves a record window from the card over it asks about the typed text first (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  const nombre = await abrirRegistro('quality-finding/quality-finding-b7x1n5t9c3ld');
+  teclear(nombre, 'Typed over');
+  const ventana = () => ventanasDeRegistro()[0]!;
+  const tarjeta = () => container.querySelector<HTMLDialogElement>('dialog.ficha-de-objeto')!;
+  const abrirControl = async (): Promise<void> => {
+    await hayEspera(() => { expect(ventana().querySelector('button[aria-label*="reconciliation"]')).not.toBeNull(); });
+    await act(async () => { botonEn(ventana().querySelector('button[aria-label*="reconciliation"]')!.parentElement!, T.calidad.formulario.abrir).click(); });
+    await hayEspera(() => { expect(tarjeta()?.querySelector('[data-seccion="quality"]')).toBeTruthy(); });
+  };
+  const aLaLista = () => act(async () => { botonEn(tarjeta().querySelector('[data-seccion="quality"]')!, T.calidad.seccion.verLista).click(); });
+  await abrirControl();
+  // The card opened without a question; leaving from it does ask, and the window is back to be answered.
+  expect(ventana().querySelector('.calidad-confirmar')).toBeNull();
+  await aLaLista();
+  expect(ventana().open).toBe(true);
+  expect(container.querySelector('input[role="switch"]')).toBeNull();
+  await act(async () => { botonEn(ventana(), T.calidad.formulario.seguir).click(); });
+  expect(nombre.value).toBe('Typed over');
+  await abrirControl();
+  await aLaLista();
+  await act(async () => { botonEn(ventana(), T.calidad.formulario.descartar).click(); });
+  await hayEspera(() => { expect(container.querySelector('input[role="switch"]')).not.toBeNull(); });
+  expect(ventanasDeRegistro()).toEqual([]);
+});
+
+it('typed text in a record window is the project\'s: opening another one asks, and so does a reload (#1307)', async () => {
+  const menu = await remontarConMenu();
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  await fichaConRegistros();
+  teclear(await abrirRegistro('quality-finding/constructor'), 'Typed only');
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  vi.mocked(session.openProject).mockResolvedValueOnce(readLila(hotelArchive(QUALITY_FILES)));
+  await act(async () => { menu('abrir'); });
+  expect(container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')!.open).toBe(true);
+});
+
+it('saving from a record window of a card is said in its section (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  const escrito = () => seccionCalidad()!.querySelector('[role="status"]')!.textContent;
+  expect(escrito()).toBe('');
+  teclear(await abrirRegistro('quality-finding/constructor'), 'Said on the card');
+  await act(async () => { botonEn(ventanasDeRegistro()[0]!, T.calidad.formulario.guardar).click(); });
+  await hayEspera(() => { expect(escrito()).toBe(T.calidad.formulario.guardado('Said on the card')); });
+});
+
+it('closing the list a card opened leaves the focus on the canvas, not on the page (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  await act(async () => { botonEn(seccionCalidad()!, T.calidad.seccion.verLista).click(); });
+  mocks.enfocar.mockClear();
+  (document.activeElement as HTMLElement | null)?.blur();
+  await cerrarCalidad();
+  expect(mocks.enfocar).toHaveBeenCalled();
+});
+
+it('a row of a report opened from the card over a record window brings that window back (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  const nombre = await abrirRegistro('quality-finding/quality-finding-b7x1n5t9c3ld');
+  teclear(nombre, 'Typed over');
+  const ventana = (i: number) => ventanasDeRegistro()[i]!;
+  const abrirControl = async (i: number): Promise<void> => {
+    await hayEspera(() => { expect(ventana(i).querySelector('button[aria-label*="reconciliation"]')).not.toBeNull(); });
+    await act(async () => { ventana(i).querySelector<HTMLButtonElement>('button[aria-label*="reconciliation"]')!.click(); });
+    await hayEspera(() => { expect(fichaObjeto()?.open).toBe(true); });
+  };
+  const fila = async (): Promise<void> => { await paso(IMPACTO); await paso('Overbooking'); await fichaObjetoLista('Overbooking'); };
+  await abrirControl(0);
+  await fila();
+  await paso('Esc');
+  expect([abiertos(), ventana(0).open, nombre.value]).toEqual([1, true, 'Typed over']);
+  // Two windows: the one on top comes back first, then the one under it.
+  await abrirControl(0);
+  await hayEspera(() => { expect(fichaObjeto()!.querySelector('[data-seccion="quality"] [data-record^="quality-action/"]')).not.toBeNull(); });
+  await act(async () => { fichaObjeto()!.querySelector<HTMLButtonElement>('[data-record^="quality-action/"]')!.click(); });
+  await hayEspera(() => { expect(ventanasDeRegistro()).toHaveLength(2); });
+  await abrirControl(1);
+  await fila();
+  await paso('Esc');
+  expect([abiertos(), ventana(1).open]).toEqual([1, true]);
+  await act(async () => { ventana(1).dispatchEvent(new Event('cancel', { cancelable: true })); });
+  await hayEspera(() => { expect(ventanasDeRegistro()).toHaveLength(1); });
+  await hayEspera(() => { expect([abiertos(), ventana(0).open, nombre.value]).toEqual([1, true, 'Typed over']); });
+});
+
+it('a key held on the button that closed a record window does not press the row that gets the focus back (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  teclear(await abrirRegistro('quality-finding/constructor'), 'Held');
+  await act(async () => { botonEn(ventanasDeRegistro()[0]!, T.calidad.formulario.guardar).click(); });
+  const dicho = () => seccionCalidad()!.querySelector('[role="status"]')!.textContent;
+  await hayEspera(() => { expect(dicho()).toBe(T.calidad.formulario.guardado('Held')); });
+  const fila = seccionCalidad()!.querySelector<HTMLButtonElement>('[data-record="quality-finding/constructor"]')!;
+  // A browser turns a repeat that is not prevented into a click of the button with the focus.
+  for (const key of ['Enter', ' ']) {
+    expect(fila.dispatchEvent(new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true }))).toBe(false);
+  }
+  expect(fila.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))).toBe(true);
+});
+
+it('what a record window of a card wrote is no longer said once it is undone (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  const dicho = () => seccionCalidad()!.querySelector('[role="status"]')!.textContent;
+  teclear(await abrirRegistro('quality-finding/constructor'), 'Undone soon');
+  await act(async () => { botonEn(ventanasDeRegistro()[0]!, T.calidad.formulario.guardar).click(); });
+  await hayEspera(() => { expect(dicho()).toBe(T.calidad.formulario.guardado('Undone soon')); });
+  // Still said when the section has read the write.
+  await hayEspera(() => { expect(seccionCalidad()!.textContent).toContain('Undone soon' + T.calidad.lista.tipos['quality-finding']); });
+  expect(dicho()).toBe(T.calidad.formulario.guardado('Undone soon'));
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  await hayEspera(() => { expect(dicho()).toBe(''); });
+});
+
+it('a record window closed after its card left leaves the focus on the canvas (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  teclear(await abrirRegistro('quality-finding/quality-finding-b7x1n5t9c3ld'), 'Typed, then dropped');
+  const ventana = () => ventanasDeRegistro()[0]!;
+  await hayEspera(() => { expect(ventana().querySelector('button[aria-label*="reconciliation"]')).not.toBeNull(); });
+  await act(async () => { botonEn(ventana().querySelector('button[aria-label*="reconciliation"]')!.parentElement!, T.calidad.formulario.abrir).click(); });
+  const tarjeta = () => container.querySelector<HTMLDialogElement>('dialog.ficha-de-objeto')!;
+  await hayEspera(() => { expect(tarjeta()?.querySelector('[data-seccion="quality"]')).toBeTruthy(); });
+  await act(async () => { botonEn(tarjeta().querySelector('[data-seccion="quality"]')!, T.calidad.seccion.verLista).click(); });
+  await act(async () => { botonEn(ventana(), T.calidad.formulario.seguir).click(); });
+  mocks.enfocar.mockClear();
+  await act(async () => { botonEn(ventana(), T.versiones.ventana.cerrar).click(); });
+  await act(async () => { botonEn(ventana(), T.calidad.formulario.descartar).click(); });
+  await hayEspera(() => { expect(ventanasDeRegistro()).toEqual([]); });
+  expect(mocks.enfocar).toHaveBeenCalled();
+});
+
+it.each(['Delete', 'Close finding'])('an outside change is said at the %s question of a record window, which needs a second press (#1307)', async (pregunta) => {
+  const reload = vi.fn();
+  let avisar: () => void = () => {};
+  session = { ...session, onExternalChange: (cb: () => void) => { avisar = cb; return () => {}; }, reload } as unknown as ProjectSessionStore;
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<App store={session} />));
+  lienzoQueRecuerda();
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  await fichaConRegistros();
+  await abrirRegistro('quality-finding/constructor');
+  const ventana = () => ventanasDeRegistro()[0]!;
+  const C = T.calidad.cambios;
+  const abrir = () => ventana().querySelector<HTMLButtonElement>(pregunta === 'Delete' ? '.calidad-borrar button, button[data-to]' : 'button[data-to]')!;
+  await act(async () => { (pregunta === 'Delete' ? botonEn(ventana(), C.borrar) : abrir()).click(); });
+  const otro = readLila(hotelArchive(QUALITY_FILES));
+  reload.mockResolvedValueOnce({ ...otro, qualityRecords: otro.qualityRecords!.map((r) => (r.id === 'constructor' && r.type === 'quality-finding' ? { ...r, name: 'Changed on disk' } : r)) });
+  await act(async () => { avisar(); await new Promise((r) => setTimeout(r, 0)); });
+  await hayEspera(() => { expect(ventana().querySelector('.calidad-cambiado')).not.toBeNull(); });
+  expect(ventana().querySelector('.calidad-cambiado')!.textContent).toBe(T.calidad.formulario.cambiado);
+  if (pregunta !== 'Delete') return;
+  await hayEspera(() => { expect(seccionCalidad()!.textContent).toContain('Changed on disk'); });
+  // The first press only takes to the notice; the second deletes.
+  await act(async () => { botonEn(ventana(), C.borrarSi).click(); });
+  expect(ventanasDeRegistro()).toHaveLength(1);
+  expect(document.activeElement).toBe(ventana().querySelector('.calidad-cambiado'));
+  await act(async () => { botonEn(ventana(), C.borrarSi).click(); });
+  await hayEspera(() => { expect(ventanasDeRegistro()).toEqual([]); });
+  // Said although the project was read again since the row was pressed.
+  const dicho = () => seccionCalidad()!.querySelector('[role="status"]')!.textContent;
+  await hayEspera(() => { expect(dicho()).toBe(C.eliminado('Changed on disk')); });
+});

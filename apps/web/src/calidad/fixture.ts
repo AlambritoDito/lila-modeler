@@ -1,5 +1,5 @@
 /** The quality Hotel of the engine (#1291) as a `QualityHost` in memory: for the tests of the screens and their demo page. */
-import type { ProjectDocument, ReadVersionFile } from '@lila-modeler/engine/project';
+import type { ProjectDocument, ReadVersionFile, VersionCard } from '@lila-modeler/engine/project';
 import type { QualityFiles, QualityHost } from './host';
 
 export interface MemoryQualityHost extends QualityHost {
@@ -19,6 +19,11 @@ export interface MemoryQualityOptions {
 
 /** The day the criteria of #919 are read on. */
 export const TODAY = '2027-01-05';
+
+/** `document` with the card of a released version "1.0" under `id`: what a screen reads of a version that records name. */
+export function withVersion(document: ProjectDocument, id: string, process: string): ProjectDocument {
+  return { ...document, versions: [{ id, process, name: '1.0', state: 'released' } as VersionCard] };
+}
 
 export function memoryQualityHost(document: ProjectDocument, read: ReadVersionFile, options: MemoryQualityOptions = {}): MemoryQualityHost {
   const host: MemoryQualityHost = {
