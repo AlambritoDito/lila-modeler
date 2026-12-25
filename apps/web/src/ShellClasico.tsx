@@ -27,6 +27,8 @@ import { RiskRegister } from './RiskRegister';
 import { qualityTexts } from './calidad/comun';
 import { QualityRecordsWindow } from './calidad/QualityRecords';
 import { KpiBoard } from './KpiBoard';
+import { expiredNotice } from './versiones/comunVersiones';
+import { VersionsWindow } from './versiones/VersionsView';
 import { KpiDetail } from './KpiDetail';
 import { KpiImport } from './KpiImport';
 import { attemptDeleteValues, attemptImport, attemptRecord, attemptRelabel } from './kpiWrite';
@@ -324,7 +326,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setPanelAncho, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken, qualityHost, registrosOcultos, setRegistrosOcultos,
+    savedToken, versiones, qualityHost, registrosOcultos, setRegistrosOcultos,
   } = nucleo;
   // #1098: a question up, or asked while no shell was drawn, is shown by the shell that comes: the
   // hook that asks shows it only when the question changes, and unshown it would never be answered.
@@ -351,6 +353,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #971: the import of KPI values, over the board. */
   const [importandoKpis, setImportandoKpis] = useState(false);
   const [fichaAbierta, setFichaAbierta] = useState(false);
+  /** #1235: the opening the versions window was opened in: another document never gets it. */
+  const [versionesEn, setVersionesEn] = useState<number | null>(null);
   /** #929: the object card, and whether the catalog panel it asked for is over it. */
   const [fichaObjeto, setFichaObjeto] = useState<ObjetoFicha | null>(null);
   const [fichaTapada, setFichaTapada] = useState(false);
@@ -470,6 +474,11 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setFichaDeProceso(undefined);
     setFichaAbierta(true);
+  }
+  /** #1235: the versions of a process, under the same conditions as the catalog panel. */
+  function abrirVersiones(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setVersionesEn(apertura);
   }
   /** #1015: the SIPOC view, under the same conditions as the catalog panel. */
   function abrirSipoc(): void {
@@ -728,7 +737,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #1097: what the commands of `comandos.ts` call. Built again on every render, like the handlers. */
   const manos: Manos = {
     projectAction, guardar, exportar, exportarImagen, exportarDocumento, abrirCatalogo, abrirRaci, abrirTablas, abrirTexto, abrirArbol,
-    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirCalidad, abrirKpis, abrirFicha, abrirSipoc, abrirResumen,
+    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirCalidad, abrirKpis, abrirFicha, abrirVersiones, abrirSipoc, abrirResumen,
     deshacerCambioCatalogo, abrirListaMapas, abrirElMapa, abrirAcerca, abrirReporte, elegirModo, setRutasActivas,
     abrirAjustes: () => { if (!karaoke && !ajustesDialog.current?.open) ajustesDialog.current?.showModal(); },
   };
@@ -1478,6 +1487,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onSipoc={(slug) => setSipocDe({ inicial: slug })}
         onCerrar={() => setFichaAbierta(false)}
       />}
+      {versionesEn === apertura && <VersionsWindow key={apertura} host={versiones} onClose={() => setVersionesEn(null)} />}
       {sipocDe !== null && <SipocView
         leer={leerParaRaci}
         revision={revisionDeKpis}
@@ -2260,6 +2270,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
             avanzado={avanzado}
             catalogo={catalogoPanel}
             llamables={llamables}
+            vencida={suelto ? null : expiredNotice(documentoDelCatalogo(extras), idDelProcesoEnLienzo, versiones.today(), locale)}
             kpis={suelto ? undefined : { leer: procesoDelLienzo, revision: revisionDeKpis, clave: `${apertura}:${carga}:${procesos[activo]?.slug ?? ''}`,
               onAbrir: (kpi, lugar) => setKpiVisto({ kpi, lugar }) }}
             simulacion={{
