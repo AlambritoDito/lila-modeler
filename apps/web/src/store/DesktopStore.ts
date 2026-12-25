@@ -21,7 +21,7 @@ import type {
   ScenarioDocument,
   StoredRun,
 } from './ProjectStore';
-import { AttachmentError, processesOf, type AttachmentEntry, type AttachmentRef, type AttachmentRefusal } from '@lila-modeler/engine/project';
+import { AttachmentError, formatVersionOf, processesOf, type AttachmentEntry, type AttachmentRef, type AttachmentRefusal } from '@lila-modeler/engine/project';
 import { strings } from '../i18n';
 import { nombreArchivo } from '../exportarDiagrama';
 
@@ -222,7 +222,7 @@ export class DesktopStore implements ProjectSessionStore {
       this.occupied = new Set();
     }
     // What was just written is on disk now: those folders stay even if the process is deleted.
-    if ((document.processes?.length ?? 0) > 0) for (const p of processesOf(document)) this.occupied.add(p.slug);
+    if (formatVersionOf(document) !== 1 && !this.activeLoose) for (const p of processesOf(document)) this.occupied.add(p.slug);
     // What the container holds now; not known after the save of a loose diagram, which has none.
     if (reply !== undefined) {
       const { attachments, ...report } = reply;
@@ -292,6 +292,11 @@ export class DesktopStore implements ProjectSessionStore {
     const { files, asked } = this.lastVersion;
     asked.add(name);
     return (await files).get(name) ?? null;
+  }
+
+  /** #1191: a check that fails says nothing about the file. */
+  async measurementFile(project: string, kpi: string): Promise<'absent' | 'readable' | 'unreadable' | null> {
+    return await this.bridge.measurementFile?.(project, kpi).catch(() => null) ?? null;
   }
 
   presentEntries(): readonly AttachmentEntry[] {
@@ -526,6 +531,9 @@ function traducirOcupada(error: unknown, dir: string): never {
   // `E-ADJUNTO` (#948): main says it in the UI language already, with the file and its documents.
   const adjunto = error instanceof Error ? /E-ADJUNTO \([^)]*\): (.+)$/s.exec(error.message)?.[1] : undefined;
   if (adjunto !== undefined) throw new Error(adjunto);
+  // #1191: so is the measurement file that cannot be read, with the project that holds it.
+  const mediciones = error instanceof Error ? /E-DOCUMENTO \(measurements\): (.+)$/s.exec(error.message)?.[1] : undefined;
+  if (mediciones !== undefined) throw new Error(mediciones);
   // `E-ARCHIVO-OCUPADO` (#466): another program held the `.lila`'s lock while it saved. Nothing
   // changed on disk and nothing was written; the user only has to try again.
   if (error instanceof Error && error.message.includes('E-ARCHIVO-OCUPADO')) {

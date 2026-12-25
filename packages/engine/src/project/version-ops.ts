@@ -4,7 +4,7 @@
  * the day; nothing is written until the next save. Refusals are those of § 9, the first that applies.
  */
 import { processesOf, processIds, processSlug, withProcesses } from './repository.js';
-import { JSON_DEPTH, JSON_SMALL, parseProjectEntry } from './json-bounds.js';
+import { entryText, JSON_DEPTH, JSON_SMALL, parseProjectEntry } from './json-bounds.js';
 import { newProcessId } from './catalog.js';
 import { isRevision } from './document.js';
 import { archiveSize, folderNameKey, MAX_SEGMENT_BYTES, packedEntry } from './lila.js';
@@ -150,7 +150,7 @@ function draftTexts(process: ProcessDocument): [string, string][] {
     // As every writer of a project writes a scenario.
     ...Object.keys(process.scenarios)
       .sort()
-      .map((name): [string, string] => [name, `${JSON.stringify(process.scenarios[name], null, 2)}\n`]),
+      .map((name): [string, string] => [name, entryText(process.scenarios[name])]),
   ];
 }
 

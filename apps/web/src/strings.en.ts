@@ -39,6 +39,7 @@
  *   field in the file, not a label; `docs/SCENARIO_FORMAT.md` is their spelling.
  */
 
+import { versionesEn } from './versiones/textos.en';
 import { calidadEn } from './calidad/textos.en';
 
 /** Weekdays of the calendar format, in canonical order (`CalendarEditor.DIAS`). */
@@ -3561,6 +3562,9 @@ export const en = {
     borrarConMediciones: 'Delete with its measurements',
     ilegible: (nombre: string, archivo: string): string =>
       `${nombre} was not deleted: its measurement file, ${archivo}, cannot be read. Repair or remove the file first.`,
+    /** #1191: the file was repaired after the project was read. */
+    sinCargar: (nombre: string, archivo: string): string =>
+      `${nombre} was not deleted: its measurement file, ${archivo}, was repaired, but its measurements are not loaded here. Open the project again to load them.`,
     sinMediciones: 'The measurements of these KPIs are not included: they are moved with the measurement sheet.',
     /** A field that was not written: why, by its column key. */
     invalido: {
@@ -3751,6 +3755,8 @@ export const en = {
       enlaces: 'Links',
     },
   },
+  /** The screens of versions (#918): `versiones/textos.en.ts`. */
+  versiones: versionesEn,
   /** The screens of quality records (#919): `calidad/textos.en.ts`. */
   calidad: calidadEn,
 } as const;

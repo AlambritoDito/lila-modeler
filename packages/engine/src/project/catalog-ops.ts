@@ -1044,7 +1044,8 @@ export function assertNotEvidence(document: ProjectDocument, current: CatalogObj
  *
  * A KPI that has measurements is refused too (`has-measurements`, RM-05 § 10.4) unless
  * `deleteMeasurements`, and then its file goes with it; one whose file was excluded (`document.problems`
- * names it) is always refused (`unreadable`). Neither `replaceWith` nor `removeReferences` moves them.
+ * names it) is always refused (`unreadable`), also when the document holds measurements of it, as a
+ * recovery copy may (#1191). Neither `replaceWith` nor `removeReferences` moves them.
  *
  * A document that is evidence of a quality record is refused last (`assertNotEvidence`) unless
  * `dropEvidence`; no record changes, whatever the request says of the references.
@@ -1102,13 +1103,13 @@ export async function deleteCatalogObject(
   if (uses.length + shown.length > 0 && request.replaceWith === undefined && !remove) {
     fail({ reason: 'in-use', type: current.type, id: current.id, uses: [...uses, ...shown] });
   }
+  const file = measurementPath(current.id);
+  if (current.type === 'kpi' && document.problems?.some((p) => p.file === file) === true) {
+    fail({ reason: 'unreadable', id: current.id, file });
+  }
   const measured = current.type === 'kpi' ? document.measurements?.find((file) => file.id === current.id) : undefined;
   if (measured !== undefined && measured.measurements.length > 0 && request.deleteMeasurements !== true) {
     fail({ reason: 'has-measurements', id: current.id, count: measured.measurements.length });
-  }
-  const file = measurementPath(current.id);
-  if (current.type === 'kpi' && measured === undefined && document.problems?.some((p) => p.file === file) === true) {
-    fail({ reason: 'unreadable', id: current.id, file });
   }
 
   const { document: rewritten, touched } = await rewriteProcesses(document, (reference) =>

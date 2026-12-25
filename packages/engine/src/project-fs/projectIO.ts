@@ -125,7 +125,7 @@ import { orphanVersionFolders, VersionError, type ReadVersionFile } from '../pro
 import type { Locale } from '../messages/types.js';
 import { agentToolMessages } from '../messages/agent-tools.js';
 import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
-import { JSON_DEPTH, JsonBoundsError, localizedReason, parseProjectEntry, parseProjectJson, tooDeepScenario } from '../project/json-bounds.js';
+import { entryText, JSON_DEPTH, JsonBoundsError, localizedReason, parseProjectEntry, parseProjectJson, tooDeepScenario, withRoom } from '../project/json-bounds.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 import { readFile, textOf } from './read-file.js';
 import { adoptProcessRows, known, knownAt, matchProcesses, noteProcesses, processRows, type Matched } from './unseen.js';
@@ -176,6 +176,21 @@ export class FolderGoneError extends ProjectIOError {
         (wrote ? 'Si está en otro sitio, puede tener archivos nuevos y anteriores.' : 'No se guardó nada.'),
     );
     this.name = 'FolderGoneError';
+  }
+}
+
+/**
+ * `E-DOCUMENTO`: the document has measurements for a KPI whose file could not be read, which a save
+ * never writes over (RM-05 § 9.1). Its own class so that each front end can say it in its language (#1191).
+ */
+export class ExcludedMeasurementsError extends ProjectIOError {
+  constructor(
+    code: string,
+    /** The entry: `records/kpi-observation/<KPI id>.json`. */
+    readonly entry: string,
+  ) {
+    super(code, excludedMeasurements(entry));
+    this.name = 'ExcludedMeasurementsError';
   }
 }
 
@@ -1943,8 +1958,8 @@ export interface WriteProjectOptions {
    * changed is written with the bytes it was read from (`objects`). A write that passes `kept` is a
    * copy: before anything touches the disk it refuses names that would collide in a folder
    * (`LILA-NAME-CLASH`), and the files the writer owns that the copy does not write are removed from
-   * the destination (it is replaced whole); foreign files stay. `keptFromPreserved` builds it from
-   * an archive's `preserved`. A save in place passes none.
+   * a destination that holds a project (it is replaced whole); foreign files stay.
+   * `keptFromPreserved` builds it from an archive's `preserved`. A save in place passes none.
    */
   readonly kept?: KeptEntries;
   /**
@@ -2518,7 +2533,7 @@ interface CopyPlan {
 async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntries, staged: WriteProjectOptions['staged']): Promise<CopyPlan> {
   const version = formatVersionOf(document);
   const excluded = excludedMeasurementEntry(document, (name) => kept.names.includes(name));
-  if (excluded !== undefined) throw new ProjectIOError('E-DOCUMENTO', excludedMeasurements(excluded));
+  if (excluded !== undefined) throw new ExcludedMeasurementsError('E-DOCUMENTO', excluded);
   const keptNames = new Set(kept.names);
   const refused = refusedQualityFile(document, (entry) => keptNames.has(entry), (entry) => kept.objects.get(entry));
   if (refused !== null) throw new ProjectIOError('E-DOCUMENTO', refusedQuality(refused.entry, refused.why));
@@ -2967,8 +2982,23 @@ async function holds(dest: string, content: NonNullable<PendingWrite['content']>
 }
 
 /**
- * A copy replaces the destination whole (RM-04 § 9.1): a removal for every file the writer owns
- * (`ownedFiles`) that the copy does not write. Never decided by the name alone: a file that is the
+ * #1562: whether the folder `dir` holds a project: a `model.bpmn`, or a manifest with an id. Only then
+ * is a file with a name of the layout one of a project, which a save may move or remove; in any other
+ * folder it is another program's, and it stays.
+ */
+async function holdsProject(dir: string): Promise<boolean> {
+  if (await isRegularFile(join(dir, MODEL_FILE))) return true;
+  try {
+    const parsed = parseProjectJson(await readFile(join(dir, MANIFEST_FILE), 'utf8'));
+    return isPlainObject(parsed) && typeof parsed.id === 'string';
+  } catch {
+    return false; // no manifest that reads
+  }
+}
+
+/**
+ * A copy replaces a destination that holds a project (`holdsProject`, `occupied`) whole (RM-04
+ * § 9.1): a removal for every file the writer owns (`ownedFiles`) that the copy does not write. Never decided by the name alone: a file that is the
  * same file on disk (device and inode) as one the copy writes is kept, so a case-insensitive file
  * system that stores two names as one file never loses what the copy just wrote. Foreign files are
  * never listed. `late` are the process files (at the root and under `processes/`): they go after
@@ -2978,6 +3008,7 @@ async function copyRemovals(
   dir: string,
   plan: CopyPlan,
   already: readonly PendingWrite[],
+  occupied: boolean,
 ): Promise<{ readonly early: PendingWrite[]; readonly late: PendingWrite[] }> {
   const identity = async (path: string): Promise<string | null> => {
     try {
@@ -2994,6 +3025,8 @@ async function copyRemovals(
     const id = await identity(join(dir, ...name.split('/')));
     if (id !== null) written.add(id);
   }
+  // After looking up every name, which refuses one too long for the destination (#1079).
+  if (!occupied) return { early: [], late: [] };
   const removed = new Set(already.map(({ dest }) => dest));
   const early: PendingWrite[] = [];
   const late: PendingWrite[] = [];
@@ -3683,8 +3716,11 @@ async function writeFolder(
   await assertNotMiscasedInProject(dir, modelFile);
   const found = copy === null && options.diagramOnly !== true && modelFile === MODEL_FILE ? await unseenInFolder(dir, document, options) : null;
   // A repository (version 2) or a version 3 document, even with one process (RM-01 § 1.3). Also a
-  // version 1 document whose folder another program gave a process (#1392).
-  if (formatVersionOf(document) !== 1 || found?.added !== undefined) {
+  // version 1 document whose folder another program gave a process (#1392). Not a loose diagram whose
+  // only process was named: a `.bpmn` alone has no place for the name (#1175).
+  const version = formatVersionOf(document);
+  const loose = (options.diagramOnly === true || modelFile !== MODEL_FILE) && version === 2 && (document.processes?.length ?? 0) === 0;
+  if ((version !== 1 && !loose) || found?.added !== undefined) {
     const placed = found?.added === undefined ? document : withProcesses(document, found.own, { repository: true });
     return writeRepositoryFolder(dir, placed, options, fsImpl, copy, held, found);
   }
@@ -3736,7 +3772,7 @@ async function writeFolder(
   for (const run of diagramOnly ? [] : document.runs) {
     const dest = join(runsDir, `${run.id}${RUN_SUFFIX}`);
     await assertValidDestination(dest, runsDir);
-    const content = `${JSON.stringify(run, null, 2)}\n`;
+    const content = entryText(run);
     let existing: string | null = null;
     try {
       existing = await readFile(dest, 'utf8');
@@ -3771,11 +3807,12 @@ async function writeFolder(
           manifestWrite,
           ...Object.entries(document.scenarios).map(([name, scenario]) => ({
             dest: join(dir, name),
-            content: `${JSON.stringify(scenario, null, 2)}\n`,
+            content: entryText(scenario),
           })),
         ]),
   ];
-  const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, []);
+  const occupied = await holdsProject(dir);
+  const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [], occupied);
   const removals = [...early, ...late];
   // #1359. «Save as» and «New» delete no scenario; a loose diagram writes none.
   const dropped = diagramOnly
@@ -3792,8 +3829,9 @@ async function writeFolder(
   if (copy !== null) await assertCopyKnows(dir, [...copy.writes, ...removals], options.overwrite === true);
   await keepReadBytes(dir, [...trackedWrites, ...runWrites], document, options.kept, diagramOnly ? modelFile : undefined);
   await keepMarked(trackedWrites);
-  // #1441. A copy places what the source could not read itself (`placeKeptEntries`).
-  const aside = copy === null && !diagramOnly ? (await keptAside(dir, dir, trackedWrites, false)).writes : [];
+  // #1441. A copy places what the source could not read itself (`placeKeptEntries`), and replaces a
+  // project whole; elsewhere it keeps what it finds too (#1562).
+  const aside = (copy === null || !occupied) && !diagramOnly ? (await keptAside(dir, dir, [...(copy?.writes ?? []), ...trackedWrites], false)).writes : [];
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
   found?.refuse();
 
@@ -3805,7 +3843,7 @@ async function writeFolder(
   const writes: PendingWrite[] =
     copy === null
       ? [...(attachments?.writes ?? []), ...aside, ...left.writes, ...trackedWrites, ...runWrites, ...retired, ...(attachments?.removals ?? [])]
-      : [...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...early, manifestWrite, ...late];
+      : [...aside, ...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...early, manifestWrite, ...late];
   const folders = [...(copy?.folders() ?? []), ...left.folders, ...((attachments?.writes.length ?? 0) > 0 ? [join(dir, 'attachments')] : [])];
   const creatable = new Set([runsDir, ...folders]);
   for (const folder of folders) await assertDirUsable(folder);
@@ -4175,7 +4213,7 @@ async function writeRepositoryFolder(
     const own = trackedWrites.length;
     trackedWrites.push({ dest: join(processDir, MODEL_FILE), content: process.model.xml });
     for (const [name, scenario] of Object.entries(process.scenarios)) {
-      trackedWrites.push({ dest: join(processDir, name), content: `${JSON.stringify(scenario, null, 2)}\n` });
+      trackedWrites.push({ dest: join(processDir, name), content: entryText(scenario) });
     }
     const runsDir = join(processDir, RUNS_DIR);
     if (process.runs.length > 0) {
@@ -4185,7 +4223,7 @@ async function writeRepositoryFolder(
     for (const run of process.runs) {
       const dest = join(runsDir, `${run.id}${RUN_SUFFIX}`);
       await assertValidDestination(dest, creatable);
-      const content = `${JSON.stringify(run, null, 2)}\n`;
+      const content = entryText(run);
       let existing: string | null = null;
       try {
         existing = await readFile(dest, 'utf8');
@@ -4205,7 +4243,9 @@ async function writeRepositoryFolder(
   }
   // Versión 1 → repositorio: los archivos del primer proceso salen de la raíz (ver arriba). Solo si
   // la carpeta no era ya un repositorio, y solo los que son de ese proceso.
-  if (enDisco === null) {
+  const occupied = await holdsProject(dir);
+  const fromRoot = enDisco === null && occupied; // #1562
+  if (fromRoot) {
     const first = processes[0]!;
     const candidates = [
       join(dir, MODEL_FILE),
@@ -4300,7 +4340,7 @@ async function writeRepositoryFolder(
     removals: [...objects.removals, ...maps.removals, ...measurements.removals, ...versions.removals, ...quality.removals],
     kept: new Set([...objects.kept, ...maps.kept, ...measurements.kept, ...versions.kept, ...quality.kept]),
   };
-  const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [...removals, ...catalog.removals]);
+  const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [...removals, ...catalog.removals], occupied);
   const replaced = [...early, ...late];
   for (const folder of copy?.folders() ?? []) {
     await assertDirUsable(folder);
@@ -4335,8 +4375,8 @@ async function writeRepositoryFolder(
   }
   // The version 1 → repository move also removes the root scenarios: one that appeared at the root
   // holds something else than what moves to the process folder (#1028).
-  const moved = (enDisco === null ? Object.entries(processes[0]!.scenarios) : []).map(
-    ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` }),
+  const moved = (fromRoot ? Object.entries(processes[0]!.scenarios) : []).map(
+    ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: entryText(scenario) }),
   );
   await keepReadBytes(dir, [manifestWrite, ...trackedWrites, ...moved, ...runWrites], document, options.kept);
   await keepMarked([manifestWrite, ...trackedWrites, ...moved]);
@@ -4438,7 +4478,7 @@ async function catalogChanges(
         unreadable ??= catalogObjectPath(object);
       }
     }
-    writes.push({ dest, content: original ?? catalogObjectText(object) });
+    writes.push({ dest, content: original ?? withRoom(catalogObjectText(object)) });
   }
   const removals: PendingWrite[] = [];
   if (await isSymlink(catalogDir)) return { writes, removals, kept, unreadable };
@@ -4552,7 +4592,7 @@ async function measurementChanges(
       }
       if (!catalogObjectFiles.has(dest)) {
         if (current === null || !('file' in readMeasurementBytes(file.id, current))) {
-          throw new ProjectIOError('E-DOCUMENTO', excludedMeasurements(entry));
+          throw new ExcludedMeasurementsError('E-DOCUMENTO', entry);
         }
         if (!overwrite) {
           throw new ProjectIOError('E-CAMBIO-EXTERNO', `Cambiaron en disco desde la última lectura/escritura, sin guardar: ${basename(dest)}.`);
@@ -4563,7 +4603,7 @@ async function measurementChanges(
     if (content !== null) {
       kept.add(dest);
       for (const path of [dirname(folder), folder]) creatable.add(path);
-      writes.push({ dest, content });
+      writes.push({ dest, content: withRoom(content) });
     } else if (exists) removals.push({ dest, content: null });
   }
   for (const name of names) {
@@ -4684,7 +4724,7 @@ async function versionChanges(
     }
     kept.add(dest);
     for (const path of [dirname(folder), folder]) creatable.add(path);
-    writes.push({ dest, content: versionCardBytes(card, originals?.get(entry)) });
+    writes.push({ dest, content: withRoom(versionCardBytes(card, originals?.get(entry))) });
   }
   const frozen: PendingWrite[] = [];
   for (const [entry, text] of versionContentFiles(document)!) {
@@ -4742,7 +4782,7 @@ function excludedFile(entry: string): string {
 }
 
 /** The text of `E-DOCUMENTO` for measurements that would replace the excluded file `entry` (RM-05 § 9.1). */
-export function excludedMeasurements(entry: string): string {
+function excludedMeasurements(entry: string): string {
   return `"${entry}" no se pudo leer y se conserva tal cual, así que las mediciones de ese KPI no se pueden escribir encima. No se escribió nada: corrige o quita ese archivo a mano y vuelve a guardar.`;
 }
 

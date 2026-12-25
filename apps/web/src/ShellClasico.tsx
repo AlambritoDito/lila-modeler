@@ -7,7 +7,7 @@
  * Ni un solo literal de UI aquí: todo el texto que se lee en pantalla sale de `strings.es.ts`
  * (LILA-066), que es también lo que vigila `strings.test.ts`.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ResolvedScenario } from '@lila-modeler/engine/schema';
 import { compare } from '@lila-modeler/engine';
@@ -24,7 +24,13 @@ import { ObjectCard, type ObjetoFicha } from './ObjectCard';
 import { RepositorySummary } from './RepositorySummary';
 import { devolverFoco, ProcessCard, type DestinoFicha } from './ProcessCard';
 import { RiskRegister } from './RiskRegister';
+import { qualityTexts } from './calidad/comun';
+import { QualityRecordsWindow } from './calidad/QualityRecords';
 import { KpiBoard } from './KpiBoard';
+import { expiredNotice } from './versiones/comunVersiones';
+import { RecoverWindow } from './versiones/RecoverVersion';
+import { VersionsWindow } from './versiones/VersionsView';
+import { VersionWindow } from './versiones/VersionViewer';
 import { KpiDetail } from './KpiDetail';
 import { KpiImport } from './KpiImport';
 import { attemptDeleteValues, attemptImport, attemptRecord, attemptRelabel } from './kpiWrite';
@@ -82,7 +88,7 @@ import { SipocView } from './SipocView';
 import { ImpactView, type SujetoImpacto } from './ImpactView';
 import { serviciosDe } from './useLienzos';
 import { SIN_RASTRO } from './useNavegacion';
-import { temaClaro } from './useExportaciones';
+import { exportarDeVersion, temaClaro } from './useExportaciones';
 import { useMenuNativo, DESKTOP } from './useMenuNativo';
 import type { Nucleo } from './App';
 import type { Ajustes } from '../../desktop/src/bridge.js';
@@ -322,7 +328,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setPanelAncho, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken,
+    savedToken, versiones, qualityHost, registrosOcultos, setRegistrosOcultos,
   } = nucleo;
   // #1098: a question up, or asked while no shell was drawn, is shown by the shell that comes: the
   // hook that asks shows it only when the question changes, and unshown it would never be answered.
@@ -338,6 +344,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #94: the RACI view, a dialog mounted while open. */
   const [raciAbierto, setRaciAbierto] = useState(false);
   const [registroAbierto, setRegistroAbierto] = useState(false);
+  /** #1302: the quality records view, a dialog mounted while open. */
+  const [calidadAbierta, setCalidadAbierta] = useState(false);
   /** #968: the KPI board. */
   const [kpisAbierto, setKpisAbierto] = useState(false);
   /** #969: the KPI shown, over the board or the catalog panel. */
@@ -347,6 +355,12 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #971: the import of KPI values, over the board. */
   const [importandoKpis, setImportandoKpis] = useState(false);
   const [fichaAbierta, setFichaAbierta] = useState(false);
+  /** #1235: the opening the versions window was opened in: another document never gets it. */
+  const [versionesEn, setVersionesEn] = useState<number | null>(null);
+  /** #1236: the version opened read-only over that list. */
+  const [versionVista, setVersionVista] = useState<string | null>(null);
+  /** #1237: the version being recovered, over the list or the open version. */
+  const [versionRecuperada, setVersionRecuperada] = useState<string | null>(null);
   /** #929: the object card, and whether the catalog panel it asked for is over it. */
   const [fichaObjeto, setFichaObjeto] = useState<ObjetoFicha | null>(null);
   const [fichaTapada, setFichaTapada] = useState(false);
@@ -448,6 +462,13 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setRegistroAbierto(true);
   }
+  /** #1302: the quality records, under the same conditions as the catalog panel. */
+  function abrirCalidad(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    // What the notice says is in the view, and turning the records on makes it untrue.
+    setRegistrosOcultos(0);
+    setCalidadAbierta(true);
+  }
   /** #968: the KPI board, under the same conditions as the catalog panel. */
   function abrirKpis(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
@@ -459,6 +480,13 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setFichaDeProceso(undefined);
     setFichaAbierta(true);
+  }
+  /** #1235: the versions of a process, under the same conditions as the catalog panel. */
+  function abrirVersiones(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setVersionVista(null);
+    setVersionRecuperada(null);
+    setVersionesEn(apertura);
   }
   /** #1015: the SIPOC view, under the same conditions as the catalog panel. */
   function abrirSipoc(): void {
@@ -717,7 +745,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #1097: what the commands of `comandos.ts` call. Built again on every render, like the handlers. */
   const manos: Manos = {
     projectAction, guardar, exportar, exportarImagen, exportarDocumento, abrirCatalogo, abrirRaci, abrirTablas, abrirTexto, abrirArbol,
-    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirKpis, abrirFicha, abrirSipoc, abrirResumen,
+    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirCalidad, abrirKpis, abrirFicha, abrirVersiones, abrirSipoc, abrirResumen,
     deshacerCambioCatalogo, abrirListaMapas, abrirElMapa, abrirAcerca, abrirReporte, elegirModo, setRutasActivas,
     abrirAjustes: () => { if (!karaoke && !ajustesDialog.current?.open) ajustesDialog.current?.showModal(); },
   };
@@ -1376,7 +1404,12 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       {preguntaMejora !== null && <dialog ref={mejoraDialog} className="confirmar-mejora" aria-labelledby="mejora-titulo" aria-describedby="mejora-texto" onCancel={(event) => { event.preventDefault(); responderMejora(false); }}>
         <h2 id="mejora-titulo">{preguntaMejora.quality ? S.calidad.host.upgradeTitle : preguntaMejora.mapa ? S.mapas.mejoraTitulo : S.catalogo.mejoraTitulo}</h2>
         <p id="mejora-texto">{(preguntaMejora.quality ? S.calidad.host.upgradeText : preguntaMejora.mapa ? S.mapas.mejoraTexto : S.catalogo.mejoraTexto)(preguntaMejora.appVersion)}</p>
-        <div className="acciones">
+        {/* #1302: a switch of quality records asks this one, and its buttons can open under the
+            pointer: the second click of a double click, or a key held down, answers nothing. */}
+        <div className="acciones" {...(preguntaMejora.quality ? {
+          onClickCapture: (event: React.MouseEvent) => { if (event.detail > 1) event.stopPropagation(); },
+          onKeyDownCapture: sinAutorepeticion,
+        } : {})}>
           <button className="boton primario" type="button" onClick={() => responderMejora(true)}>{S.catalogo.mejoraConfirmar}</button>
           <button className="boton" type="button" onClick={() => responderMejora(false)}>{S.app.cancelar}</button>
         </div>
@@ -1402,7 +1435,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         }}
         eliminar={async (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteStatement) => {
           const intento = await cambiarCatalogoEnProcesos(async (doc) => {
-            const hecho = await attemptDelete(doc, objeto, como, visto);
+            const ahora = objeto.type === 'kpi' ? await adapter?.measurementFile?.(doc.id, objeto.id) ?? null : null;
+            const hecho = await attemptDelete(doc, objeto, como, visto, ahora);
             return hecho.state === 'deleted' ? { result: hecho.result } : { refused: hecho };
           });
           return intento === null ? null : 'refused' in intento ? intento.refused : 'deleted';
@@ -1462,6 +1496,11 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onSipoc={(slug) => setSipocDe({ inicial: slug })}
         onCerrar={() => setFichaAbierta(false)}
       />}
+      {versionesEn === apertura && <Fragment key={apertura}>
+        <VersionsWindow host={versiones} onView={setVersionVista} onRecover={setVersionRecuperada} onClose={() => setVersionesEn(null)} />
+        {versionVista !== null && <VersionWindow host={versiones} version={versionVista} onExport={exportarDeVersion} onRecover={setVersionRecuperada} onClose={() => setVersionVista(null)} />}
+        {versionRecuperada !== null && <RecoverWindow host={versiones} version={versionRecuperada} onClose={() => setVersionRecuperada(null)} />}
+      </Fragment>}
       {sipocDe !== null && <SipocView
         leer={leerParaRaci}
         revision={revisionDeKpis}
@@ -1542,6 +1581,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onAbrirRiesgo={(id) => { if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'risk', id })); }}
         onCerrar={() => setRegistroAbierto(false)}
       />}
+      {calidadAbierta && <QualityRecordsWindow key={apertura} host={qualityHost} loose={suelto} onClose={() => setCalidadAbierta(false)} />}
       {kpisAbierto && <KpiBoard
         leer={leerParaRaci}
         revision={revisionDeKpis}
@@ -2243,6 +2283,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
             avanzado={avanzado}
             catalogo={catalogoPanel}
             llamables={llamables}
+            vencida={suelto ? null : expiredNotice(documentoDelCatalogo(extras), idDelProcesoEnLienzo, versiones.today(), locale)}
             kpis={suelto ? undefined : { leer: procesoDelLienzo, revision: revisionDeKpis, clave: `${apertura}:${carga}:${procesos[activo]?.slug ?? ''}`,
               onAbrir: (kpi, lugar) => setKpiVisto({ kpi, lugar }) }}
             simulacion={{
@@ -2325,6 +2366,12 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
           <span className="aviso">{S.app.diagramaSuelto}</span>
         )}
         {avisoLlamada !== null && <span role="status" className="aviso">{avisoLlamada}</span>}
+        {registrosOcultos > 0 && (
+          <span role="status" className="aviso">
+            {qualityTexts(locale).qualityHidden(registrosOcultos)}{' '}
+            <button type="button" className="enlace" aria-label={`${S.app.cerrarAvisoPool}: ${S.calidad.ventana.titulo}`} onClick={() => { setRegistrosOcultos(0); modelador?.enfocar?.(); }}>{S.app.cerrarAvisoPool}</button>
+          </span>
+        )}
         {borradorPerdido !== null && (
           <span role="alert" className="aviso">
             {borradorPerdido.aviso}{' '}
