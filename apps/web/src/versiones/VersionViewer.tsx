@@ -142,7 +142,7 @@ function Version({ host, version, onExport, onRecover, onDelete, onClose }: Vers
     const root = canvas.findRoot(element);
     if (root !== undefined && root !== canvas.getRootElement()) canvas.setRootElement(root);
     selection.select(element);
-    canvas.scrollToElement(element);
+    canvas.scrollToElement(element, 1); // Its default (0 too) is 100, and moves an element that is already in view.
   }
 
   /** The frozen diagram as SVG, whatever sub-process is on screen, which stays as it was. */

@@ -186,6 +186,15 @@ function relationLines(
 }
 
 /**
+ * The `<g data-map-relation>` of each line of `relations`, as `renderMapSvg` draws them with the same
+ * `options`; `nodes` in array order. The app's canvas draws its layer of relations with it.
+ */
+export function mapRelationLines(relations: readonly MapRelation[], nodes: ReadonlyMap<string, MapNode>, options: RenderMapSvgOptions = {}): string[] {
+  const base = options.look === 'theme' && options.colors !== undefined ? options.colors : PAPER;
+  return relationLines(relations, nodes, options.rows ?? MAP_RELATIONS, escapeXml(base.stroke), base.label, () => {});
+}
+
+/**
  * The `<g data-map-node>` of `node`, showing `shown` (`printedName`), as `renderMapSvg` draws it
  * with the same `options`. The app's canvas draws its object boxes with it (RM-07 § 3).
  */
