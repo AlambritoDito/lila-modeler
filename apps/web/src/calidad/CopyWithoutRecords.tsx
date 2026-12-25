@@ -5,7 +5,8 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { LilaPreserved, ProjectDocument } from '@lila-modeler/engine/project';
+import { isAttachmentEntry, isUnderQuality, type LilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
+import { attachmentNames } from '../avisoAdjuntos';
 import { nombreArchivo } from '../exportarDiagrama';
 import { getLocale, useStrings } from '../i18n';
 import { FILAS_POR_TANDA } from '../RiskRegister';
@@ -40,6 +41,7 @@ export function CopyWithoutRecords({ host, kept, missing, onSave, onClose }: Cop
   const running = useRef(false);
   const open = useRef(true);
   const shown = useRef<CopyWithoutRecordsResult | null>(null);
+  const [read, setRead] = useState<ProjectDocument | null>(null);
   const ticked = useRef(withoutEvidence);
   ticked.current = withoutEvidence;
   const box = useRef<HTMLInputElement>(null);
@@ -49,6 +51,7 @@ export function CopyWithoutRecords({ host, kept, missing, onSave, onClose }: Cop
   const make = async (without: boolean): Promise<{ readonly name: string; readonly copy: CopyWithoutRecordsResult }> => {
     const document = await host.current();
     const copy = await copyWithoutRecords(document, await kept(document), { withoutEvidence: without });
+    if (open.current) setRead(document);
     return { name: M.fileName(nombreArchivo(document.name)), copy };
   };
 
@@ -110,17 +113,23 @@ export function CopyWithoutRecords({ host, kept, missing, onSave, onClose }: Cop
     </>
   );
 
-  const lacks = missing !== undefined && (missing.entries.length > 0 || missing.objects > 0);
+  // What a reload lost and the copy would have held: the record files are left out anyway.
+  const lost = (missing?.entries ?? []).filter((entry) => !isUnderQuality(entry));
+  const lacks = lost.length > 0;
+  /** As the recovery notice of #940: an attached file by its document, up to three, and a number for the rest. */
+  const lostText = (): string => {
+    const nameOf = attachmentNames(read ?? {});
+    const names = lost.map((entry) => (isAttachmentEntry(entry) ? nameOf(entry) : entry)).filter((name) => name !== null).slice(0, 3);
+    return M.missing(names.join(', '), lost.length - names.length);
+  };
 
   return (
     <Ventana title={M.title} size="estrecha" onClose={onClose}>
       <div className="calidad-copia" onClickCapture={ignoreSecondClick} onKeyDownCapture={ignoreHeldKey}>
         <p>{M.intro}</p>
         <p>{M.stays}</p>
-        {lacks && (
-          <p role="status">{M.missing(missing.entries.length === 0 ? String(missing.objects)
-            : `${missing.entries.slice(0, 20).join(', ')}${missing.entries.length > 20 ? ` (+${missing.entries.length - 20})` : ''}`)}</p>
-        )}
+        {lacks && <p role="status">{lostText()}</p>}
+        {missing !== undefined && missing.objects > 0 && <p role="status">{S.app.faltantesObjetos(missing.objects)}</p>}
         {found === null && error === null && <p role="status">{M.reading}</p>}
         {evidence !== undefined && evidence.only.length > 0 && (
           <section>

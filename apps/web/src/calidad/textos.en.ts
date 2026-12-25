@@ -226,7 +226,11 @@ export const calidadEn = {
   copia: {
     command: 'Save a copy without quality records…',
     /** Asked before the dialog when a reload lost kept entries (#819). */
-    missing: (lista: string) => `The project was reloaded and the files it kept beside its document could not be restored: ${lista}. The copy will not include them. To keep them, cancel and open the original .lila again.`,
+    missing: (names: string, more: number): string => {
+      const what = names !== '' ? 'files it kept beside its document' : more === 1 ? '1 file it kept beside its document' : `${more} files it kept beside its document`;
+      const list = names === '' ? '' : `: ${names}${more > 0 ? ` and ${more} more` : ''}`;
+      return `The project was reloaded and ${what} could not be restored${list}. The copy will not include them. To keep them, cancel and open the original .lila again.`;
+    },
     missingConfirm: 'Copy without them',
     title: 'Save a copy without quality records',
     intro: 'The copy is a new .lila file without the quality records. The open project does not change.',

@@ -217,7 +217,11 @@ export const calidadEs: Widen<typeof calidadEn> = {
   copia: {
     command: 'Guardar una copia sin registros de calidad…',
     /** Asked before the dialog when a reload lost kept entries (#819). */
-    missing: (lista) => `El proyecto se recargó y no se pudieron recuperar los archivos que guardaba junto al documento: ${lista}. La copia no los incluirá. Para conservarlos, cancela y vuelve a abrir el .lila original.`,
+    missing: (names, more) => {
+      const what = names !== '' ? 'archivos que guardaba junto al documento' : more === 1 ? '1 archivo que guardaba junto al documento' : `${more} archivos que guardaba junto al documento`;
+      const list = names === '' ? '' : `: ${names}${more > 0 ? ` y ${more} más` : ''}`;
+      return `El proyecto se recargó y no se pudieron recuperar ${what}${list}. La copia no los incluirá. Para conservarlos, cancela y vuelve a abrir el .lila original.`;
+    },
     missingConfirm: 'Copiar sin ellos',
     title: 'Guardar una copia sin registros de calidad',
     intro: 'La copia es un archivo .lila nuevo sin los registros de calidad. El proyecto abierto no cambia.',

@@ -91,9 +91,31 @@ describe('CopyWithoutRecords (#1309)', () => {
     expect(dialog().open).toBe(true);
   });
 
+  it('a reload that lost only the bytes of catalog objects says so, and the copy lacks nothing', async () => {
+    await mount({}, { missing: { entries: [], objects: 29 } });
+    expect(text()).toContain('29 catalog objects may be saved in standard formatting');
+    expect(text()).not.toContain('could not be restored');
+    expect(button('Save the copy')).toBeDefined();
+  });
+
+  it('record files a reload lost are not said: the copy leaves them out', async () => {
+    await mount({}, { missing: { entries: ['records/quality.json', 'records/quality-finding/a.json'], objects: 0 } });
+    expect(text()).not.toContain('could not be restored');
+    expect(button('Save the copy')).toBeDefined();
+  });
+
+  it('names a lost attached file by its document, not by its hash, and counts the rest', async () => {
+    const { pdfEntry } = await copyFixture();
+    const hashed = ['a', 'b'].map((c) => `attachments/${c.repeat(64)}.pdf`);
+    await mount({}, { missing: { entries: [pdfEntry, ...hashed, 'records/quality.json'], objects: 0 } });
+    expect(text()).toContain('files it kept beside its document could not be restored: "Form.pdf" ("Photo of the check-in form") and 2 more.');
+    expect(text()).not.toContain('a'.repeat(64));
+    expect(button('Copy without them')).toBeDefined();
+  });
+
   it('says what a reload could not recover before the copy is saved', async () => {
-    const { onSave } = await mount({}, { missing: { entries: ['attachments/gone.pdf'], objects: 0 } });
-    expect(text()).toContain('could not be restored: attachments/gone.pdf. The copy will not include them.');
+    const { onSave } = await mount({}, { missing: { entries: ['notes/gone.txt'], objects: 0 } });
+    expect(text()).toContain('files it kept beside its document could not be restored: notes/gone.txt. The copy will not include them.');
     expect(onSave).not.toHaveBeenCalled();
     expect(button('Copy without them')).toBeDefined();
     expect(button('Save the copy')).toBeUndefined();
