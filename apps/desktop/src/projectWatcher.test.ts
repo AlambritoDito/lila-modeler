@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeLila, withCatalog } from '@lila-modeler/engine/project';
 import type { ProjectDocument } from '@lila-modeler/engine/project';
 import { isOwnSnapshot, readLilaFile, readProjectFolder, rememberSnapshot, writeLilaFile, writeProjectFolder } from '@lila-modeler/engine/project-fs';
+import { qualityHotel } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 import { RELOAD_DEBOUNCE_MS, relevantProjectFile, watchProject } from './projectWatcher.js';
 
 const XML = '<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"/>';
@@ -534,5 +535,49 @@ describe.runIf(process.platform === 'linux')('watchProject on a project folder o
     abiertos.push(watchProject({ target: dir, singleFile: false, isOwn: isOwnSnapshot, debounceMs: DEBOUNCE, watch, onChange }));
     await appendFile(join(dir, 'model.bpmn'), '\n');
     await vi.waitFor(() => expect(onChange).toHaveBeenCalled(), { timeout: 5000 });
+  });
+});
+
+describe('watchProject and the quality records (#1301)', () => {
+  it('counts the switch and the files of the three record folders, one level deep', () => {
+    expect(relevantProjectFile('records/quality.json')).toBe(true);
+    expect(relevantProjectFile('records\\quality.json')).toBe(true);
+    for (const folder of ['quality-action', 'quality-audit', 'quality-finding']) {
+      expect(relevantProjectFile(join('records', folder, 'constructor.json')), folder).toBe(true);
+    }
+    for (const file of ['records/quality-finding/sub/x.json', 'records/quality-finding/.tmp.json', 'records/process-notes/x.json', 'records/quality-finding/constructor.json.tmp-1', 'records/quality.json.tmp-1']) {
+      expect(relevantProjectFile(file), file).toBe(false);
+    }
+  });
+
+  // One folder at a time, as on Linux; elsewhere the recursive watch asks the same `relevantProjectFile`.
+  it('a record changed, added or deleted by another program reloads; an own save does not', async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'lila-watch-')));
+    const document = qualityHotel();
+    const { quality, qualityRecords } = document;
+    await writeProjectFolder(dir, document);
+    const onChange = vi.fn();
+    const watcher = watchProject({ target: dir, singleFile: false, isOwn: isOwnSnapshot, onChange, platform: 'linux', debounceMs: 20 });
+    const wait = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 200); });
+    try {
+      const [first, second] = qualityRecords!;
+      await writeProjectFolder(dir, { ...document, quality: { ...quality!, enabled: false }, qualityRecords: [{ ...first!, name: 'Renamed' }, ...qualityRecords!.slice(2)] });
+      await wait();
+      expect(onChange).not.toHaveBeenCalled();
+      const file = (record: { type: string; id: string }): string => join(dir, 'records', record.type, `${record.id}.json`);
+      for (const change of [
+        () => writeFile(file(first!), '{}'),
+        () => writeFile(file(second!), '{}'),
+        () => rm(file(first!)),
+        () => writeFile(join(dir, 'records', 'quality.json'), '{}'),
+      ]) {
+        onChange.mockClear();
+        await change();
+        await vi.waitFor(() => expect(onChange).toHaveBeenCalled());
+        await wait();
+      }
+    } finally {
+      watcher.close();
+    }
   });
 });
