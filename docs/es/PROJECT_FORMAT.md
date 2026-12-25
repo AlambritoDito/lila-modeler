@@ -15,8 +15,9 @@ Entre una forma y otra no se convierte, migra ni reescribe nada. La carpeta es l
 git —se compara y se fusiona, que es justo la razón de que sea la forma principal—. El `.lila` es
 lo que se le pasa a alguien: un archivo que adjuntar, descargar o abrir con doble clic.
 
-Un proyecto puede tener **varios procesos** (ADR-029, #498). Con uno es la disposición de la
-versión 1 de abajo, sin cambios; con dos o más es un *repositorio* versión 2 en el que cada proceso
+Un proyecto puede tener **varios procesos** (ADR-029, #498). Con uno que se llama como el
+proyecto es la disposición de la versión 1 de abajo, sin cambios; con dos o más, o con uno que tiene
+nombre propio, es un *repositorio* versión 2 en el que cada proceso
 conserva esa misma disposición dentro de `processes/<slug>/` (ver [Versión 2](#versión-2-el-repositorio)).
 Un repositorio con objetos de catálogo —roles, unidades, sistemas y documentos, y los del contrato
 de [los tipos de catálogo](CATALOG_TYPES.md)— es la versión 3 (ver [Versión
@@ -187,7 +188,8 @@ vez de arrastrar la versión de otra persona.
 
 ## Versión 2: el repositorio
 
-Un proyecto con más de un proceso se escribe en la versión 2 (ADR-029). El manifiesto conserva su
+Un proyecto con más de un proceso, o cuyo único proceso tiene nombre propio (#1175), se escribe en la
+versión 2 (ADR-029). El manifiesto conserva su
 nombre, `lila-project.json`, y lista los procesos; cada proceso es exactamente la disposición de la
 versión 1, sin manifiesto propio, en su carpeta:
 
@@ -218,24 +220,27 @@ processes/<slug>/runs/<id>.result.json
 - **El slug es la carpeta**: minúsculas `a-z`, dígitos y guiones, único en el proyecto, sacado del
   nombre al crear el proceso y que no cambia al renombrarlo. `name` es lo que enseña la pestaña del
   lienzo. El orden de `processes` es el de las pestañas.
-- **La versión 2 solo se escribe cuando hace falta.** Mientras un proyecto tiene un proceso se
-  guarda en la versión 1, byte a byte, así que las versiones de la app que solo leen la 1 lo siguen
-  abriendo. Añadir un segundo proceso escribe la versión 2; volver a uno escribe otra vez la 1.
-  Un manifiesto versión 2 que lista un solo proceso (escrito por otra herramienta, o editado a mano)
-  se sigue leyendo como repositorio: ese proceso conserva su slug y su nombre, y un proceso añadido
-  después va a su lado en vez de moverlo a otra carpeta — hasta que se guarda como proyecto de un
-  proceso (versión 1). Desde entonces su slug y su nombre salen otra vez del nombre del proyecto,
-  así que el slug puede cambiar. Añadir un proceso la deja en la versión 2; cuenta cualquier otro
-  guardado, también el del motor: en cuanto la CLI o el servidor MCP escriben en un `.lila` así (un
-  escenario, una corrida guardada, un proceso editado), queda en la versión 1, y un agente que siga
-  pasando el slug viejo en `--process` (`process` en las herramientas MCP) recibe «no tiene el
-  proceso». Con un solo proceso, omite `--process`.
+- **La versión 2 solo se escribe cuando hace falta.** Mientras el único proceso de un proyecto
+  se llama como el proyecto, se guarda en la versión 1, byte a byte, así que las versiones de la app
+  que solo leen la 1 lo siguen abriendo. Añadir un segundo proceso escribe la versión 2, y también un
+  único proceso cuyo nombre no es el del proyecto (#1175): la versión 1 no tiene dónde guardar ese
+  nombre y le da al proceso el del proyecto. Así, volver a un proceso escribe la versión 1 solo si el
+  que queda se llama como el proyecto; si no, el proyecto sigue en la versión 2 y ese proceso conserva
+  su nombre, su slug y su carpeta en cada guardado, desde la app, la CLI y el servidor MCP.
+  Un manifiesto versión 2 que lista un solo proceso con el nombre del proyecto (escrito por otra
+  herramienta, o editado a mano) se sigue leyendo como repositorio: ese proceso conserva su slug, y un
+  proceso añadido después va a su lado en vez de moverlo a otra carpeta — hasta que se guarda con ese
+  único proceso (versión 1). Desde entonces su slug sale otra vez del nombre del proyecto, así que
+  puede cambiar, y un agente que siga pasando el slug viejo en `--process` (`process` en las
+  herramientas MCP) recibe «no tiene el proceso». Con un solo proceso, omite `--process`. Las
+  versiones de la app anteriores a #1175 que leen la versión 2 (también las 1.0.x) abren un proyecto
+  versión 2 con un solo proceso, pero lo guardan en la versión 1 y ahí se pierde su nombre.
 - **Un proyecto versión 1 se lee como un repositorio de un proceso**, en carpeta y en `.lila`. No
   se migra nada: abrirlo y guardarlo sin cambios devuelve los mismos bytes.
 - **La carpeta se mueve, no se copia.** El primer guardado en versión 2 de una *carpeta* versión 1
   mueve el `model.bpmn`, los escenarios y las corridas del primer proceso de la raíz a
-  `processes/<slug>/`, en el mismo commit de todo o nada que el resto del guardado. Volver a un
-  proceso escribe otra vez los archivos de la raíz y deja `processes/` en disco para que lo quites tú.
+  `processes/<slug>/`, en el mismo commit de todo o nada que el resto del guardado. Volver a la
+  versión 1 escribe otra vez los archivos de la raíz y deja `processes/` en disco para que lo quites tú.
   La carpeta de un proceso borrado también se queda, huérfana, y no vuelve: un proceso nuevo nunca
   toma un slug que esté listado en disco, que tenga carpeta en `processes/` o que se haya borrado
   en la sesión —«Cobro» pasa a `cobro-2`—, y el escritor rechaza (`E-CARPETA-OCUPADA`, sin borrar

@@ -147,7 +147,7 @@ reglas de uso se decide al redactar los issues de A1. El paisaje dibujado de A3 
   Las referencias son `{ process, element }` con un miembro `version` reservado
   (REPOSITORY_CONTRACT.md § 3.3).
 - **Compatibilidad:** ya se cumple para procesos: v1 se abre como repositorio de un proceso sin
-  reescribir archivos, y un proyecto de un solo proceso se sigue guardando como v1, byte a byte
+  reescribir archivos, y un proyecto cuyo único proceso se llama como él se sigue guardando como v1, byte a byte
   (más las entradas desconocidas, que ahora se conservan, REPOSITORY_CONTRACT.md § 1.4). Mantenerlo
   al añadir objetos: el contenido que requiere funciones de repositorio (catálogo, adjuntos) exige
   guardar la versión 3 (REPOSITORY_CONTRACT.md § 1.3). Las versiones 1.0.0-beta.15 y posteriores

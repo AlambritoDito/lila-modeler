@@ -287,7 +287,7 @@ describe.each([2, 3])('version %i: whose bytes a scenario takes', (version) => {
         for (const options of [{}, { repository: true }]) {
           for (const stays of ['a', 'b']) {
             const project = await opened(container, lila);
-            const after = await save(project, withProcesses(project.document, list(project.document).filter((p) => p.slug === stays), options));
+            const after = await save(project, withProcesses(project.document, list(project.document).filter((p) => p.slug === stays).map((p) => ({ ...p, name: project.document.name })), options));
             same(after[version === 2 ? NAME : `processes/${stays}/${NAME}`], stays === 'a' ? a : original);
           }
         }
@@ -331,13 +331,27 @@ describe.each([2, 3])('version %i: whose bytes a scenario takes', (version) => {
     });
   }
 
+  // #1175: a process with a name of its own stays in its folder, and takes its bytes from there.
+  it.runIf(version === 2)('the other process deleted, the one left with a name of its own: in place and as a copy', async () => {
+    const lila = zipSync({ ...skeleton, [A]: TWIN_KINDS['other bytes'], [B]: cp1252 });
+    for (const container of ['lila', 'folder'] as const) {
+      for (const how of ['in place', 'lila', 'folder'] as const) {
+        const project = await opened(container, lila);
+        const next = withProcesses(project.document, [list(project.document)[1]!]);
+        const after = await (how === 'in place' ? project.save(next) : project.copy(how, next));
+        expect(after[B]).toBe(original);
+        expect(after[NAME]).toBeUndefined();
+      }
+    }
+  });
+
   // Version 3 never folds.
   it.runIf(version === 2)('two processes with one model id: the slug says which one stayed, and without it the text is written', async () => {
     const lila = zipSync({ ...skeleton, [A]: TWIN_KINDS['other bytes'], [B]: cp1252, 'lila-project.json': Buffer.from(new TextDecoder().decode(skeleton['lila-project.json']).replaceAll('"m_a"', '"m_b"')) });
     for (const container of ['lila', 'folder'] as const) {
       for (const repository of [true, false]) {
         const project = await opened(container, lila);
-        const after = await project.save(withProcesses(project.document, [list(project.document)[1]!], { repository }));
+        const after = await project.save(withProcesses(project.document, [{ ...list(project.document)[1]!, name: project.document.name }], { repository }));
         if (repository) expect(after[NAME]).toBe(original);
         else expect(isText(after[NAME])).toBe(true);
       }
@@ -479,9 +493,9 @@ describe('commands and tools', () => {
   it('replacing the model of a repository of one process keeps them, whatever the new process id', async () => {
     const { document, preserved } = decodeLilaArchive(archive());
     const two = unzipSync(encodeLila(duplicated(document), preserved));
-    const manifest = JSON.parse(new TextDecoder().decode(two['lila-project.json'])) as { processes: unknown[] };
+    const manifest = JSON.parse(new TextDecoder().decode(two['lila-project.json'])) as { name: string; processes: object[] };
     const one = Object.fromEntries(Object.entries(two).filter(([name]) => !name.startsWith('processes/b/')));
-    writeFileSync(file, zipSync({ ...one, 'lila-project.json': Buffer.from(JSON.stringify({ ...manifest, processes: manifest.processes.slice(0, 1) })) }));
+    writeFileSync(file, zipSync({ ...one, 'lila-project.json': Buffer.from(JSON.stringify({ ...manifest, processes: manifest.processes.slice(0, 1).map((p) => ({ ...p, name: manifest.name })) })) }));
     const model = join(dir, 'new.bpmn');
     const xml = new TextDecoder().decode(entries['model.bpmn']);
     const id = /<(?:\w+:)?process\b[^>]*?\sid="([^"]+)"/.exec(xml)![1]!;
