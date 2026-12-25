@@ -172,13 +172,18 @@ vi.mock('./versiones/VersionCanvas', async () => {
 });
 vi.mock('./simulationClient', () => ({ runInWorker: mocks.worker }));
 // #1239: jsdom has no `Worker`; `compareClient.test.ts` covers the one that runs.
-vi.mock('./versiones/compareClient', () => ({ compareInWorker: async (...[document, read, before, after]: Parameters<import('./versiones/compareClient').Compare>) =>
-  (await import('./versiones/compareWithNames')).compareWithNames(document, read, before, after) }));
+vi.mock('./versiones/compareClient', () => {
+  type Args = Parameters<import('./versiones/compareClient').Compare>;
+  return {
+    compareInWorker: async (...[document, read, before, after]: Args) => (await import('./versiones/compareWithNames')).compareWithNames(document, read, before, after),
+    resultsInWorker: async (...[document, read, before, after]: Args) => (await import('./versiones/compareWithNames')).resultsOfSides(document, read, before, after),
+  };
+});
 vi.mock('./exportarDiagrama', async (real) => ({ ...(await real<object>()), imprimirSvg: mocks.imprimir, aPng: mocks.aPng, descargar: mocks.descargar }));
 // Mock parcial: `applyTheme` es un espía, pero `tokenToCssVar` sigue siendo el de verdad porque
 // `App.tsx` lo usa para borrar las variables del tema anterior (QA de #277).
 vi.mock('./theme/applyTheme', async (real) => ({ ...(await real<object>()), applyTheme: vi.fn() }));
-vi.mock('./ResultsView', () => ({ ResultsView: ({ result }: { result: { warnings: string[] } }) => <div>Resultado actual {result.warnings.join(' ')}</div> }));
+vi.mock('./ResultsView', async (real) => ({ ...(await real<object>()), ResultsView: ({ result }: { result: { warnings: string[] } }) => <div>Resultado actual {result.warnings.join(' ')}</div> }));
 // The results table reads a full `RunResult`; this suite's runs are stubs, so it is a marker with
 // the callbacks the shell wires (its real rendering is `DockSimular.test.tsx`).
 vi.mock('./DockSimular', () => ({ TablaResultados: (props: NonNullable<typeof mocks.dock> & { id: string; plegada: boolean; onPlegar: () => void; detalle: React.ReactNode }) => {
@@ -11165,6 +11170,35 @@ it('the draft side of a comparison has the value still being typed (#1239)', asy
   await archivosDelHotel();
   await act(async () => { entradaComparar().click(); });
   await vi.waitFor(() => { expect(ventanaComparar()?.textContent).toContain('Half typed '); });
+});
+
+it('a version simulated in the comparison keeps its result while the project is open, and nothing of it is the project\'s (#1241)', async () => {
+  const { simulate } = await import('@lila-modeler/engine');
+  mocks.worker.mockImplementation(async (ir: never, scenario: never) => ({ result: simulate(ir, scenario, { log: false }) }));
+  await abrirHotel();
+  await archivosDelHotel();
+  const { prepareSimulation } = await vi.importActual<typeof import('./simulationGate')>('./simulationGate');
+  mocks.gate.mockImplementation(prepareSimulation as never);
+  const enSesion = () => ventanaComparar()!.textContent!.split(T.versiones.results.session).length - 1;
+  const abrirComparacion = async (): Promise<void> => {
+    await act(async () => { entradaComparar().click(); });
+    await comparado();
+    await vi.waitFor(() => { expect(ventanaComparar()!.querySelector('[data-simulate]')).toBeTruthy(); });
+  };
+  await abrirComparacion();
+  expect(enSesion()).toBe(0);
+  await act(async () => { ventanaComparar()!.querySelector<HTMLButtonElement>('[data-simulate]')!.click(); });
+  await vi.waitFor(() => { expect(enSesion()).toBe(1); });
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+  await cerrarComparacion();
+  await abrirComparacion();
+  expect(enSesion()).toBe(1);
+  expect(mocks.worker).toHaveBeenCalledOnce();
+  await cerrarComparacion();
+
+  await abrirHotel();
+  await abrirComparacion();
+  expect(enSesion()).toBe(0);
 });
 
 // ---------- recovering a saved version from the list and from the open version (#1237) ----------
