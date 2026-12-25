@@ -30,6 +30,8 @@ export interface EvidenciasProps {
   /** Left out where files cannot be added. */
   readonly onAdd?: (() => void) | undefined;
   readonly reading: boolean;
+  /** The name of the file just added, or `''`. */
+  readonly added: string;
   /** What was not added, and why. */
   readonly notes: readonly string[];
   readonly invalid?: true | undefined;
@@ -37,7 +39,7 @@ export interface EvidenciasProps {
   readonly children?: React.ReactNode;
 }
 
-export function Evidencias({ document, chosen, choices, onChange, present, pending, onDrop, onAdd, reading, notes, invalid, described, children }: EvidenciasProps): React.JSX.Element {
+export function Evidencias({ document, chosen, choices, onChange, present, pending, onDrop, onAdd, reading, added, notes, invalid, described, children }: EvidenciasProps): React.JSX.Element {
   const S = useStrings();
   const F = S.calidad.formulario;
   const E = S.calidad.evidencias;
@@ -92,6 +94,7 @@ export function Evidencias({ document, chosen, choices, onChange, present, pendi
       )}
       <div role="status" className="calidad-notas" ref={said}>
         {reading && <p className="calidad-pista">{E.leyendo}</p>}
+        {added !== '' && <p className="calidad-pista">{E.agregado(added)}</p>}
         {notes.map((note, i) => <p key={i} className="calidad-error">{note}</p>)}
       </div>
       {children}

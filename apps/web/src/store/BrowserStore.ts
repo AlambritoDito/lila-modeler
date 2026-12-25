@@ -655,17 +655,23 @@ export class BrowserStore implements ProjectSessionStore {
     const sesion = this.sesionDe(project);
     const file = await elegirArchivo([...ATTACHMENT_TYPES.keys()].map((extension) => `.${extension}`).join(','));
     if (file === null) return null;
-    checkNewAttachment({ limits: sesion.limites }, [], file);
     let bytes: Uint8Array;
     let sha256: string;
+    let name: string;
     try {
-      bytes = new Uint8Array(await file.arrayBuffer());
-      sha256 = await sha256Hex(bytes);
-    } catch {
-      throw new AttachmentError({ reason: 'unreadable' });
+      checkNewAttachment({ limits: sesion.limites }, [], file);
+      try {
+        bytes = new Uint8Array(await file.arrayBuffer());
+        sha256 = await sha256Hex(bytes);
+      } catch {
+        throw new AttachmentError({ reason: 'unreadable' });
+      }
+      name = attachmentName(file.name);
+      checkNewAttachment({ limits: sesion.limites }, [], { name, size: bytes.length });
+    } catch (error) {
+      // The refusal says which file it is about.
+      throw error instanceof AttachmentError ? new AttachmentError({ ...error.problem, name: file.name }) : error;
     }
-    const name = attachmentName(file.name);
-    checkNewAttachment({ limits: sesion.limites }, [], { name, size: bytes.length });
     const ref: AttachmentRef = { file: attachmentPath(sha256, name), name, mediaType: ATTACHMENT_TYPES.get(attachmentExtension(name)!)!, size: bytes.length, sha256 };
     // Over what was held under that name: these bytes are right.
     sesion.bytes.set(ref.file, bytes);

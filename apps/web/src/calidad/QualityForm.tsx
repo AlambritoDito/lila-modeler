@@ -183,6 +183,8 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   /** Files picked and staged, to become documents on Save (#1306). */
   const [pending, setPending] = useState<readonly StagedFile[]>([]);
   const [notes, setNotes] = useState<readonly string[]>([]);
+  /** The name of the file the last pick added, to say so. */
+  const [added, setAdded] = useState('');
   const [reading, setReading] = useState(false);
   const pendingNow = useRef(pending);
   pendingNow.current = pending;
@@ -401,6 +403,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     if (files === undefined || running.current || reading || gone) return;
     const E = S.calidad.evidencias;
     setNotes([]);
+    setAdded('');
     setUnsaved(false);
     const busyReading = (): void => { if (alive.current) setReading(true); };
     try {
@@ -421,8 +424,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   /** Keeps `file` if it can be added, and says what there is to say when it is not. */
   function accept(now: ProjectDocument, file: PickedFile): void {
     const E = S.calidad.evidencias;
-    // A refusal of the store comes without the name of the file.
-    if ('refused' in file) { setNotes([refusedFile('', file.refused)]); return; }
+    if ('refused' in file) { setNotes([refusedFile(file.refused.name ?? '', file.refused)]); return; }
     const { attachment } = file;
     const listed = (from: Values): readonly string[] => (from['evidenceRefs'] as readonly string[] | undefined) ?? [];
     const [chosen, stored] = [listed(valuesNow.current), listed(baseNow.current)];
@@ -446,6 +448,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       // A save writes bytes with a change of their document, and this would be none: nothing is staged.
       if (!host.files!.entries().some((e) => e.file === attachment.file)) setNotes([E.sinReponer(name)]);
       else if (inForm !== undefined) setNotes([E.repetido(name)]);
+      else setAdded(name);
       return;
     }
     try {
@@ -459,6 +462,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     const accepted = [...pendingNow.current, file];
     pendingNow.current = accepted;
     setPending(accepted);
+    setAdded(name);
   }
 
   /** A refusal as it is shown: the engine's text, its field and what that field needs. */
@@ -497,6 +501,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     if (asked !== null || deleting) { form.current!.querySelector<HTMLElement>('.calidad-panel[aria-labelledby]')?.focus(); return; }
     setRefused(null);
     setUnsaved(false);
+    setAdded('');
     // The field is shown before it takes the focus: a closed "More details" would not give it.
     const show = (input: HTMLInputElement, field: string, message: string): void => {
       flushSync(() => { setRefused({ field, text: message }); setMore(true); });
@@ -717,8 +722,8 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     <Evidencias
       document={loaded.document} chosen={list('evidenceRefs')} choices={catalogChoices.documents} onChange={(v) => set('evidenceRefs', v)}
       present={host.files?.entries()}
-      pending={pending} onDrop={(dropped) => setPending((now) => now.filter((p) => p.id !== dropped))}
-      onAdd={host.files === undefined ? undefined : () => { void addFiles(); }} reading={reading} notes={notes}
+      pending={pending} onDrop={(dropped) => { setAdded(''); setPending((now) => now.filter((p) => p.id !== dropped)); }}
+      onAdd={host.files === undefined ? undefined : () => { void addFiles(); }} reading={reading} added={added} notes={notes}
       invalid={invalid('evidenceRefs')} described={described('evidenceRefs')}
     >
       {err('evidenceRefs')}
@@ -825,7 +830,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
             <button type="button" className="boton primario" onClick={() => {
               const { then, only } = asking;
               setAsking(null);
-              if (only === undefined) { setLoaded({ ...loaded, values: loaded.base }); setAsked(null); setPending([]); setNotes([]); }
+              if (only === undefined) { setLoaded({ ...loaded, values: loaded.base }); setAsked(null); setPending([]); setNotes([]); setAdded(''); }
               then();
             }}>{asking.only === undefined ? F.descartar : S.calidad.cambios.descartarRespuestas}</button>
             <button type="button" className="boton" autoFocus onClick={keep}>{F.seguir}</button>

@@ -42,21 +42,22 @@ export function addDocuments(document: ProjectDocument, files: readonly Pick<Sta
   return next;
 }
 
-/** What each store staged and a screen kept, for the project open in it. */
-const keptBy = new WeakMap<object, { readonly project: string; readonly files: Map<string, number> }>();
+/** What each store staged and a screen kept, for the opening of the project on screen. */
+const keptBy = new WeakMap<object, { readonly of: string; readonly files: Map<string, number> }>();
 
 /**
  * `QualityFiles` of a store that stages by itself, with a dialog that takes one file (`stage`, #938).
  * A store that offers `stage` writes what it staged when it saves (`ProjectSessionStore`); one
- * without it offers no file (`undefined`). `project` is the id of the open project.
+ * without it offers no file (`undefined`). `project` is the id of the open project, `opening` a number
+ * that changes each time one is opened: what was staged is held until then (RM-04 § 5), also reopening.
  */
-export function storeFiles(store: Pick<ProjectSessionStore, 'stage' | 'presentEntries'>, project: () => string): QualityFiles | undefined {
+export function storeFiles(store: Pick<ProjectSessionStore, 'stage' | 'presentEntries'>, project: () => string, opening = 0): QualityFiles | undefined {
   if (store.stage === undefined) return undefined;
-  // What was staged stays held while its project is open, whatever is saved or read again meanwhile.
+  // What was staged stays held while its project stays open, whatever is saved or read again meanwhile.
   const staged = () => {
-    const id = project();
+    const of = `${opening} ${project()}`;
     let now = keptBy.get(store);
-    if (now === undefined || now.project !== id) keptBy.set(store, now = { project: id, files: new Map() });
+    if (now === undefined || now.of !== of) keptBy.set(store, now = { of, files: new Map() });
     return now.files;
   };
   return {
