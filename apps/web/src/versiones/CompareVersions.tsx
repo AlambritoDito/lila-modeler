@@ -15,9 +15,11 @@ import { texto } from '../KpiList';
 import { BotonMas } from '../ProcessCard';
 import { nombreEscenario } from '../SelectorEscenario';
 import { compareInWorker, type Compare } from './compareClient';
+import { CompareDiagram } from './CompareDiagram';
 import type { Comparison, SideNames } from './compareWithNames';
 import { reason, versionTexts } from './comun';
 import type { VersionsHost } from './host';
+import { drawnSets, sidesShowing, type CompareSide, type Seen } from './marcasDeVersion';
 import { Ventana } from './Ventana';
 import './versiones.css';
 
@@ -28,7 +30,25 @@ export interface CompareShown {
   readonly document: ProjectDocument;
   /** The id of the chosen item, or `null`. */
   readonly selected: string | null;
-  readonly select: (id: string | null) => void;
+  /** `canvas`: chosen there, where the focus stays. */
+  readonly select: (id: string | null, from?: 'diagram' | 'canvas') => void;
+  readonly names?: Comparison['names'];
+  /** `selected` as it was chosen: a new object each time, also for the same item. */
+  readonly choice?: Choice | null;
+  /** What the diagram has drawn, as told by `onDrawn`. */
+  readonly seen?: Seen;
+  readonly onDrawn?: (side: CompareSide, ids: ReadonlySet<string> | null) => void;
+}
+
+export interface Choice {
+  readonly id: string;
+  /** Not `list`: by `select`, and the list opens its row; with `diagram` the row takes the focus too. */
+  readonly from: 'list' | 'diagram' | 'canvas';
+  /** The focus goes to it on the diagram. */
+  readonly go?: boolean;
+  /** Set by whoever has answered it, so that it is done once. */
+  placed?: boolean;
+  revealed?: boolean;
 }
 
 export interface CompareVersionsProps {
@@ -37,6 +57,7 @@ export interface CompareVersionsProps {
   readonly before: string | null;
   readonly after: string | null;
   readonly compare?: Compare | undefined;
+  /** In place of `CompareDiagram`. */
   readonly diagram?: ((shown: CompareShown) => ReactNode) | undefined;
   readonly results?: ((shown: CompareShown) => ReactNode) | undefined;
 }
@@ -236,7 +257,8 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
       {current?.answer !== undefined && (
         <Compared
           key={JSON.stringify(current.pair)} answer={current.answer} document={current.document!}
-          showIds={host.showIds} stale={busy} diagram={diagram} results={results}
+          showIds={host.showIds} stale={busy} results={results}
+          diagram={diagram ?? ((shown) => <CompareDiagram {...shown} read={host.read} theme={host.theme} />)}
         />
       )}
     </div>
@@ -270,9 +292,10 @@ function Long({ text }: { text: string }): React.JSX.Element {
 }
 
 /** Rows 100 at a time, with the total. */
-function Rows<R>({ rows, of }: { rows: readonly R[]; of: (row: R) => ReactNode }): React.JSX.Element {
+function Rows<R>({ rows, of, reveal = -1 }: { rows: readonly R[]; of: (row: R) => ReactNode; reveal?: number }): React.JSX.Element {
   const T = useStrings().versiones.compare;
   const [limit, setLimit] = useState(ROWS);
+  useEffect(() => { setLimit((now) => Math.max(now, Math.ceil((reveal + 1) / ROWS) * ROWS)); }, [reveal]);
   return (
     <>
       <ul>{rows.slice(0, limit).map(of)}</ul>
@@ -282,8 +305,9 @@ function Rows<R>({ rows, of }: { rows: readonly R[]; of: (row: R) => ReactNode }
 }
 
 /** A group with its count; its rows are drawn while it is open. */
-function Group({ title, count, closed = false, children }: { title: string; count: number; closed?: boolean; children: ReactNode }): React.JSX.Element {
+function Group({ title, count, closed = false, reveal, children }: { title: string; count: number; closed?: boolean; reveal?: Choice | undefined; children: ReactNode }): React.JSX.Element {
   const [open, setOpen] = useState(!closed);
+  useEffect(() => { if (reveal !== undefined) setOpen(true); }, [reveal]);
   return (
     <section className="versiones-grupo">
       <h3><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{title} ({count})</button></h3>
@@ -307,8 +331,16 @@ function Compared({ answer: { comparison, names }, document: project, showIds, s
   const T = S.versiones.compare;
   const locale = useLocale();
   const V = versionTexts(locale);
-  const [selected, select] = useState<string | null>(null);
-  const shown: CompareShown = { comparison, document: project, selected, select };
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const selected = choice?.id ?? null;
+  const select = (id: string | null, from: 'diagram' | 'canvas' = 'diagram'): void => setChoice(id === null ? null : { id, from });
+  // Of one document: another one is drawn again.
+  const [told, setTold] = useState<{ readonly document: ProjectDocument; readonly seen: Seen }>({ document: project, seen: {} });
+  const seen = told.document === project ? told.seen : {};
+  const onDrawn = (side: CompareSide, ids: ReadonlySet<string> | null): void =>
+    setTold((held) => ({ document: project, seen: { ...(held.document === project ? held.seen : {}), [side]: ids } }));
+  const drawn = names === undefined ? undefined : drawnSets(names, seen);
+  const shown: CompareShown = { comparison, document: project, selected, select, names, choice, seen, onDrawn };
   const sideName = (side: 'before' | 'after'): string => {
     const of: ComparedSide = comparison[side];
     return `${side === 'before' ? T.before : T.after} (${'draft' in of ? T.draft : of.name})`;
@@ -329,6 +361,7 @@ function Compared({ answer: { comparison, names }, document: project, showIds, s
       <div aria-busy={stale}>
         {notices}
         {comparison.unreadable.map((u) => <p key={u.side} role="alert">{sideName(u.side)}: {why[u.reason]()}</p>)}
+        {diagram?.(shown)}
       </div>
     );
   }
@@ -435,6 +468,9 @@ function Compared({ answer: { comparison, names }, document: project, showIds, s
     </li>
   );
 
+  /** Chosen on the diagram: its group and row open, and it is scrolled to. */
+  const revealed = choice === null || choice.from === 'list' ? undefined : choice;
+
   const groups = (['added', 'removed', 'changed', 'visual'] as const)
     .map((change) => ({ change, items: comparison.items.filter((item) => item.change === change) }))
     .filter((group) => group.items.length > 0);
@@ -449,35 +485,46 @@ function Compared({ answer: { comparison, names }, document: project, showIds, s
         </div>
       ))}
       <p className="versiones-nota">{V.namesToday()}</p>
-      {diagram?.(shown)}
-      {comparison.file.length > 0 && <Group title={T.file} count={comparison.file.length}>{fields(comparison.file)}</Group>}
-      {groups.map(({ change, items }) => (
-        <Group key={change} title={T.changes[change]} count={items.length} closed={change === 'visual'}>
-          <Rows
-            rows={items}
-            of={(item) => (
-              <Row
-                key={item.id} item={item} type={typeName(item.type)} showIds={showIds}
-                selected={selected === item.id} onSelect={() => select(item.id)}
-              >
-                {item.fields.length === 0 && item.visual.length === 0 ? null : () => (
-                  <>
-                    {item.fields.length > 0 && fields(item.fields)}
-                    {item.visual.length > 0 && (
-                      <p>{T.changes.visual}: {item.visual.map((a) => T.aspects[a as keyof typeof T.aspects] ?? a).join(', ')}</p>
+      <div className="versiones-partes">
+        <div className="versiones-diferencias">
+          {comparison.file.length > 0 && <Group title={T.file} count={comparison.file.length}>{fields(comparison.file)}</Group>}
+          {groups.map(({ change, items }) => (
+            <Group
+              key={change} title={T.changes[change]} count={items.length} closed={change === 'visual'}
+              reveal={revealed !== undefined && items.some((i) => i.id === revealed.id) ? revealed : undefined}
+            >
+              <Rows
+                rows={items} reveal={revealed === undefined ? -1 : items.findIndex((i) => i.id === revealed.id)}
+                of={(item) => (
+                  <Row
+                    key={item.id} item={item} type={typeName(item.type)} showIds={showIds}
+                    selected={selected === item.id} onSelect={() => setChoice({ id: item.id, from: 'list' })}
+                    reveal={revealed?.id === item.id ? revealed : undefined}
+                    offDiagram={drawn !== undefined && sidesShowing(item, drawn).length === 0}
+                    canGo={drawn !== undefined && sidesShowing(item, drawn).some((side) => seen[side] !== null)}
+                    onGo={() => setChoice({ id: item.id, from: 'list', go: true })}
+                  >
+                    {item.fields.length === 0 && item.visual.length === 0 ? null : () => (
+                      <>
+                        {item.fields.length > 0 && fields(item.fields)}
+                        {item.visual.length > 0 && (
+                          <p>{T.changes.visual}: {item.visual.map((a) => T.aspects[a as keyof typeof T.aspects] ?? a).join(', ')}</p>
+                        )}
+                      </>
                     )}
-                  </>
+                  </Row>
                 )}
-              </Row>
-            )}
-          />
-        </Group>
-      ))}
-      {comparison.scenarios.length > 0 && (
-        <Group title={T.scenarios} count={comparison.scenarios.length}>
-          <Rows rows={comparison.scenarios} of={scenarioRow} />
-        </Group>
-      )}
+              />
+            </Group>
+          ))}
+          {comparison.scenarios.length > 0 && (
+            <Group title={T.scenarios} count={comparison.scenarios.length}>
+              <Rows rows={comparison.scenarios} of={scenarioRow} />
+            </Group>
+          )}
+        </div>
+        {diagram?.(shown)}
+      </div>
       {results?.(shown)}
     </div>
   );
@@ -489,19 +536,35 @@ interface RowProps {
   readonly showIds: boolean;
   readonly selected: boolean;
   readonly onSelect: () => void;
+  readonly reveal: Choice | undefined;
+  readonly offDiagram: boolean;
+  /** Some side that shows it can be drawn. */
+  readonly canGo: boolean;
+  readonly onGo: () => void;
   /** What opening the row shows; `null`: the row says it all. */
   readonly children: (() => ReactNode) | null;
 }
 
-function Row({ item, type, showIds, selected, onSelect, children }: RowProps): React.JSX.Element {
-  const T = useStrings().versiones.compare;
+function Row({ item, type, showIds, selected, onSelect, reveal, offDiagram, canGo, onGo, children }: RowProps): React.JSX.Element {
+  const S = useStrings();
+  const T = S.versiones.compare;
   const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const off = useId();
+  useEffect(() => {
+    if (reveal === undefined || reveal.revealed === true) return;
+    reveal.revealed = true;
+    setOpen(true);
+    button.current!.scrollIntoView?.({ block: 'nearest' });
+    if (reveal.from === 'diagram') button.current!.focus({ preventScroll: true });
+  }, [reveal]);
   const name = item.name ?? item.id;
   return (
     <li>
       <button
-        type="button" className="versiones-fila" aria-expanded={children === null ? undefined : open}
+        ref={button} type="button" className="versiones-fila" aria-expanded={children === null ? undefined : open}
         aria-current={selected ? 'true' : undefined}
+        aria-describedby={offDiagram ? off : undefined}
         onClick={() => { setOpen(!open); onSelect(); }}
       >
         <span className="versiones-cambio">{T.changes[item.change]}</span>
@@ -509,6 +572,8 @@ function Row({ item, type, showIds, selected, onSelect, children }: RowProps): R
         <strong>{texto(name.length > CUT ? `${name.slice(0, CUT)}…` : name)}</strong>
         {showIds && item.name !== undefined && <code>{texto(item.id)}</code>}
       </button>
+      {offDiagram && <p id={off} className="versiones-nota versiones-fuera">{S.versiones.diagram.off}</p>}
+      {selected && canGo && <button type="button" className="boton versiones-ir" onClick={onGo}>{S.versiones.diagram.go}</button>}
       {open && children !== null && children()}
     </li>
   );

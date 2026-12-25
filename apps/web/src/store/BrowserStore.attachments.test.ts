@@ -149,19 +149,19 @@ describe('staging a picked file (§ 6.1)', () => {
       pick({ name, size, arrayBuffer } as unknown as File);
       return staging.then(() => 'staged', (error: { problem: unknown }) => error.problem);
     };
-    expect(await refuse('a\u202e.pdf', 1)).toEqual({ reason: 'name' });
-    expect(await refuse('README', 1)).toEqual({ reason: 'no-extension' });
-    expect(await refuse('run.exe', 1)).toEqual({ reason: 'type-not-allowed' });
-    expect(await refuse('a.pdf', 0)).toEqual({ reason: 'empty' });
-    expect(await refuse('a.pdf', 20_971_521)).toEqual({ reason: 'too-large', limit: 20_971_520 });
+    expect(await refuse('a\u202e.pdf', 1)).toEqual({ reason: 'name', name: 'a\u202e.pdf' });
+    expect(await refuse('README', 1)).toEqual({ reason: 'no-extension', name: 'README' });
+    expect(await refuse('run.exe', 1)).toEqual({ reason: 'type-not-allowed', name: 'run.exe' });
+    expect(await refuse('a.pdf', 0)).toEqual({ reason: 'empty', name: 'a.pdf' });
+    expect(await refuse('a.pdf', 20_971_521)).toEqual({ reason: 'too-large', limit: 20_971_520, name: 'a.pdf' });
     expect(arrayBuffer).not.toHaveBeenCalled();
-    expect(await refuse('a.pdf', 20_971_520)).toEqual({ reason: 'unreadable' });
+    expect(await refuse('a.pdf', 20_971_520)).toEqual({ reason: 'unreadable', name: 'a.pdf' });
     // The limit is that of the open repository, as last read or saved.
     const doc = { ...withDocument(), limits: { attachmentBytes: 21 } };
     await store.openHandle(handle('N.lila', encodeLila(doc)));
-    expect(await refuse('a.pdf', 22)).toEqual({ reason: 'too-large', limit: 21 });
+    expect(await refuse('a.pdf', 22)).toEqual({ reason: 'too-large', limit: 21, name: 'a.pdf' });
     await save(store, { ...doc, limits: { attachmentBytes: 22 } });
-    expect(await refuse('a.pdf', 23)).toEqual({ reason: 'too-large', limit: 22 });
+    expect(await refuse('a.pdf', 23)).toEqual({ reason: 'too-large', limit: 22, name: 'a.pdf' });
   });
 });
 
