@@ -122,7 +122,7 @@ function catalogo(S: Strings, estado: Estado): Fila[] {
     // #1302: a loose diagram has no entry at all.
     ...(suelto ? [] : [fila(S.calidad.vista.abrir)]),
     fila(S.tableroKpi.abrir),
-    fila(S.fichaProceso.abrir), fila(S.sipoc.abrir), fila(S.resumenRepositorio.abrir),
+    fila(S.fichaProceso.abrir), fila(S.versiones.versionsView.abrir), fila(S.sipoc.abrir), fila(S.resumenRepositorio.abrir),
     [S.catalogo.deshacer, '', true],
   ];
 }
@@ -184,7 +184,7 @@ function filasPaleta(S: Strings, estado: Estado, escritorio: boolean): string[] 
     accion(S.atajos.izquierda, 'Ctrl+Shift+L'), accion(S.atajos.derecha, 'Ctrl+Shift+P'), accion(S.atajos.diagramas, 'Ctrl+Shift+D'), accion(S.atajos.estado, 'Ctrl+Shift+B'),
     ...si(proceso, accion(S.c5.validarRutas)),
     accion(S.atajos.ajustes, escritorio ? 'Ctrl+,' : ''),
-    ...si(repositorio, accion(S.fichaProceso.abrir), accion(S.tableroKpi.abrir)),
+    ...si(repositorio, accion(S.fichaProceso.abrir), accion(S.versiones.versionsView.abrir), accion(S.tableroKpi.abrir)),
     accion(M.exportarSvg), accion(M.exportarPng),
     ...si(escritorio, accion(S.app.menuEscritorio.exportarPdf)),
     ...si(proceso, accion(M.exportarDocx), accion(M.exportarHtml)),

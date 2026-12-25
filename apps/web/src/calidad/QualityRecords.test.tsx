@@ -126,6 +126,8 @@ describe('what cannot be changed', () => {
     const host = await mount({ ...rest, problems: [{ file: SWITCH_ENTRY, message: 'x Not loaded; kept as is.' }] });
     expect(control()!.getAttribute('aria-disabled')).toBe('true');
     expect(box.textContent).toContain('records/quality.json could not be read; fix or remove it by hand first.');
+    const described = control()!.getAttribute('aria-describedby')!.split(' ').map((i) => document.getElementById(i)!.textContent);
+    expect(described[0]).toBe('records/quality.json could not be read; fix or remove it by hand first.');
     await click(control()!);
     expect(host.before).toHaveLength(0);
     expect(control()!.checked).toBe(false);

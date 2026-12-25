@@ -119,7 +119,7 @@ export function QualityRecords({ host, loose, onEnabled, ...list }: QualityRecor
           <label className="calidad-interruptor">
             <input
               ref={control} type="checkbox" role="switch" checked={read.enabled}
-              aria-disabled={blocked} aria-describedby={read.enabled ? `${id}-notas` : `${id}-recomendacion ${id}-notas`}
+              aria-disabled={blocked} aria-describedby={[...(read.broken ? [`${id}-ilegible`] : []), ...(read.enabled ? [] : [`${id}-recomendacion`]), `${id}-notas`].join(' ')}
               onChange={() => {
                 if (blocked || asking) return;
                 if (read.enabled && read.count > 0) setAsking(true);
@@ -137,7 +137,7 @@ export function QualityRecords({ host, loose, onEnabled, ...list }: QualityRecor
           )}
         </div>
         <p className="calidad-nota" id={`${id}-notas`}>{texts.qualityOwnNotes()}</p>
-        {read.broken && <p className="catalogo-error" role="status">{reason(new RecordError({ reason: 'settings-unreadable' }), locale)}</p>}
+        {read.broken && <p id={`${id}-ilegible`} className="catalogo-error" role="status">{reason(new RecordError({ reason: 'settings-unreadable' }), locale)}</p>}
         {error !== null && <p className="catalogo-error" role="alert">{error}</p>}
       </div>
     </div>

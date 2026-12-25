@@ -106,6 +106,7 @@ describe.each(IDIOMAS)('menuTemplate (%s)', (locale) => {
       S.registrosCalidad,
       S.kpis,
       S.fichaProceso,
+      S.versiones,
       S.sipoc,
       S.resumenRepositorio,
       S.deshacerCatalogo,

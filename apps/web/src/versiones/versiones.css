@@ -11,3 +11,22 @@
   .versiones-ventana { max-height: 100dvh; max-width: 100vw; }
   .versiones-ventana, .versiones-ventana.estrecha, .versiones-ventana.ancha { width: 100vw; }
 }
+
+/* VersionsView, CreateVersion, EditVersion */
+.versiones-lista, .versiones-lista section { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.versiones-lista :is(h3, h4, p) { margin: 0; }
+.versiones-lista > button { align-self: flex-start; }
+.versiones-dicho:empty { display: none; }
+.versiones-filas { list-style: none; margin: 0; padding: 0; }
+.versiones-filas > li { border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; padding: 10px 0; }
+.versiones-titulo { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.versiones-estado { border: 1px solid var(--border-strong); font-size: 0.85em; padding: 0 6px; }
+.versiones-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.versiones-nota { color: var(--fg-muted); }
+.versiones-aviso { border-left: 3px solid var(--status-warning); padding-left: 8px; }
+.versiones-error { color: var(--status-error); }
+.versiones-formulario { border: 1px solid var(--border-strong); }
+.versiones-formulario select, .versiones-formulario input, .versiones-formulario textarea { box-sizing: border-box; max-width: 24rem; }
+.versiones-formulario textarea { max-width: none; }
+.versiones-confirmar { display: flex; flex-direction: column; gap: 8px; }
+.versiones-formulario .campo { align-items: stretch; text-align: start; }
