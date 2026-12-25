@@ -23,6 +23,7 @@
  * (`docs/SCENARIO_FORMAT.md`): esos tres no se traducen.
  */
 
+import { versionesEs } from './versiones/textos.es';
 import { calidadEs } from './calidad/textos.es';
 import type { Strings } from './strings.types';
 
@@ -3588,6 +3589,8 @@ export const es: Strings = {
       enlaces: 'Enlaces',
     },
   },
+  /** The screens of versions (#918): `versiones/textos.es.ts`. */
+  versiones: versionesEs,
   /** The screens of quality records (#919): `calidad/textos.es.ts`. */
   calidad: calidadEs,
 };
