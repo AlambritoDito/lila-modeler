@@ -143,6 +143,7 @@ export const es: Strings = {
     danada: 'No se pudo leer la copia de recuperación de la última sesión; puede estar dañada.',
     noAbierta: 'No se pudo abrir la copia de recuperación de la última sesión.',
     sinConfirmar: 'Lila Modeler no puede saber si se abrió la copia de recuperación de la última sesión.',
+    enEspera: 'La copia de recuperación de la última sesión todavía se está abriendo, y en pantalla hay cambios nuevos que autoguardar.',
     sinLeer: 'No se pudo leer del disco la copia de recuperación de la última sesión (permisos o un error de disco).',
     guardada: (ruta) => `No se borró. Está guardada aquí:\n${ruta}`,
     yaNoEsta: (ruta) => `Ya no está donde estaba:\n${ruta}`,

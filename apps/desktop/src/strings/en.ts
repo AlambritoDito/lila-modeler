@@ -181,6 +181,7 @@ export const en = {
     danada: 'The recovery copy of the last session could not be read; it may be damaged.',
     noAbierta: 'The recovery copy of the last session could not be opened.',
     sinConfirmar: 'Lila Modeler cannot tell whether the recovery copy of the last session was opened.',
+    enEspera: 'The recovery copy of the last session is still being opened, and there are new changes on screen to autosave.',
     sinLeer: 'The recovery copy of the last session could not be read from disk (permissions or a disk error).',
     guardada: (ruta: string) => `It was not deleted. It is kept here:\n${ruta}`,
     yaNoEsta: (ruta: string) => `It is no longer where it was:\n${ruta}`,

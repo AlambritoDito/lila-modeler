@@ -6,9 +6,10 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { decodeLila } from '@lila-modeler/engine/project';
+import { decodeLila, encodeLila } from '@lila-modeler/engine/project';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachmentsHotel } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
+import { cardEntry, RELEASED, versionsHotelLila } from '../../../packages/engine/test/project/fixtures/versions-hotel.js';
 import { createStaging } from './attachments.js';
 import { projectHash } from './keptEntries.js';
 import { writeRecoveryCopy } from './recovery.js';
@@ -665,9 +666,15 @@ describe.each([['the web of today', false], ['the web that reports whether the c
     await vi.waitFor(() => expect(slow.asked).toBe(true));
     await invoke('lila:setDirty', true);
     await whileWaiting();
-    expect([...await readFile(file)]).toEqual([...hotel]); // Whatever happened, the copy is there.
+    expect(await where(hotel)).toHaveLength(1); // Whatever happened, the copy is somewhere, once.
     slow.answer();
     return taking;
+  }
+  /** Where `bytes` is a recovery copy: `file`, or a kept one. */
+  async function where(bytes: Uint8Array): Promise<string[]> {
+    const all = [file, ...(await kept()).map((c) => join(c.dir, 'recovery.lila'))];
+    const held = await Promise.all(all.map((at) => readFile(at).then((b) => b.equals(Buffer.from(bytes)), () => false)));
+    return all.filter((_, i) => held[i]);
   }
   const save = (bytes: Uint8Array, options = {}): Promise<unknown> => invoke('lila:writeProject', dir, doc(bytes), options);
   /** What the web reports once it has drawn the copy. */
@@ -779,7 +786,7 @@ describe.each([['the web of today', false], ['the web that reports whether the c
     const [one] = await kept();
     // The copy itself, not the sample that was on screen.
     expect(one!.bytes).toEqual([...hotel]);
-    expect(messages()).toEqual([what === 'saved' ? S.noAbierta : S.sinConfirmar]);
+    expect(messages()).toEqual([S.enEspera]); // Said while it waited, and not again.
     await invoke('lila:setDirty', true);
     await invoke('lila:writeRecovery', sample);
     expect([...await readFile(file)]).toEqual([...sample]); // Autosave is on again.
@@ -834,4 +841,172 @@ describe.each([['the web of today', false], ['the web that reports whether the c
     expect([...(await again).bytes]).toEqual([...hotel]);
     expect(await kept()).toEqual([]);
   });
+
+  describe('another project is autosaved while Restore waits', () => {
+    /** Autosaved twice: the first moves the copy aside and says it, the second only writes. */
+    const twice = async (): Promise<void> => {
+      await invoke('lila:writeRecovery', newerSample);
+      await invoke('lila:writeRecovery', sample);
+    };
+    const newerSample = zipSync({ ...unzipSync(sample), 'extra.txt': strToU8('an earlier autosave') });
+    const said = async (): Promise<void> => {
+      const [one, ...more] = await kept();
+      expect(more).toEqual([]);
+      expect(one).toMatchObject({ bytes: [...hotel], record: { ...own, source: join(state.userData, 'slow.lila') } });
+      expect(state.boxes.filter((b) => b.message === S.enEspera)).toEqual([expect.objectContaining({ detail: S.guardada(join(one!.dir, 'recovery.lila')) })]);
+      expect(messages()).toHaveLength(1);
+    };
+    const offered = async (): Promise<number[] | null> => {
+      await launch();
+      state.answers = [0];
+      const reply = await invoke('lila:takeRecovery');
+      return reply === null ? null : [...reply.bytes];
+    };
+
+    it.each(['autosave', 'discard', 'new', 'kill'])('and the copy opens; first, %s', async (first) => {
+      const reply = await restore(async () => {
+        await twice();
+        expect([...await readFile(file)]).toEqual([...sample]);
+        await said();
+      });
+      expect([...reply.bytes]).toEqual([...hotel]);
+      await opens();
+      if (first === 'autosave') {
+        await invoke('lila:writeRecovery', hotel);
+        expect([...await readFile(file)]).toEqual([...hotel]);
+      } else if (first === 'discard') {
+        await leave('quit', 1);
+        await vi.waitFor(() => expect(state.log).toContain('quit'));
+        expect(await exists(file)).toBe(false);
+      } else if (first === 'new') {
+        await invoke('lila:setDirty', false); // «New», and Discard in the page's own question.
+        await new Promise((r) => setTimeout(r, 50));
+        // Not told that the copy opened, the desktop takes it for a refusal and leaves the autosave.
+        expect(await exists(file)).toBe(!line);
+      }
+      expect(lost()).toBe(line || first === 'autosave' ? 1 : 0);
+      await said();
+      if (first === 'kill') expect(await offered()).toEqual([...sample]);
+      expect(await where(hotel)).toHaveLength(first === 'autosave' ? 2 : 1);
+    });
+
+    it.each([['with an error', false], ['without one', true]] as const)('and the window refuses the copy %s', async (_how, silently) => {
+      await restore(twice);
+      await refuses(silently);
+      await new Promise((r) => setTimeout(r, 50));
+      expect([...await readFile(file)]).toEqual([...sample]); // Still on screen and unsaved.
+      if (!line && !silently) await invoke('lila:setDirty', true); // Edited again, after it was reported as clean.
+      await invoke('lila:writeRecovery', newerSample);
+      expect([...await readFile(file)]).toEqual([...newerSample]);
+      await save(sample);
+      await invoke('lila:setDirty', false); // The page says it twice after a save.
+      await invoke('lila:setDirty', false);
+      await vi.waitFor(async () => expect(await exists(file)).toBe(false));
+      await said();
+      expect(lost()).toBe(0);
+    });
+
+    it.each(['kill', 'quit'])('%s before Restore answers: the autosave is offered next, or nothing after Discard', async (how) => {
+      await restore(async () => {
+        await twice();
+        if (how === 'quit') {
+          await leave('quit', 1);
+          await vi.waitFor(() => expect(state.log).toContain('quit'));
+        }
+        state.destroyed = true;
+      });
+      state.destroyed = false;
+      await said();
+      expect(await offered()).toEqual(how === 'kill' ? [...sample] : null);
+      expect(await where(hotel)).toHaveLength(1);
+    });
+
+    it('and the copy cannot be moved: it stays, and autosave is said to be off, once', async () => {
+      fails.keep = true;
+      const reply = await restore(async () => {
+        await twice();
+        expect(await where(hotel)).toEqual([file]);
+      });
+      expect([...reply.bytes]).toEqual([...hotel]);
+      await opens();
+      await invoke('lila:writeRecovery', hotel);
+      expect(state.boxes.filter((b) => b.message === S.enEspera)).toEqual([expect.objectContaining({ detail: S.enSuSitio(file) })]);
+      expect([messages(), lost()]).toEqual([[S.enEspera], 1]);
+      await save(hotel);
+      await invoke('lila:setDirty', false);
+      await settled();
+      expect(await where(hotel)).toEqual([file]);
+    });
+
+    it('and the copy was deleted by hand: the autosave is written all the same', async () => {
+      await restore(async () => {
+        await rm(file);
+        await twice();
+        expect([...await readFile(file)]).toEqual([...sample]);
+        expect(state.boxes.at(-1)).toMatchObject({ message: S.enEspera, detail: S.yaNoEsta(file) });
+        await writeFile(file, hotel); // For the check of `restore`.
+      });
+    });
+
+    it('and the reading of the source fails: the autosave is not taken for the copy', async () => {
+      fails.lacks = true;
+      expect(await restore(twice)).toBeNull();
+      expect([...await readFile(file)]).toEqual([...sample]);
+      await said();
+    });
+
+    it('and the window is opened again in Classic: it is offered the autosave', async () => {
+      const reply = await restore(async () => {
+        await twice();
+        state.hung = true;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        state.app.get('second-instance')!({}, ['lila', '--interfaz=clasica']);
+        await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(1000); expect(state.log).toContain('reload'); }, 10_000);
+        vi.useRealTimers();
+      });
+      expect(reply).toBeNull();
+      await invoke('lila:setDirty', false);
+      state.answers = [0];
+      expect([...(await invoke('lila:takeRecovery')).bytes]).toEqual([...sample]);
+      await said();
+    });
+
+    it('the staged attachments of both projects outlive the sweeps', async () => {
+      const staged = ['a-third', 'sample'].map((id) => join(state.userData, 'attachments', projectHash(id)));
+      staged.push(join(state.userData, 'attachments', own.project));
+      const there = (): Promise<boolean[]> => Promise.all(staged.map(exists));
+      await restore(async () => {
+        await twice();
+        for (const at of staged) await mkdir(at, { recursive: true });
+        // The save of a third project closes the folders of the others, but for those of a copy.
+        await invoke('lila:writeProject', dir, { ...doc(hotel), id: 'a-fourth' }, {});
+        await vi.waitFor(async () => expect(await there()).toEqual([false, true, true]));
+      });
+      await launch();
+      expect(await there()).toEqual([false, true, true]);
+    });
+  });
+});
+
+it('an autosave before the offer is answered does not touch the copy (#1271)', async () => {
+  await leave(hotel);
+  await launch();
+  await invoke('lila:setDirty', true);
+  await invoke('lila:writeRecovery', newer);
+  expect(await readFile(file)).toEqual(Buffer.from(hotel));
+  expect(await kept()).toEqual([]);
+});
+
+it('Restore answers the versions of the source that the copy lacks (#1234)', async () => {
+  const source = join(state.userData, 'source.lila');
+  await writeFile(source, await versionsHotelLila());
+  const document = decodeLila(await versionsHotelLila());
+  const bytes = encodeLila({ ...document, versions: document.versions!.filter((card) => card.id !== RELEASED) });
+  expect(Object.keys(unzipSync(bytes))).not.toContain(cardEntry(RELEASED));
+  await writeRecoveryCopy(file, bytes, { version: 1, project: projectHash(document.id), source });
+  await launch();
+  state.answers = [0];
+  const reply = await invoke('lila:takeRecovery');
+  expect(reply.versions.map((card: { id: string }) => card.id)).toEqual([RELEASED]);
+  expect([...reply.bytes]).toEqual([...bytes]);
 });

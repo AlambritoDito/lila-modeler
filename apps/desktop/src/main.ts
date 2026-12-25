@@ -444,20 +444,23 @@ const recoveryPath = path.join(app.getPath('userData'), 'recovery.lila');
 /**
  * The copy the previous session left behind, read at launch. While it is not `null` the file is
  * the user's and nothing touches it: the renderer's first `setDirty(false)` and any autosave
- * arrive before the user has answered the offer (`lila:takeRecovery`), or while Restore is still
- * reading the source of the copy (#1271).
+ * arrive before the user has answered the offer (`lila:takeRecovery`). `restoring` (#1271): the
+ * answer was Restore and the source of the copy is being read, which can take long; an autosave of
+ * what is on screen moves the copy aside then, so that neither is lost.
  */
-let recoveryAtLaunch: { bytes: Uint8Array; savedAt: Date } | null = null;
-let recoveryOffered = false;
+let recoveryAtLaunch: { readonly bytes: Uint8Array; readonly savedAt: Date; restoring?: boolean } | null = null;
+/** The offer made to the page on screen, `null` until it asks: a page opened again gets its own. */
+let recoveryOffered: object | null = null;
 /** #1271: the copy on disk could not be read or moved aside: this session neither writes over it nor deletes it. */
 let recoveryHeld = false;
 /**
  * #1271: what Restore handed over, until something settles whether it opened: the hash of its
  * project, and whether the renderer has reported a dirty document since (a restored copy opens
  * unsaved). `edited`: the document on screen was unsaved already, so a copy that opens may bring no
- * report, and none proves nothing. `warning`: what the restored project lacks, not said yet.
+ * report, and none proves nothing. `moved`: the copy was moved aside before it was handed over, so
+ * what is in its place now is of this session. `warning`: what the restored project lacks, not said yet.
  */
-let recoveryRestored: { readonly project: string; readonly edited: boolean; opened: boolean; warning: string } | null = null;
+let recoveryRestored: { readonly project: string; readonly edited: boolean; readonly moved: boolean; opened: boolean; warning: string } | null = null;
 /** The last message of `tellRecovery`, until it is closed. */
 let recoveryTold: Promise<unknown> = Promise.resolve();
 let recoveryQueue: Promise<void> = Promise.resolve();
@@ -473,13 +476,13 @@ function queueRecovery(task: () => Promise<void>): Promise<void> {
 /** Deletes the copy: the document is clean (saved, or its changes discarded). */
 function clearRecovery(): Promise<void> {
   // #1271: clean after Restore with no report that the copy opened: it is not deleted.
-  if (recoveryRestored?.opened === false) return keepRestored(recoveryRestored);
+  if (recoveryRestored?.opened === false && !recoveryRestored.moved) return keepRestored(recoveryRestored);
   recoveryRestored = null;
   return recoveryAtLaunch === null && !recoveryHeld ? queueRecovery(() => clearRecoveryFile(recoveryPath)) : recoveryQueue;
 }
 
-/** Why a copy was not opened, for the message. A number is the format version it declares. */
-type Unopened = number | 'damaged' | 'noAbierta' | 'sinConfirmar' | 'sinLeer';
+/** Why a copy was not opened, or not yet (`enEspera`), for the message. A number is the format version it declares. */
+type Unopened = number | 'damaged' | 'noAbierta' | 'sinConfirmar' | 'enEspera' | 'sinLeer';
 
 /** Says why the copy was not opened and where it is now: `kept`, still in its place (`null`), or gone. */
 function tellRecovery(why: Unopened, kept: string | null | undefined): void {
@@ -522,7 +525,7 @@ function keepRestored({ edited }: { readonly edited: boolean }): Promise<void> {
 async function loadRecovery(): Promise<void> {
   const read = await readRecoveryFile(recoveryPath).catch(() => undefined);
   // Together, after the read: a Restore of the page being left may have ended during it.
-  recoveryOffered = false;
+  recoveryOffered = null;
   recoveryRestored = null;
   recoveryHeld = read === undefined;
   recoveryAtLaunch = read ?? null;
@@ -535,9 +538,8 @@ const staging = createStaging(stagingRoot, {
 });
 
 /** What Restore answers for the copy `bytes`, which decodes, and the message about what it lacks. */
-async function restoredCopy(bytes: Uint8Array) {
+async function restoredCopy(bytes: Uint8Array, record: RecoverySource | null) {
   // #817, RM-04 § 11: the restored project finds its source again, or says it cannot.
-  const record = await readRecoverySource(recoveryPath);
   const found = await restoreSource(sources, bytes, record);
   if (found.kind === 'registered') {
     authorizedFolders.add(found.path);
@@ -1137,7 +1139,12 @@ function registerIpcHandlers(win: BrowserWindow): void {
     }
     // A timer that fired just before a save, or a write before the launch offer is answered,
     // would bring back a copy nobody wants.
-    if (!dirty || recoveryAtLaunch !== null || recoveryHeld) return;
+    if (!dirty) return;
+    if (recoveryAtLaunch !== null) {
+      if (recoveryAtLaunch.restoring !== true) return;
+      recoveryAtLaunch = null; // Held while it is moved.
+      await keepRecovery('enEspera');
+    }
     // #817, RM-04 § 11: beside the copy, where its project came from. The id is the copy's own.
     let record: RecoverySource | null = null;
     try {
@@ -1153,41 +1160,49 @@ function registerIpcHandlers(win: BrowserWindow): void {
       if (record?.project === recoveryRestored.project) {
         restoredOpened();
         recoveryRestored = null;
-      } else await keepRestored(recoveryRestored);
-      if (recoveryHeld) return;
+      } else if (!recoveryRestored.moved) await keepRestored(recoveryRestored);
     }
+    if (recoveryHeld) return;
     await queueRecovery(() => writeRecoveryCopy(recoveryPath, bytes, record));
   });
 
   guardedHandle(win, 'lila:takeRecovery', async (): ReturnType<NonNullable<LilaBridge['takeRecovery']>> => {
-    if (recoveryOffered) return null;
+    if (recoveryOffered !== null) return null;
     if (recoveryAtLaunch === null) {
       if (recoveryHeld) {
-        recoveryOffered = true;
+        recoveryOffered = {};
         tellRecovery('sinLeer', null);
       }
       return null;
     }
-    recoveryOffered = true;
     const offered = recoveryAtLaunch;
+    recoveryOffered = offered;
     const cuando = offered.savedAt.toLocaleString(desktopLocale, { dateStyle: 'medium', timeStyle: 'short' });
     // E2E seam (`LILA_E2E_RECOVERY`, see `e2e.ts`): no native dialog.
     const choice = e2e.recovery
       ?? recoveryChoice((await dialog.showMessageBox(win, recoveryDialogOptions(strings(), cuando))).response);
     await e2eLog('recovery', { choice });
-    // #1271: `recoveryAtLaunch` stays set, and the copy out of reach, until it is known what becomes of it.
+    // #1271: `recoveryAtLaunch` stays set, and the copy in its place, until it is known what becomes
+    // of it, or an autosave needs the place.
     const unreadable = choice === 'restore' ? unreadableCopy(offered.bytes) : null;
-    const restored = choice === 'restore' && unreadable === null ? await restoredCopy(offered.bytes).catch(() => null) : null;
+    let restored: Awaited<ReturnType<typeof restoredCopy>> | null = null;
+    if (choice === 'restore' && unreadable === null) {
+      const record = await readRecoverySource(recoveryPath); // Before the copy can be moved with it.
+      offered.restoring = true;
+      restored = await restoredCopy(offered.bytes, record).catch(() => null);
+    }
     // The window closed meanwhile, or was opened again (`openInClassic`) and offers the copy anew.
-    if (recoveryAtLaunch !== offered || win.isDestroyed()) return null;
+    if (recoveryOffered !== offered || win.isDestroyed()) return null;
+    const moved = recoveryAtLaunch === null;
     recoveryAtLaunch = null;
     if (restored !== null) {
       // On «Restore» the copy stays on disk until the restored project is saved or discarded.
       // What it lacks is said once it shows it opened.
-      recoveryRestored = { project: restored.project, edited: dirty, opened: false, warning: e2e.recovery === undefined ? restored.message : '' };
+      recoveryRestored = { project: restored.project, edited: dirty, moved, opened: false, warning: e2e.recovery === undefined ? restored.message : '' };
       return restored.reply;
     }
-    await (choice === 'restore' ? keepRecovery(unreadable ?? 'noAbierta') : clearRecovery());
+    if (choice === 'discard') await clearRecovery();
+    else if (!moved) await keepRecovery(unreadable ?? 'noAbierta');
     return null;
   });
 
@@ -1374,7 +1389,11 @@ let allowQuit = false;
 function setDirty(value: boolean): void {
   dirty = value;
   if (value) restoredOpened();
-  if (!value) void clearRecovery();
+  if (value) return;
+  // #1271: this may be the window refusing a copy that was moved aside, with an error. The autosave
+  // in its place is of other work, still on screen, so it stays until the next save or autosave.
+  if (recoveryRestored?.moved === true && !recoveryRestored.opened) recoveryRestored = null;
+  else void clearRecovery();
 }
 
 /** Cuánto se espera la respuesta del renderer a `lila:close-requested` antes de dar por fallido el guardado. */

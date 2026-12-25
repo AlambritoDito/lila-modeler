@@ -1114,8 +1114,11 @@ What these numbers do and do not say:
   of another project. If the document on screen was already unsaved when the copy was handed over
   (edited while Restore was reading its source), nothing may tell the desktop whether the copy
   opened; until something does, it is moved instead of deleted, also after Discard, and the message
-  says that Lila cannot tell. While Restore reads the source, nothing writes over the copy or deletes
-  it. Lila never deletes those folders, nor the staging folders of their projects.
+  says that Lila cannot tell. While Restore reads the source (which can take long, on a network folder),
+  nothing writes over the copy or deletes it, and autosave goes on for whatever project is on screen:
+  its first autosave moves the copy into such a folder first, and the message says where. Restore
+  still ends as it would, but if the app closes before that, the next launch offers the autosave (or
+  nothing, after a save or Discard), and the moved copy is opened by hand. Lila never deletes those folders, nor the staging folders of their projects.
   A copy that cannot be moved, or cannot be read from disk at launch, stays where it is, and
   autosave is off until the next launch. Discard deletes the copy, as before. What the source or the
   attachments lack is said only once the restored copy shows that it opened (a document with unsaved
