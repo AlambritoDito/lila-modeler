@@ -3698,8 +3698,11 @@ async function writeFolder(
   await assertNotMiscasedInProject(dir, modelFile);
   const found = copy === null && options.diagramOnly !== true && modelFile === MODEL_FILE ? await unseenInFolder(dir, document, options) : null;
   // A repository (version 2) or a version 3 document, even with one process (RM-01 § 1.3). Also a
-  // version 1 document whose folder another program gave a process (#1392).
-  if (formatVersionOf(document) !== 1 || found?.added !== undefined) {
+  // version 1 document whose folder another program gave a process (#1392). Not a loose diagram whose
+  // only process was named: a `.bpmn` alone has no place for the name (#1175).
+  const version = formatVersionOf(document);
+  const loose = (options.diagramOnly === true || modelFile !== MODEL_FILE) && version === 2 && (document.processes?.length ?? 0) === 0;
+  if ((version !== 1 && !loose) || found?.added !== undefined) {
     const placed = found?.added === undefined ? document : withProcesses(document, found.own, { repository: true });
     return writeRepositoryFolder(dir, placed, options, fsImpl, copy, held, found);
   }

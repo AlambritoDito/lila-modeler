@@ -53,6 +53,7 @@ export const en = {
     arbolProcesos: 'Process tree…',
     organigrama: 'Organization chart…',
     fichaProceso: 'Process card…',
+    versiones: 'Versions…',
     sipoc: 'SIPOC…',
     resumenRepositorio: 'Repository summary',
     deshacerCatalogo: 'Undo last catalog change',

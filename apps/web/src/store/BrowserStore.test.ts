@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
-import { createMap, decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
+import { createMap, createQualityRecord, decodeLila, decodeLilaArchive, deleteQualityRecord, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
 import { hotelWithMaps } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
@@ -272,6 +272,16 @@ describe('BrowserStore', () => {
       const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Blob;
       expect(decodeLila(new Uint8Array(await blob.arrayBuffer()))).toEqual(repo);
       expect(store.restoreSession()).toEqual(repo);
+    });
+
+    it('an only process with a name of its own keeps it in the file and after a reload (#1175)', async () => {
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      const named: ProjectDocument = { ...DOC, process: { slug: 'archivo', name: 'Archivo' } };
+      await new BrowserStore().saveProject(named);
+
+      const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Blob;
+      expect(decodeLila(new Uint8Array(await blob.arrayBuffer()))).toEqual(named);
+      expect(new BrowserStore().restoreSession()).toEqual(named);
     });
 
     it('openProject abre el .lila que acaba de descargarse', async () => {
@@ -865,6 +875,41 @@ describe('kept entries across reloads (#818)', () => {
     expect(doc.qualityRecords).toHaveLength(7);
     await store.saveProject({ ...doc, model: { ...doc.model, xml: doc.model.xml.replace('</bpmn:definitions>', '<!-- edited --></bpmn:definitions>') } });
     expect(await escritos()).toEqual(records);
+  });
+
+  it('a record created and saved is there after a reload, `constructor` deleted is not, and an excluded file stays (#1300)', async () => {
+    const kept = new MemoryKeptStore();
+    await abrirYGuardar(kept, await hotelWith({ 'records/quality-audit/bad.json': '{', ...QUALITY_FILES }));
+    const Recargado = await recargar();
+    const store = new Recargado(undefined, kept);
+    const { id, document } = createQualityRecord(store.restoreSession()!, 'quality-finding', { name: 'New', kind: 'observation' }, { today: '2027-01-05' });
+    await store.saveProject(deleteQualityRecord(document, { type: 'quality-finding', id: 'constructor' }).document);
+    const otraVez = new (await recargar())(undefined, kept);
+    const doc = otraVez.restoreSession()!;
+    expect(doc.qualityRecords!.map((r) => r.id)).toContain(id);
+    expect(doc.qualityRecords!.map((r) => r.id)).not.toContain('constructor');
+    expect(doc.problems!.map((p) => p.file)).toContain('records/quality-audit/bad.json');
+    await otraVez.saveProject(doc);
+    const escritos = Object.keys(await ultimaDescarga()).filter((n) => n.startsWith('records/quality'));
+    expect(escritos.sort()).toEqual([...Object.keys(QUALITY_FILES).filter((n) => !n.endsWith('/constructor.json')), 'records/quality-audit/bad.json', `records/quality-finding/${id}.json`].sort());
+  });
+
+  it('the mirror holds 5,000 records; with no quota left the save stands, as today (#1300)', async () => {
+    const records = Array.from({ length: 5000 }, (_, i) => ({ formatVersion: 1 as const, type: 'quality-finding' as const, id: `quality-finding-${String(i).padStart(12, '0')}`, name: `Finding ${i}`, state: 'open', kind: 'observation' }));
+    const base = await hotelWith({ ...QUALITY_FILES });
+    const store = new BrowserStore(undefined, new MemoryKeptStore());
+    const doc = { ...decodeLila(base), qualityRecords: records };
+    await store.saveProject(doc);
+    expect(JSON.parse(localStorage.getItem('lila.project.v1')!).project.qualityRecords).toHaveLength(5000);
+
+    localStorage.clear();
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const lleno = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError'); });
+    await expect(store.saveProject(doc)).resolves.toMatchObject({ id: doc.id });
+    expect(aviso).toHaveBeenCalled();
+    expect(Object.keys(await ultimaDescarga()).filter((n) => n.startsWith('records/quality-finding/'))).toHaveLength(5000);
+    lleno.mockRestore();
+    aviso.mockRestore();
   });
 
   it('a Save issued before the store answers waits for it', async () => {

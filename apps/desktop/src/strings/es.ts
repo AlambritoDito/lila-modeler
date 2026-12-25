@@ -36,6 +36,7 @@ export const es: Strings = {
     arbolProcesos: 'Árbol de procesos…',
     organigrama: 'Organigrama…',
     fichaProceso: 'Ficha del proceso…',
+    versiones: 'Versiones…',
     sipoc: 'SIPOC…',
     resumenRepositorio: 'Resumen del repositorio',
     deshacerCatalogo: 'Deshacer el último cambio del catálogo',
