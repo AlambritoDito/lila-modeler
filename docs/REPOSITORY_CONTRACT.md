@@ -102,8 +102,8 @@ that one file per object is meant to avoid.
 
 | The repository has | Written as |
 | --- | --- |
-| One process, nothing that needs version 3 | Version 1, byte for byte as today (plus unknown entries now preserved, § 1.4) |
-| Two or more processes, nothing that needs version 3 | Version 2, as today (plus unknown entries now preserved, § 1.4) |
+| One process named as the project, nothing that needs version 3 | Version 1, byte for byte as today (plus unknown entries now preserved, § 1.4) |
+| Two or more processes, or one with a name of its own (#1175), nothing that needs version 3 | Version 2, as today (plus unknown entries now preserved, § 1.4) |
 | Any catalog object, attachment or `limits` member, or any entry under a reserved name of § 1.1 (`maps/`, `analysis/`, `dashboards/`, `records/`, `processes/<slug>/process.json`), **or it was read as version 3** | Version 3 |
 
 - **Version 3 is written only when needed, and then it stays.** Unlike the version 2 → version 1
@@ -339,7 +339,7 @@ The stable identity of a process is the manifest's `processes[].id` (§ 1.2), ge
 `process-<12 characters of [0-9a-z]>`. It is neither of the two keys that exist today:
 
 - **Not the slug.** The slug is a folder name, and paths are never keys (ADR-029). It already
-  changes in one documented case (a lone version 2 process saved as version 1), and an imported
+  changes in one documented case (a lone version 2 process, named as the project, saved as version 1), and an imported
   process must take a new slug when its own is taken.
 - **Not the BPMN process id** (`model.id`). Users can edit it (ids behind «Advanced», #447), and
   imported models collide on it (`Process_1`). New models get a random one (`newModelXml` in

@@ -21,7 +21,7 @@ import type {
   ScenarioDocument,
   StoredRun,
 } from './ProjectStore';
-import { AttachmentError, processesOf, type AttachmentEntry, type AttachmentRef, type AttachmentRefusal } from '@lila-modeler/engine/project';
+import { AttachmentError, formatVersionOf, processesOf, type AttachmentEntry, type AttachmentRef, type AttachmentRefusal } from '@lila-modeler/engine/project';
 import { strings } from '../i18n';
 import { nombreArchivo } from '../exportarDiagrama';
 
@@ -222,7 +222,7 @@ export class DesktopStore implements ProjectSessionStore {
       this.occupied = new Set();
     }
     // What was just written is on disk now: those folders stay even if the process is deleted.
-    if ((document.processes?.length ?? 0) > 0) for (const p of processesOf(document)) this.occupied.add(p.slug);
+    if (formatVersionOf(document) !== 1 && !this.activeLoose) for (const p of processesOf(document)) this.occupied.add(p.slug);
     // What the container holds now; not known after the save of a loose diagram, which has none.
     if (reply !== undefined) {
       const { attachments, ...report } = reply;

@@ -476,7 +476,8 @@ a project with more than one process is a version 2 repository with each process
 calls. The first ticket settled two points of the layout below: the manifest keeps its name,
 `lila-project.json`, with `"version": 2` (a separate `lila-repository.json` would read as «no
 manifest» to a version 1 build instead of as a newer version), and version 2 is written only once a
-project has a second process — a one-process project stays version 1, byte for byte. `process.json`,
+project has a second process — a one-process project stays version 1, byte for byte, unless
+its process has a name of its own (#1175). `process.json`,
 maps, analyses, the catalog, dashboards, records and the per-object `ProjectStore` are not built yet.
 The operative description is `docs/PROJECT_FORMAT.md` § Version 2.
 

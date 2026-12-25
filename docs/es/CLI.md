@@ -496,7 +496,7 @@ Ordenar un `.lila` — las tools MCP `rename_process`, `delete_process`, `rename
 `delete_scenario` ([`docs/es/MCP.md`](MCP.md#renombrar-y-borrar)), con las mismas reglas:
 
 - `lila process rename <proyecto.lila> <slug> --name <nombre>` renombra un proceso; su slug no
-  cambia. Un proyecto con un solo proceso (que se llama como el proyecto) sale con `1`.
+  cambia. Un proyecto con un solo proceso sale con `1`.
 - Las versiones de un proceso borrado se quedan; `--delete-versions` las borra también, las liberadas
   incluidas. Con una versión guardada en el proyecto, la respuesta trae `keptVersions` o `deletedVersions`
   (ids), y, solo cuando las hay, `unreadableVersions`: fichas que no se pudieron leer, que se quedan y pueden
@@ -509,8 +509,9 @@ Ordenar un `.lila` — las tools MCP `rename_process`, `delete_process`, `rename
   nombran una de sus versiones guardadas solo cuentan con `--delete-versions`.
 - `lila process delete <proyecto.lila> <slug>` borra un proceso con sus escenarios y sus corridas
   guardadas. El último proceso, o uno que una actividad de llamada de otro proceso nombra en su
-  `calledElement`, sale con `1` (el rechazo lista esas actividades). Si queda un solo proceso, el
-  proyecto se escribe como un archivo de versión 1. Un proceso al que apuntan nodos de un mapa
+  `calledElement`, sale con `1` (el rechazo lista esas actividades). Si queda un solo proceso,
+  conserva su nombre y su slug; si se llama como el proyecto, el proyecto se escribe como un archivo
+  de versión 1, donde el slug sale del nombre. Un proceso al que apuntan nodos de un mapa
   (RM-02 § 7.3) sale con `1` con `E-PROCESO-EN-USO` y esos nodos como `<id de mapa>/<id de nodo>`,
   y una pista que nombra `--remove-references`; con `--remove-references` el proceso se borra y esos
   nodos pasan a ser marcadores con su nombre, en la misma escritura (`detached` en `--json`). Nunca
