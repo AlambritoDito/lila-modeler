@@ -194,7 +194,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   });
   const {
     documentoDelCatalogo, cambiarCatalogo, editarCeldaCatalogo, cambiarCatalogoEnProcesos, deshacerCambioCatalogo,
-    borrarMedicionesSinKpi, documentoDeMediciones, escribirMediciones, medicionesDeProceso, escribirMapa,
+    borrarMedicionesSinKpi, documentoDeMediciones, escribirMediciones, medicionesDeProceso, versionesDeProceso, escribirMapa,
     escribirCamposDelMapa, usosDeMapa, usosDeProceso, rolesConEnlaceAlProceso, nuevoMapa, renombrarMapa, borrarMapa,
     snapshot, snapshotConRevision, conProcesos, nuevoProceso, renombrarProceso, borrarProceso,
   } = useOperacionesDeProyecto({
@@ -365,7 +365,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     seleccionMapa, activarDestino, hayCarriles, setModelador, setEstado, rutasActivas, reproduciendo, pestanaDock,
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
-    rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
+    rolesConEnlaceAlProceso, medicionesDeProceso, versionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
     savedToken, versiones, qualityHost, registrosOcultos: ocultosAhora, setRegistrosOcultos,
   };
 }

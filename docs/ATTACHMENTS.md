@@ -461,7 +461,7 @@ The main process holds the bytes; the renderer never does, except a raster image
 | Removed by a save | Copied to the staging folder before it leaves the container, unless a copy whose bytes match that name is staged already, and recorded in the staging index under each document id that referred to it at the baseline (for the undo of § 4.3) | **New** (#948) |
 | Opened or exported | Verified, then written to a temporary file (open) or to the chosen path (export) by the main process, and marked as downloaded (§ 16) | **New** channels (#939) |
 | Repository closed, or app quit with nothing to recover | The staging folder of that repository is deleted | **New** (#938) |
-| Launch | Every staging folder is deleted except the one `recovery-source.json` names (§ 11) | **New** (#938, #948) |
+| Launch | Every staging folder is deleted except those of the projects that `recovery-source.json` and the records of the kept copies name (§ 11) | **New** (#938, #948) |
 
 **The baseline** of § 4.3 is new as well (#948): the registry holds the source's path and kept
 entries today, not its document. Each source keeps the document last read from it, or last written
@@ -1109,6 +1109,23 @@ What these numbers do and do not say:
   name them one by one, and that is the rule: a list would have to be rewritten on every change of the
   source. Attachments only the source held show as not included, document by document; staged ones are
   still there. The restore never fails because of a kept entry.
+- **A copy that cannot be opened is kept** (#1271). On Restore, a copy this build cannot read (a
+  newer format version, or a damaged file) is moved, with its `recovery-source.json`, into a new
+  `recovery-kept-*` folder beside it, and the message says where. The same happens to a copy the
+  window fails to open: when the window then reports a clean document, or before the first autosave
+  of another project. If the document on screen was already unsaved when the copy was handed over
+  (edited while Restore was reading its source), nothing may tell the desktop whether the copy
+  opened; until something does, it is moved instead of deleted, also after Discard, and the message
+  says that Lila cannot tell. While Restore reads the source (which can take long, on a network folder),
+  nothing writes over the copy or deletes it, and autosave goes on for whatever project is on screen:
+  its first autosave moves the copy into such a folder first, and the message says where. Restore
+  still ends as it would, but if the app closes before that, the next launch offers the autosave (or
+  nothing, after a save or Discard), and the moved copy is opened by hand. Lila never deletes those folders, nor the staging folders of their projects.
+  A copy that cannot be moved, or cannot be read from disk at launch, stays where it is, and
+  autosave is off until the next launch. Discard deletes the copy, as before. What the source or the
+  attachments lack is said only once the restored copy shows that it opened (a document with unsaved
+  changes). The sweep reads only `project` from each `recovery-source.json`, the kept ones too,
+  whatever its version; if a record is there and no project can be read from it, nothing is swept.
 - **A `recovery.lila` written by an older build** is a whole project and restores as today.
 - **Browser.** The `localStorage` mirror restores the document; the IndexedDB byte store restores
   every kept entry (§ 5.3). An attachment entry that is not there is `missing`.

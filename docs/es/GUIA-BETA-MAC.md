@@ -270,7 +270,9 @@ Esto ya es funcionalidad real: `DesktopStore` está conectado en `main.tsx` y es
   borra. Si la app terminó sin ninguna de las dos cosas (un cuelgue, un cierre forzado), el
   siguiente arranque ofrece **Restaurar / Descartar**: el proyecto restaurado abre sin guardar y
   sin archivo detrás, así que el primer guardado pregunta dónde con **Guardar como…** — tu archivo
-  original nunca se sobrescribe sin que lo elijas.
+  original nunca se sobrescribe sin que lo elijas. Una copia que no se puede abrir (escrita por una
+  versión más nueva, o dañada) no se borra: se mueve a una carpeta `recovery-kept-*` dentro de la
+  misma carpeta de datos, el mensaje dice dónde, y ahí se queda hasta que tú la quites.
 - **Qué archivos hay en la carpeta de un proyecto**: `model.bpmn` (el diagrama), un
   `<nombre>.scenario.json` por cada escenario (por ejemplo `as-is.scenario.json`,
   `to-be.scenario.json`), `lila-project.json` (metadatos: id, nombre, revisiones) y una subcarpeta
