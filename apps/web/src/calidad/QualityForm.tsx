@@ -163,7 +163,8 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   const key = 'id' in target ? target : null;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [gone, setGone] = useState(false);
-  const [elsewhere, setElsewhere] = useState(false);
+  /** How many times the record changed elsewhere while this form was open. */
+  const [elsewhere, setElsewhere] = useState(0);
   /** `finding`: the one an `open-actions` names, for the way to it. */
   const [refused, setRefused] = useState<{ readonly field?: string | undefined; readonly text: string; readonly hint?: string | undefined; readonly finding?: string | undefined } | null>(null);
   /** The refusal of a change of state or of a delete, shown by the panel that asked for it. */
@@ -222,7 +223,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         if (key === null || record === undefined || !here) return { ...now, document };
         const stored = valuesOf(record);
         if (same(stored, now.base)) return { ...now, document };
-        setElsewhere(true);
+        setElsewhere((n) => n + 1);
         // What was not typed over follows the file; what was typed stays.
         const values: Record<string, unknown> = { ...stored };
         for (const f of FIELDS[type]) {
@@ -394,7 +395,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   function refusedFile(name: string, { reason: why, limit }: AttachmentError['problem']): string {
     const engine = texts.attachmentRefused(why, undefined);
     const words = engine.slice(engine.indexOf(': ') + 2, engine.indexOf('. '));
-    return S.calidad.evidencias.rechazado(shownName(name), limit === undefined ? words : `${words} (${S.calidad.evidencias.limite(sizeText(limit, locale))})`);
+    return S.calidad.evidencias.rechazado(shownName(name).replace(/^(.{100}).+(.{12})$/su, '$1…$2'), limit === undefined ? words : `${words} (${S.calidad.evidencias.limite(sizeText(limit, locale))})`);
   }
 
   /** Asks for files and keeps those the engine accepts; nothing is written until Save. */
@@ -589,7 +590,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         if (same(stored, now!.base)) return { ...now!, document: result.document };
         return { ...now!, document: result.document, base: stored, values: stored };
       });
-      setElsewhere(false);
+      setElsewhere(0);
       setUnsaved(false);
       return true;
     } catch (e) {
@@ -776,13 +777,13 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       </header>
       {notice != null && <p className="calidad-nota calidad-guardado">{notice}</p>}
       {gone && <p ref={goneNote} tabIndex={-1} className="calidad-atencion" role="alert">{F.borrado}</p>}
-      {elsewhere && !gone && <p className="calidad-atencion" role="status">{F.cambiado}</p>}
+      {elsewhere > 0 && !gone && <p className="calidad-atencion" role="status">{F.cambiado}</p>}
       {stored !== undefined && !gone && (
         <Estado
           type={type} id={stored.id} document={loaded.document} record={stored} values={values} changed={changes(loaded.base, values, type)}
           today={() => host.today()} busy={busy || reading} refused={deleting ? null : changeRefused} write={write} onRefuse={setChangeRefused}
           asked={deleting ? null : asked} onAsk={(next) => { setDeleting(false); setAsked(next); }} onDrop={drop}
-          followedBy={followedBy} onOpen={(t) => leave(() => onOpen(t))}
+          followedBy={followedBy} onOpen={(t) => leave(() => onOpen(t))} elsewhere={elsewhere}
         />
       )}
       {stateFields !== false && key !== null && stateFields}
@@ -817,7 +818,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       )}
       {stored !== undefined && !gone && (
         <Borrar
-          type={type} id={stored.id} document={loaded.document} record={stored} dirty={dirty} busy={busy || reading}
+          type={type} id={stored.id} document={loaded.document} record={stored} dirty={dirty} busy={busy || reading} elsewhere={elsewhere}
           refused={deleting ? changeRefused?.text ?? null : null} write={write}
           asking={deleting} onAsking={(next) => { setDeleting(next); setChangeRefused(null); }}
           onDeleted={() => { setLoaded((now) => ({ ...now!, values: now!.base })); onClose({ key: { type, id: stored.id }, name: stored.name, deleted: true }); }}

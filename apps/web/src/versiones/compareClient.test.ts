@@ -1,7 +1,7 @@
-import { compareVersions, decodeLilaArchive, versionFileReader, VersionError, type ProjectDocument, type ReadVersionFile } from '@lila-modeler/engine/project';
+import { compareVersions, decodeLilaArchive, processesOf, versionFileReader, VersionError, withProcesses, type ProjectDocument, type ReadVersionFile } from '@lila-modeler/engine/project';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { serve, type CompareRequest, type CompareResponse } from './compare.worker';
-import { compareInWorker } from './compareClient';
+import { compareInWorker, resultsInWorker } from './compareClient';
 
 // As in `CompareVersions.test.tsx`: the engine's fixture stays out of this project's type check.
 const [load] = Object.values(import.meta.glob<{ versionsHotelLila: () => Promise<Uint8Array> }>(
@@ -80,4 +80,23 @@ it('rejects with an Error when the worker cannot be loaded, whose event says not
   expect((error as Error).message).toBe('');
   expect(workers[0]!.terminated).toBe(true);
   vi.stubGlobal('Worker', InProcess);
+});
+
+it('asks for the results with the runs of the compared process alone', async () => {
+  const run = { id: 'run' } as unknown as ProjectDocument['runs'][number];
+  const withRuns = withProcesses(document, processesOf(document).map((p) => ({ ...p, runs: [run] })));
+  const kept = async (before: string): Promise<string[]> => {
+    workers.length = 0;
+    await resultsInWorker(withRuns, read, before, null);
+    const sent = workers[0]!.posted[0] as Extract<CompareRequest, { type: 'results' }>;
+    return processesOf(sent.document).filter((p) => p.runs.length > 0).map((p) => p.name);
+  };
+  // The first process of the repository and another one: their runs are held in different places.
+  expect(await kept(RELEASED)).toEqual(['Check-in']);
+  expect(await kept(BILLING_2026)).toEqual(['Billing']);
+  const answer = await resultsInWorker(withRuns, read, RELEASED, null);
+  expect(answer.results.map((r) => r.scenario)).toEqual(['as-is.scenario.json', 'to-be.scenario.json']);
+  expect(answer.ir!.nodes['Task_Key']!.name).toBe('Hand over the key');
+  expect(answer.ir!.nodes['Call_Bill']).toBeDefined();
+  expect(workers[0]!.terminated).toBe(true);
 });
