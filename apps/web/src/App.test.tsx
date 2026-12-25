@@ -14,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { asVersion3, catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, createQualityRecord, deleteQualityRecord, setQualityEnabled, updateQualityRecord, processSipoc, type ProcessSipoc } from '@lila-modeler/engine/project';
+import { asVersion3, catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, createQualityRecord, deleteQualityRecord, setQualityEnabled, updateQualityRecord, processSipoc, type ProcessSipoc, type QualityRecord } from '@lila-modeler/engine/project';
 import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
@@ -11236,6 +11236,100 @@ it('another project opened under the view, a copy with the same id included, dro
   await click(T.app.guardar);
   const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
   expect([guardado.quality?.enabled, guardado.qualityRecords]).toEqual([true, QUALITY_RECORDS]);
+});
+
+it('the list of quality records goes to what a record is about, and the menu opens its first view again (#1303)', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-05T12:00:00') });
+  try {
+    lienzoQueRecuerda();
+    await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+    await asentarReparse();
+    const tabla = () => hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+    await abrirVistaCalidad();
+    await tabla();
+    expect(ventanaCalidad()!.textContent).toContain('Overdue: 2');
+    const filas = () => ventanaCalidad()!.querySelectorAll('tr[data-record]').length;
+    expect(filas()).toBe(5);
+    // No form yet: a name is text.
+    expect(ventanaCalidad()!.querySelector('button.calidad-nombre')).toBeNull();
+    const goal = [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')].find((b) => b.textContent === 'Billing')!;
+    mocks.seleccionar.mockClear(); mocks.enfocar.mockClear();
+    await act(async () => { goal.click(); });
+    expect(ventanaCalidad()).toBeNull();
+    await hayEspera(() => { expect(pestanasProceso()[1]!.getAttribute('aria-current')).toBe('true'); });
+    expect(mocks.seleccionar).toHaveBeenLastCalledWith([]);
+    // The canvas takes the focus, as after a row of the other views.
+    await hayEspera(() => { expect(mocks.enfocar).toHaveBeenCalled(); });
+    await abrirVistaCalidad();
+    await tabla();
+    expect(filas()).toBe(5);
+    // Nothing about overdue items outside the view.
+    await cerrarCalidad();
+    expect(container.textContent).not.toMatch(/overdue/i);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('a saved version in the list of quality records opens its viewer over it, and the focus comes back to the row (#1303)', async () => {
+  const hotel = await (await cargarHotel!()).versionsHotel();
+  const released = hotel.cards!.find((card) => card.id === 'version-4k9w2m7q1z8c')!;
+  const finding = (version: string): QualityRecord => ({ formatVersion: 1, type: 'quality-finding', id: `quality-finding-${version.slice(-12)}`,
+    name: `About ${version}`, state: 'open', kind: 'observation', about: [{ process: released.process, version }] });
+  lienzoQueRecuerda();
+  await abrirRepositorio({ ...hotel.document, versions: hotel.cards!, quality: { formatVersion: 1, enabled: true }, qualityRecords: [finding(released.id), finding('version-deleted0000')] });
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+  const enlaces = () => [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')];
+  // The deleted version is text.
+  expect(ventanaCalidad()!.textContent).toContain('version-deleted0000 — version not in this repository');
+  expect(enlaces()).toHaveLength(1);
+  const visor = () => [...container.querySelectorAll<HTMLDialogElement>('dialog.versiones-ventana[open]')].find((d) => d.querySelector('h2')!.textContent === T.versiones.visor.title);
+  const enlace = enlaces()[0]!;
+  await act(async () => { enlace.focus(); enlace.click(); });
+  await hayEspera(() => { expect(visor()?.textContent).toContain(released.name); });
+  // Never a second modal: the list is closed while the viewer is up, and comes back as it was.
+  expect(ventanaCalidad()).toBeNull();
+  await act(async () => { visor()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  expect(visor()).toBeUndefined();
+  expect(ventanaCalidad()).not.toBeNull();
+  expect(enlace.isConnected).toBe(true);
+  expect(document.activeElement).toBe(enlace);
+  await cerrarCalidad();
+  await abrirVistaCalidad();
+  expect(visor()).toBeUndefined();
+});
+
+it('a risk or a control in the list of quality records opens its card (#1303)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+  const goal = [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')].find((b) => b.textContent!.startsWith('Control: '))!;
+  const name = goal.textContent!.slice('Control: '.length);
+  goal.focus();
+  await act(async () => { goal.click(); });
+  const ficha = () => [...container.querySelectorAll<HTMLDialogElement>('dialog:not(.versiones-ventana)')].find((d) => d.open && d.textContent!.includes(name));
+  await hayEspera(() => { expect(ficha()).toBeDefined(); });
+  // Escape on the card: the list is there again, with the focus on the row's link.
+  await act(async () => { ficha()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  await hayEspera(() => { expect(ficha()).toBeUndefined(); });
+  expect(ventanaCalidad()).not.toBeNull();
+  expect(document.activeElement).toBe(goal);
+});
+
+it('the warnings of the quality records are among the problems of the app only while they are on (#1303)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  const avisos = () => Number(/(\d+) warning/.exec(container.textContent!)![1]);
+  await hayEspera(() => { expect(avisos()).toBeGreaterThan(0); });
+  const antes = avisos();
+  await abrirVistaCalidad();
+  await act(async () => { interruptor().click(); });
+  await pulsarEnCalidad(T.calidad.vista.apagar);
+  await cerrarCalidad();
+  await hayEspera(() => { expect(avisos()).toBeLessThan(antes); });
 });
 
 it('the version 3 question of the switch ignores the second click of a double click and a held key (#1302)', async () => {
