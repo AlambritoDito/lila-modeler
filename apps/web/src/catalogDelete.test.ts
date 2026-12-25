@@ -208,6 +208,30 @@ describe('a KPI whose measurement file changed since it was read (#1191)', () =>
   });
 });
 
+describe('evidence of a quality record (#1294)', () => {
+  it.each([
+    ['a document nothing uses', 'document-photo'],
+    ['a document a task uses', 'doc-x'],
+  ])('%s that a record names: asked, not refused; confirmed, one change that takes it and leaves the record', async (_what, id) => {
+    const PHOTO: CatalogObject = { type: 'document', id, name: 'Photo', revision: 1 };
+    const doc: ProjectDocument = {
+      ...withCatalog(DOC, [...DOC.catalog!, PHOTO]),
+      qualityRecords: [{ formatVersion: 1, type: 'quality-action', id: 'quality-action-a', name: 'A', state: 'open', evidenceRefs: [PHOTO.id] }],
+    };
+    for (const choice of [undefined, { removeReferences: true as const }]) {
+      expect(await attemptDelete(doc, PHOTO, choice)).toMatchObject({ state: 'asked', changed: false, says: { evidence: { records: 1 } } });
+    }
+    expect(doc.catalog).toContainEqual(PHOTO);
+    const asked = await attemptDelete(doc, PHOTO);
+    if (asked.state !== 'asked') throw new Error(asked.state);
+    const done = await attemptDelete(doc, PHOTO, asked.says.uses.length === 0 ? {} : { removeReferences: true }, asked.says);
+    if (done.state !== 'deleted') throw new Error(done.state);
+    // One result, which the app writes as one catalog change: one undo takes it all back (CatalogPanel.delete.test.tsx).
+    expect(done.result.document.catalog).toEqual(DOC.catalog);
+    expect(done.result.document.qualityRecords).toBe(doc.qualityRecords);
+  });
+});
+
 describe('adopt with rewrite (#675)', () => {
   it('says which values are rewritten on adoption: not an id, or the id of an object of another type', () => {
     expect(adoptionRewrites(DOC.catalog!, 'cajero')).toBe(false);
