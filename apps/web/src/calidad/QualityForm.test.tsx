@@ -941,6 +941,24 @@ describe('what the review of #1304 found', () => {
     await openRecord(FINDING_NAME);
     expect(box.querySelector<HTMLSelectElement>(`select[aria-label="${F.version('Check-in')}"]`)!.selectedOptions[0]!.textContent).toBe(`${L.numeroDeVersion('1.0')} (${F.caducada})`);
   });
+
+  it('the second click of a double click and a held key press neither Create nor Save', async () => {
+    await mount();
+    const taken = (element: Element, event: Event): boolean => { act(() => { element.dispatchEvent(event); }); return event.defaultPrevented; };
+    const twice = (): Event => new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 });
+    const held = (key: string): Event => new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true });
+    await openNew(F.nuevos['quality-finding']);
+    await type(field('name'), 'Once');
+    for (const event of [twice(), held('Enter'), held(' ')]) expect(taken(button(F.crear)!, event)).toBe(true);
+    expect(taken(field('name'), held(' '))).toBe(false);
+    expect(records().some((r) => r.name === 'Once')).toBe(false);
+    await click(button(F.cancelar));
+    await click(button(F.descartar));
+    await openRecord(FINDING_NAME);
+    await type(field('name'), 'Once');
+    for (const event of [twice(), held('Enter'), held(' ')]) expect(taken(button(F.guardar)!, event)).toBe(true);
+    expect(records().some((r) => r.name === 'Once')).toBe(false);
+  });
 });
 
 describe('what the review of #1305 found', () => {
@@ -997,6 +1015,23 @@ describe('what the review of #1305 found', () => {
     await click(button(C.borrar));
     await twice(button(C.borrarSi)!);
     expect(host.before).toEqual([]);
+  });
+
+  it('a key held down presses no button, and still writes lines in a text', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const repeated = (element: Element, key = 'Enter'): boolean => {
+      const event = new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true });
+      act(() => { element.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect(repeated(button(C.borrar)!)).toBe(true);
+    await ask(C.acciones['quality-finding'].closed);
+    expect(repeated(dated('closedOn'))).toBe(true);
+    expect(host.before).toEqual([]);
+    expect(repeated(form()!.querySelector('textarea')!)).toBe(false);
+    expect(repeated(button(C.borrar)!, ' ')).toBe(true);
+    expect(repeated(form()!.querySelector('input[name="name"]')!, ' ')).toBe(false);
   });
 
   it('the date kept by the state left is shown and stays', async () => {

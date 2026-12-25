@@ -10,7 +10,7 @@ export const calidadEn = {
     /** The version 3 question, asked when records are turned on. */
     upgradeTitle: 'Upgrade this project for quality records?',
     upgradeText: (version: string): string =>
-      `Turning quality records on saves this project as a version 3 repository. Lila versions earlier than ${version} cannot open it after that. You are asked only once for this project.`,
+      `Turning quality records on saves this project as a version 3 repository. Versions of Lila Modeler earlier than ${version} cannot open it after that. You are asked only once for this project.`,
   },
   ventana: {
     titulo: 'Quality records',
@@ -204,8 +204,8 @@ export const calidadEn = {
     nombranAuditoria: (n: number): string => (n === 1 ? '1 finding names this audit. It stays, without it.' : `${n} findings name this audit. They stay, without it.`),
     nombranHallazgo: (n: number): string => (n === 1 ? '1 action names this finding. It stays, without it.' : `${n} actions name this finding. They stay, without it.`),
     evidenciaQueda: (n: number): string => (n === 1
-      ? '1 evidence document stays in the catalog. After this, a copy without records no longer knows it was evidence.'
-      : `${n} evidence documents stay in the catalog. After this, a copy without records no longer knows they were evidence.`),
+      ? '1 evidence document stays in the catalog.'
+      : `${n} evidence documents stay in the catalog.`),
     seDescarta: 'What you changed in this form is discarded too.',
     eliminado: (nombre: string): string => `Deleted: ${nombre}`,
   },

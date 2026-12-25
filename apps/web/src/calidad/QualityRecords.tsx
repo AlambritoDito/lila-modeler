@@ -9,7 +9,7 @@ import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useStat
 import { flushSync } from 'react-dom';
 import { useLocale, useStrings } from '../i18n';
 import { Ventana } from '../versiones/Ventana';
-import { ignoreSecondClick } from './clics';
+import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import { qualityTexts, reason, recordCount, switchUnreadable } from './comun';
 import type { QualityHost } from './host';
 import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
@@ -174,6 +174,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
     <div
       className={read.enabled ? 'calidad-vista encendida' : 'calidad-vista'}
       onClickCapture={ignoreSecondClick}
+      onKeyDownCapture={ignoreHeldKey}
       onKeyDown={(e) => {
         // Escape is the question's while it is asked: the window it may be in stays open.
         if (!asking || e.key !== 'Escape') return;
@@ -237,7 +238,10 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
   );
 }
 
-/** The view in the window Classic opens it in. It closes before going to what a record is about; a record opens over the list. */
+/**
+ * The view in the window Classic opens it in. It closes before going to a process or an element. The card
+ * of a risk or a control opens over it and gives the focus back; a record opens over the list.
+ */
 export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & { readonly onClose: () => void }): React.JSX.Element {
   const S = useStrings();
   const [enabled, setEnabled] = useState(false);
@@ -250,7 +254,6 @@ export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props 
     body.current?.closest('dialog')?.querySelector<HTMLButtonElement>(':scope > header button')?.click();
   };
   // Gone from the page at once, as the other windows close before they navigate: the app may look for an open dialog.
-  const gone = <A extends unknown[]>(go: (...args: A) => void) => (...args: A): void => { flushSync(onClose); go(...args); };
   return (
     <Ventana
       title={S.calidad.ventana.titulo} size={enabled ? 'ancha' : 'estrecha'} onClose={onClose}
@@ -258,7 +261,11 @@ export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props 
       onEscape={() => view.current?.escape() ?? false}
     >
       <div ref={body}>
-        <QualityRecords {...props} guard={view} onGoTo={gone(onGoTo)} onOpenVersion={onOpenVersion && gone(onOpenVersion)} onEnabled={setEnabled} />
+        <QualityRecords
+          {...props} guard={view} onEnabled={setEnabled}
+          onGoTo={(target) => { if (!('object' in target)) flushSync(onClose); onGoTo(target); }}
+          onOpenVersion={onOpenVersion && ((target) => { flushSync(onClose); onOpenVersion(target); })}
+        />
       </div>
     </Ventana>
   );

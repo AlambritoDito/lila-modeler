@@ -245,7 +245,7 @@ export function Estado({ type, id, document, record, values, changed, today, bus
           className="calidad-panel" role="group" aria-labelledby={`${uid}-titulo`} tabIndex={-1} ref={panel}
           onKeyDown={(e) => {
             // Enter in a date confirms the change, never the form around it.
-            if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { e.preventDefault(); if (!blocked) void confirm(); }
+            if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { e.preventDefault(); if (!blocked && !e.repeat) void confirm(); }
           }}
         >
           <h4 id={`${uid}-titulo`}>{label(asked.to)}</h4>

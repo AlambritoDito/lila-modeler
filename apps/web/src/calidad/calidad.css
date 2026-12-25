@@ -110,7 +110,8 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-sobre-que { min-width: 0; overflow-wrap: anywhere; }
 .calidad-sobre-botones { align-self: start; display: flex; gap: 6px; }
 .calidad-sobre-donde { display: flex; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; }
-.calidad-sobre-donde > * { flex: 1 1 14rem; }
+/* Two classes: `.selector-catalogo` of app.css comes later and would squeeze the element picker beside the version. */
+.calidad-sobre-donde > select, .calidad-sobre-donde > .selector-catalogo { flex: 1 1 14rem; min-width: 0; }
 .calidad-sobre-donde > select { width: auto; }
 .calidad-agregar { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
 .calidad-formulario .no-resuelto { color: var(--fg-muted); font-style: italic; }

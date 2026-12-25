@@ -21,7 +21,7 @@ import { FILAS_POR_TANDA } from '../RiskRegister';
 import { Buscador, type Choice } from './Buscador';
 import { qualityTexts, reason } from './comun';
 import type { PickedFile, QualityHost } from './host';
-import { ignoreSecondClick } from './clics';
+import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import { answered, Borrar, Estado, type Asked } from './QualityState';
 import { FIELDS, LISTS, PAIRS, REQUIRED, STATE_FIELDS, type Values } from './registro';
 import { proposedVersion, Sobre, targetKey } from './Sobre';
@@ -188,6 +188,9 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   const running = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // Deleted from outside: said at the top of a form that may be scrolled to its end.
+  const goneNote = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (gone) goneNote.current?.scrollIntoView?.({ block: 'nearest' }); }, [gone]);
   const alive = useRef(true);
   /** The project this form was opened on: a write never lands on another one. */
   const project = useRef<string | null>(null);
@@ -730,7 +733,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
 
   return (
     <form
-      ref={form} className="calidad-formulario" noValidate aria-labelledby={`${id}-titulo`} onClickCapture={ignoreSecondClick}
+      ref={form} className="calidad-formulario" noValidate aria-labelledby={`${id}-titulo`} onClickCapture={ignoreSecondClick} onKeyDownCapture={ignoreHeldKey}
       onSubmit={(e) => { e.preventDefault(); void save(); }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -749,7 +752,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         {key !== null && host.showIds && <span className="registro-id">{key.id}</span>}
       </header>
       {notice != null && <p className="calidad-nota calidad-guardado">{notice}</p>}
-      {gone && <p className="calidad-atencion" role="alert">{F.borrado}</p>}
+      {gone && <p ref={goneNote} className="calidad-atencion" role="alert">{F.borrado}</p>}
       {elsewhere && !gone && <p className="calidad-atencion" role="status">{F.cambiado}</p>}
       {stored !== undefined && !gone && (
         <Estado

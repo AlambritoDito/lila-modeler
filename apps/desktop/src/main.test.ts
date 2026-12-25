@@ -3,7 +3,8 @@
  * handlers, launch and quit, over real files. What the stand-in cannot show (the native dialog, a
  * real window closing) is left to the run of the built app.
  */
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
@@ -21,11 +22,13 @@ const electron = vi.hoisted(() => {
     frame: { url: 'lila://app/index.html' },
     loaded: false,
     quits: 0,
+    sent: [] as unknown[][],
+    opened: [] as string[],
   };
   const nothing = () => {};
   class BrowserWindow {
     webContents = {
-      mainFrame: state.frame, on: nothing, send: nothing, setWindowOpenHandler: nothing,
+      mainFrame: state.frame, on: nothing, send: (...message: unknown[]) => { state.sent.push(message); }, setWindowOpenHandler: nothing,
     };
     on = nothing;
     isDestroyed = () => false;
@@ -48,7 +51,7 @@ const electron = vi.hoisted(() => {
     nativeTheme: { shouldUseDarkColors: false },
     protocol: { registerSchemesAsPrivileged: nothing, handle: nothing },
     screen: { getAllDisplays: () => [] },
-    shell: {},
+    shell: { openPath: async (file: string) => { state.opened.push(file); return ''; } },
   };
   return { state, module };
 });
@@ -187,6 +190,109 @@ describe('attachments in main.ts (#938)', () => {
   });
 });
 
+describe('saves with attachments in main.ts (#948)', () => {
+  const FILE = `attachments/${createHash('sha256').update('%PDF-1.4 now\n').digest('hex')}.pdf`;
+  const container = async (form: string): Promise<string> => {
+    const folder = await repository('a', 'a');
+    if (form === 'folder') return folder;
+    const lila = join(tmp, 'a.lila');
+    await writeFile(lila, zipSync({ ...attachmentsHotelEntries(), 'lila-project.json': new Uint8Array(await readFile(join(folder, 'lila-project.json'))) }));
+    return lila;
+  };
+  /** The catalog of `reply` with `attachment` in the document `id`, or without one. */
+  const catalog = (reply: { catalog: Record<string, unknown>[] }, id: string, attachment?: object) => ({
+    catalog: reply.catalog.map(({ attachment: old, ...object }) =>
+      (object['id'] !== id ? { ...object, ...(old === undefined ? {} : { attachment: old }) } : { ...object, ...(attachment ? { attachment } : {}) })),
+  });
+  // Of this test's project: the watcher of an earlier one still sees its folder deleted.
+  const reloads = () => state.sent.filter(([channel, dir]) => channel === 'lila:reload' && String(dir).startsWith(tmp)).length;
+  // Longer than the watcher waits (`RELOAD_DEBOUNCE_MS`).
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 600));
+  beforeEach(async () => {
+    state.sent = [];
+    await writeFile(join(tmp, 'a.pdf'), '%PDF-1.4 now\n');
+  });
+
+  it.each(['.lila', 'folder'])('%s: answers the report and the entries after the save, and never offers its own reload', async (form) => {
+    await launch();
+    const dir = await container(form);
+    const reply = await invoke('lila:openRecent', dir);
+    const ref = await stage('a', dir);
+    const attached = catalog(reply, ID, ref);
+    const written = await save(dir, reply, attached);
+    expect(written.attachmentsWritten).toEqual([FILE]);
+    expect(written.attachments).toContainEqual({ file: FILE, size: 13 });
+    const removed = await save(dir, reply, catalog(reply, ID));
+    expect(removed.attachmentsRemoved).toEqual([FILE]);
+    expect(removed.attachments).not.toContainEqual({ file: FILE, size: 13 });
+    // The staging folder of the repository being saved stays.
+    expect(await readFile(join(root, projectHash('a'), FILE), 'utf8')).toBe('%PDF-1.4 now\n');
+    await save(dir, reply, attached);
+    await settled();
+    expect(reloads()).toBe(0);
+    if (form === 'folder') {
+      await rm(join(dir, FILE));
+      await vi.waitFor(() => expect(reloads()).toBe(1), 3000);
+    } else {
+      await writeFile(dir, attachmentsHotel());
+      await vi.waitFor(() => expect(reloads()).toBe(1), 3000);
+    }
+  });
+
+  it('a folder only opened: an entry removed outside offers the reload, a chmod does not', async () => {
+    await launch();
+    const dir = await container('folder');
+    await invoke('lila:openRecent', dir);
+    const [entry] = (await readdir(join(dir, 'attachments'))).filter((name) => name.endsWith('.txt') && name.length > 64);
+    await chmod(join(dir, 'attachments', entry!), 0o600);
+    await settled();
+    expect(reloads()).toBe(0);
+    await rm(join(dir, 'attachments', entry!));
+    await vi.waitFor(() => expect(reloads()).toBe(1), 3000);
+  });
+
+  it('refuses over a staged file that is gone, in the language of the app, and accepts only a boolean `prune`', async () => {
+    await launch();
+    const dir = await container('folder');
+    const reply = await invoke('lila:openRecent', dir);
+    const ref = await stage('a', dir);
+    await rm(join(root, projectHash('a'), FILE));
+    await expect(save(dir, reply, catalog(reply, ID, ref))).rejects.toThrow(/^E-ADJUNTO \(unreadable\): The attached file "a\.pdf" .*"document-x9d2k7m4q1wa"/);
+    await expect(save(dir, reply, {}, { prune: 'yes' })).rejects.toThrow('E-ARGUMENTO');
+    expect((await save(dir, reply, {}, { prune: true })).attachmentsRemoved).toHaveLength(1);
+  });
+
+  it('a restored copy answers the entries of its source and of the staging folder, and names what is missing', async () => {
+    const log = join(tmp, 'log.jsonl');
+    vi.stubEnv('LILA_E2E_LOG', log);
+    vi.stubEnv('LILA_E2E_RECOVERY', 'restore');
+    const dir = await container('folder');
+    await mkdir(join(root, projectHash('a'), 'attachments'), { recursive: true });
+    await writeFile(join(root, projectHash('a'), FILE), '%PDF-1.4 now\n');
+    const recovery = join(state.userData, 'recovery.lila');
+    const bytes = zipSync({ ...attachmentsHotelEntries(), 'lila-project.json': new Uint8Array(await readFile(join(dir, 'lila-project.json'))) });
+    await writeRecoveryCopy(recovery, bytes, { version: 1, project: projectHash('a'), source: dir });
+    await launch();
+    const taken = await invoke('lila:takeRecovery');
+    expect(taken.attachments).toHaveLength(9);
+    expect(taken.attachments).toContainEqual({ file: FILE, size: 13 });
+    const [entry] = (await readFile(log, 'utf8')).split('\n').filter((line) => line.includes('recoverySource'));
+    expect(entry).toContain('These attached files are not included: \\"x.pdf\\".');
+  });
+
+  it('a discarded recovery leaves its staging folder to the next launch, which removes it', async () => {
+    const recovery = join(state.userData, 'recovery.lila');
+    await mkdir(join(root, projectHash('a')), { recursive: true });
+    await writeRecoveryCopy(recovery, attachmentsHotel(), { version: 1, project: projectHash('a'), source: null });
+    vi.stubEnv('LILA_E2E_RECOVERY', 'discard');
+    await launch();
+    expect(await folders()).toEqual(hashes('a'));
+    expect(await invoke('lila:takeRecovery')).toBeNull();
+    await launch();
+    expect(await folders()).toEqual([]);
+  });
+});
+
 describe('an Open that did not open (#1398)', () => {
   /** A folder, or the same project as a `.lila`. */
   const container = async (kind: string): Promise<string> => {
@@ -265,5 +371,115 @@ describe('an Open that did not open (#1398)', () => {
     }
     if (channel === 'lila:watchProject') void invoke(channel, dir); // not awaited: it is one-way
     await expect(save(dir, reply)).rejects.toThrow('E-CAMBIO-EXTERNO');
+  });
+});
+
+describe('open, export and read an attachment in main.ts (#939)', () => {
+  const PDF = createHash('sha256').update('%PDF-1.4 qa synthetic\n').digest('hex');
+  const log = async (event: string) => (await readFile(join(tmp, 'log.jsonl'), 'utf8')).trim().split('\n')
+    .map((line) => JSON.parse(line) as Record<string, any>).filter((line) => line['event'] === event);
+  const quit = async () => {
+    const quits = state.quits;
+    state.events.get('will-quit')!({ preventDefault: () => {} });
+    await vi.waitFor(() => expect(state.quits).toBe(quits + 1));
+  };
+  const temporary = async () => (await readdir(state.userData)).filter((name) => name.startsWith('lila-open'));
+  beforeEach(() => {
+    state.opened = [];
+    vi.stubEnv('LILA_E2E_LOG', join(tmp, 'log.jsonl'));
+  });
+
+  it('opens with the system, or only logs the path with the seam; the copies go at quit or at the next launch', async () => {
+    await launch();
+    const dir = await repository('a', 'a');
+    await invoke('lila:openRecent', dir);
+    const target = { project: 'a', dir, id: ID, sha256: PDF };
+    await invoke('lila:openAttachment', target);
+    expect(state.opened).toEqual([(await log('openAttachment'))[0]!['path']]);
+    expect((await lstat(state.opened[0]!)).isFile()).toBe(true);
+    await quit();
+    expect(await temporary()).toEqual([]);
+
+    vi.stubEnv('LILA_E2E_OPEN_ATTACHMENT', 'log');
+    await launch();
+    await invoke('lila:openRecent', dir);
+    // Nothing the renderer sends turns the seam on or off, or reaches the path.
+    await invoke('lila:openAttachment', { ...target, openAttachment: 'open', path: '/etc/passwd' });
+    expect(state.opened).toHaveLength(1);
+    expect((await log('openAttachment'))[1]!['path']).toMatch(/Check-in form\.pdf$/);
+    expect(await temporary()).toHaveLength(1);
+    // A crash: no quit.
+    await launch();
+    expect(await temporary()).toEqual([]);
+  });
+
+  it('a quit that is cancelled changes nothing; one during an open or an export leaves nothing', async () => {
+    const chosen = join(tmp, 'out.pdf');
+    vi.stubEnv('LILA_E2E_EXPORT_FILE', chosen);
+    vi.stubEnv('LILA_E2E_CLOSE', 'cancel');
+    const dir = await repository('a', 'a');
+    const big = new Uint8Array(48 * 1024 * 1024).fill(5);
+    const sha256 = createHash('sha256').update(big).digest('hex');
+    const file = `attachments/${sha256}.pdf`;
+    await writeFile(join(dir, file), big);
+    await writeFile(join(dir, 'catalog/document/big.json'), JSON.stringify({
+      type: 'document', id: 'big', name: 'Big', revision: 1, attachment: { file, name: 'Big.pdf', mediaType: 'application/pdf', size: big.length, sha256 },
+    }));
+    const target = { project: 'a', dir, id: ID, sha256: PDF };
+    for (const [channel, started] of [
+      ['lila:openAttachment', async () => (await temporary()).length > 0],
+      ['lila:exportAttachment', async () => (await readdir(tmp)).some((name) => name.startsWith('.lila-export'))],
+    ] as const) {
+      await launch();
+      await invoke('lila:openRecent', dir);
+      await invoke('lila:setDirty', true);
+      const prevented = vi.fn();
+      state.events.get('before-quit')!({ preventDefault: prevented });
+      expect(prevented).toHaveBeenCalled();
+      await vi.waitFor(async () => expect((await log('closeRequested')).at(-1)).toMatchObject({ decision: 'stay' }));
+      await invoke('lila:openAttachment', target);
+      expect(await invoke('lila:exportAttachment', target)).toEqual({ path: chosen, marked: true });
+      expect(createHash('sha256').update(await readFile(state.opened.at(-1)!)).digest('hex')).toBe(PDF);
+      await rm(join(state.opened.at(-1)!, '../..'), { recursive: true });
+      const handed = state.opened.length;
+
+      const running = invoke(channel, { ...target, id: 'big', sha256 }).then(() => 'done', (error: Error) => error.message);
+      while (!(await started())) await new Promise((resolve) => setImmediate(resolve));
+      await quit();
+      expect(await running, channel).toContain('(ABORT_ERR)');
+      expect(await temporary()).toEqual([]);
+      expect((await readdir(tmp)).filter((name) => name.startsWith('.lila-export'))).toEqual([]);
+      expect(createHash('sha256').update(await readFile(chosen)).digest('hex')).toBe(PDF);
+      expect(state.opened).toHaveLength(handed);
+    }
+  });
+
+  it('exports where the seam says, reads bytes, and the three channels have the sender guard', async () => {
+    const chosen = join(tmp, 'out.pdf');
+    vi.stubEnv('LILA_E2E_EXPORT_FILE', chosen);
+    await launch();
+    const dir = await repository('a', 'a');
+    await invoke('lila:openRecent', dir);
+    const target = { project: 'a', dir, id: ID, sha256: PDF };
+    expect(await invoke('lila:exportAttachment', target)).toEqual({ path: chosen, marked: true });
+    expect(createHash('sha256').update(await readFile(chosen)).digest('hex')).toBe(PDF);
+    expect((await log('exportAttachment'))[0]).toMatchObject({ proposed: 'Check-in form.pdf' });
+    await expect(invoke('lila:readAttachment', target)).rejects.toThrow('E-ADJUNTO (not-openable)');
+    for (const channel of ['lila:openAttachment', 'lila:exportAttachment', 'lila:readAttachment']) {
+      expect(() => state.handlers.get(channel)!({ senderFrame: { url: state.frame.url } }, target), channel).toThrow('E-ORIGEN');
+      await expect(invoke(channel, { ...target, dir: tmp }), channel).rejects.toThrow('E-NO-AUTORIZADO');
+    }
+  });
+
+  it('with the mark made to fail, opens nothing and exports with `marked: false`', async () => {
+    vi.stubEnv('LILA_E2E_MARK', 'fail');
+    vi.stubEnv('LILA_E2E_EXPORT_FILE', join(tmp, 'out.pdf'));
+    await launch();
+    const dir = await repository('a', 'a');
+    await invoke('lila:openRecent', dir);
+    const target = { project: 'a', dir, id: ID, sha256: PDF };
+    await expect(invoke('lila:openAttachment', target)).rejects.toThrow('E-ADJUNTO (not-marked)');
+    expect(state.opened).toEqual([]);
+    expect(await invoke('lila:exportAttachment', target)).toMatchObject({ marked: false });
   });
 });

@@ -9,7 +9,7 @@ export const calidadEs: Widen<typeof calidadEn> = {
     undoEdited: (names) => `${names.join(', ')} ${names.length === 1 ? 'cambió' : 'cambiaron'} después de ese cambio, así que no se puede deshacer sin perder lo editado.`,
     upgradeTitle: '¿Actualizar este proyecto para los registros de calidad?',
     upgradeText: (version) =>
-      `Activar los registros de calidad guarda este proyecto como repositorio de versión 3. Las versiones de Lila anteriores a ${version} ya no podrán abrirlo. Solo se pregunta una vez por proyecto.`,
+      `Activar los registros de calidad guarda este proyecto como repositorio de versión 3. Las versiones de Lila Modeler anteriores a ${version} ya no podrán abrirlo. Solo se pregunta una vez por proyecto.`,
   },
   ventana: {
     titulo: 'Registros de calidad',
@@ -198,8 +198,8 @@ export const calidadEs: Widen<typeof calidadEn> = {
     nombranAuditoria: (n: number): string => (n === 1 ? '1 hallazgo nombra esta auditoría. Se queda, sin ella.' : `${n} hallazgos nombran esta auditoría. Se quedan, sin ella.`),
     nombranHallazgo: (n: number): string => (n === 1 ? '1 acción nombra este hallazgo. Se queda, sin él.' : `${n} acciones nombran este hallazgo. Se quedan, sin él.`),
     evidenciaQueda: (n: number): string => (n === 1
-      ? '1 documento de evidencia se queda en el catálogo. Después, una copia sin registros ya no sabrá que era evidencia.'
-      : `${n} documentos de evidencia se quedan en el catálogo. Después, una copia sin registros ya no sabrá que eran evidencia.`),
+      ? '1 documento de evidencia se queda en el catálogo.'
+      : `${n} documentos de evidencia se quedan en el catálogo.`),
     seDescarta: 'Lo que cambiaste en este formulario también se pierde.',
     eliminado: (nombre: string): string => `Eliminado: ${nombre}`,
   },

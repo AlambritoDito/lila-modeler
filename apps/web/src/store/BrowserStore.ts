@@ -20,12 +20,12 @@ import { decodeBpmnBytes, type DecodedBpmn } from '@lila-modeler/engine/bpmn';
 import type { Scenario } from '@lila-modeler/engine/schema';
 import { strings } from '../i18n';
 import type { Faltantes } from '../project';
-import { aceptarFaltantes, assertReadableSize, cargarConservadas, conservadasDe, conservadasListas, encodeProject, readLila, readProject, sinAvisoRecuperacion } from '../project';
+import { aceptarFaltantes, assertReadableSize, cargarConservadas, conservadasDe, conservadasListas, conservarEscrito, encodeProject, readLila, readProject, recordarConservadas, sinAvisoRecuperacion } from '../project';
 import type { ProcessData, ProcessSummary, ProjectSessionStore, ProjectDocument } from './ProjectStore';
 import { storageKey } from '../channel';
 import { byteOrder, createKeptStore, projectHash } from './keptStore';
 import type { KeptStore } from './keptStore';
-import type { LilaPreserved } from '@lila-modeler/engine/project';
+import { versionFileReader, type LilaPreserved } from '@lila-modeler/engine/project';
 
 /**
  * The version lives in the key, not inside the value: a future format change picks a new key
@@ -279,8 +279,8 @@ export class BrowserStore implements ProjectSessionStore {
    * a different project (New, a gallery example, an import) never reuses it.
    */
   private destino: Destino | null = null;
-  /** The destination before the last open, for `undoOpen`. */
-  private destinoPrevio: BrowserStore['destino'] = null;
+  /** Puts back what the last open replaced, for `undoOpen`. */
+  private deshacerApertura: () => void = () => {};
   /** #818: writes to the byte store run one after another in `cola`, in the background. */
   private cola: Promise<void> = Promise.resolve();
   /**
@@ -397,9 +397,11 @@ export class BrowserStore implements ProjectSessionStore {
     }
     const file = await elegirArchivo('.lila,.lila.json,.json');
     if (file === null) return null;
-    this.destinoPrevio = this.destino;
+    const deshacer = this.antesDeAbrir();
     this.destino = null;
-    return this.abierto(await leerProyecto(file));
+    const doc = await leerProyecto(file);
+    this.deshacerApertura = deshacer;
+    return this.abierto(doc);
   }
 
   /**
@@ -409,8 +411,9 @@ export class BrowserStore implements ProjectSessionStore {
    */
   async openHandle(handle: ManejadorArchivo): Promise<ProjectDocument> {
     const file = await handle.getFile();
+    const deshacer = this.antesDeAbrir();
     const doc = await leerProyecto(file);
-    this.destinoPrevio = this.destino;
+    this.deshacerApertura = deshacer;
     this.destino = handle.name.toLowerCase().endsWith(LILA_EXT) && handle.createWritable !== undefined
       ? { handle, projectId: doc.id, modificado: file.lastModified } : null;
     return this.abierto(doc);
@@ -443,6 +446,16 @@ export class BrowserStore implements ProjectSessionStore {
       this.restaurado = null;
     }
     return conservadasListas(id);
+  }
+
+  /**
+   * #1233: a frozen file from what memory keeps of project `id`, read back from the byte store
+   * first after a reload. `null` when it is not there.
+   */
+  async readVersionFile(id: string, version: string, name: string): Promise<Uint8Array | null> {
+    await this.missingKeptEntries(id);
+    const preserved = conservadasDe(id);
+    return preserved === undefined ? null : versionFileReader(preserved)(version, name);
   }
 
   /**
@@ -503,9 +516,15 @@ export class BrowserStore implements ProjectSessionStore {
     }).catch(() => undefined);
   }
 
-  /** The project just read did not open (it does not parse): Save goes where it went before. */
+  private antesDeAbrir(): () => void {
+    const { destino, restaurado } = this;
+    const conservar = recordarConservadas();
+    return () => { this.destino = destino; this.restaurado = restaurado; conservar(); };
+  }
+
+  /** The project just read did not open (it does not parse): Save writes where and what it did before. */
   undoOpen(): void {
-    this.destino = this.destinoPrevio;
+    this.deshacerApertura();
   }
 
   /** A project with no file behind it (a gallery example, an import) is about to be shown. */
@@ -533,9 +552,12 @@ export class BrowserStore implements ProjectSessionStore {
     const escrito = await this.escribir(snapshot, datos, saveAs);
     if (escrito === 'cancelado') return null;
     if (escrito === 'sin-api' || (escrito === 'rechazado' && !nuevo)) descargar(datos, `${snapshot.name}${LILA_EXT}`, LILA_MIME);
+    // #1233: memory keeps what was written. The frozen texts are bytes, not part of the mirror.
+    conservarEscrito(snapshot, datos);
+    const { versionContents: _textos, ...guardado } = snapshot;
     // Commit only after the download was initiated successfully. Keep the returned document
     // separate so callers cannot mutate the last explicit save through a shared reference.
-    this.project = structuredClone(snapshot);
+    this.project = structuredClone(guardado);
     // Saving also flushes the mirror. Normally it is already up to date — every mutation writes
     // it — but if an earlier write hit the quota and the tab has since freed room, an explicit
     // save is the moment to try again.
@@ -544,7 +566,7 @@ export class BrowserStore implements ProjectSessionStore {
     // can still tell what is missing and a later reload can still read them (QA N2).
     const completas = faltan.entries.length === 0 && faltan.objects === 0;
     if (this.guardar() && completas) await this.espejado(snapshot.id);
-    return snapshot;
+    return guardado;
   }
 
   /** Writes `datos` to the remembered `.lila` or to a new one the user picks (#573). */
