@@ -125,7 +125,7 @@ import { orphanVersionFolders, VersionError, type ReadVersionFile } from '../pro
 import type { Locale } from '../messages/types.js';
 import { agentToolMessages } from '../messages/agent-tools.js';
 import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
-import { JSON_DEPTH, JsonBoundsError, localizedReason, parseProjectEntry, parseProjectJson, tooDeepScenario } from '../project/json-bounds.js';
+import { entryText, JSON_DEPTH, JsonBoundsError, localizedReason, parseProjectEntry, parseProjectJson, tooDeepScenario, withRoom } from '../project/json-bounds.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 import { readFile, textOf } from './read-file.js';
 import { adoptProcessRows, known, knownAt, matchProcesses, noteProcesses, processRows, type Matched } from './unseen.js';
@@ -3772,7 +3772,7 @@ async function writeFolder(
   for (const run of diagramOnly ? [] : document.runs) {
     const dest = join(runsDir, `${run.id}${RUN_SUFFIX}`);
     await assertValidDestination(dest, runsDir);
-    const content = `${JSON.stringify(run, null, 2)}\n`;
+    const content = entryText(run);
     let existing: string | null = null;
     try {
       existing = await readFile(dest, 'utf8');
@@ -3807,7 +3807,7 @@ async function writeFolder(
           manifestWrite,
           ...Object.entries(document.scenarios).map(([name, scenario]) => ({
             dest: join(dir, name),
-            content: `${JSON.stringify(scenario, null, 2)}\n`,
+            content: entryText(scenario),
           })),
         ]),
   ];
@@ -4213,7 +4213,7 @@ async function writeRepositoryFolder(
     const own = trackedWrites.length;
     trackedWrites.push({ dest: join(processDir, MODEL_FILE), content: process.model.xml });
     for (const [name, scenario] of Object.entries(process.scenarios)) {
-      trackedWrites.push({ dest: join(processDir, name), content: `${JSON.stringify(scenario, null, 2)}\n` });
+      trackedWrites.push({ dest: join(processDir, name), content: entryText(scenario) });
     }
     const runsDir = join(processDir, RUNS_DIR);
     if (process.runs.length > 0) {
@@ -4223,7 +4223,7 @@ async function writeRepositoryFolder(
     for (const run of process.runs) {
       const dest = join(runsDir, `${run.id}${RUN_SUFFIX}`);
       await assertValidDestination(dest, creatable);
-      const content = `${JSON.stringify(run, null, 2)}\n`;
+      const content = entryText(run);
       let existing: string | null = null;
       try {
         existing = await readFile(dest, 'utf8');
@@ -4376,7 +4376,7 @@ async function writeRepositoryFolder(
   // The version 1 → repository move also removes the root scenarios: one that appeared at the root
   // holds something else than what moves to the process folder (#1028).
   const moved = (fromRoot ? Object.entries(processes[0]!.scenarios) : []).map(
-    ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` }),
+    ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: entryText(scenario) }),
   );
   await keepReadBytes(dir, [manifestWrite, ...trackedWrites, ...moved, ...runWrites], document, options.kept);
   await keepMarked([manifestWrite, ...trackedWrites, ...moved]);
@@ -4478,7 +4478,7 @@ async function catalogChanges(
         unreadable ??= catalogObjectPath(object);
       }
     }
-    writes.push({ dest, content: original ?? catalogObjectText(object) });
+    writes.push({ dest, content: original ?? withRoom(catalogObjectText(object)) });
   }
   const removals: PendingWrite[] = [];
   if (await isSymlink(catalogDir)) return { writes, removals, kept, unreadable };
@@ -4603,7 +4603,7 @@ async function measurementChanges(
     if (content !== null) {
       kept.add(dest);
       for (const path of [dirname(folder), folder]) creatable.add(path);
-      writes.push({ dest, content });
+      writes.push({ dest, content: withRoom(content) });
     } else if (exists) removals.push({ dest, content: null });
   }
   for (const name of names) {
@@ -4724,7 +4724,7 @@ async function versionChanges(
     }
     kept.add(dest);
     for (const path of [dirname(folder), folder]) creatable.add(path);
-    writes.push({ dest, content: versionCardBytes(card, originals?.get(entry)) });
+    writes.push({ dest, content: withRoom(versionCardBytes(card, originals?.get(entry))) });
   }
   const frozen: PendingWrite[] = [];
   for (const [entry, text] of versionContentFiles(document)!) {

@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import { adoptReference, asVersion3, decodeLila, decodeLilaArchive, encodeLila, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason, measurementFileText, processesOf, storedRun } from '../../src/project/index.js';
-import { parseProjectJson } from '../../src/project/json-bounds.js';
+import { adoptReference, asVersion3, createVersion, decodeLila, decodeLilaArchive, encodeLila, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason, measurementFileText, processesOf, readProjectDocument, storedRun, type ProjectDocument } from '../../src/project/index.js';
+import { parseProjectEntry, parseProjectJson, withRoom } from '../../src/project/json-bounds.js';
 import { createLilaProject, readProjectFolder, writeProjectFolder, writeProjectFolderScenario } from '../../src/project-fs/index.js';
 
 const example = unzipSync(readFileSync(new URL('../../../../examples/pedido.lila', import.meta.url)));
@@ -341,4 +341,196 @@ describe('a save writes nothing that the next open leaves out (#1414)', () => {
     await expect(writeProjectFolder(dir, (await adoptReference(read, { type: 'role', ref: 'a' })).document)).rejects.toMatchObject({ code: 'E-DOCUMENTO' });
     expect(await readFile(join(dir, file), 'utf8')).toBe(text);
   });
+});
+
+// A run, catalog object, measurement file or version card comes this way from a `.lila.json` or from
+// browser storage, as a document; a scenario also from a file whose padding let it be read.
+describe('an entry with many values is written so that the next open reads it (#1440)', () => {
+  const dirs: string[] = [];
+  afterAll(() => Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true }))));
+  const temporary = async (): Promise<string> => {
+    const dir = await mkdtemp(join(tmpdir(), 'lila-written-'));
+    dirs.push(dir);
+    return dir;
+  };
+  const folderWith = async (entries: Record<string, Uint8Array>): Promise<string> => {
+    const dir = await temporary();
+    for (const [name, bytes] of Object.entries(entries)) {
+      await mkdir(dirname(join(dir, name)), { recursive: true });
+      await writeFile(join(dir, name), bytes);
+    }
+    return dir;
+  };
+  const base = decodeLila(zipSync(example));
+  const percentiles = { min: 0, max: 0, mean: 0, sd: 0, p50: 0, p90: 0, p95: 0 };
+  const run = (extra: unknown) => ({
+    ...storedRun({
+      id: 'r',
+      scenarioName: 'as-is.scenario.json',
+      xml: base.model.xml,
+      scenario: { ...base.scenarios['as-is.scenario.json'], model: 'model.bpmn' },
+      modelRevision: 1,
+      scenarioRevision: 1,
+      result: {
+        elements: {},
+        flows: {},
+        resources: {},
+        process: { started: 0, completed: 0, inFlight: 0, cycleTime: percentiles, waitTime: percentiles, throughputPerHour: 0, costPerCase: 0, totalCost: 0, byEndEvent: {} },
+        bottlenecks: [],
+        warnings: [],
+      },
+    }),
+    extra,
+  });
+  const card = (extra: unknown) => ({
+    formatVersion: 1 as const,
+    type: 'process-version' as const,
+    id: 'v1',
+    process: 'pedido',
+    processName: 'Order',
+    name: 'One',
+    createdAt: '2026-01-01T00:00:00Z',
+    state: 'draft' as const,
+    files: [{ name: 'model.bpmn', size: 1, sha256: '0'.repeat(64) }],
+    extra,
+  });
+  /** A document as a `.lila.json` gives it, whose one entry of each kind holds `extra`. */
+  const kinds: [string, string, (extra: unknown) => ProjectDocument][] = [
+    ['run', 'runs/r.result.json', (extra) => ({ ...base, runs: [run(extra)] })],
+    ['catalog object', 'catalog/role/a.json', (extra) => asVersion3({ ...base, catalog: [{ type: 'role', id: 'a', name: 'A', revision: 1, extra }] })],
+    [
+      'measurement file',
+      'records/kpi-observation/k.json',
+      (extra) => asVersion3({ ...base, measurements: [{ formatVersion: 1, type: 'kpi-observation', id: 'k', measurements: [{ date: '2026-01-01', value: 1, source: 'manual', extra }] }] }),
+    ],
+    ['version card', 'records/process-version/v1.json', (extra) => asVersion3({ ...base, versions: [card(extra)] })],
+  ];
+  /** `levels` arrays and objects, the one that holds them not counted. */
+  const nest = (levels: number): unknown => JSON.parse(`${'['.repeat(levels)}${']'.repeat(levels)}`);
+  /** Each entry of a `.lila` or a folder, as bytes. */
+  const inFolder = async (dir: string): Promise<Record<string, string>> => {
+    const names = (await readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+    return Object.fromEntries(await Promise.all(names.sort().map(async (name) => [name, await readFile(name, 'utf8')])));
+  };
+  const same = (a: Uint8Array, b: Uint8Array): boolean => Buffer.from(a).equals(Buffer.from(b));
+
+  // The document alone, as a `.lila.json` or the desktop's recovery copy writes it.
+  test.each(kinds)('a %s with more values than its indented text may hold is written with room for them', async (_, file, document) => {
+    const made = readProjectDocument(document(new Array(JSON_VALUES).fill(0)));
+    const saved = encodeLila(made);
+    const entry = strFromU8(Object.entries(unzipSync(saved)).find(([name]) => name.endsWith(file))![1]);
+    // Eight characters a value, no more: the smallest text the reader takes.
+    expect(entry.length).toBe(8 * entry.replace(/"(?:\\.|[^"\\])*"/g, '').match(/[,[{]/g)!.length);
+    const read = decodeLilaArchive(saved);
+    expect(read.document.problems ?? []).toEqual([]);
+    expect(same(encodeLila(read.document, read.preserved), saved)).toBe(true);
+    expect(same(encodeLila(read.document), saved)).toBe(true);
+
+    const dir = await temporary();
+    await writeProjectFolder(dir, made);
+    const first = await inFolder(dir);
+    const folder = await readProjectFolder(dir);
+    expect(folder.problems).toEqual([]);
+    await writeProjectFolder(dir, folder.document);
+    expect(await inFolder(dir)).toEqual(first);
+  }, 60_000);
+
+  test('space is added only past the values any text may hold, and as little as is read', () => {
+    const text = (values: number): string => `${JSON.stringify({ x: new Array(values - 1).fill(0) }, null, 2)}\n`;
+    const at = text(JSON_VALUES);
+    expect(withRoom(at) === at).toBe(true);
+    const over = text(JSON_VALUES + 1);
+    const made = withRoom(over);
+    expect(made.length).toBe(8 * (JSON_VALUES + 1));
+    expect(made.trimEnd() === over.trimEnd()).toBe(true);
+    expect(() => parseProjectEntry(made)).not.toThrow();
+    expect(() => parseProjectEntry(made.slice(0, -1))).toThrow('too many values');
+    // Commas in strings are not values.
+    const words = JSON.stringify(','.repeat(JSON_VALUES + 1));
+    expect(withRoom(words) === words).toBe(true);
+    // Past the longest text a reader takes, no space helps.
+    const most = `[${'0,'.repeat(2 ** 26)}0]`;
+    expect(withRoom(most) === most).toBe(true);
+  }, 60_000);
+
+  // Still open in #1440: the save goes on, and the next open leaves the entry out by name.
+  test.each(kinds.flatMap(([kind, file, document]) => [
+    [kind, 'deep', file, () => document(nest(JSON_DEPTH))],
+    [kind, 'deep, with too many values', file, () => document([nest(JSON_DEPTH), new Array(JSON_VALUES).fill(0)])],
+  ] as const))('a %s, %s, is saved without spaces, named by the next open and kept by the saves after it', async (_, __, file, document) => {
+    const made = readProjectDocument(document());
+    const entryOf = (saved: Uint8Array): Uint8Array => Object.entries(unzipSync(saved)).find(([name]) => name.endsWith(file))![1];
+    const saved = encodeLila(made);
+    expect(strFromU8(entryOf(saved).slice(-3))).not.toMatch(/ $/);
+    let read = decodeLilaArchive(saved);
+    for (const name of ['Second', 'Third']) {
+      expect(read.document.problems).toEqual([{ file: expect.stringContaining(file), message: expect.stringContaining('Not loaded; kept as is.') }]);
+      const again = encodeLila({ ...read.document, name }, read.preserved);
+      expect(same(entryOf(again), entryOf(saved))).toBe(true);
+      read = decodeLilaArchive(again);
+    }
+
+    const dir = await temporary();
+    await writeProjectFolder(dir, made);
+    const kept = (entries: Record<string, string>): string => Object.entries(entries).find(([name]) => name.endsWith(file))![1];
+    const first = kept(await inFolder(dir));
+    expect(first === strFromU8(entryOf(saved))).toBe(true);
+    for (const name of ['Second', 'Third']) {
+      const folder = await readProjectFolder(dir);
+      expect(folder.problems).toEqual([expect.objectContaining({ file: expect.stringContaining(file) })]);
+      await writeProjectFolder(dir, { ...folder.document, name });
+      expect(kept(await inFolder(dir)) === first).toBe(true);
+    }
+  }, 60_000);
+
+  // 22 MB of text, 11 characters a value: read. Written indented it has 7, over the bound.
+  const padded = `{"version":1,"x":[${'0,         '.repeat(JSON_VALUES)}0]}`;
+  const holding = { ...example, 'x.scenario.json': strToU8(padded) };
+
+  test('a padded scenario is saved with room for its values, and saved again the same', async () => {
+    const { document, preserved } = decodeLilaArchive(zipSync(holding));
+    expect(document.problems ?? []).toEqual([]);
+    for (const saved of [encodeLila(document, preserved), encodeLila(document)]) {
+      const read = decodeLilaArchive(saved);
+      expect(read.document.problems ?? []).toEqual([]);
+      expect(read.document.scenarios).toEqual(document.scenarios);
+      expect(unzipSync(saved)['x.scenario.json']!.length).toBeLessThan(padded.length);
+      expect(same(encodeLila(read.document, read.preserved), saved)).toBe(true);
+    }
+
+    const dir = await folderWith(holding);
+    await writeProjectFolder(dir, (await readProjectFolder(dir)).document);
+    const first = await inFolder(dir);
+    const again = await readProjectFolder(dir);
+    expect(again.problems).toEqual([]);
+    expect(again.document.scenarios).toEqual(document.scenarios);
+    await writeProjectFolder(dir, again.document);
+    expect(await inFolder(dir)).toEqual(first);
+    await writeProjectFolderScenario(join(dir, 'x.scenario.json'), again.document.scenarios['x.scenario.json']);
+    expect((await readProjectFolder(dir)).problems).toEqual([]);
+  }, 120_000);
+
+  test('a version of such a scenario freezes a file that can be read', async () => {
+    const { document } = decodeLilaArchive(zipSync(holding));
+    const version3 = asVersion3(document);
+    const made = await createVersion(version3, async () => undefined, processesOf(version3)[0]!.id!, { name: '1', createdAt: '2026-01-01T00:00:00.000Z' });
+    const frozen = made.document.versionContents![made.id]!.scenarios['x.scenario.json']!;
+    expect(parseProjectEntry(frozen)).toEqual(document.scenarios['x.scenario.json']);
+    expect(decodeLila(encodeLila(made.document)).problems ?? []).toEqual([]);
+  }, 60_000);
+
+  // A save keeps the bytes of these, so it goes on.
+  test('a folder whose padded file a save does not rewrite is saved as before', async () => {
+    const marked = strToU8(`\uFEFF${padded}`);
+    const dir = await folderWith({ ...example, 'x.scenario.json': marked });
+    await writeProjectFolder(dir, (await readProjectFolder(dir)).document);
+    expect((await readFile(join(dir, 'x.scenario.json'))).equals(Buffer.from(marked))).toBe(true);
+
+    const text = JSON.stringify(run(new Array(JSON_VALUES).fill(0))).replaceAll(',0', ',         0');
+    const withRun = await folderWith({ ...example, 'runs/r.result.json': strToU8(text) });
+    const read = await readProjectFolder(withRun);
+    expect(read.problems).toEqual([]);
+    await writeProjectFolder(withRun, read.document);
+    expect((await readFile(join(withRun, 'runs/r.result.json'), 'utf8')) === text).toBe(true);
+  }, 60_000);
 });

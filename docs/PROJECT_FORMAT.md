@@ -595,6 +595,14 @@ would indent it past these bounds it is written compact, and where that is not p
 save is refused before anything is written. A map is bounded by its own
 2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
 
+A save lays out anew what it composes, so a file that was read thanks to its padding can come out too
+short for its values. A catalog object, scenario, run, measurement file or version card with more than
+2,000,000 values is therefore written with spaces at its end until it has 8 characters per value, and
+the next open reads it whole (#1440); so is a scenario frozen in a saved version. Spaces do not help
+one with more than about 67 million values, nor one other than a scenario nested too deeply, which can
+only come in a document (a `.lila.json` or browser storage): it is saved as it is, and the next open
+leaves it out, reports it and keeps it, as above.
+
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision
 pending: RM-04 § 19, decision 5).

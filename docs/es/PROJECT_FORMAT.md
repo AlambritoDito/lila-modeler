@@ -634,6 +634,15 @@ guardado lo sangraría más allá de estas cotas se escribe compacto, y cuando e
 guardado se rechaza antes de escribir nada. Un mapa está acotado por sus 2 MiB
 ([mapas](MAPS_FORMAT.md) § 8.1). Las cotas son por archivo, no sobre el proyecto entero.
 
+Un guardado vuelve a dar formato a lo que compone, así que un archivo que se leyó gracias a su relleno
+puede salir demasiado corto para sus valores. Por eso un objeto del catálogo, escenario, corrida,
+archivo de mediciones o ficha de versión con más de 2 000 000 de valores se escribe con espacios al
+final hasta tener 8 caracteres por valor, y la siguiente apertura lo lee entero (#1440); igual un
+escenario congelado en una versión guardada. Los espacios no ayudan al que tiene más de unos 67
+millones de valores, ni al que no es un escenario y está demasiado anidado, que solo puede llegar en un
+documento (un `.lila.json` o el almacenamiento del navegador): se guarda tal cual, y la siguiente
+apertura lo deja fuera, lo informa y lo conserva, como arriba.
+
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla
 (valor recomendado por defecto, decisión del dueño pendiente: RM-04 § 19, decisión 5).
