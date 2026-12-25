@@ -28,6 +28,7 @@ import { qualityTexts } from './calidad/comun';
 import { QualityRecordsWindow } from './calidad/QualityRecords';
 import { KpiBoard } from './KpiBoard';
 import { expiredNotice } from './versiones/comunVersiones';
+import { RecoverWindow } from './versiones/RecoverVersion';
 import { VersionsWindow } from './versiones/VersionsView';
 import { VersionWindow } from './versiones/VersionViewer';
 import { KpiDetail } from './KpiDetail';
@@ -358,6 +359,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const [versionesEn, setVersionesEn] = useState<number | null>(null);
   /** #1236: the version opened read-only over that list. */
   const [versionVista, setVersionVista] = useState<string | null>(null);
+  /** #1237: the version being recovered, over the list or the open version. */
+  const [versionRecuperada, setVersionRecuperada] = useState<string | null>(null);
   /** #929: the object card, and whether the catalog panel it asked for is over it. */
   const [fichaObjeto, setFichaObjeto] = useState<ObjetoFicha | null>(null);
   const [fichaTapada, setFichaTapada] = useState(false);
@@ -482,6 +485,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   function abrirVersiones(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setVersionVista(null);
+    setVersionRecuperada(null);
     setVersionesEn(apertura);
   }
   /** #1015: the SIPOC view, under the same conditions as the catalog panel. */
@@ -1493,8 +1497,9 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onCerrar={() => setFichaAbierta(false)}
       />}
       {versionesEn === apertura && <Fragment key={apertura}>
-        <VersionsWindow host={versiones} onView={setVersionVista} onClose={() => setVersionesEn(null)} />
-        {versionVista !== null && <VersionWindow host={versiones} version={versionVista} onExport={exportarDeVersion} onClose={() => setVersionVista(null)} />}
+        <VersionsWindow host={versiones} onView={setVersionVista} onRecover={setVersionRecuperada} onClose={() => setVersionesEn(null)} />
+        {versionVista !== null && <VersionWindow host={versiones} version={versionVista} onExport={exportarDeVersion} onRecover={setVersionRecuperada} onClose={() => setVersionVista(null)} />}
+        {versionRecuperada !== null && <RecoverWindow host={versiones} version={versionRecuperada} onClose={() => setVersionRecuperada(null)} />}
       </Fragment>}
       {sipocDe !== null && <SipocView
         leer={leerParaRaci}

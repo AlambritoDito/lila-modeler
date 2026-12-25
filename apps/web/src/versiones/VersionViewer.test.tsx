@@ -444,3 +444,14 @@ it('opens in a window that Escape closes, going back to the row, in Spanish too'
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(document.activeElement).toBe(row);
 });
+
+describe('recovering (#1237)', () => {
+  it('offers Recover only with its callback, and gives it the id', async () => {
+    await open(host(), ARCHIVED);
+    expect(button('Recover')).toBeUndefined();
+    const onRecover = vi.fn();
+    await open(host(), ARCHIVED, { onRecover });
+    await act(async () => { button('Recover').click(); });
+    expect(onRecover).toHaveBeenCalledWith(ARCHIVED);
+  });
+});
