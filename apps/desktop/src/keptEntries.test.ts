@@ -5,7 +5,8 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmodSync, mkdtempSync, readdirSync, rmdirSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
@@ -38,6 +39,8 @@ import { desktopStrings } from './strings/index.js';
 const disk = vi.hoisted(() => ({ links: true }));
 /** Folders that cannot be listed, as with mode `-wx` (which root ignores). */
 const unlistable = vi.hoisted(() => new Set<string>());
+/** Paths `lstat` is not permitted on, as macOS and Windows may answer (`EPERM`). */
+const unpermitted = vi.hoisted(() => new Set<string>());
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   const link: typeof fs.link = async (from, to) => {
@@ -48,7 +51,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     if (unlistable.has(path)) throw Object.assign(new Error(`EACCES: ${path}`), { code: 'EACCES', syscall: 'scandir', path });
     return fs.readdir(path, options);
   }) as typeof fs.readdir;
-  return { ...fs, link, readdir };
+  const lstat = (async (path: string, options: never) => {
+    if (unpermitted.has(path)) throw Object.assign(new Error(`EPERM: ${path}`), { code: 'EPERM', syscall: 'lstat', path });
+    return fs.lstat(path, options);
+  }) as typeof fs.lstat;
+  return { ...fs, link, readdir, lstat };
 });
 
 const XML = '<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"/>';
@@ -166,6 +173,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   unlistable.clear();
+  unpermitted.clear();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -1642,14 +1650,14 @@ describe('«Save as» from a folder with a folder that can no longer be listed (
 
   it.each([
     [1, 'runs'],
-    [1, '.'],
+    [1, ''],
     [3, `${PROCESS}/runs`],
     [3, PROCESS],
     [3, 'catalog/role'],
     [3, 'maps'],
     [3, 'records/process-version'],
     [3, 'attachments'],
-  ] as const)('version %i, "%s": refused to a folder and to a .lila, naming it, and nothing is written', async (version, folder) => {
+  ] as const)('version %i, "%s", only listing fails: refused to a folder and to a .lila, naming it, nothing written', async (version, folder) => {
     const from = await source(version);
     await mkdir(join(from, folder), { recursive: true });
     const { document } = await readProjectKeeping(sources, from);
@@ -1659,12 +1667,12 @@ describe('«Save as» from a folder with a folder that can no longer be listed (
     for (const to of [join(dir, 'copy'), join(dir, 'copy.lila')]) {
       const error: unknown = await writeProjectKeeping(sources, to, document, { saveAs: true }).then(() => 'written', (e: unknown) => e);
       expect(error).toBeInstanceOf(CopySourceError);
-      expect(error).toMatchObject({ reason: 'uncarried', entry: folder, source: from });
+      expect(error).toMatchObject({ reason: 'uncarried', entry: folder || 'source', source: from });
     }
     unlistable.clear();
     expect(await folderHashes(dir)).toEqual(before);
     expect(await readdir(join(dir, 'copy'))).toEqual([]);
-    // Once it can be listed again, the copy is written with what it holds.
+    // Once it can be listed again, the copy is written.
     await writeProjectKeeping(sources, join(dir, 'copy'), document, { saveAs: true });
   });
 
@@ -1680,4 +1688,80 @@ describe('«Save as» from a folder with a folder that can no longer be listed (
     expect(Object.keys(await folderHashes(join(dir, 'copy')))).toContain('runs/r1.result.json');
   });
 
+
+  it('only lstat of a process model is not permitted (EPERM): refused naming the process folder', async () => {
+    const from = await source(3);
+    const { document } = await readProjectKeeping(sources, from);
+    unpermitted.add(join(from, PROCESS, 'model.bpmn'));
+    await expect(writeProjectKeeping(sources, join(dir, 'copy.lila'), document, { saveAs: true })).rejects.toMatchObject({ entry: PROCESS });
+  });
+
+  it('processes/ replaced by a file is no refused permission: the document is still saved elsewhere', async () => {
+    const from = await source(3);
+    const { document } = await readProjectKeeping(sources, from);
+    await rm(join(from, 'processes'), { recursive: true });
+    await writeFile(join(from, 'processes'), 'not a folder');
+    await mkdir(join(dir, 'copy'));
+    await writeProjectKeeping(sources, join(dir, 'copy'), document, { saveAs: true });
+    expect(Object.keys(await folderHashes(join(dir, 'copy')))).toContain(`${PROCESS}/model.bpmn`);
+  });
+
+  /** Whether a mode takes access away: not from root, and not on Windows. */
+  const chmodWorks = ((): boolean => {
+    const probe = mkdtempSync(join(tmpdir(), 'lila-mode-'));
+    chmodSync(probe, 0);
+    try {
+      readdirSync(probe);
+      return false;
+    } catch {
+      return true;
+    } finally {
+      chmodSync(probe, 0o700);
+      rmdirSync(probe);
+    }
+  })();
+
+  /** «Save as» of `source(version)`, opened and then given mode 000 at `name`, to a folder and to a .lila. */
+  async function saveWithNoAccess(version: 1 | 3, name: string): Promise<unknown[]> {
+    const from = await source(version);
+    const runs = join(from, version === 1 ? '' : PROCESS, 'runs');
+    // A .lila checks a run's result, which the one of `source` does not have.
+    await rm(runs, { recursive: true });
+    await mkdir(runs);
+    const { document } = await readProjectKeeping(sources, from);
+    const mode = (await stat(join(from, name))).mode;
+    await mkdir(join(dir, 'copy'));
+    await chmod(join(from, name), 0);
+    const outcomes: unknown[] = [];
+    try {
+      for (const to of ['copy', 'copy.lila']) {
+        // Each destination from the source as opened, not from the copy before it.
+        outcomes.push(await writeProjectKeeping(new Map(sources), join(dir, to), document, { saveAs: true }).then(() => 'written', (e: unknown) => e));
+      }
+    } finally {
+      await chmod(join(from, name), mode);
+    }
+    return outcomes;
+  }
+
+  it.skipIf(!chmodWorks).each([
+    ['processes', 'processes'],
+    [PROCESS, PROCESS],
+    [`${PROCESS}/model.bpmn`, `${PROCESS}/model.bpmn`],
+    [`${PROCESS}/runs`, `${PROCESS}/runs`],
+    ['records', 'records'],
+  ])('mode 000 on "%s": refused naming "%s", nothing written', async (name, entry) => {
+    await mkdir(join(await source(3), 'records', 'process-version'), { recursive: true });
+    for (const error of await saveWithNoAccess(3, name)) expect(error).toMatchObject({ reason: 'uncarried', entry });
+    expect(await readdir(join(dir, 'copy'))).toEqual([]);
+    await expect(stat(join(dir, 'copy.lila'))).rejects.toThrow();
+  });
+
+  it.skipIf(!chmodWorks).each([
+    [1, ''],
+    [1, 'model.bpmn'],
+    [3, 'lila-project.json'],
+  ] as const)('version %i, mode 000 on the root or a file of it ("%s"): the document is still saved elsewhere', async (version, name) => {
+    expect(await saveWithNoAccess(version, name)).toEqual(['written', 'written']);
+  });
 });
