@@ -44,7 +44,8 @@ export interface VersionViewerProps {
   readonly version: string;
   /** Rejects when the file could not be saved: the view says why. */
   readonly onExport: (file: VersionExport) => Promise<void> | void;
-  /** Without it the button is not drawn. */
+  /** Without them the button is not drawn. */
+  readonly onCompare?: ((id: string) => void) | undefined;
   readonly onRecover?: ((id: string) => void) | undefined;
   /** A released version has no button: it says to archive it first. */
   readonly onDelete?: ((id: string) => void) | undefined;
@@ -68,7 +69,7 @@ export function VersionViewer(props: VersionViewerProps): React.JSX.Element {
   return <Version key={props.version} {...props} />;
 }
 
-function Version({ host, version, onExport, onRecover, onDelete, onClose }: VersionViewerProps): React.JSX.Element {
+function Version({ host, version, onExport, onCompare, onRecover, onDelete, onClose }: VersionViewerProps): React.JSX.Element {
   const S = useStrings();
   const T = S.versiones.visor;
   const locale = useLocale();
@@ -242,6 +243,7 @@ function Version({ host, version, onExport, onRecover, onDelete, onClose }: Vers
           </ul>
           <div className="versiones-visor-acciones">
             {onRecover !== undefined && <button type="button" className="boton primario" onClick={() => onRecover(version)}>{S.versiones.versionsView.recover}</button>}
+            {onCompare !== undefined && <button type="button" className="boton" onClick={() => onCompare(version)}>{S.versiones.versionsView.compare}</button>}
             {button('docx', T.documentWord, false)}
             {button('html', T.documentHtml, false)}
             {button('svg', T.diagramSvg, true)}

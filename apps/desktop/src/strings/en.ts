@@ -55,6 +55,7 @@ export const en = {
     organigrama: 'Organization chart…',
     fichaProceso: 'Process card…',
     versiones: 'Versions…',
+    compararVersiones: 'Compare with a version…',
     sipoc: 'SIPOC…',
     resumenRepositorio: 'Repository summary',
     deshacerCatalogo: 'Undo last catalog change',
