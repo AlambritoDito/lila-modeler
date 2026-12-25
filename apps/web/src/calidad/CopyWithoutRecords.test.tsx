@@ -96,6 +96,7 @@ describe('CopyWithoutRecords (#1309)', () => {
     expect(text()).toContain('29 catalog objects may be saved in standard formatting');
     expect(text()).not.toContain('could not be restored');
     expect(button('Save the copy')).toBeDefined();
+    expect(button('Cancel')).toBeUndefined(); // No notice says «cancel»: Close is the way out.
   });
 
   it('record files a reload lost are not said: the copy leaves them out', async () => {
@@ -119,6 +120,13 @@ describe('CopyWithoutRecords (#1309)', () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(button('Copy without them')).toBeDefined();
     expect(button('Save the copy')).toBeUndefined();
+  });
+
+  it('has the Cancel its notice of a reload names, which saves nothing', async () => {
+    const { onSave, onClose } = await mount({}, { missing: { entries: ['notes/gone.txt'], objects: 0 } });
+    act(() => button('Cancel').click());
+    await settle(() => onClose.mock.calls.length === 1);
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it('never calls the save picker: it only gives the bytes to the app', async () => {

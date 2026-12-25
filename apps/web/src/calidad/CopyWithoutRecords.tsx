@@ -80,6 +80,9 @@ export function CopyWithoutRecords({ host, kept, missing, onSave, onClose }: Cop
     return () => { late = true; open.current = false; };
   }, [host.revision]);
 
+  /** As Escape: `Ventana` closes the dialog, shows the one below and gives the focus back. */
+  const dismiss = (): void => { button.current!.closest('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })); };
+
   async function save(): Promise<void> {
     if (running.current || found === null) return;
     running.current = true;
@@ -94,8 +97,7 @@ export function CopyWithoutRecords({ host, kept, missing, onSave, onClose }: Cop
         setWithoutEvidence(false);
         setError(M.changed);
       } else if ((await onSave(copy.bytes, name)) !== false && open.current) {
-        // As Escape: `Ventana` closes the dialog, shows the one below and gives the focus back.
-        button.current!.closest('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true }));
+        dismiss();
       }
     } catch (e) {
       failed(e);
@@ -161,6 +163,8 @@ export function CopyWithoutRecords({ host, kept, missing, onSave, onClose }: Cop
         )}
         {error !== null && <p className="calidad-error" role="alert">{error}</p>}
         <div className="calidad-acciones">
+          {/* The notice of a reload says «cancel», and the question of Save has that button too. */}
+          {lacks && <button type="button" className="boton" onClick={dismiss}>{S.app.cancelar}</button>}
           <button ref={button} type="button" className="boton primario" aria-disabled={found === null || busy} onClick={() => void save()}>{lacks ? M.missingConfirm : M.save}</button>
         </div>
       </div>
