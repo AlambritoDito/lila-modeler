@@ -13,7 +13,6 @@ export interface MemoryQualityOptions {
   readonly today?: string;
   readonly showIds?: boolean;
   readonly files?: QualityFiles;
-  readonly attachments?: QualityHost['attachments'];
   /** Called after each change, to draw again. */
   readonly onChange?: (host: MemoryQualityHost) => void;
 }
@@ -40,7 +39,6 @@ export function memoryQualityHost(document: ProjectDocument, read: ReadVersionFi
     today: () => options.today ?? TODAY,
     showIds: options.showIds ?? false,
     files: options.files,
-    attachments: options.attachments,
   };
   return host;
 }

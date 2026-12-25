@@ -4,8 +4,10 @@
  * PNG, PDF and print — on the Hotel maps of #775, and the time bound at the format's limits.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAP_LINKS, MAP_NODES, MAP_PALETTE, renderMapSvg, withMaps, type MapDocument, type MapLink, type MapNode } from '@lila-modeler/engine/project';
+import { MAP_LINKS, MAP_NODES, MAP_PALETTE, mapRelations, renderMapSvg, usageIndex, withMaps, type MapDocument, type MapLink, type MapNode } from '@lila-modeler/engine/project';
+import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { svgDelMapa } from './exportarMapa';
+import { setLocale } from './i18n';
 import { HOTEL_MAP_ID, hotelWithMapsDocument } from './maps.fixture';
 
 const TOKENS = { '--diagram-fill': '#1F1A36', '--diagram-stroke': '#EDE7FF', '--diagram-label': '#F5F1FF' } as const;
@@ -55,6 +57,20 @@ describe('svgDelMapa', () => {
     expect(/^<svg[^>]* width="(\d+)" height="(\d+)"/.test(papel)).toBe(true);
   });
 
+  it('with the relations (#1167), every format has the lines and the numbers, in the language on screen', async () => {
+    const hotel = mapKindsHotel();
+    const r = mapRelations(hotel, APPLICATIONS_MAP_ID, await usageIndex(hotel));
+    for (const tipo of ['svg', 'png', 'pdf', 'imprimir'] as const) {
+      const svg = svgDelMapa(hotel, APPLICATIONS_MAP_ID, tipo, 'light', r);
+      expect(svg.match(/data-map-relation="/g), tipo).toHaveLength(2);
+      expect(svg).toContain('Used by 1 process');
+    }
+    setLocale('es');
+    expect(svgDelMapa(hotel, APPLICATIONS_MAP_ID, 'png', 'light', r)).toContain('Lo usa 1 proceso');
+    setLocale('en');
+    expect(svgDelMapa(hotel, APPLICATIONS_MAP_ID, 'png', 'light')).not.toContain('data-map-relation');
+  });
+
   it('a map at the format bounds (2,000 nodes, 4,000 links) exports as SVG and paper in under 5 s', () => {
     conTokens();
     const nombre = `${'word '.repeat(80)}${'x'.repeat(200)}`;
@@ -75,4 +91,12 @@ describe('svgDelMapa', () => {
       expect(svg.startsWith('<svg')).toBe(true);
     }
   });
+});
+
+it('the words the engine writes are in the language of the app, in every format (#1165)', () => {
+  const doc = mapKindsHotel();
+  setLocale('es');
+  for (const tipo of ['svg', 'png', 'pdf', 'imprimir'] as const) expect(svgDelMapa(doc, APPLICATIONS_MAP_ID, tipo, 'light'), tipo).toContain('>Sistema</tspan>');
+  setLocale('en');
+  expect(svgDelMapa(doc, APPLICATIONS_MAP_ID, 'png', 'light')).toContain('>System</tspan>');
 });

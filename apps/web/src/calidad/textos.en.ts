@@ -10,7 +10,7 @@ export const calidadEn = {
     /** The version 3 question, asked when records are turned on. */
     upgradeTitle: 'Upgrade this project for quality records?',
     upgradeText: (version: string): string =>
-      `Turning quality records on saves this project as a version 3 repository. Lila versions earlier than ${version} cannot open it after that. You are asked only once for this project.`,
+      `Turning quality records on saves this project as a version 3 repository. Versions of Lila Modeler earlier than ${version} cannot open it after that. You are asked only once for this project.`,
   },
   ventana: {
     titulo: 'Quality records',
@@ -152,14 +152,13 @@ export const calidadEn = {
     agregarArchivo: 'Add file…',
     alGuardar: 'Files are added to the project when you save the record.',
     porAgregar: 'added when you save',
-    leyendo: 'Reading the files…',
+    leyendo: 'Reading the file…',
     archivoInvalido: 'the attached file is not valid',
     archivoFalta: 'not included in this copy',
     rechazado: (nombre: string, por: string): string => (nombre === '' ? `Not added: ${por}.` : `Not added, ${nombre}: ${por}.`),
     limite: (tamano: string): string => `at most ${tamano}`,
     repetido: (nombre: string): string => `${nombre} is already evidence of this record.`,
     sinReponer: (nombre: string): string => `${nombre} is a document of this record already, and its file is not included in this copy. It cannot be put back from this form.`,
-    losDemas: 'The other files are in the list.',
     otroProyecto: 'The project changed while the files were read: they were not added.',
     pregunta: 'This file may be evidence',
     seguir: 'Go on',
@@ -204,8 +203,8 @@ export const calidadEn = {
     nombranAuditoria: (n: number): string => (n === 1 ? '1 finding names this audit. It stays, without it.' : `${n} findings name this audit. They stay, without it.`),
     nombranHallazgo: (n: number): string => (n === 1 ? '1 action names this finding. It stays, without it.' : `${n} actions name this finding. They stay, without it.`),
     evidenciaQueda: (n: number): string => (n === 1
-      ? '1 evidence document stays in the catalog. After this, a copy without records no longer knows it was evidence.'
-      : `${n} evidence documents stay in the catalog. After this, a copy without records no longer knows they were evidence.`),
+      ? '1 evidence document stays in the catalog.'
+      : `${n} evidence documents stay in the catalog.`),
     seDescarta: 'What you changed in this form is discarded too.',
     eliminado: (nombre: string): string => `Deleted: ${nombre}`,
   },

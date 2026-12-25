@@ -9,7 +9,6 @@ import { upgradesToVersion3, type ProjectDocument, type ReadVersionFile } from '
 import type { UpgradeQuestion } from '../catalogUpgrade';
 import { qualityUndo, type CatalogUndoEntry } from '../catalogUndo';
 import { strings } from '../i18n';
-import type { AttachmentEntry } from '@lila-modeler/engine/project';
 import type { QualityFiles, QualityHost, QualityOperation } from './host';
 
 /** How often a change looks whether the save or the opening it waits for has ended. */
@@ -25,10 +24,8 @@ export interface QualityApp {
   readonly snapshot: () => Promise<ProjectDocument>;
   readonly read: ReadVersionFile;
   readonly showIds: boolean;
-  /** `browserFiles` or `storeFiles`, when the store can stage a file. */
+  /** `storeFiles`, when the store can stage a file. */
   readonly files?: QualityFiles | undefined;
-  /** The entries of the open repository (`presentEntries`, or what the file kept). */
-  readonly attachments?: (() => readonly AttachmentEntry[]) | undefined;
   /** A save, an opening or another holder of the file lock is running. */
   readonly busy: () => boolean;
   /** Which opened project this is: a new number for another one, the same for a reload of it. */
@@ -91,7 +88,6 @@ export function appQualityHost(app: { readonly current: QualityApp }): QualityHo
     get revision() { return app.current.revision; },
     get showIds() { return app.current.showIds; },
     get files() { return app.current.files; },
-    get attachments() { return app.current.attachments; },
     read: (version, name) => app.current.read(version, name),
     today: () => localDay(new Date()),
     current: async () => {

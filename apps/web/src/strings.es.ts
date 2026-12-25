@@ -273,6 +273,8 @@ export const es: Strings = {
     errorProyectoCambio:
       'El proyecto cambió mientras se abría el archivo. Conservamos tus cambios; vuelve a abrirlo.',
     errorRecienteAusente: 'Ese proyecto ya no está en su carpeta; se quitó de recientes.',
+    versionesProyectoCambio: 'El proyecto cambió mientras tanto. No se cambió nada; inténtalo otra vez.',
+    versionesEnSuelto: 'Un diagrama suelto no tiene versiones. Guárdalo primero como proyecto.',
     errorAbrirOcupado: (archivo: string): string =>
       `No se abrió "${archivo}": hay otra operación en curso. Vuelve a abrirlo cuando termine.`,
     errorCopiaRecuperacion: (mensaje: string): string =>
@@ -285,6 +287,10 @@ export const es: Strings = {
       : `${archivo} tiene bytes que no son ${leido} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     avisoEntradasSinRecuperacion: (archivos: string): string =>
       `Este archivo tiene entradas que Lila no interpreta (${archivos}). Se conservan al guardar en un archivo, pero la recuperación automática de este navegador no las incluirá.`,
+    adjuntosNoIncluidos: (archivos: string): string =>
+      `Se guardó sin estos archivos adjuntos, que no se encontraron: ${archivos}. Vuelve a adjuntarlos, o quita los adjuntos.`,
+    adjuntosDanados: (archivos: string): string =>
+      `Estos archivos adjuntos están dañados en el proyecto guardado: ${archivos}. Vuelve a adjuntar los archivos correctos.`,
     faltantesTitulo: 'A esta copia le faltarán archivos',
     faltantesTexto: (lista: string): string =>
       `El proyecto se recargó y no se pudieron recuperar los archivos que guardaba junto al documento: ${lista}. El archivo que guardes ahora no los incluirá. Para conservarlos, cancela y vuelve a abrir el .lila original.`,
@@ -1775,6 +1781,7 @@ export const es: Strings = {
   },
 
   almacen: {
+    adjuntoSinMarca: 'La copia se guardó, pero no está marcada como descargada: el sistema no te avisará al abrirla.',
     tipoLila: 'Proyecto de Lila Modeler',
     tipoLilaJson: 'Proyecto de Lila Modeler (JSON)',
     errorCambioExternoWeb: (nombre: string): string =>
@@ -1806,7 +1813,7 @@ export const es: Strings = {
       'Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*). Vuelve a abrirlo y revisa, o usa «Guardar como» para escribir la tuya entera en otro sitio.',
     /** `E-CAMBIO-EXTERNO` del disco (#539): `nombre` cambió fuera de Lila desde la última lectura. */
     errorCambioExterno: (nombre: string): string =>
-      `E-CAMBIO-EXTERNO: ${nombre} cambió o se quitó fuera de Lila desde que Lila lo leyó o guardó por última vez, así que no se guardó nada. ` +
+      `E-CAMBIO-EXTERNO: ${nombre} se añadió, cambió o quitó fuera de Lila desde que Lila leyó o guardó el proyecto por última vez, así que no se guardó nada. ` +
       'Usa «Guardar como» para conservar la tuya en otro archivo. Si la otra versión sigue ahí, vuelve a abrirlo para traerla.',
     /** `E-CARPETA-OCUPADA` del disco (#517): `ruta` tiene archivos de otro proyecto. */
     errorCarpetaOcupada: (ruta: string): string =>
@@ -2253,6 +2260,14 @@ export const es: Strings = {
     sinNombre: { 'bpmn:Participant': 'Pool sin nombre', 'bpmn:Lane': 'Carril sin nombre' },
     finCorto: 'Fin',
   },
+  estudio: {
+    titulo: 'Studio (vista previa)',
+    volver: 'Ir a la interfaz clásica',
+    fallo: 'Studio no pudo continuar. Tu trabajo sigue aquí',
+    noArranco: 'Studio no terminó de abrirse la última vez, así que esta es la interfaz clásica.',
+    noCargo: 'No se pudo cargar Studio, así que esta es la interfaz clásica.',
+    cerrar: 'Cerrar',
+  },
   canal: {
     betaTexto: 'Beta: lo que viene después de la versión 1.0, empezando por el repositorio de la organización, construido con lo último de main. Los proyectos de aquí se guardan aparte de la app estable.',
     irEstable: 'Abrir la app estable',
@@ -2320,6 +2335,10 @@ export const es: Strings = {
     error: (detalle: string): string => `El catálogo no cambió: ${detalle}`,
     deshacerEditado: (procesos: string): string =>
       `${procesos} se editó después de ese cambio del catálogo. Ábrelo y deshaz desde ahí, para conservar esa edición.`,
+    /** RM-07 § 10.4: deshacer un cambio que reescribió mapas, con uno editado después. */
+    deshacerMapaEditado: (mapas: readonly string[]): string => (mapas.length === 1
+      ? `El mapa ${mapas[0]!} se editó después de ese cambio del catálogo: deshacerlo perdería esa edición.`
+      : `Los mapas ${mapas.join(', ')} se editaron después de ese cambio del catálogo: deshacerlo perdería esas ediciones.`),
     /** #1050: a change refused by one process, and why its model cannot be read or written back. */
     procesoRechazado: (proceso: string, motivo: string): string => `No se puede reescribir ${proceso}: ${motivo}`,
     xmlRoto: 'su BPMN no es XML válido',
@@ -2773,6 +2792,87 @@ export const es: Strings = {
     exportarCsv: 'Exportar CSV',
     exportarXlsx: 'Exportar XLSX',
   },
+  /** #1015: la vista SIPOC de un proceso. */
+  sipoc: {
+    abrir: 'SIPOC…',
+    titulo: 'SIPOC',
+    pendiente: 'Leyendo el proceso…',
+    columnas: { suppliers: 'Proveedores', inputs: 'Entradas', tasks: 'Proceso', outputs: 'Salidas', customers: 'Clientes' },
+    vacias: { suppliers: 'Sin proveedores', inputs: 'Sin entradas', tasks: 'Sin tareas', outputs: 'Sin salidas', customers: 'Sin clientes' },
+    sinRelacion: 'Cada columna es una lista aparte: las entradas de columnas distintas no se corresponden entre sí.',
+    sinCatalogo: 'Este proyecto no tiene catálogo, así que los id no se buscaron.',
+    sinProcesos: 'Este archivo no contiene ningún proceso.',
+    tipoAjeno: (tipo: string): string => (tipo === '' ? 'sin tipo: ni rol ni unidad' : `tipo ${tipo}: ni rol ni unidad`),
+    tipoDesconocido: (tipo: string): string => (tipo === '' ? 'sin tipo' : `tipo desconocido ${tipo}`),
+    dentroDe: (subproceso: string): string => `Dentro de ${subproceso}`,
+    nombradoPor: (nombre: string): string => `Dónde se nombra ${nombre}`,
+    irA: (elemento: string, proceso: string): string => `Ir a ${elemento} en ${proceso}`,
+    abrirSipoc: (proceso: string): string => `Abrir el SIPOC de ${proceso}`,
+    alPanel: 'Abrir el panel del proceso',
+    alPanelDe: (proceso: string): string => `Abrir el panel del proceso ${proceso}`,
+    objetosDeDatos: (n: number): string => `Objetos y almacenes de datos dibujados que no se listan: ${n}.`,
+    fuera: (n: number): string => `Referencias fuera de todo proceso, sin listar: ${n}.`,
+    exportarCsv: 'Exportar CSV',
+    csvOmite: (omitido: string): string => `Exportado. El CSV omite: ${omitido}.`,
+    csvFuera: (n: number): string => `referencias fuera de todo proceso: ${n}`,
+    csvDatos: (datos: string): string => `objetos y almacenes de datos sin listar: ${datos}`,
+    ilegible: (motivo: string): string => `No se pudo leer este proceso, así que no hay tabla: ${motivo}`,
+    error: (detalle: string): string => `No se pudo generar el SIPOC: ${detalle}`,
+    errorExportar: (detalle: string): string => `No se pudo exportar el SIPOC: ${detalle}`,
+    incompleto: (celdas: number): string => `Exportado, pero ${celdas} celda(s) no se pudieron escribir completas.`,
+  },
+  impacto: {
+    abrir: 'Impacto',
+    titulo: 'Impacto',
+    tituloDe: (nombre: string): string => `Impacto de ${nombre}`,
+    vista: 'Vista',
+    lista: 'Lista',
+    arbol: 'Árbol',
+    pendiente: 'Calculando el impacto…',
+    sinPersonas: 'Este informe nunca incluye personas, ni en pantalla ni en sus archivos.',
+    parcial: (n: number): string => `${n === 1 ? 'No se pudo leer 1 proceso' : `No se pudieron leer ${n} procesos`}, así que este informe es parcial.`,
+    sinResolver: (n: number): string => (n === 1 ? '1 llamada no resuelve a ningún proceso: puede faltar un proceso que llama.' : `${n} llamadas no resuelven a ningún proceso: pueden faltar procesos que llaman.`),
+    ambiguas: (n: number): string => `Llamadas ocultas por un id BPMN compartido: ${n}. También podrían llamar al sujeto o a un proceso de la lista.`,
+    nada: (n: number): string => `No se encontró nada en ${n === 1 ? '1 proceso' : `${n} procesos`}.`,
+    grupos: { objects: 'Objetos', elements: 'Elementos', processes: 'Procesos', maps: 'Mapas' },
+    elementosNota: 'Tareas, otros elementos y procesos completos.',
+    direct: 'Directo',
+    indirect: 'Indirecto',
+    pasos: (n: number): string => `a ${n} pasos`,
+    por: (nombre: string, como: string): string => `por ${nombre}, ${como}`,
+    como: {
+      unitRef: 'su unidad', parentRef: 'su unidad superior', ownerRef: 'su responsable', roleRefs: 'un rol que desempeña', dependsOnRefs: 'un sistema del que depende', componentRefs: 'uno de sus componentes', relatesTo: 'una entidad con la que se relaciona', evidenceRefs: 'su evidencia', controlRefs: 'uno de sus controles', scaleRef: 'su escala', 'responsibility:R': 'como responsable (R)', 'responsibility:A': 'como aprobador (A)', 'responsibility:C': 'como consultado (C)', 'responsibility:I': 'como informado (I)', systemRef: 'como sistema', documentRef: 'como documento', input: 'como entrada', output: 'como salida', riskRef: 'como riesgo', controlRef: 'como control', kpiRef: 'como KPI', 'supplier:role': 'como proveedor', 'supplier:unit': 'como proveedor', 'customer:role': 'como cliente', 'customer:unit': 'como cliente', 'uses:product': 'que ahí se usa', 'uses:data-entity': 'que ahí se usa', 'makes:product': 'que ahí se produce', 'makes:data-entity': 'que ahí se produce',
+    },
+    comoOtra: (relacion: string): string => `como ${relacion}`,
+    porElProceso: 'por el proceso mismo',
+    porElementos: (primero: string, resto: number): string => (resto === 0 ? `por su elemento ${primero}` : `por sus elementos: ${primero} y ${resto} más`),
+    llama: (destino: string, desde: string): string => `llama a ${destino} desde ${desde}`,
+    llamaDesde: (desde: string): string => `llama desde ${desde}`,
+    ambigua: 'llamada ambigua',
+    muestraProceso: (nombre: string): string => `muestra el proceso ${nombre}`,
+    muestra: (nombre: string): string => `muestra ${nombre}`,
+    yMas: (n: number): string => `y ${n} más`,
+    masVias: (n: number): string => (n === 1 ? 'y 1 vía más' : `y ${n} vías más`),
+    mapa: 'Nodo de mapa',
+    ciclos: 'Ciclos',
+    cicloLlamada: (desde: string, elemento: string, hacia: string): string => `${desde} llama a ${hacia} (${elemento})`,
+    cicloObjeto: {
+      unit: (desde: string, hacia: string): string => `${desde} está bajo ${hacia}`,
+      system: (desde: string, hacia: string): string => `${desde} depende de ${hacia}`,
+      product: (desde: string, hacia: string): string => `${desde} contiene ${hacia}`,
+    },
+    cortado: (nombre: string): string => `ciclo, cortado aquí: vuelve a ${nombre}`,
+    cortadoMismo: 'ciclo, cortado aquí: vuelve a sí mismo',
+    cortadoCon: (otro: string): string => `ciclo, cortado aquí: forma un ciclo con ${otro}`,
+    filasDelArbol: (desde: number, hasta: number, total: number): string => `Filas ${desde}–${hasta} de ${total}`,
+    anteriores: 'Filas anteriores',
+    siguientes: 'Filas siguientes',
+    abrirFichaProceso: (nombre: string): string => `Abrir la ficha del proceso ${nombre}`,
+    alMapa: (nombre: string): string => `Abrir el mapa en ${nombre}`,
+    error: (detalle: string): string => `No se pudo calcular el informe de impacto: ${detalle}`,
+    errorExportar: (detalle: string): string => `No se pudo exportar el informe de impacto: ${detalle}`,
+    incompleto: (celdas: number): string => `Exportado, pero ${celdas} celda(s) no se pudieron escribir completas.`,
+  },
   fichaProceso: {
     abrir: 'Ficha del proceso…',
     titulo: 'Ficha del proceso',
@@ -2839,6 +2939,7 @@ export const es: Strings = {
     ilegibles: (n: number): string => `${n === 1 ? 'No se pudo leer 1 proceso' : `No se pudieron leer ${n} procesos`}, así que algunas revisiones son parciales o no se hicieron:`,
     abrirProceso: (nombre: string): string => `Abrir la ficha del proceso ${nombre}`,
     abrirNodo: (nodo: string, mapa: string): string => `Abrir el mapa ${mapa} en ${nodo}`,
+    enMapas: (n: number): string => (n === 1 ? 'En 1 mapa' : `En ${n} mapas`),
     falta: (tipo: string, id: string): string => `Falta ${tipo === 'KPI' ? tipo : tipo.toLowerCase()}: ${id}`,
     proceso: 'Proceso',
     mapa: 'Mapa',
@@ -2923,8 +3024,10 @@ export const es: Strings = {
       poolLinks: 'Pools de recursos',
       processUses: 'Usado en procesos',
       objectUses: 'Usado por otros objetos',
+      mapUses: 'En mapas',
       unreadable: 'Puede usarse allí',
     },
+    grupo: (nombre: string): string => `Grupo: ${nombre}`,
     sinUso: 'Este objeto no se usa.',
     sinUsoLegible: 'No se encontraron usos en los procesos que se pudieron leer.',
     noLegible: 'no se pudo leer el proceso',
@@ -3357,6 +3460,19 @@ export const es: Strings = {
     porDefecto: '(por defecto)',
     sinBloque: 'Este elemento no tiene bloque en la vista de texto.',
   },
+  panelObjeto: {
+    cambiaCatalogo: 'Editar aquí cambia el catálogo. «Deshacer el último cambio del catálogo» lo deshace.',
+    leyendo: 'Leyendo los procesos…',
+    procesos: 'Procesos',
+    relacionados: 'Objetos relacionados',
+    abrir: (nombre: string): string => `Abrir ${nombre}`,
+    ponerEnMapa: 'Poner en el mapa',
+    ponerEnMapaDe: (nombre: string): string => `Poner en el mapa: ${nombre}`,
+    enElMapa: 'En el mapa',
+    estaEnElMapa: (nombre: string): string => `En el mapa: ${nombre}`,
+    mostradas: (n: number, total: number): string => `${n} de ${total} a la vista`,
+    mas: (n: number): string => `Mostrar ${n} más`,
+  },
   mapas: {
     boton: 'Mapas',
     abrirMenu: 'Abrir mapa…',
@@ -3371,6 +3487,9 @@ export const es: Strings = {
     nuevo: 'Nuevo mapa…',
     tituloNuevo: 'Nuevo mapa',
     nombre: 'Nombre del mapa',
+    /** #1165: the kind of a map (RM-07 § 2); the other names come from the engine's registry. */
+    tipo: 'Tipo',
+    tipoProcesos: 'Mapa de procesos',
     crear: 'Crear',
     tituloRenombrar: 'Renombrar mapa',
     renombrar: 'Renombrar',
@@ -3421,6 +3540,13 @@ export const es: Strings = {
       mapaAusente: (id: string): string => `Falta el mapa ${id}`,
       elegirOtro: 'Elegir otro',
       separar: 'Desvincular',
+      /** #1165: what an object box stands for. */
+      muestra: 'Muestra',
+      abrirObjeto: 'Abrir',
+      elegir: 'Elegir',
+      objeto: 'Objeto mostrado',
+      pistaObjeto: 'Busca por nombre',
+      objetoAusente: (tipo: string, id: string): string => `Falta: ${tipo} ${id}`,
       color: 'Color',
       colorDesconocido: (token: string): string => `Color desconocido ${token}`,
       categoria: 'Categoría',
@@ -3428,9 +3554,30 @@ export const es: Strings = {
       otraCategoria: (valor: string): string => `Otra (${valor})`,
       noCabe: 'El mapa pasaría de 2 MiB: no se hizo el cambio.',
     },
+    varios: {
+      titulo: (tipo: string): string => `Añadir al mapa: ${tipo}`,
+      buscar: 'Busca por nombre',
+      enElMapa: 'en el mapa',
+      elegidos: (n: number, maximo: number): string => `${n} de ${maximo} elegidos`,
+      limite: (maximo: number): string => `No puedes añadir más de ${maximo} objetos a la vez.`,
+      sinSitio: (maximo: number, hay: number): string =>
+        `Un mapa admite como máximo ${maximo.toLocaleString('es')} nodos y este tiene ${hay.toLocaleString('es')}: no se ha colocado nada.`,
+      fuera: 'No queda sitio dentro de las coordenadas del mapa: no se ha colocado nada.',
+      anadir: 'Añadir al mapa',
+      noCreado: 'No se ha creado el objeto.',
+    },
     destinoAusente: {
       proceso: (id: string): string => `Esta caja abre el proceso ${id}, que no está en este repositorio.`,
       mapa: (id: string): string => `Esta caja abre el mapa ${id}, que no está en este repositorio.`,
+      objeto: 'Esta caja muestra un objeto que no está en este repositorio.',
+    },
+    relaciones: {
+      titulo: 'Relaciones',
+      mostrar: 'Mostrar las relaciones',
+      leyendo: 'Leyendo los procesos…',
+      fallo: 'No se pudieron leer los procesos, así que no se muestran relaciones ni números.',
+      noExportado: (motivo: string): string => `No se exportó el mapa: ${motivo}`,
+      proyectoCambiado: 'el proyecto se cerró o se reemplazó mientras se leían los procesos.',
     },
     indice: {
       titulo: 'Esquema',

@@ -8,16 +8,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { parseBpmn, undrawableIds, type EncodingNote } from '@lila-modeler/engine/bpmn';
-import { localizedReason, processesOf, serializeMap, updateMap, withMaps, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
+import { localizedReason, processesOf, serializeMap, updateMap, withMaps, withoutSavedVersionContents, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
 import type { OpenPathRequest, Recent, SaveOutcome } from '../../desktop/src/bridge.js';
+import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { Escenarios, ExtrasRepositorio } from './App';
+import { createAttachmentNotice } from './avisoAdjuntos';
 import type { CatalogUndoEntry } from './catalogUndo';
+import { hiddenCount } from './calidad/comun';
 import { guardadoRetenido, hayBorradorPendiente, hayFormularioPendiente } from './edicionEnCurso';
 import { proyectoDeEjemplo, type EjemploId } from './ejemplos';
 import { getLocale } from './i18n';
 import type { ModoId, VerboPerdida } from './ids';
 import type { EstadoLienzo, Modelador, Servicios } from './Modeler';
-import { catalogToken, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, proyectoDeSuelto, readLila, readProject, repositoryToken, tomarAvisoRecuperacion, type ProcessTokenPart, type projectStore } from './project';
+import { catalogToken, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, proyectoDeSuelto, readProject, readRecovery, repositoryToken, tomarAvisoRecuperacion, type ProcessTokenPart, type projectStore } from './project';
 import { ordenarEscenarios } from './SelectorEscenario';
 import type { ProjectDocument, StoredRun } from './store/ProjectStore';
 import type { Strings } from './strings.types';
@@ -215,6 +218,7 @@ export function useGuardarYAbrir(de: {
   readonly setActivo: Fijar<number>;
   readonly setRastro: Fijar<Rastro>;
   readonly setAvisoLlamada: Fijar<string | null>;
+  readonly setRegistrosOcultos: Fijar<number>;
   readonly setProjectProblems: Fijar<NonNullable<ProjectDocument['problems']>>;
   readonly setApertura: Fijar<number>;
   readonly setDeshacerCatalogo: Fijar<CatalogUndoEntry | null>;
@@ -236,7 +240,7 @@ export function useGuardarYAbrir(de: {
   readonly partesDelToken: (revisionDelLienzo: number) => ProcessTokenPart[];
   readonly fijarExtras: (siguiente: ExtrasRepositorio) => void;
   readonly extrasDe: (doc: ExtrasRepositorio) => ExtrasRepositorio;
-  readonly marcaDeMapas: (doc: Pick<ProjectDocument, 'maps' | 'measurements'>) => string;
+  readonly marcaDeMapas: (doc: Pick<ProjectDocument, 'maps' | 'measurements' | 'versions' | 'quality' | 'qualityRecords'>) => string;
   readonly sinRastro: () => Rastro;
   readonly cargarProceso: (lista: readonly ProcessDocument[], indice: number) => Promise<boolean>;
   readonly volverAlProceso: () => void;
@@ -253,7 +257,7 @@ export function useGuardarYAbrir(de: {
     origenDuplicado, nodosVistos, conocidos, sembrados, setIoError, ioBusy, ioLock, tomarIoLock,
     pendingAction, setPendingAction, setBienvenida, setCambioExterno, respuestaPerdida, aceptaPerdida,
     respuestaFaltantes, setFaltantes, setSuelto, setArchivo, setEscenarios, setProcesos, setSavedToken,
-    setCatalogoGuardado, setMapasGuardados, setTablasAbierto, setActivo, setRastro, setAvisoLlamada,
+    setCatalogoGuardado, setMapasGuardados, setTablasAbierto, setActivo, setRastro, setAvisoLlamada, setRegistrosOcultos,
     setProjectProblems, setApertura, setDeshacerCatalogo, setProjectId, setProjectName, setProcesoId,
     setComparacion, setFallaComparar, setScenarioRevisions, setRuns, setEscenarioId, setBaseId, setSeleccion,
     setCorrida, setIr, setModo, snapshot, snapshotConRevision, partesDelToken, fijarExtras, extrasDe,
@@ -280,6 +284,7 @@ export function useGuardarYAbrir(de: {
     }
     return salida;
   }
+  const avisoAdjuntos = useRef(createAttachmentNotice());
   async function guardar(saveAs = false, asFolder = false): Promise<boolean> {
     return await saveWithOutcome(saveAs, asFolder) === 'saved';
   }
@@ -333,7 +338,8 @@ export function useGuardarYAbrir(de: {
       const partes = partesDelToken(revisionGuardada);
       const token = repositoryToken(doc.id, previo === null ? partes
         : partes.map((p) => ({ ...p, scenarioRevisions: previo[1][0][3], runIds: previo[1][0][4] })));
-      const saved = await adapter.saveProject(doc, { saveAs, ...(asFolder ? { asFolder: true } : {}) });
+      let informe = null as WriteReport | null;
+      const saved = await adapter.saveProject(doc, { saveAs, ...(asFolder ? { asFolder: true } : {}), onReport: (report) => { informe = report; } });
       if (saved === null) return 'cancelled';
       // A one-process save writes version 1: its old `processes/<slug>/` is no longer its own (#517).
       slugsEnDisco.current = new Set(repositorio ? processesOf(doc).map((p) => p.slug) : []);
@@ -362,13 +368,23 @@ export function useGuardarYAbrir(de: {
       }
       mapasLeidos.current = new Map((doc.maps ?? []).map((m) => [m.id, m]));
       setMapasGuardados(marcaDeMapas(doc));
+      // #1233 (RM-09 § 2.5): the texts just written leave the document as it is now, so a version
+      // created during the save keeps its own. A diagram-only save wrote none.
+      if (previo === null && doc.versionContents !== undefined) {
+        const actuales = extrasDelRepositorio.current as ProjectDocument;
+        const sinTextos = withoutSavedVersionContents(actuales, doc);
+        if (sinTextos !== actuales) fijarExtras(extrasDe(sinTextos));
+      }
       // B puede cerrar antes del siguiente efecto de React; publicar el dirty confirmado.
       const unchanged = token === tokenRef.current && revisionGuardada === revisionRef.current
         && catalogToken(doc) === catalogToken(extrasDelRepositorio.current) && marcaDeMapas(doc) === marcaDeMapas(extrasDelRepositorio.current);
       // #970: typed text that could not go into the file is still to be saved: a close or an open waits for it.
       const pendiente = hayBorradorPendiente();
       adapter.setDirty?.(!unchanged || pendiente);
-      if (hayFormularioPendiente()) setIoError(S.app.formularioSinGuardar);
+      // #948: the attached files this save could not write right.
+      const adjuntos = informe === null ? null : avisoAdjuntos.current(doc, informe);
+      const avisos = [hayFormularioPendiente() ? S.app.formularioSinGuardar : null, adjuntos].filter((texto) => texto !== null);
+      if (avisos.length > 0) setIoError(avisos.join(' · '));
       return unchanged ? (pendiente ? 'cancelled' : 'saved') : previo !== null ? 'diagram-only' : 'cancelled';
     } catch (e) { setIoError(e instanceof Error ? e.message : String(e)); return 'failed'; }
     finally { soltar(); }
@@ -404,7 +420,8 @@ export function useGuardarYAbrir(de: {
     setProjectProblems(doc.problems ?? []);
     const leidos = extrasDe(doc);
     fijarExtras(leidos);
-    if (!recarga || doc.id !== projectId) { aperturaActual.current += 1; setApertura(aperturaActual.current); }
+    // #1302: the hidden quality records are said once for each project opened; a reload keeps what there is.
+    if (!recarga || doc.id !== projectId) { aperturaActual.current += 1; setApertura(aperturaActual.current); setRegistrosOcultos(hiddenCount(doc)); }
     setCatalogoGuardado(catalogToken(leidos));
     setMapasGuardados(marcaDeMapas(leidos));
     mapasLeidos.current = new Map((leidos.maps ?? []).map((m) => [m.id, m]));
@@ -607,7 +624,10 @@ export function useGuardarYAbrir(de: {
       const raw = await adapter.reload();
       // Deleted on disk: `openRecent` already took it off the recents, and says so.
       if (raw === null) { setIoError(S.app.errorRecienteAusente); return; }
-      if (!await activate(raw, true, beforeToken, true)) return;
+      // #948: not drawn, not open: the next save is still of the document on screen.
+      let abierto = false;
+      try { abierto = await activate(raw, true, beforeToken, true); } finally { if (!abierto) adapter.undoOpen?.(); }
+      if (!abierto) return;
       const doc = readProject(raw);
       const lista = (doc.processes?.length ?? 0) > 0 ? processesOf(doc) : [];
       const indice = slug === undefined ? -1 : lista.findIndex((p) => p.slug === slug);
@@ -756,7 +776,9 @@ export function useAbrirDesdeFuera(de: {
     const soltar = tomarIoLock();
     if (soltar === null) { setTimeout(() => restaurarCopiaRef.current(copia), 300); return; }
     // The copy does not say which measurement files its source cannot read (#967): main does.
-    void (async () => activate({ ...readLila(copia.bytes), ...(copia.problems?.length ? { problems: copia.problems } : {}) }, false, tokenRef.current))()
+    void (async () => {
+      if (await activate({ ...readRecovery(copia.bytes, copia.versions), ...(copia.problems?.length ? { problems: copia.problems } : {}) }, false, tokenRef.current)) adapter?.restored?.(copia.attachments ?? []);
+    })()
       .catch((error: unknown) => {
         setIoError(S.app.errorCopiaRecuperacion(error instanceof Error ? error.message : String(error)));
         // An unreadable copy must not come back on every launch: a clean document makes main

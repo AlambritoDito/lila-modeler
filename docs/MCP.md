@@ -31,7 +31,10 @@ UTF-8, once per answer and in the language of the call: in `encodingWarning` of 
 line per file), or in a further text block when the answer is an error or has structured content. An
 answer that already says it (the `notes` of `compare_scenarios` or `export_document`) does not repeat
 it, and the reader's line for that file is left out of `notes` and of the `problems` block that follows
-an answer (the `problems` of `get_project` are its data and stay). A tool that looks at the whole repository opens all its processes; a tool given `version`, to read or
+an answer (the `problems` of `get_project` are its data and stay). An answer names at most 20 of those
+files and says how many more there are (`lila` names them all on stderr); the reader's lines for those
+it does not name are left out too, and a warning over 5,000 characters, which takes a very long name
+inside an archive, keeps its beginning and its end. A tool that looks at the whole repository opens all its processes; a tool given `version`, to read or
 export a saved version, opens none. With `dryRun`, a change the real call would refuse for this reason is refused too.
 
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
