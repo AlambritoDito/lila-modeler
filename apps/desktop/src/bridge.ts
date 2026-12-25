@@ -256,7 +256,8 @@ export interface LilaBridge {
   /**
    * Asks once per launch, with a native dialog, whether to restore the copy the previous session
    * left behind. Resolves to its bytes on «Restore», and to `null` when there was no copy or the
-   * user discarded it (which deletes it). `attachments` (#948): the entries its source and the
+   * user discarded it (which deletes it). A copy that cannot be read also resolves to `null`: main
+   * moves it aside and says where (#1271). `attachments` (#948): the entries its source and the
    * staging folder hold, for `presentEntries`. `measurements` (#1191): the measurement files the crashed
    * session could not read and can be read now, which the copy lacks.
    */
@@ -417,6 +418,8 @@ export type MenuAction =
   | 'fichaProceso'
   // #1235: the versions of a process.
   | 'versiones'
+  // #1239: a version of the process against its working draft, or two versions.
+  | 'compararVersiones'
   // #1015: the SIPOC view, enabled as «RACI matrix…».
   | 'sipoc'
   | 'resumenRepositorio'

@@ -10,12 +10,12 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { encodeLila, processesOf, readLilaPreserved, withProcesses, type ProjectDocument } from '@lila-modeler/engine/project';
+import { decodeLila, encodeLila, processesOf, readLilaPreserved, withProcesses, type ProjectDocument } from '@lila-modeler/engine/project';
 import { adoptDiskState, diskState, FolderGoneError, readLilaFile, writeProjectFolder, type NewerLilaError } from '@lila-modeler/engine/project-fs';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { ARCHIVED, cardEntry, contentOf, filesWithout, frozenEntry, RELEASED, versionsHotel, versionsHotelLila } from '../../../packages/engine/test/project/fixtures/versions-hotel.js';
-import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
-import { QUALITY_FILES } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
+import { hotelWith, measuredHotel, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
+import { qualityHotel, QUALITY_FILES } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 import { attachmentsHotelEntries, ENTRY, sha256 as shaOf } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
 import { createStaging, NotKeptError, readStagingIndex, saveRefusal, type Staging } from './attachments.js';
 import {
@@ -1615,6 +1615,74 @@ describe('a loose diagram and an outside change (#948)', () => {
     const report = await writeProjectKeeping(sources, at, withAttachment(document, 'document-txt', undefined), {}, staging);
     expect(report.attachmentsRemoved).toEqual([]);
     expect(sha256(new Uint8Array(await readFile(join(at, ENTRY.txt))))).toBe(shaOf(attachmentsHotelEntries()[ENTRY.txt]!));
+  });
+});
+
+describe.each(['.lila', 'folder'] as const)('quality records through «Restore», %s (#1301)', (form) => {
+  let src: string;
+  let recovery: string;
+  const files = async (): Promise<Record<string, string>> => {
+    const entries =
+      form === '.lila'
+        ? Object.entries(unzipSync(new Uint8Array(await readFile(src))))
+        : await Promise.all(Object.keys(await folderHashes(src)).map(async (n) => [n, new Uint8Array(await readFile(join(src, n)))] as const));
+    return Object.fromEntries(entries.filter(([n]) => n.startsWith('records/quality') || n.startsWith('records/kpi')).map(([n, b]) => [n, Buffer.from(b).toString('utf8')]));
+  };
+  const BROKEN = 'records/quality-finding/broken.json';
+  beforeEach(async () => {
+    src = join(dir, form === '.lila' ? 'quality.lila' : 'quality');
+    recovery = join(dir, 'userData', 'recovery.lila');
+    const hotel = decodeLila(await measuredHotel());
+    const quality = qualityHotel();
+    const document: ProjectDocument = { ...hotel, quality: quality.quality!, qualityRecords: quality.qualityRecords! };
+    if (form === 'folder') await mkdir(src);
+    await writeProjectKeeping(new Map(), src, document, { saveAs: true });
+    if (form === '.lila') await writeFile(src, zipSync({ ...unzipSync(new Uint8Array(await readFile(src))), [BROKEN]: strToU8('not json') }));
+    else await writeFolder(src, { [BROKEN]: strToU8('not json') });
+  });
+
+  /** The session reads `src`, writes a recovery copy of `change(document)` and ends; then «Restore». */
+  async function crash(change: (document: ProjectDocument) => ProjectDocument, older = false): Promise<{ restored: ProjectDocument; found: Awaited<ReturnType<typeof restoreSource>> }> {
+    const before: SourceRegistry = new Map();
+    const { document } = await readProjectKeeping(before, src);
+    const bytes = encodeLila(change(document));
+    // A build that did not know the records listed none of their files as its own.
+    const state = diskState(src).filter(([name]) => !older || !/records.(quality|kpi)/.test(name));
+    await writeRecoveryCopy(recovery, bytes, { version: 1, project: projectHash(document.id), source: src, files: state });
+    adoptDiskState(src, []);
+    const found = await restoreSource(sources, bytes, await readRecoverySource(recovery));
+    return { restored: (await readLilaFile(recovery)).document, found };
+  }
+
+  it('a new, a changed and a deleted record are saved, every other file byte for byte', async () => {
+    const before = await files();
+    let added = '';
+    let changed = '';
+    let deleted = '';
+    const { restored, found } = await crash((document) => {
+      const [first, second, ...rest] = document.qualityRecords!;
+      added = `records/quality-finding/added.json`;
+      changed = `records/${first!.type}/${first!.id}.json`;
+      deleted = `records/${second!.type}/${second!.id}.json`;
+      const finding = document.qualityRecords!.find((r) => r.type === 'quality-finding')!;
+      return { ...document, qualityRecords: [{ ...first!, name: 'Renamed' }, ...rest, { ...finding, id: 'added', name: 'New' }] };
+    });
+    expect(found.kind === 'registered' ? found.problems.map((p) => p.file) : []).toEqual([BROKEN]);
+    await writeProjectKeeping(sources, src, restored, {});
+    const after = await files();
+    expect(Object.keys(after).sort()).toEqual([...Object.keys(before).filter((n) => n !== deleted), added].sort());
+    expect(after[added]).toContain('"name": "New"');
+    expect(after[changed]).toContain('"name": "Renamed"');
+    for (const name of Object.keys(before)) if (name !== deleted && name !== changed) expect(after[name], name).toBe(before[name]);
+  });
+
+  it('a copy of a build that did not hold records removes none of them, nor the measurements', async () => {
+    const before = await files();
+    const { restored } = await crash(({ quality: _quality, qualityRecords: _records, measurements: _values, ...document }) => document as ProjectDocument, true);
+    await writeProjectKeeping(sources, src, restored, {});
+    expect(await files()).toEqual(before);
+    await writeProjectKeeping(sources, src, restored, {});
+    expect(await files()).toEqual(before);
   });
 });
 

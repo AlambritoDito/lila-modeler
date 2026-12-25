@@ -112,7 +112,7 @@ function listed(data: Data, today: string, f: Filters, limit: number, locale: 'e
 interface Choice { readonly value: string; readonly label: string }
 
 /** Choices with the same label are told apart by `more` of each, and by a number when that does not do it. */
-function apart(list: readonly Choice[], more: (value: string) => string | undefined): Choice[] {
+export function apart(list: readonly Choice[], more: (value: string) => string | undefined): Choice[] {
   const repeated = (all: readonly Choice[]): ((label: string) => boolean) => {
     const seen = new Set<string>();
     const twice = new Set<string>();

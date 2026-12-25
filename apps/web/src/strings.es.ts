@@ -278,7 +278,7 @@ export const es: Strings = {
     errorAbrirOcupado: (archivo: string): string =>
       `No se abrió "${archivo}": hay otra operación en curso. Vuelve a abrirlo cuando termine.`,
     errorCopiaRecuperacion: (mensaje: string): string =>
-      `No se pudo abrir la copia de recuperación de la última sesión y se descartó: ${mensaje}`,
+      `No se pudo abrir la copia de recuperación de la última sesión: ${mensaje}`,
     errorEscenarioDesconocido: (ruta: string): string => `escenario desconocido: ${ruta}`,
     problemaDeArchivo: (archivo: string, mensaje: string): string => `${archivo}: ${mensaje}`,
     avisoCodificacion: (archivo: string, tipo: 'assumed' | 'mismatch' | 'replaced', leido: string, declarado = 'UTF-8'): string =>

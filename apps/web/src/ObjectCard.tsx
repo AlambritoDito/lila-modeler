@@ -11,10 +11,10 @@
  * mounted and closed, and reads the repository again when it comes back.
  */
 import {
-  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, readableField,
+  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, qualityList, readableField,
   type CardReference, type ObjectCard as Ficha, type ProjectDocument, type RiskAssessment,
 } from '@lila-modeler/engine/project';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { QualitySection, type QualityCards } from './calidad/QualitySection';
 import { useLocale, useStrings } from './i18n';
 import { BotonMas, devolverFoco, useAnfitrion, useFocoDentro, useSinInforme, type DestinoFicha } from './ProcessCard';
@@ -122,9 +122,18 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
   }, [tapada]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pedidoVisto = useRef(pedido);
+  /** #1307: the windows the card came on top of, and how many steps it had then. */
+  const encima = useRef<{ readonly ventana: HTMLDialogElement; readonly foco: Element | null; readonly pasos: number }[]>([]);
   useEffect(() => {
     if (pedidoVisto.current === pedido) return;
     pedidoVisto.current = pedido;
+    // #1307: asked from a window that is over the card: it comes on top, taking that window's place until it closes.
+    if (dialogo.current?.open === false) {
+      const ventana = document.querySelector<HTMLDialogElement>('dialog[open]');
+      if (ventana !== null) encima.current.push({ ventana, foco: document.activeElement, pasos: pila.length });
+      ventana?.close();
+      dialogo.current.showModal();
+    }
     abrir(pedido);
   }, [pedido]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -152,6 +161,11 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
     );
     return () => { vigente = false; };
   }, [repositorio, type, id, locale]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // #1307: a record can name an object no process uses; the card does not say «not used» above the list of it.
+  const registrado = useMemo(() => quality?.on === true && documento !== null
+    && qualityList(documento, { drafts: new Map(), versions: new Map() }, { object: `${type}/${id}`, today: quality.host.today(), limit: 0 }).total > 0,
+  [quality?.on, documento?.qualityRecords, type, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Never export a card older than the repository: off until it has been read again.
   const vieja = leida !== null && leida.revision !== revision;
@@ -181,15 +195,28 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
     mostrar([...pila.slice(0, -1), { objeto: actual.objeto, ...(fila === undefined ? {} : { fila }), limites }, { objeto: siguiente }]);
   }
 
-  function volver(): void {
-    const antes = pila[pila.length - 2]!;
+  /** Back to the step `n`, the ones after it gone. */
+  function volverA(n: number): void {
+    const antes = pila[n - 1]!;
     pendiente.current = antes.fila;
-    mostrar([...pila.slice(0, -2), { objeto: antes.objeto }], antes.limites);
+    mostrar([...pila.slice(0, n - 1), { objeto: antes.objeto }], antes.limites);
+  }
+
+  function volver(): void {
+    volverA(pila.length - 1);
   }
 
   /** Closes and shows again the dialog the card was opened over, with the focus where it was. */
   function cerrar(): void {
     dialogo.current?.close();
+    // #1307: it came over a window: that one comes back, and the card waits under it as it was.
+    const sobre = encima.current.pop();
+    if (sobre?.ventana.isConnected === true) {
+      sobre.ventana.showModal();
+      if (sobre.foco instanceof HTMLElement) sobre.foco.focus();
+      volverA(sobre.pasos);
+      return;
+    }
     restaurar();
     devolverFoco(previo.current);
     onCerrar();
@@ -365,7 +392,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
             ? <p className="ficha-descripcion">{object.description}</p>
             : <p className="catalogo-vacio">{F.sinDescripcion}</p>}
         </div>
-        {!usado && <p className="ficha-sin-uso">{f.unreadable.length === 0 ? F.sinUso : F.sinUsoLegible}</p>}
+        {!usado && !(registrado && f.unreadable.length === 0) && <p className="ficha-sin-uso">{f.unreadable.length === 0 ? F.sinUso : F.sinUsoLegible}</p>}
         {datos(object)}
         {lista('references', f.references, referencia)}
         {f.inherent !== undefined && f.residual !== undefined && evaluacion(f.inherent, f.residual)}

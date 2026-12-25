@@ -5,9 +5,10 @@
  * of the project, so that it dies with it and nothing typed reaches another one.
  */
 import type { QualityTarget } from '@lila-modeler/engine/project';
-import { useRef, useState } from 'react';
+import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { useStrings } from '../i18n';
 import { Ventana } from '../versiones/Ventana';
+import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import type { QualityHost } from './host';
 import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
 import type { QualityOpenRecord } from './QualitySection';
@@ -18,17 +19,21 @@ export interface QualityRecordWindowProps {
   readonly record: QualityOpenRecord;
   /** The window closed: the app drops it. */
   readonly onClose: () => void;
-  /** Goes to what an entry of the record is about. The window and the card have closed by then. */
+  /** Goes to what an entry of the record is about. A card or a version opens over the window; before anything else the window and the card close. */
   readonly onGoTo: (target: QualityTarget) => void;
   /** Opens a saved version read-only (#1236). Without it the form offers no button for it. */
   readonly onOpenVersion?: ((target: QualityTarget) => void) | undefined;
+  /** As the list's (`QualityRecordsWindow`): `false` while the form holds typed text, then asked about; `then` runs if it is discarded. */
+  readonly salir?: Ref<(then: () => void) => boolean> | undefined;
 }
 
-export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersion }: QualityRecordWindowProps): React.JSX.Element {
+export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersion, salir }: QualityRecordWindowProps): React.JSX.Element {
   const S = useStrings().calidad;
   const F = S.formulario;
   const [forms, setForms] = useState<readonly { readonly target: FormTarget; readonly n: number; readonly name: string }[]>(() => [{ target: { type: record.type, id: record.id }, n: 0, name: record.name }]);
   const [written, setWritten] = useState<string | null>(null);
+  /** The action added here after one that did not work, by the id of that one: its offer is not made twice. */
+  const [followed, setFollowed] = useState<ReadonlyMap<string, string>>(new Map());
   const opened = useRef(0);
   const form = useRef<QualityFormHandle>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -40,6 +45,14 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
     body.current?.closest('dialog')?.querySelector<HTMLButtonElement>(':scope > header button')?.click();
   };
   const shown = forms.at(-1)!;
+  useImperativeHandle(salir, () => (then) => {
+    if (leaving.current || (form.current?.mayLeave(then) ?? true)) return true;
+    // On top, whatever had taken its place, so that the question is seen.
+    const dialog = body.current?.closest('dialog');
+    dialog?.close();
+    dialog?.showModal();
+    return false;
+  });
 
   async function open(target: FormTarget): Promise<void> {
     const name = 'id' in target ? (await host.current()).qualityRecords?.find((r) => r.type === target.type && r.id === target.id)?.name ?? target.id : F.nuevos[target.type];
@@ -49,7 +62,7 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
 
   return (
     // Its keys are not the app's: nothing behind the window hears them.
-    <div onKeyDown={(e) => e.stopPropagation()}>
+    <div onClickCapture={ignoreSecondClick} onKeyDownCapture={ignoreHeldKey} onKeyDown={(e) => e.stopPropagation()}>
       <Ventana
         title={S.ventana.titulo} size="ancha" onClose={onClose}
         canClose={() => leaving.current || form.current === null || form.current.mayLeave(close)}
@@ -59,20 +72,29 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
           {written !== null && <p role="status" className="calidad-nota">{written}</p>}
           <QualityForm
             key={shown.n} handle={form} host={host} target={shown.target} opensVersions={onOpenVersion !== undefined}
+            followedBy={'id' in shown.target ? followed.get(shown.target.id) : undefined}
             backLabel={forms.length > 1 ? F.volver(forms.at(-2)!.name) : S.seccion.volver}
             onOpen={(target) => void open(target)}
             onGoTo={(target) => {
+              // From the form: a version is opened read-only or not at all, never its working draft in its place.
+              const version = 'version' in target && target.version !== undefined;
+              // A card or a saved version opens over the window: nothing typed is at stake.
+              if (version) { onOpenVersion?.(target); return; }
+              if ('object' in target) { onGoTo(target); return; }
               // The window first: the app may look for an open dialog.
               close();
               record.leave?.();
-              // From the form: a version is opened read-only or not at all, never its working draft in its place.
-              if ('version' in target && target.version !== undefined) onOpenVersion?.(target);
-              else onGoTo(target);
+              onGoTo(target);
             }}
             onClose={(result) => {
-              if (result !== undefined) setWritten(result.deleted === true ? S.cambios.eliminado(result.name) : F.guardado(result.name));
-              if (forms.length > 1) setForms((all) => all.slice(0, -1));
-              else close();
+              const done = shown.target;
+              if (result !== undefined && 'after' in done && done.after !== undefined) setFollowed((all) => new Map(all).set(done.after!, result.key.id));
+              if (result !== undefined && result.unchanged !== true) setWritten(result.deleted === true ? S.cambios.eliminado(result.name) : F.guardado(result.name));
+              if (forms.length > 1) { setForms((all) => all.slice(0, -1)); return; }
+              close();
+              // The window is gone: what was written is said where its row was, also what a form over the first one wrote.
+              const said = result !== undefined && result.unchanged !== true ? (result.deleted === true ? S.cambios.eliminado(result.name) : F.guardado(result.name)) : written;
+              if (said !== null) record.onWritten?.(said);
             }}
           />
         </div>

@@ -33,12 +33,13 @@ import {
   withProcesses,
   withAttachments,
 } from '../project/index.js';
-import { unloadedCatalogOf } from '../project/attachments.js';
 import { agentToolMessages } from '../messages/agent-tools.js';
+import { unloadedCatalogOf } from '../project/attachments.js';
 import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
+  stateBeforeRead,
   ExcludedMeasurementsError,
   refusedQuality,
   excludedVersion,
@@ -204,6 +205,8 @@ export function asProjectIOError(error: unknown): never {
 export async function readLilaFile(
   file: string,
 ): Promise<{ document: ProjectDocument; problems: readonly ProjectProblem[]; loose: boolean; preserved: LilaPreserved }> {
+  // Before the read (#1339): what another program saves from here on is `E-CAMBIO-EXTERNO` on the next save.
+  const seen = await stateBeforeRead(file);
   let bytes: Uint8Array;
   try {
     bytes = await readLilaBytes(file);
@@ -220,13 +223,12 @@ export async function readLilaFile(
     asProjectIOError(error);
   }
   const { document, preserved } = decoded;
-  // El `.lila` acaba de verse tal y como está en disco: ese es el punto de partida de
-  // `E-CAMBIO-EXTERNO` para el próximo guardado (mismo mapa que la carpeta, ver `projectIO.ts`).
-  await rememberSnapshot(file);
+  // El `.lila` tal y como se leyó: ese es el punto de partida de `E-CAMBIO-EXTERNO` para el próximo
+  // guardado (mismo mapa que la carpeta, ver `projectIO.ts`).
   // A link's target too (#1042): a save through either name sees what changed since this read.
   const target = await linkTarget(file);
-  if (target !== file) await rememberSnapshot(target);
   for (const name of [file, target]) {
+    seen(name);
     rememberLilaCards(name, lilaRecordPaths(document));
     if (!isQuiet()) noteProcesses(name, document, true);
   }

@@ -3487,6 +3487,8 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-en-uso { border-top: 1px solid var(--border); padding-top: calc(10px * var(--espacio, 1)); }
 .catalogo-en-uso .catalogo-aviso { align-self: stretch; margin: 0; text-align: start; }
 .catalogo-detalle .acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+/* #1308: the button that deletes names the object, however long its name. */
+.catalogo-en-uso .acciones .boton { max-width: 100%; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .catalogo-adopcion h3 { font-size: 1em; margin: 0; }
 .catalogo-lista .catalogo-usos li { align-items: baseline; display: flex; gap: 6px; }
 .catalogo-lista .catalogo-usos .adoptar { flex: none; }
