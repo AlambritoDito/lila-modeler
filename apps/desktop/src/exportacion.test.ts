@@ -26,6 +26,11 @@ describe('requireExportacion (#564)', () => {
     expect([...(datos as Uint8Array)]).toEqual([...bytes]);
   });
 
+  it('takes the BPMN of a saved version as bytes, not as text (#1236)', () => {
+    expect(requireExportacion({ nombre: 'Check-in 1.0', tipo: 'bpmn', datos: bytes })).toEqual({ nombre: 'Check-in 1.0', tipo: 'bpmn', datos: bytes });
+    rechaza({ nombre: 'r', tipo: 'bpmn', datos: '<bpmn/>' });
+  });
+
   it('refuses data of the wrong kind for its type', () => {
     rechaza({ nombre: 'r', tipo: 'xlsx', datos: 'PK' });
     rechaza({ nombre: 'r', tipo: 'xlsx', datos: [0x50, 0x4b] });
@@ -62,7 +67,7 @@ describe('requireExportacion (#564)', () => {
 });
 
 describe('filtroExportacion (#564)', () => {
-  const TIPOS: readonly Exportacion['tipo'][] = ['svg', 'png', 'pdf', 'docx', 'html', 'xlsx', 'csv', 'json'];
+  const TIPOS: readonly Exportacion['tipo'][] = ['svg', 'png', 'pdf', 'docx', 'html', 'xlsx', 'csv', 'json', 'bpmn'];
 
   it.each(['en', 'es'] as const)('names every type from the catalog, with its one extension (%s)', (locale) => {
     const D = desktopStrings(locale).dialogos;

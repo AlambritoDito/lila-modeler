@@ -92,7 +92,7 @@ export function RaciView({ leer, mostrarIds, onExportar, onInforme, onIr, onCerr
       const todas = await raciView(leido.documento, { locale });
       const hoy = new Date();
       const date = [hoy.getFullYear(), hoy.getMonth() + 1, hoy.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-      const doc = buildRoleReport({ role, assignments: roleAssignments(todas, rolId), date, locale, catalog });
+      const doc = buildRoleReport({ role, assignments: roleAssignments(todas, rolId), date, locale, catalog, versions: leido.documento.versions });
       onInforme(tipo, tipo === 'docx' ? toDocx(doc) : toHtml(doc), role.name.trim() === '' ? role.id : role.name);
       if (menu !== null) menu.open = false;
     } catch (e) {

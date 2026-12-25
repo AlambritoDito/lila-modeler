@@ -14,8 +14,9 @@ Nothing converts, migrates or rewrites in between. The folder is what you keep i
 and merges, which is the whole reason it is the primary form. The `.lila` is what you hand to
 somebody: one file to attach, download or double-click.
 
-A project can hold **several processes** (ADR-029, #498). With one, it is the version 1 layout
-below, unchanged; with two or more, it is a version 2 *repository* where each process keeps that
+A project can hold **several processes** (ADR-029, #498). With one named as the
+project, it is the version 1 layout below, unchanged; with two or more, or with one that has a name
+of its own, it is a version 2 *repository* where each process keeps that
 same layout under `processes/<slug>/` (see [Version 2](#version-2-the-repository)). A repository
 with catalog objects — roles, units, systems and documents, and those of [the catalog
 types](CATALOG_TYPES.md) contract — is version 3 (see [Version 3](#version-3-the-catalog)), as [the
@@ -50,7 +51,10 @@ the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the save over
   spelled otherwise (letter case, Unicode form) and one that a later read found changed or missing
   stay too. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete none (a
   deleted process's folder stays, [below](#version-2-the-repository)), and the stored runs of a
-  removed scenario stay in `runs/`.
+  removed scenario stay in `runs/`. After a recovery copy is restored, the first save onto the source
+  folder is a «Save as», so the file of a scenario removed before the crash stays and is read again at
+  the next opening (#1402). To delete it, close the app, open the folder, remove the scenario and save
+  in place.
 - **A folder that another program made a repository** (#1506). A scenario the session may delete at
   the root of an open version 1 folder, and that the project no longer has, is deleted in the
   `processes/<slug>/` of the process with that `model.id`, and in no other. A save that does not
@@ -171,7 +175,8 @@ than carrying somebody else's version forward.
 
 ## Version 2: the repository
 
-A project with more than one process is written as version 2 (ADR-029). The manifest keeps its
+A project with more than one process, or whose only process has a name of its own (#1175), is
+written as version 2 (ADR-029). The manifest keeps its
 name, `lila-project.json`, and lists the processes; each process is exactly the version 1 layout,
 without a manifest of its own, in its folder:
 
@@ -202,22 +207,26 @@ processes/<slug>/runs/<id>.result.json
 - **The slug is the folder**: lowercase `a-z`, digits and hyphens, unique in the project, derived
   from the name when the process is created and never changed by a rename. `name` is what the
   canvas tab shows. The order of `processes` is the order of the tabs.
-- **Version 2 is written only when it is needed.** While a project has one process it is saved as
-  version 1, byte for byte, so the builds that only read version 1 keep opening it. Adding a second
-  process writes version 2; deleting back to one writes version 1 again.
-  A version 2 manifest that lists a single process (written by another tool, or edited by hand) is
-  still read as a repository: that process keeps its slug and name, and a process added later goes
-  next to it instead of moving it to a new folder — until it is saved as a one-process project
-  (version 1). From then on its slug and name come from the project's name again, so the slug can
-  change. Adding a process keeps it version 2; any other save counts, the engine's included: once
-  the CLI or the MCP server writes into such a `.lila` (a scenario, a saved run, an edited process)
-  it is version 1, and an agent that still passes the old slug as `--process` (`process` in the MCP
-  tools) gets «has no process». With a single process, leave `--process` out.
+- **Version 2 is written only when it is needed.** While the only process of a project is named as the
+  project it is saved as version 1, byte for byte, so the builds that only read version 1 keep
+  opening it. Adding a second process writes version 2, and so does an only process whose name is
+  not the project's (#1175): version 1 has no place for that name, and gives the process the
+  project's. So deleting back to one process writes version 1 only when the one left is named as the
+  project; otherwise the project stays version 2, and that process keeps its name, its slug and its
+  folder on every save, from the app, the CLI and the MCP server alike.
+  A version 2 manifest that lists a single process with the project's name (written by another tool,
+  or edited by hand) is still read as a repository: that process keeps its slug, and a process added
+  later goes next to it instead of moving it to a new folder — until it is saved with that one
+  process (version 1). From then on its slug comes from the project's name again, so it can change,
+  and an agent that still passes the old slug as `--process` (`process` in the MCP tools) gets «has
+  no process». With a single process, leave `--process` out. Builds from before #1175 that read
+  version 2 (1.0.x included) open a version 2 project with a single process, but they save it as version 1 and its
+  name is lost there.
 - **A version 1 project reads as a one-process repository**, folder and `.lila` alike. Nothing
   migrates: opening and saving it without changes gives back the same bytes.
 - **The folder moves, it does not copy.** The first version 2 save of a version 1 *folder* moves
   the first process's `model.bpmn`, scenarios and runs from the root into `processes/<slug>/`, in
-  the same all-or-nothing commit as the rest of the save. Going back to one process writes the root
+  the same all-or-nothing commit as the rest of the save. Going back to version 1 writes the root
   files again and leaves `processes/` on disk for you to remove. A deleted process's folder stays
   too, orphaned, and it never comes back: a new process never takes a slug that is listed on disk,
   that has a folder under `processes/`, or that was deleted in the session — «Cobro» becomes
@@ -430,14 +439,18 @@ Opening is tolerant where the format is loose and strict where it is not:
   a save that would write a catalog object or a map over a file that already could not be read when
   the project was opened (one broken after that is replaced if you choose to overwrite), and, in a
   folder that stays as it is, a save of a run with the id of an unreadable one (`E-RUN-DUPLICADO`). A
-  copy into another folder still replaces that folder whole, what it cannot read included.
+  copy into another folder that holds a project still replaces it whole, what it cannot read included.
+- **«Save as» removes nothing from a folder that holds no project** (#1562): one with no `model.bpmn`
+  and no manifest with an id. Its files stay, whatever their names, and those where the layout reads
+  them are part of the project from the next opening on. A scenario the save writes over is replaced,
+  and one that does not read is kept as `<name>.unreadable.scenario.json`.
 - **A copy takes nothing unseen from a folder the session knows** (#1401). In a folder whose project
   this session has read, or written with a copy or «Save as», a copy removes, or writes over, only
   the files it saw there as they are now.
   One that another program added or changed since refuses the copy (`E-CAMBIO-EXTERNO`, naming it)
   and nothing is written, unless it already holds what the copy writes, or the save overwrites. This
   covers the files of the layout: the process files at the root and under `processes/`,
-  `catalog/<type>/*.json` and the reserved folders. Any other folder is replaced whole, one known
+  `catalog/<type>/*.json` and the reserved folders. Any other folder that holds a project is replaced whole, one known
   only through a loose diagram, or through a recovery record of an earlier build, included.
 - A missing `lila-project.json` or a missing `model.bpmn` is **fatal**: there is no project.
 - A **byte order mark** at the start of a file (one, and only there) is not part of its text, in a
@@ -510,7 +523,7 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   changed in the session with the bytes it was read from. The engine is given them: `preserved`
   (from `readLilaFile`, or `preservedFromFolder` for a folder) to `writeLilaFile`, and `kept` (from
   `keptFromPreserved`, or `keptFromFolder` for a folder) to `writeProjectFolder`. A copy into a
-  folder replaces the destination whole, and refuses names that would be the same file on many
+  folder replaces a project there whole, and refuses names that would be the same file on many
   systems (`LILA-NAME-CLASH`, shown as `E-NOMBRE-DUPLICADO`) before writing anything. An engine
   caller that writes a new destination without them writes it without them.
 - **On Windows, names it cannot hold are refused.** A write to a folder (a copy, a save in place,

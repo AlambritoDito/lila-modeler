@@ -39,6 +39,9 @@
  *   field in the file, not a label; `docs/SCENARIO_FORMAT.md` is their spelling.
  */
 
+import { versionesEn } from './versiones/textos.en';
+import { calidadEn } from './calidad/textos.en';
+
 /** Weekdays of the calendar format, in canonical order (`CalendarEditor.DIAS`). */
 const DIAS_SEMANA = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
 
@@ -289,6 +292,8 @@ export const en = {
     errorProyectoCambio:
       'The project changed while the file was opening. Your changes are kept; open it again.',
     errorRecienteAusente: 'That project is no longer in its folder; it was removed from recents.',
+    versionesProyectoCambio: 'The project changed meanwhile. Nothing was changed; try again.',
+    versionesEnSuelto: 'A loose diagram has no versions. Save it as a project first.',
     errorAbrirOcupado: (archivo: string): string =>
       `"${archivo}" was not opened: another operation is in progress. Open it again when it finishes.`,
     /** The autosave copy offered at launch could not be read (#459); it is deleted. */
@@ -306,6 +311,11 @@ export const en = {
      */
     avisoEntradasSinRecuperacion: (archivos: string): string =>
       `This file holds entries Lila does not interpret (${archivos}). They are kept when you save to a file, but this browser\u2019s automatic recovery will not include them.`,
+    /** #948: files a save could not write, and files it holds with other bytes. `archivos`: `"name" ("document", …)`, quoted. */
+    adjuntosNoIncluidos: (archivos: string): string =>
+      `Saved without these attached files, which could not be found: ${archivos}. Attach them again, or remove the attachments.`,
+    adjuntosDanados: (archivos: string): string =>
+      `These attached files are damaged in the saved project: ${archivos}. Attach the right files again.`,
     /**
      * #819: after a reload, the kept entries of the project (#818) did not all come back; Save asks
      * before writing a file without them. `lista`: up to ten names, then `faltantesMas`.
@@ -1818,6 +1828,8 @@ export const en = {
   },
 
   almacen: {
+    /** #939, RM-04 § 16: an exported attachment the system's downloaded-file mark could not be put on. */
+    adjuntoSinMarca: 'The copy was saved, but it is not marked as downloaded: the system will not warn you when you open it.',
     /** #573: the file type in Chrome and Edge's Open and Save dialogs. */
     tipoLila: 'Lila Modeler project',
     /** #573: earlier saves of the web app, `.lila.json`, in the Open dialog. */
@@ -2884,6 +2896,87 @@ export const en = {
     exportarCsv: 'Export CSV',
     exportarXlsx: 'Export XLSX',
   },
+  /** #1015: the SIPOC view of a process. */
+  sipoc: {
+    abrir: 'SIPOC…',
+    titulo: 'SIPOC',
+    pendiente: 'Reading the process…',
+    columnas: { suppliers: 'Suppliers', inputs: 'Inputs', tasks: 'Process', outputs: 'Outputs', customers: 'Customers' },
+    vacias: { suppliers: 'No suppliers', inputs: 'No inputs', tasks: 'No tasks', outputs: 'No outputs', customers: 'No customers' },
+    sinRelacion: 'Each column is its own list: entries of different columns are not matched to each other.',
+    sinCatalogo: 'This project has no catalog, so ids were not looked up.',
+    sinProcesos: 'This file holds no process.',
+    tipoAjeno: (tipo: string): string => (tipo === '' ? 'no type: neither a role nor a unit' : `type ${tipo}: neither a role nor a unit`),
+    tipoDesconocido: (tipo: string): string => (tipo === '' ? 'no type' : `unknown type ${tipo}`),
+    dentroDe: (subproceso: string): string => `Inside ${subproceso}`,
+    nombradoPor: (nombre: string): string => `Where ${nombre} is named`,
+    irA: (elemento: string, proceso: string): string => `Go to ${elemento} in ${proceso}`,
+    abrirSipoc: (proceso: string): string => `Open the SIPOC of ${proceso}`,
+    alPanel: 'Open the process panel',
+    alPanelDe: (proceso: string): string => `Open the process panel of ${proceso}`,
+    objetosDeDatos: (n: number): string => `Data objects and data stores drawn and not listed: ${n}.`,
+    fuera: (n: number): string => `References outside any process, not listed: ${n}.`,
+    exportarCsv: 'Export CSV',
+    csvOmite: (omitido: string): string => `Exported. The CSV leaves out: ${omitido}.`,
+    csvFuera: (n: number): string => `references outside any process: ${n}`,
+    csvDatos: (datos: string): string => `data objects and data stores not listed: ${datos}`,
+    ilegible: (motivo: string): string => `This process could not be read, so there is no table: ${motivo}`,
+    error: (detalle: string): string => `The SIPOC could not be built: ${detalle}`,
+    errorExportar: (detalle: string): string => `The SIPOC could not be exported: ${detalle}`,
+    incompleto: (celdas: number): string => `Exported, but ${celdas} cell(s) could not be written whole.`,
+  },
+  impacto: {
+    abrir: 'Impact',
+    titulo: 'Impact',
+    tituloDe: (nombre: string): string => `Impact of ${nombre}`,
+    vista: 'View',
+    lista: 'List',
+    arbol: 'Tree',
+    pendiente: 'Computing the impact…',
+    sinPersonas: 'Persons are never part of this report, on screen or in its files.',
+    parcial: (n: number): string => `${n === 1 ? '1 process' : `${n} processes`} could not be read, so this report is partial.`,
+    sinResolver: (n: number): string => (n === 1 ? '1 call resolves to no process: a caller may be missing.' : `${n} calls resolve to no process: callers may be missing.`),
+    ambiguas: (n: number): string => `Calls hidden by a shared BPMN id: ${n}. They could also call the subject or a listed process.`,
+    nada: (n: number): string => `Nothing found in ${n === 1 ? '1 process' : `${n} processes`}.`,
+    grupos: { objects: 'Objects', elements: 'Elements', processes: 'Processes', maps: 'Maps' },
+    elementosNota: 'Tasks, other elements and whole processes.',
+    direct: 'Direct',
+    indirect: 'Indirect',
+    pasos: (n: number): string => `${n} steps away`,
+    por: (nombre: string, como: string): string => `through ${nombre}, ${como}`,
+    como: {
+      unitRef: 'its unit', parentRef: 'its parent unit', ownerRef: 'its owner', roleRefs: 'a role it performs', dependsOnRefs: 'a system it depends on', componentRefs: 'one of its components', relatesTo: 'an entity it relates to', evidenceRefs: 'its evidence', controlRefs: 'one of its controls', scaleRef: 'its scale', 'responsibility:R': 'as responsible (R)', 'responsibility:A': 'as accountable (A)', 'responsibility:C': 'as consulted (C)', 'responsibility:I': 'as informed (I)', systemRef: 'as system', documentRef: 'as document', input: 'as input', output: 'as output', riskRef: 'as risk', controlRef: 'as control', kpiRef: 'as KPI', 'supplier:role': 'as supplier', 'supplier:unit': 'as supplier', 'customer:role': 'as customer', 'customer:unit': 'as customer', 'uses:product': 'used there', 'uses:data-entity': 'used there', 'makes:product': 'made there', 'makes:data-entity': 'made there',
+    },
+    comoOtra: (relacion: string): string => `as ${relacion}`,
+    porElProceso: 'through the process itself',
+    porElementos: (primero: string, resto: number): string => (resto === 0 ? `through its element ${primero}` : `through its elements: ${primero} and ${resto} more`),
+    llama: (destino: string, desde: string): string => `calls ${destino} from ${desde}`,
+    llamaDesde: (desde: string): string => `calls from ${desde}`,
+    ambigua: 'ambiguous call',
+    muestraProceso: (nombre: string): string => `shows the process ${nombre}`,
+    muestra: (nombre: string): string => `shows ${nombre}`,
+    yMas: (n: number): string => `and ${n} more`,
+    masVias: (n: number): string => (n === 1 ? 'and 1 more way' : `and ${n} more ways`),
+    mapa: 'Map node',
+    ciclos: 'Cycles',
+    cicloLlamada: (desde: string, elemento: string, hacia: string): string => `${desde} calls ${hacia} (${elemento})`,
+    cicloObjeto: {
+      unit: (desde: string, hacia: string): string => `${desde} is under ${hacia}`,
+      system: (desde: string, hacia: string): string => `${desde} depends on ${hacia}`,
+      product: (desde: string, hacia: string): string => `${desde} contains ${hacia}`,
+    },
+    cortado: (nombre: string): string => `cycle, cut here: goes back to ${nombre}`,
+    cortadoMismo: 'cycle, cut here: back to itself',
+    cortadoCon: (otro: string): string => `cycle, cut here: part of a cycle with ${otro}`,
+    filasDelArbol: (desde: number, hasta: number, total: number): string => `Rows ${desde}–${hasta} of ${total}`,
+    anteriores: 'Previous rows',
+    siguientes: 'Next rows',
+    abrirFichaProceso: (nombre: string): string => `Open the card of the process ${nombre}`,
+    alMapa: (nombre: string): string => `Open the map at ${nombre}`,
+    error: (detalle: string): string => `The impact report could not be built: ${detalle}`,
+    errorExportar: (detalle: string): string => `The impact report could not be exported: ${detalle}`,
+    incompleto: (celdas: number): string => `Exported, but ${celdas} cell(s) could not be written whole.`,
+  },
   /** The process card (#928): a read view of one process, from the File menu and ⌘K. */
   fichaProceso: {
     abrir: 'Process card…',
@@ -3469,6 +3562,9 @@ export const en = {
     borrarConMediciones: 'Delete with its measurements',
     ilegible: (nombre: string, archivo: string): string =>
       `${nombre} was not deleted: its measurement file, ${archivo}, cannot be read. Repair or remove the file first.`,
+    /** #1191: the file was repaired after the project was read. */
+    sinCargar: (nombre: string, archivo: string): string =>
+      `${nombre} was not deleted: its measurement file, ${archivo}, was repaired, but its measurements are not loaded here. Open the project again to load them.`,
     sinMediciones: 'The measurements of these KPIs are not included: they are moved with the measurement sheet.',
     /** A field that was not written: why, by its column key. */
     invalido: {
@@ -3498,6 +3594,20 @@ export const en = {
     siguiente: 'Next',
     porDefecto: '(default)',
     sinBloque: 'This element has no block in the textual view.',
+  },
+  /** #1258: the panel of a product or data entity box, and the lists a box's panel shows (RM-07 § 4.4). */
+  panelObjeto: {
+    cambiaCatalogo: 'An edit here changes the catalog. «Undo last catalog change» undoes it.',
+    leyendo: 'Reading the processes…',
+    procesos: 'Processes',
+    relacionados: 'Related objects',
+    abrir: (nombre: string): string => `Open ${nombre}`,
+    ponerEnMapa: 'Put on the map',
+    ponerEnMapaDe: (nombre: string): string => `Put on the map: ${nombre}`,
+    enElMapa: 'On the map',
+    estaEnElMapa: (nombre: string): string => `On the map: ${nombre}`,
+    mostradas: (n: number, total: number): string => `${n} of ${total} shown`,
+    mas: (n: number): string => `Show ${n} more`,
   },
   /** The maps of a repository on the canvas (#791, RM-02), read-only for now. */
   mapas: {
@@ -3607,6 +3717,19 @@ export const en = {
       /** The map would pass 2 MiB (RM-02 § 2.1): the change is refused. */
       noCabe: 'The map would be larger than 2 MiB: the change was not made.',
     },
+    /** #1166: the picker of several objects of one type, and why it placed none. */
+    varios: {
+      titulo: (tipo: string): string => `Add to the map: ${tipo}`,
+      buscar: 'Search by name',
+      enElMapa: 'on the map',
+      elegidos: (n: number, maximo: number): string => `${n} of ${maximo} chosen`,
+      limite: (maximo: number): string => `No more than ${maximo} objects at once.`,
+      sinSitio: (maximo: number, hay: number): string =>
+        `A map holds at most ${maximo.toLocaleString('en')} nodes and this one has ${hay.toLocaleString('en')}: nothing was placed.`,
+      fuera: 'There is no room left inside the map’s coordinates: nothing was placed.',
+      anadir: 'Add to the map',
+      noCreado: 'The object was not created.',
+    },
     /** #796: a map box whose target resolves to nothing, activated: a notice, no navigation. */
     destinoAusente: {
       proceso: (id: string): string => `This box opens the process ${id}, which is not in this repository.`,
@@ -3614,6 +3737,14 @@ export const en = {
       objeto: 'This box shows an object that is not in this repository.',
     },
     /** #796: the map as a list beside the canvas (RM-02 § 11). */
+    relaciones: {
+      titulo: 'Relations',
+      mostrar: 'Show relations',
+      leyendo: 'Reading the processes…',
+      fallo: 'The processes could not be read, so no relations or numbers are shown.',
+      noExportado: (motivo: string): string => `The map was not exported: ${motivo}`,
+      proyectoCambiado: 'the project was closed or replaced while the processes were being read.',
+    },
     indice: {
       titulo: 'Outline',
       categorias: { management: 'management', core: 'core', support: 'support' },
@@ -3624,4 +3755,8 @@ export const en = {
       enlaces: 'Links',
     },
   },
+  /** The screens of versions (#918): `versiones/textos.en.ts`. */
+  versiones: versionesEn,
+  /** The screens of quality records (#919): `calidad/textos.en.ts`. */
+  calidad: calidadEn,
 } as const;

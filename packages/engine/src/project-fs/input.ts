@@ -121,14 +121,13 @@ function isVersion2(document: ProjectDocument): boolean {
 
 /**
  * Where `input`'s process is once `written` is on disk (#613): its slug and its virtual folder. A
- * project with a single process is written as version 1 (`encodeLila`, #517), whose process is
- * named after the project and lives at the archive's root, so a version 2 archive with a single
- * process gets a new slug on its first write; what a write reports has to name the process as it is
- * now. With several processes nothing moves, and nothing moves in a version 3 archive either: it
- * never goes back to version 1 (RM-01 § 1.3).
+ * project whose only process is named after it is written as version 1 (`encodeLila`), with the
+ * process at the archive's root, so a version 2 archive that lists just that one may give it a new
+ * slug on its first write; what a write reports has to name the process as it is now. In a version 2
+ * or 3 archive nothing moves.
  */
 export function lilaWritten(input: LilaProcess, written: ProjectDocument): { readonly slug: string; readonly root: string } {
-  if ((written.processes?.length ?? 0) > 0 || formatVersionOf(written) === 3) return { slug: input.process.slug, root: `${input.file}/processes/${input.process.slug}/` };
+  if (formatVersionOf(written) !== 1) return { slug: input.process.slug, root: `${input.file}/processes/${input.process.slug}/` };
   return { slug: processSlug(written.name), root: `${input.file}/` };
 }
 

@@ -179,7 +179,7 @@ export { MapError } from './map-error.js';
 export type { MapErrorCode, MapErrorDetails } from './map-error.js';
 export { linkPath, mapGeometry, mapOf, resolveMapTarget, shownName } from './map-geometry.js';
 export type { MapGeometry, MapLinkPath, MapPoint, ResolvedMapTarget } from './map-geometry.js';
-export { mapNodeSvg, renderMapSvg } from './map-render.js';
+export { mapNodeSvg, mapRelationLines, renderMapSvg } from './map-render.js';
 export { printedName } from './insights-persons.js';
 export type { RenderMapSvgOptions } from './map-render.js';
 export { mapOutline } from './map-outline.js';
@@ -283,7 +283,7 @@ export type {
 } from './risk-views.js';
 export { OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processCard, processCardWorkbook } from './insights-cards.js';
 export type { CardElementUse, CardEntry, CardFigures, CardObjectEntry, CardReference, CardRun, ObjectCard, ProcessCard } from './insights-cards.js';
-export { objectCardWithoutPersons, processCardWithoutPersons, processSipocWithoutPersons, summaryWithoutPersons } from './insights-persons.js';
+export { impactWithoutPersons, objectCardWithoutPersons, processCardWithoutPersons, processSipocWithoutPersons, summaryWithoutPersons } from './insights-persons.js';
 export { processSipoc, processSipocCsv, processSipocWorkbook } from './sipoc.js';
 export type { ProcessSipoc, SipocDocument, SipocParty, SipocTable, SipocTask } from './sipoc.js';
 export { repositorySummary, repositorySummaryWorkbook } from './insights-summary.js';

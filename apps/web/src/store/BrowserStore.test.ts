@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
-import { createMap, decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
+import { createMap, createQualityRecord, decodeLila, decodeLilaArchive, deleteQualityRecord, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
 import { hotelWithMaps } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
@@ -272,6 +272,16 @@ describe('BrowserStore', () => {
       const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Blob;
       expect(decodeLila(new Uint8Array(await blob.arrayBuffer()))).toEqual(repo);
       expect(store.restoreSession()).toEqual(repo);
+    });
+
+    it('an only process with a name of its own keeps it in the file and after a reload (#1175)', async () => {
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      const named: ProjectDocument = { ...DOC, process: { slug: 'archivo', name: 'Archivo' } };
+      await new BrowserStore().saveProject(named);
+
+      const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Blob;
+      expect(decodeLila(new Uint8Array(await blob.arrayBuffer()))).toEqual(named);
+      expect(new BrowserStore().restoreSession()).toEqual(named);
     });
 
     it('openProject abre el .lila que acaba de descargarse', async () => {
@@ -867,6 +877,41 @@ describe('kept entries across reloads (#818)', () => {
     expect(await escritos()).toEqual(records);
   });
 
+  it('a record created and saved is there after a reload, `constructor` deleted is not, and an excluded file stays (#1300)', async () => {
+    const kept = new MemoryKeptStore();
+    await abrirYGuardar(kept, await hotelWith({ 'records/quality-audit/bad.json': '{', ...QUALITY_FILES }));
+    const Recargado = await recargar();
+    const store = new Recargado(undefined, kept);
+    const { id, document } = createQualityRecord(store.restoreSession()!, 'quality-finding', { name: 'New', kind: 'observation' }, { today: '2027-01-05' });
+    await store.saveProject(deleteQualityRecord(document, { type: 'quality-finding', id: 'constructor' }).document);
+    const otraVez = new (await recargar())(undefined, kept);
+    const doc = otraVez.restoreSession()!;
+    expect(doc.qualityRecords!.map((r) => r.id)).toContain(id);
+    expect(doc.qualityRecords!.map((r) => r.id)).not.toContain('constructor');
+    expect(doc.problems!.map((p) => p.file)).toContain('records/quality-audit/bad.json');
+    await otraVez.saveProject(doc);
+    const escritos = Object.keys(await ultimaDescarga()).filter((n) => n.startsWith('records/quality'));
+    expect(escritos.sort()).toEqual([...Object.keys(QUALITY_FILES).filter((n) => !n.endsWith('/constructor.json')), 'records/quality-audit/bad.json', `records/quality-finding/${id}.json`].sort());
+  });
+
+  it('the mirror holds 5,000 records; with no quota left the save stands, as today (#1300)', async () => {
+    const records = Array.from({ length: 5000 }, (_, i) => ({ formatVersion: 1 as const, type: 'quality-finding' as const, id: `quality-finding-${String(i).padStart(12, '0')}`, name: `Finding ${i}`, state: 'open', kind: 'observation' }));
+    const base = await hotelWith({ ...QUALITY_FILES });
+    const store = new BrowserStore(undefined, new MemoryKeptStore());
+    const doc = { ...decodeLila(base), qualityRecords: records };
+    await store.saveProject(doc);
+    expect(JSON.parse(localStorage.getItem('lila.project.v1')!).project.qualityRecords).toHaveLength(5000);
+
+    localStorage.clear();
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const lleno = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError'); });
+    await expect(store.saveProject(doc)).resolves.toMatchObject({ id: doc.id });
+    expect(aviso).toHaveBeenCalled();
+    expect(Object.keys(await ultimaDescarga()).filter((n) => n.startsWith('records/quality-finding/'))).toHaveLength(5000);
+    lleno.mockRestore();
+    aviso.mockRestore();
+  });
+
   it('a Save issued before the store answers waits for it', async () => {
     const kept = new MemoryKeptStore();
     await abrirYGuardar(kept);
@@ -1195,5 +1240,106 @@ describe('kept entries across reloads (#818)', () => {
     expect(new Uint8Array(await descargas.at(-1)!.arrayBuffer())).toEqual(encodeLila(ejemplo));
     await vi.waitFor(() => expect(kept.keys()).toEqual([]));
     expect(localStorage.getItem('lila.kept.v1')).toBeNull();
+  });
+});
+
+describe('saved versions (#1233)', () => {
+  const sha = (data: Uint8Array | string): string => createHash('sha256').update(data).digest('hex');
+  /** The part of the fixture this suite reads: importing its types would break the type check. */
+  const [fixture] = Object.values(import.meta.glob<{ versionsHotel: () => Promise<{ files: Record<string, string> }>; versionsHotelLila: () => Promise<Uint8Array<ArrayBuffer>> }>(
+    '../../../../packages/engine/test/project/fixtures/versions-hotel.ts',
+  ));
+  const de = (id: string) => `records/process-version/${id}/model.bpmn`;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:mock'), revokeObjectURL: vi.fn() });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  /** A `.lila` open for writing: what was written ends up in `escrito`. */
+  async function abierto(kept = new MemoryKeptStore()) {
+    const contenido = await (await fixture!()).versionsHotelLila();
+    const h = {
+      name: 'Hotel.lila', mtime: 1_000, escrito: [] as Uint8Array[],
+      getFile: async () => new File([contenido], 'Hotel.lila', { lastModified: h.mtime }),
+      queryPermission: async (): Promise<PermissionState> => 'granted',
+      createWritable: async () => ({ write: async (datos: BlobPart) => { h.escrito.push(datos as Uint8Array); }, close: async () => { h.mtime += 1_000; }, abort: async () => {} }),
+    };
+    vi.stubGlobal('showSaveFilePicker', async () => h);
+    const store = new BrowserStore(undefined, kept);
+    const doc = await store.openHandle(h as unknown as ManejadorArchivo);
+    return { store, doc, h, kept, escrito: () => unzipSync(h.escrito.at(-1)!) };
+  }
+  /** `doc` with a new version `id` whose texts are not written yet. */
+  function conNueva(doc: ProjectDocument, id = 'version-new000000000'): ProjectDocument {
+    const model = 'new model';
+    const card = { ...doc.versions!.find((v) => v.id === 'constructor')!, id, files: [{ name: 'model.bpmn', size: model.length, sha256: sha(model) }] };
+    return { ...doc, versions: [...doc.versions!, card], versionContents: { [id]: { model, scenarios: {} } } };
+  }
+  const sinEsa = (doc: ProjectDocument, id: string): ProjectDocument => ({ ...doc, versions: doc.versions!.filter((v) => v.id !== id) });
+
+  it('readVersionFile gives the bytes of the file that was opened, null for what it does not have', async () => {
+    const { store, doc } = await abierto();
+    const { files } = await (await fixture!()).versionsHotel();
+    expect(new TextDecoder().decode((await store.readVersionFile(doc.id, 'constructor', 'model.bpmn'))!)).toBe(files[de('constructor')]);
+    expect(await store.readVersionFile(doc.id, 'toString', 'model.bpmn')).toBeNull();
+    expect(await store.readVersionFile(doc.id, 'constructor', 'constructor')).toBeNull();
+    expect(await store.readVersionFile('another', 'constructor', 'model.bpmn')).toBeNull();
+  });
+
+  it('an older copy of the project that did not open leaves the frozen files of this one', async () => {
+    const { store, doc, h, escrito } = await abierto();
+    const { files } = await (await fixture!()).versionsHotel();
+    const vieja = zipSync(Object.fromEntries(Object.entries(unzipSync(new Uint8Array(await (await h.getFile()).arrayBuffer()))).filter(([n]) => !n.includes('/constructor'))));
+    await store.openHandle({ ...h, getFile: async () => new File([vieja as BlobPart], 'Older.lila') } as unknown as ManejadorArchivo);
+    store.undoOpen();
+    await store.saveProject(doc);
+    expect(new TextDecoder().decode(escrito()[de('constructor')])).toBe(files[de('constructor')]);
+  });
+
+  it('a new version is written, read back and left out of the returned document and the mirror; a deleted one leaves with the save', async () => {
+    const { store, doc, h, kept, escrito } = await abierto();
+    const guardado = await store.saveProject(conNueva(doc));
+    expect(guardado!.versionContents).toBeUndefined();
+    expect(new TextDecoder().decode(escrito()[de('version-new000000000')])).toBe('new model');
+    expect(localStorage.getItem('lila.project.v1')).not.toContain('new model');
+    expect(new TextDecoder().decode((await store.readVersionFile(doc.id, 'version-new000000000', 'model.bpmn'))!)).toBe('new model');
+    await vi.waitFor(() => expect(kept.keys().some((k) => k[2] === de('version-new000000000'))).toBe(true));
+    // The next save writes it again from what memory keeps.
+    await store.saveProject(guardado!);
+    expect(escrito()[de('version-new000000000')]).toBeDefined();
+
+    // «Save as» closed: nothing is written, nothing leaves memory or the byte store.
+    vi.stubGlobal('showSaveFilePicker', async () => { throw new DOMException('closed', 'AbortError'); });
+    expect(await store.saveProject(sinEsa(guardado!, 'constructor'), { saveAs: true })).toBeNull();
+    expect(await store.readVersionFile(doc.id, 'constructor', 'model.bpmn')).not.toBeNull();
+    expect(kept.keys().some((k) => k[2] === de('constructor'))).toBe(true);
+    await store.saveProject(sinEsa(guardado!, 'constructor'));
+    expect(escrito()[de('constructor')]).toBeUndefined();
+    expect(await store.readVersionFile(doc.id, 'constructor', 'model.bpmn')).toBeNull();
+    await vi.waitFor(() => expect(kept.keys().some((k) => k[2].includes('/constructor'))).toBe(false));
+  });
+
+  it('a reload reads the frozen files back from the byte store; without one they are not there', async () => {
+    for (const disponible of [true, false]) {
+      localStorage.clear();
+      const { store, doc, kept } = await abierto(new MemoryKeptStore(disponible));
+      await store.saveProject(doc);
+      if (disponible) await vi.waitFor(() => expect(kept.keys().length).toBeGreaterThan(0));
+      vi.resetModules();
+      const { BrowserStore: Recargado } = await import('./BrowserStore');
+      const otro = new Recargado(undefined, kept);
+      expect(otro.restoreSession()!.versions).toHaveLength(4);
+      expect(await otro.readVersionFile(doc.id, 'constructor', 'model.bpmn') !== null).toBe(disponible);
+    }
+  });
+
+  it('a file another program changed is not overwritten, and reopening it brings its versions', async () => {
+    const { store, doc, h } = await abierto();
+    h.mtime += 5_000;
+    await expect(store.saveProject(conNueva(doc))).rejects.toThrow(en.almacen.errorCambioExternoWeb('Hotel.lila'));
+    expect(h.escrito).toHaveLength(0);
+    expect((await store.openHandle(h as unknown as ManejadorArchivo)).versions).toHaveLength(4);
   });
 });

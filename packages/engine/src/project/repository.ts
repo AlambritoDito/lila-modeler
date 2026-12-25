@@ -65,14 +65,15 @@ export function processesOf(document: ProjectDocument): ProcessDocument[] {
 }
 
 /**
- * `base` with its processes replaced by `list` (at least one). With a single process the result
- * is a plain version 1 document — no `process`, no `processes` — which is what keeps a project
- * that never grew a second process writing the exact version 1 layout.
+ * `base` with its processes replaced by `list` (at least one). With a single process named as the
+ * project the result is a plain version 1 document — no `process`, no `processes` — which is what
+ * keeps a project that never named its process writing the exact version 1 layout. A single process
+ * with a name of its own keeps `process`: version 1 has no place for that name (#1175).
  *
  * `options.repository` is for the readers of a version 2 manifest (#517, item 5): a repository
  * that lists a single process keeps that process's slug and name in `process`, instead of being
- * read as a version 1 project whose process is named after the project. It still has no
- * `processes`, so saving it writes version 1, as any one-process project does.
+ * read as a version 1 project whose process is named after the project. Which version it is saved as
+ * is `formatVersionOf`'s to say, by the name alone.
  *
  * A version 3 document (`formatVersion: 3`, RM-01 § 1.3) never folds back: with a single process
  * it keeps `process`, with the process id, because it is written as version 3 whatever it holds.
@@ -94,7 +95,7 @@ export function withProcesses(
   };
   const process = { ...(first.id !== undefined ? { id: first.id } : {}), slug: first.slug, name: first.name };
   if (rest.length > 0) return { ...top, process, processes: rest };
-  return options.repository === true || base.formatVersion === 3 ? { ...top, process } : top;
+  return options.repository === true || base.formatVersion === 3 || first.name !== base.name ? { ...top, process } : top;
 }
 
 /**

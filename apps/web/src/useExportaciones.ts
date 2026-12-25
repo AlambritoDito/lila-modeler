@@ -3,7 +3,7 @@
  * render with that render's values, as the function declarations of `App.tsx` were.
  */
 import { parseBpmn, readAnnotations, readTextNotes } from '@lila-modeler/engine/bpmn';
-import { buildProcessDocument, DOCX_MIME_TYPE, toDocx, toHtml } from '@lila-modeler/engine/process-document';
+import { buildProcessDocument, DOCX_MIME_TYPE, draftOriginLines, toDocx, toHtml } from '@lila-modeler/engine/process-document';
 import type { ResolvedScenario } from '@lila-modeler/engine/schema';
 import { formatVersionOf, type ProcessDocument } from '@lila-modeler/engine/project';
 import { graficasDelDocumento } from './GraficasResultados';
@@ -13,6 +13,7 @@ import type { Theme } from './theme/applyTheme';
 import type { Locale } from './i18n';
 import { aPng, descargar, imprimirSvg, nombreArchivo } from './exportarDiagrama';
 import { svgDelMapa } from './exportarMapa';
+import type { useIndiceDeUsos } from './mapa/useIndiceDeUsos';
 import type { ProjectStore } from './store/ProjectStore';
 import { guardadoRetenido } from './edicionEnCurso';
 import { useOperacionesDeProyecto, type ExtrasRepositorio } from './useProyecto';
@@ -22,6 +23,8 @@ import type { MapDocument } from '@lila-modeler/engine/project';
 import type { Modelador } from './Modeler';
 import type { Strings } from './strings.types';
 import type { VerboPerdida } from './ids';
+import type { VersionExport } from './versiones/VersionViewer';
+import type { Exportacion } from '../../desktop/src/bridge.js';
 
 type Fijar<T> = React.Dispatch<React.SetStateAction<T>>;
 type Simulacion = ReturnType<typeof useSimulacion>;
@@ -51,6 +54,14 @@ export function temaClaro(t: Theme | null | undefined): boolean {
   return 0.2126 * canal(1) + 0.7152 * canal(2) + 0.0722 * canal(3) > 0.5;
 }
 
+/** #1236: saves a file of a saved version. Rejects when it is not written; a cancelled dialog is not an error. */
+export async function exportarDeVersion({ name, type, data, mime }: VersionExport): Promise<void> {
+  const lila = DESKTOP ? window.lila : undefined;
+  if (lila !== undefined) await lila.exportar({ nombre: name, tipo: type, datos: data } as Exportacion);
+  else if (type === 'pdf') imprimirSvg(data as string, name);
+  else descargar(new Blob([typeof data === 'string' ? data : data.slice()], { type: mime }), `${name}.${type}`);
+}
+
 export function accionesDeExportacion(de: {
   readonly projectName: string;
   readonly setIoError: Fijar<string | null>;
@@ -59,6 +70,7 @@ export function accionesDeExportacion(de: {
   readonly confirmarEdicion: () => void;
   readonly extrasDelRepositorio: React.MutableRefObject<ExtrasRepositorio>;
   readonly documentoDeMapas: ProjectDocument | undefined;
+  readonly relacionesParaExportar: ReturnType<typeof useIndiceDeUsos>['paraExportar'];
   readonly tema: Theme | null | undefined;
   readonly ioLock: React.MutableRefObject<object | null>;
   readonly procesos: ProcessDocument[];
@@ -76,19 +88,25 @@ export function accionesDeExportacion(de: {
   readonly aceptaPerdida: (verbo: VerboPerdida) => Promise<boolean>;
   readonly store: ProjectStore;
   readonly procesoId: string;
+  readonly idSinLista: React.MutableRefObject<string | undefined>;
 }) {
   const {
-    projectName, setIoError, modelador, mapaEnLienzo, confirmarEdicion, extrasDelRepositorio, documentoDeMapas, tema,
-    ioLock, procesos, activo, procesoEnLienzo, S, tomarIoLock, corridaActual, documentoDelCatalogo, escenarios,
-    escenarioId, modelosDeEscenarios, locale, logs, aceptaPerdida, store, procesoId,
+    projectName, setIoError, modelador, mapaEnLienzo, confirmarEdicion, extrasDelRepositorio, documentoDeMapas,
+    relacionesParaExportar, tema, ioLock, procesos, activo, procesoEnLienzo, S, tomarIoLock, corridaActual, documentoDelCatalogo, escenarios,
+    escenarioId, modelosDeEscenarios, locale, logs, aceptaPerdida, store, procesoId, idSinLista,
   } = de;
-  /** #94: an export of the RACI view (#824: or of a table, `tabla` its name): a download on the web, the save dialog on the desktop. */
-  async function exportarRaci(tipo: 'csv' | 'xlsx', datos: string | Uint8Array, tabla = 'RACI'): Promise<string | null> {
+  /**
+   * #94: an export of the RACI view (#824: or of a table, `tabla` its name): a download on the web, the
+   * save dialog on the desktop. #1015: `alCancelar` is called when that dialog is cancelled; the result
+   * is `null` then, as after a save.
+   */
+  async function exportarRaci(tipo: 'csv' | 'xlsx', datos: string | Uint8Array, tabla = 'RACI', alCancelar?: () => void): Promise<string | null> {
     const nombre = nombreArchivo(`${projectName} ${tabla}`);
     const lila = DESKTOP ? window.lila : undefined;
     try {
-      if (lila !== undefined) await lila.exportar(typeof datos === 'string' ? { nombre, tipo: 'csv', datos } : { nombre, tipo: 'xlsx', datos });
-      else descargar(new Blob([typeof datos === 'string' ? datos : datos.slice()], { type: tipo === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${nombre}.${tipo}`);
+      if (lila !== undefined) {
+        if (await lila.exportar(typeof datos === 'string' ? { nombre, tipo: 'csv', datos } : { nombre, tipo: 'xlsx', datos }) === null) alCancelar?.();
+      } else descargar(new Blob([typeof datos === 'string' ? datos : datos.slice()], { type: tipo === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${nombre}.${tipo}`);
       return null;
     } catch (e) {
       const motivo = e instanceof Error ? e.message : String(e);
@@ -124,8 +142,10 @@ export function accionesDeExportacion(de: {
     const nombre = nombreArchivo(mapa?.name ?? projectName);
     const lila = DESKTOP ? window.lila : undefined;
     try {
+      // #1167: the export has the relations, so it waits for the processes to be read.
+      const relaciones = mapa === undefined ? undefined : await relacionesParaExportar({ ...documentoDeMapas!, maps: maps! }, mapa);
       const svg = mapa !== undefined
-        ? svgDelMapa({ ...documentoDeMapas!, maps: maps! }, mapa.id, tipo, temaClaro(tema) ? 'light' : 'dark')
+        ? svgDelMapa({ ...documentoDeMapas!, maps: maps! }, mapa.id, tipo, temaClaro(tema) ? 'light' : 'dark', relaciones)
         : await modelador.exportarSvg({ papel: tipo !== 'svg' });
       if (tipo === 'imprimir' || (tipo === 'pdf' && lila === undefined)) imprimirSvg(svg, nombre);
       else if (tipo === 'png') {
@@ -165,6 +185,8 @@ export function accionesDeExportacion(de: {
       // included); a version 1 or 2 project has typed ids, which stay as written.
       const repositorio = documentoDelCatalogo();
       const catalogo = formatVersionOf(repositorio) === 3 ? { catalog: repositorio.catalog ?? [] } : {};
+      // A project of one process has no list: its id is `idSinLista`.
+      const idDeProceso = procesos.length > 0 ? procesos[activo]?.id : idSinLista.current;
       // The diagram's XML and its picture, both read from the canvas in this same tick.
       const [xml, svg] = await Promise.all([modelador.exportar(), modelador.exportarSvg({ papel: true })]);
       const [{ ir: modelo, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types }, annotations, textNotes, png] = await Promise.all([
@@ -186,7 +208,8 @@ export function accionesDeExportacion(de: {
         graficasDelDocumento({ ir: modelo, scenario: run.inputs.scenario as unknown as ResolvedScenario, result: run.result, log: logs.current.get(run.id) })
           .map(async ({ svg, alt }) => ({ alt, png: new Uint8Array(await (await aPng(svg)).arrayBuffer()) })),
       );
-      const doc = buildProcessDocument({ ir: modelo, annotations, textNotes, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types, title: titulo, date, locale, png, charts, ...escenario, ...catalogo });
+      const doc = buildProcessDocument({ ir: modelo, annotations, textNotes, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types, title: titulo, date, locale, png, charts, ...escenario, ...catalogo,
+        origin: draftOriginLines(repositorio.versions, idDeProceso, date, locale) });
       if (tipo === 'docx') {
         const datos = toDocx(doc);
         if (lila === undefined) descargar(new Blob([datos.slice()], { type: DOCX_MIME_TYPE }), `${nombre}.docx`);

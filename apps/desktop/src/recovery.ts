@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { MessageBoxOptions } from 'electron';
+import { attachmentOf, decodeLila, type AttachmentEntry } from '@lila-modeler/engine/project';
 import type { DiskState } from '@lila-modeler/engine/project-fs';
 import type { Strings } from './strings/index.js';
 
@@ -49,6 +50,8 @@ export interface RecoverySource {
   readonly source: string | null;
   /** What the session knew about the files of `source` when the copy was taken (`diskState`, #1002). */
   readonly files?: DiskState;
+  /** The measurement files of `source` that the session could not read, so the copy lacks them (#1191). */
+  readonly unreadable?: readonly string[];
 }
 
 /** `recovery-source.json`, beside the copy `file`. */
@@ -83,8 +86,9 @@ export async function readRecoverySource(file: string): Promise<RecoverySource |
     const { version, project, source } = value as Record<string, unknown>;
     if (version !== 1 || typeof project !== 'string' || !/^[0-9a-f]{64}$/.test(project)) return null;
     if (source !== null && (typeof source !== 'string' || !path.isAbsolute(source))) return null;
-    const { files } = value as Record<string, unknown>;
-    return { version, project, source, ...(isDiskState(files) ? { files } : {}) };
+    const { files, unreadable } = value as Record<string, unknown>;
+    const names = Array.isArray(unreadable) && unreadable.every((name) => typeof name === 'string') ? (unreadable as string[]) : [];
+    return { version, project, source, ...(isDiskState(files) ? { files } : {}), ...(names.length > 0 ? { unreadable: names } : {}) };
   } catch {
     return null;
   }
@@ -107,6 +111,20 @@ export async function readRecoveryFile(file: string): Promise<{ bytes: Uint8Arra
   } catch (error) {
     if ((error as { code?: unknown }).code === 'ENOENT') return null;
     throw error;
+  }
+}
+
+/**
+ * The names of the attached files the document of the copy `bytes` refers to and `present` does not
+ * hold (RM-04 § 11): neither the source nor the staging folder has them. Never throws.
+ */
+export function missingAttachments(bytes: Uint8Array, present: Iterable<AttachmentEntry>): string[] {
+  try {
+    const held = new Set([...present].map(({ file }) => file));
+    const refs = (decodeLila(bytes).catalog ?? []).flatMap((object) => attachmentOf(object) ?? []);
+    return [...new Set(refs.filter(({ file }) => !held.has(file)).map(({ name }) => name))];
+  } catch {
+    return [];
   }
 }
 
