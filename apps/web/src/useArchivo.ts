@@ -238,7 +238,7 @@ export function useGuardarYAbrir(de: {
   readonly partesDelToken: (revisionDelLienzo: number) => ProcessTokenPart[];
   readonly fijarExtras: (siguiente: ExtrasRepositorio) => void;
   readonly extrasDe: (doc: ExtrasRepositorio) => ExtrasRepositorio;
-  readonly marcaDeMapas: (doc: Pick<ProjectDocument, 'maps' | 'measurements' | 'versions'>) => string;
+  readonly marcaDeMapas: (doc: Pick<ProjectDocument, 'maps' | 'measurements' | 'versions' | 'quality' | 'qualityRecords'>) => string;
   readonly sinRastro: () => Rastro;
   readonly cargarProceso: (lista: readonly ProcessDocument[], indice: number) => Promise<boolean>;
   readonly volverAlProceso: () => void;
