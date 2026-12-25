@@ -24,6 +24,8 @@ import { ObjectCard, type ObjetoFicha } from './ObjectCard';
 import { RepositorySummary } from './RepositorySummary';
 import { devolverFoco, ProcessCard, type DestinoFicha } from './ProcessCard';
 import { RiskRegister } from './RiskRegister';
+import { qualityTexts } from './calidad/comun';
+import { QualityRecordsWindow } from './calidad/QualityRecords';
 import { KpiBoard } from './KpiBoard';
 import { expiredNotice } from './versiones/comunVersiones';
 import { VersionsWindow } from './versiones/VersionsView';
@@ -325,7 +327,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setPanelAncho, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken, versiones,
+    savedToken, versiones, qualityHost, registrosOcultos, setRegistrosOcultos,
   } = nucleo;
   // #1098: a question up, or asked while no shell was drawn, is shown by the shell that comes: the
   // hook that asks shows it only when the question changes, and unshown it would never be answered.
@@ -341,6 +343,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #94: the RACI view, a dialog mounted while open. */
   const [raciAbierto, setRaciAbierto] = useState(false);
   const [registroAbierto, setRegistroAbierto] = useState(false);
+  /** #1302: the quality records view, a dialog mounted while open. */
+  const [calidadAbierta, setCalidadAbierta] = useState(false);
   /** #968: the KPI board. */
   const [kpisAbierto, setKpisAbierto] = useState(false);
   /** #969: the KPI shown, over the board or the catalog panel. */
@@ -454,6 +458,13 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   function abrirRegistroRiesgos(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setRegistroAbierto(true);
+  }
+  /** #1302: the quality records, under the same conditions as the catalog panel. */
+  function abrirCalidad(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    // What the notice says is in the view, and turning the records on makes it untrue.
+    setRegistrosOcultos(0);
+    setCalidadAbierta(true);
   }
   /** #968: the KPI board, under the same conditions as the catalog panel. */
   function abrirKpis(): void {
@@ -730,7 +741,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #1097: what the commands of `comandos.ts` call. Built again on every render, like the handlers. */
   const manos: Manos = {
     projectAction, guardar, exportar, exportarImagen, exportarDocumento, abrirCatalogo, abrirRaci, abrirTablas, abrirTexto, abrirArbol,
-    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirKpis, abrirFicha, abrirVersiones, abrirSipoc, abrirResumen,
+    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirCalidad, abrirKpis, abrirFicha, abrirVersiones, abrirSipoc, abrirResumen,
     deshacerCambioCatalogo, abrirListaMapas, abrirElMapa, abrirAcerca, abrirReporte, elegirModo, setRutasActivas,
     abrirAjustes: () => { if (!karaoke && !ajustesDialog.current?.open) ajustesDialog.current?.showModal(); },
   };
@@ -1389,7 +1400,12 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       {preguntaMejora !== null && <dialog ref={mejoraDialog} className="confirmar-mejora" aria-labelledby="mejora-titulo" aria-describedby="mejora-texto" onCancel={(event) => { event.preventDefault(); responderMejora(false); }}>
         <h2 id="mejora-titulo">{preguntaMejora.quality ? S.calidad.host.upgradeTitle : preguntaMejora.mapa ? S.mapas.mejoraTitulo : S.catalogo.mejoraTitulo}</h2>
         <p id="mejora-texto">{(preguntaMejora.quality ? S.calidad.host.upgradeText : preguntaMejora.mapa ? S.mapas.mejoraTexto : S.catalogo.mejoraTexto)(preguntaMejora.appVersion)}</p>
-        <div className="acciones">
+        {/* #1302: a switch of quality records asks this one, and its buttons can open under the
+            pointer: the second click of a double click, or a key held down, answers nothing. */}
+        <div className="acciones" {...(preguntaMejora.quality ? {
+          onClickCapture: (event: React.MouseEvent) => { if (event.detail > 1) event.stopPropagation(); },
+          onKeyDownCapture: sinAutorepeticion,
+        } : {})}>
           <button className="boton primario" type="button" onClick={() => responderMejora(true)}>{S.catalogo.mejoraConfirmar}</button>
           <button className="boton" type="button" onClick={() => responderMejora(false)}>{S.app.cancelar}</button>
         </div>
@@ -1415,7 +1431,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         }}
         eliminar={async (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteStatement) => {
           const intento = await cambiarCatalogoEnProcesos(async (doc) => {
-            const hecho = await attemptDelete(doc, objeto, como, visto);
+            const ahora = objeto.type === 'kpi' ? await adapter?.measurementFile?.(doc.id, objeto.id) ?? null : null;
+            const hecho = await attemptDelete(doc, objeto, como, visto, ahora);
             return hecho.state === 'deleted' ? { result: hecho.result } : { refused: hecho };
           });
           return intento === null ? null : 'refused' in intento ? intento.refused : 'deleted';
@@ -1559,6 +1576,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onAbrirRiesgo={(id) => { if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'risk', id })); }}
         onCerrar={() => setRegistroAbierto(false)}
       />}
+      {calidadAbierta && <QualityRecordsWindow key={apertura} host={qualityHost} loose={suelto} onClose={() => setCalidadAbierta(false)} />}
       {kpisAbierto && <KpiBoard
         leer={leerParaRaci}
         revision={revisionDeKpis}
@@ -2343,6 +2361,12 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
           <span className="aviso">{S.app.diagramaSuelto}</span>
         )}
         {avisoLlamada !== null && <span role="status" className="aviso">{avisoLlamada}</span>}
+        {registrosOcultos > 0 && (
+          <span role="status" className="aviso">
+            {qualityTexts(locale).qualityHidden(registrosOcultos)}{' '}
+            <button type="button" className="enlace" aria-label={`${S.app.cerrarAvisoPool}: ${S.calidad.ventana.titulo}`} onClick={() => { setRegistrosOcultos(0); modelador?.enfocar?.(); }}>{S.app.cerrarAvisoPool}</button>
+          </span>
+        )}
         {borradorPerdido !== null && (
           <span role="alert" className="aviso">
             {borradorPerdido.aviso}{' '}

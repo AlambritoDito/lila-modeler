@@ -77,6 +77,7 @@ export interface Manos {
   readonly abrirRegistroRiesgos: () => void;
   readonly abrirMapaRiesgos: () => void;
   readonly abrirMatrizRiesgos: () => void;
+  readonly abrirCalidad: () => void;
   readonly abrirKpis: () => void;
   readonly abrirFicha: () => void;
   readonly abrirVersiones: () => void;
@@ -156,6 +157,8 @@ export const COMANDOS: Readonly<Record<ComandoId, Definicion>> = {
   registroRiesgos: { nombre: (S) => S.registroRiesgos.abrir, activo: enRepositorio, repositorio: true, hacer: (m) => m.abrirRegistroRiesgos() },
   mapaRiesgos: { nombre: (S) => S.mapaRiesgos.abrir, activo: enRepositorio, repositorio: true, hacer: (m) => m.abrirMapaRiesgos() },
   matrizRiesgosControles: { nombre: (S) => S.matrizRiesgos.abrir, activo: enRepositorio, repositorio: true, hacer: (m) => m.abrirMatrizRiesgos() },
+  // #1302: on a loose diagram the File menu has no entry at all (RM-10 § 3.2), not a disabled one.
+  registrosCalidad: { nombre: (S) => S.calidad.vista.abrir, activo: enRepositorio, repositorio: true, enMenu: (e) => !e.suelto, hacer: (m) => m.abrirCalidad() },
   kpis: { nombre: (S) => S.tableroKpi.abrir, activo: enRepositorio, repositorio: true, hacer: (m) => m.abrirKpis() },
   fichaProceso: { nombre: (S) => S.fichaProceso.abrir, activo: enRepositorio, repositorio: true, hacer: (m) => m.abrirFicha() },
   // #1235: the versions of the process on the canvas, also while a map covers it.
@@ -189,7 +192,7 @@ export const COMANDOS: Readonly<Record<ComandoId, Definicion>> = {
 /** The repository's entries of the File menu, the same in both bars. */
 const DEL_REPOSITORIO = [
   'catalogo', 'raci', 'tablas', 'texto', 'arbolProcesos', 'organigrama', 'registroRiesgos', 'mapaRiesgos', 'matrizRiesgosControles',
-  'kpis', 'fichaProceso', 'versiones', 'sipoc', 'resumenRepositorio', 'deshacerCatalogo', 'mapas', 'abrirMapa',
+  'registrosCalidad', 'kpis', 'fichaProceso', 'versiones', 'sipoc', 'resumenRepositorio', 'deshacerCatalogo', 'mapas', 'abrirMapa',
 ] as const;
 
 /** The File menu of each bar, in order. `---` is a rule; `recientes` is the «Open recent» submenu. */
@@ -262,6 +265,7 @@ const PALETA: readonly (ComandoId | AtajoPropio | 'objetos' | 'impacto' | 'mapas
   'resumenRepositorio',
   // Last: with no query ⌘K draws 30 rows, and a new entry must not push out one it showed.
   'sipoc',
+  'registrosCalidad',
 ];
 
 // Zoom, fit and rename act on the canvas, hidden while comparing (the keys skip it too).

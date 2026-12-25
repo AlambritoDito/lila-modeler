@@ -8,9 +8,10 @@ import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
-import { processesOf } from '@lila-modeler/engine/project';
+import { encodeLila, processesOf } from '@lila-modeler/engine/project';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachmentsHotel, attachmentsHotelEntries } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
+import { hotelWith, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { projectHash } from './keptEntries.js';
 import { writeRecoveryCopy } from './recovery.js';
 
@@ -24,6 +25,9 @@ const electron = vi.hoisted(() => {
     quits: 0,
     sent: [] as unknown[][],
     opened: [] as string[],
+    /** The texts of each native question, and the button of the next ones. */
+    asked: [] as string[],
+    answers: [] as number[],
   };
   const nothing = () => {};
   class BrowserWindow {
@@ -42,7 +46,12 @@ const electron = vi.hoisted(() => {
       quit: () => { state.quits += 1; },
     },
     BrowserWindow,
-    dialog: {},
+    dialog: {
+      showMessageBox: async (_win: unknown, { message, detail }: { message: string; detail?: string }) => {
+        state.asked.push(`${message} ${detail ?? ''}`);
+        return { response: state.answers.shift() ?? 1 };
+      },
+    },
     ipcMain: {
       handle: (channel: string, handler: never) => { state.handlers.set(channel, handler); },
       on: (channel: string, handler: never) => { state.handlers.set(channel, handler); },
@@ -481,5 +490,77 @@ describe('open, export and read an attachment in main.ts (#939)', () => {
     await expect(invoke('lila:openAttachment', target)).rejects.toThrow('E-ADJUNTO (not-marked)');
     expect(state.opened).toEqual([]);
     expect(await invoke('lila:exportAttachment', target)).toMatchObject({ marked: false });
+  });
+});
+
+describe('a damaged measurement file in main.ts (#1191)', () => {
+  const KPI = TIME_ENTRY.split('/').at(-1)!.replace('.json', '');
+  let dir: string;
+  const setTime = (text: string) => writeFile(join(dir, TIME_ENTRY), text);
+  const timeIn = async (lila: string) => Buffer.from(unzipSync(new Uint8Array(await readFile(lila)))[TIME_ENTRY] ?? []).toString();
+  const documentOf = ({ problems: _p, loose: _l, attachments: _a, occupiedSlugs: _o, ...document }: Record<string, any>) => document;
+  /** Opens the folder with `text` in the file, and leaves the recovery copy a crash leaves. */
+  async function crashWith(text: string): Promise<void> {
+    dir = join(tmp, 'hotel');
+    for (const [file, bytes] of Object.entries(unzipSync(await hotelWith({ [TIME_ENTRY]: text })))) {
+      await mkdir(join(dir, file, '..'), { recursive: true });
+      await writeFile(join(dir, file), bytes);
+    }
+    await launch();
+    const document = documentOf(await invoke('lila:openRecent', dir));
+    await invoke('lila:setDirty', true);
+    await invoke('lila:writeRecovery', encodeLila(document as never));
+  }
+  /** The next launch, with «Restore»: what the window gets, and its document. */
+  async function restore() {
+    vi.stubEnv('LILA_E2E_RECOVERY', 'restore');
+    await launch();
+    const reply = await invoke('lila:takeRecovery');
+    const file = join(tmp, 'read.lila');
+    await writeFile(file, reply.bytes);
+    const { readLilaFile } = await import('@lila-modeler/engine/project-fs');
+    return { reply, document: (await readLilaFile(file)).document as unknown as Record<string, any> };
+  }
+  beforeEach(() => {
+    state.asked = [];
+    state.answers = [];
+  });
+
+  it('repaired between the crash and «Restore»: the window gets the measurements', async () => {
+    await crashWith('{ not json');
+    await setTime(TIME);
+    const { reply } = await restore();
+    expect(reply.measurements).toMatchObject([{ id: KPI }]);
+    expect(await invoke('lila:measurementFile', 'document-x', KPI)).toBeNull();
+  });
+
+  it('damaged between the crash and «Restore»: the save is refused in words, and the state of the file is answered', async () => {
+    await crashWith(TIME);
+    await setTime('{ not json');
+    const { document } = await restore();
+    expect(await invoke('lila:measurementFile', document['id'], KPI)).toBe('unreadable');
+    await invoke('lila:writeProject', dir, document, { saveAs: true }).then(() => expect.unreachable(), (error: Error) => {
+      expect(error.message).toMatch(/^E-DOCUMENTO \(measurements\): Nothing was saved: the measurement file /);
+      expect(error.message).toContain(TIME_ENTRY);
+    });
+  });
+
+  it('repaired after «Restore»: a copy asks first; Cancel writes nothing and says so, and «Save without them» writes it', async () => {
+    const out = join(tmp, 'new.lila');
+    vi.stubEnv('LILA_E2E_SAVE_FILE', out);
+    await crashWith('{ not json');
+    const { document } = await restore();
+    await setTime(TIME);
+    await invoke('lila:chooseSaveFile');
+    state.answers = [1, 0];
+    await expect(invoke('lila:writeProject', out, document, { saveAs: true })).rejects.toThrow(/^E-DOCUMENTO \(measurements\): Nothing was saved: the project on screen does not have/);
+    await expect(lstat(out)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(state.asked).toHaveLength(1);
+    expect(state.asked[0]).toContain(TIME_ENTRY);
+    await invoke('lila:writeProject', out, document, { saveAs: true });
+    expect(state.asked).toHaveLength(2);
+    expect(await timeIn(out)).toBe('');
+    await invoke('lila:writeProject', out, document, {});
+    expect(state.asked).toHaveLength(2);
   });
 });
