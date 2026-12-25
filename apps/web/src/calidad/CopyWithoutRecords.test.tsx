@@ -91,6 +91,14 @@ describe('CopyWithoutRecords (#1309)', () => {
     expect(dialog().open).toBe(true);
   });
 
+  it('says what a reload could not recover before the copy is saved', async () => {
+    const { onSave } = await mount({}, { missing: { entries: ['attachments/gone.pdf'], objects: 0 } });
+    expect(text()).toContain('could not be restored: attachments/gone.pdf. The copy will not include them.');
+    expect(onSave).not.toHaveBeenCalled();
+    expect(button('Copy without them')).toBeDefined();
+    expect(button('Save the copy')).toBeUndefined();
+  });
+
   it('never calls the save picker: it only gives the bytes to the app', async () => {
     const picker = vi.fn();
     vi.stubGlobal('showSaveFilePicker', picker);
