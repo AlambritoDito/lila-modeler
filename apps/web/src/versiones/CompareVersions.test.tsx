@@ -246,7 +246,7 @@ it('never calls a version deleted while the project is read or compared', async 
   Object.assign(slow, { current: async () => { await wait; return current.call(slow); } });
   const compare: Compare = async (...args) => { await new Promise<void>((done) => { answer = done; }); return real(...args); };
   await act(async () => root.render(<CompareVersions host={slow} before={RELEASED} after={null} compare={compare} />));
-  expect([status(), shown.textContent!.includes('Deleted version')]).toEqual(['Comparing…', false]);
+  expect([status(), ...selects().map((s) => s.textContent)]).toEqual(['Comparing…', '…', '…']);
   read();
   await vi.waitFor(async () => { await act(async () => {}); expect(answer).toBeDefined(); });
   expect([status(), selects()[0]!.selectedOptions[0]!.textContent]).toEqual(['Comparing…', '1.0 · Released · 2026-12-02']);

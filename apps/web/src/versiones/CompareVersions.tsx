@@ -176,8 +176,7 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
 
   /** A chosen version that is not among those of the process: of another one, or deleted. */
   function outside(id: string): string {
-    if (project === undefined) return '…';
-    const card = project.versions?.find((c) => c.id === id);
+    const card = project?.versions?.find((c) => c.id === id);
     if (card !== undefined) return label(card);
     return host.showIds ? `${T.deleted} · ${id}` : T.deleted;
   }
@@ -195,7 +194,7 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
             setPair(side === 0 ? [chosen, pair![1]] : [pair![0], chosen]);
           }}
         >
-          {(hasDraft || value === null) && <option value={DRAFT}>{T.draft}</option>}
+          {(hasDraft || value === null) && <option value={DRAFT}>{pair === null ? '…' : T.draft}</option>}
           {cards.map((c) => <option key={c.id} value={c.id}>{label(c)}</option>)}
           {/* A version that is no longer in the project stays chosen: the refusal below is about it. */}
           {value !== null && !cards.some((c) => c.id === value) && <option value={value}>{outside(value)}</option>}
