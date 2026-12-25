@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AvisoConfirmacion, cerrarDialogo, mismoContenido, sinDobleClic, type Aviso } from './confirmacion';
 import { useStrings } from './i18n';
 import { MapsMenu } from './MapsMenu';
+import { DeleteProcessVersions } from './versiones/DeleteProcessVersions';
 
 export interface PestanaProceso {
   /** What tells it from another one that took its slug (version 3 repositories). */
@@ -25,7 +26,7 @@ export interface PestanaProceso {
 
 /** #1045: a dialog keeps the process it names, never its position: a reload moves the others under it. */
 type Objetivo = { proyecto: string | undefined; proceso: PestanaProceso };
-type Peticion = { tipo: 'nuevo' } | ({ tipo: 'renombrar' } & Objetivo) | ({ tipo: 'borrar'; usos: readonly string[]; roles: readonly string[]; mediciones: number } & Objetivo);
+type Peticion = { tipo: 'nuevo' } | ({ tipo: 'renombrar' } & Objetivo) | ({ tipo: 'borrar'; usos: readonly string[]; roles: readonly string[]; mediciones: number; versiones: readonly string[] } & Objetivo);
 
 export function PestanasProcesos(props: {
   /** #1045: the project's id: a process of another one with the same slug is another process. */
@@ -42,7 +43,8 @@ export function PestanasProcesos(props: {
   onCambiar: (indice: number) => void;
   onNuevo: (nombre: string) => void;
   onRenombrar: (indice: number, nombre: string) => void;
-  onBorrar: (indice: number) => void;
+  /** `conVersiones`: its versions go too (#1238). */
+  onBorrar: (indice: number, conVersiones: boolean) => void;
   onCerrarProyecto: () => void;
   idRegion: string;
   /** #791: the maps in list order; `undefined` (a loose diagram) has no Maps entry. */
@@ -68,15 +70,22 @@ export function PestanasProcesos(props: {
   rolesDeProceso?: (indice: number) => readonly string[];
   /** #970: how many KPI measurements the process at `indice` has: they are kept, and the same confirmation says so (RM-05 § 10.4). */
   medicionesDeProceso?: (indice: number) => number;
+  /** #1238: the ids of the versions of the process at `indice`: the same confirmation says how many. */
+  versionesDeProceso?: (indice: number) => readonly string[];
 }): React.JSX.Element {
   const S = useStrings();
   const [peticion, setPeticion] = useState<Peticion | null>(null);
   const [nombre, setNombre] = useState('');
   const [aviso, setAviso] = useState<Aviso | null>(null);
+  const [conVersiones, setConVersiones] = useState(false);
+  const botonAceptar = useRef<HTMLButtonElement>(null);
   const botonNuevo = useRef<HTMLButtonElement>(null);
   const dialogo = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (peticion !== null && !dialogo.current?.open) dialogo.current?.showModal();
+    if (peticion === null || dialogo.current?.open) return;
+    dialogo.current?.showModal();
+    // #1238: not on the box of the versions, which comes first.
+    if (peticion.tipo === 'borrar') botonAceptar.current?.focus();
   }, [peticion]);
   const varios = props.procesos.length > 1;
   const mapa = props.mapa ?? null;
@@ -86,9 +95,10 @@ export function PestanasProcesos(props: {
   const pedir = (p: Peticion): void => {
     setNombre(p.tipo === 'nuevo' ? S.procesos.nombrePorDefecto(props.procesos.length + 1) : p.proceso.name);
     setAviso(null);
+    setConVersiones(false);
     setPeticion(p);
   };
-  const pedirBorrar = (i: number): void => pedir({ tipo: 'borrar', proyecto: props.proyecto, proceso: props.procesos[i]!, usos: props.usosDeProceso?.(i) ?? [], roles: props.rolesDeProceso?.(i) ?? [], mediciones: props.medicionesDeProceso?.(i) ?? 0 });
+  const pedirBorrar = (i: number): void => pedir({ tipo: 'borrar', proyecto: props.proyecto, proceso: props.procesos[i]!, usos: props.usosDeProceso?.(i) ?? [], roles: props.rolesDeProceso?.(i) ?? [], mediciones: props.medicionesDeProceso?.(i) ?? 0, versiones: props.versionesDeProceso?.(i) ?? [] });
   const aceptar = (): void => {
     // While a file operation holds the app nothing would be done: the dialog stays.
     if (peticion === null || props.deshabilitado) return;
@@ -100,7 +110,7 @@ export function PestanasProcesos(props: {
       const i = props.proyecto !== peticion.proyecto ? -1 : props.procesos.findIndex((p) => (proceso.id === undefined ? p.slug === proceso.slug : p.id === proceso.id));
       if (i < 0 || !varios) { setAviso({ texto: varios ? S.app.confirmarPerdido(proceso.name) : S.procesos.soloUno, fin: true }); return; }
       if (peticion.tipo === 'renombrar') props.onRenombrar(i, limpio);
-      else if (props.procesos[i]!.name === proceso.name && mismoContenido(props.usosDeProceso?.(i) ?? [], peticion.usos) && mismoContenido(props.rolesDeProceso?.(i) ?? [], peticion.roles) && (props.medicionesDeProceso?.(i) ?? 0) === peticion.mediciones) props.onBorrar(i);
+      else if (props.procesos[i]!.name === proceso.name && mismoContenido(props.usosDeProceso?.(i) ?? [], peticion.usos) && mismoContenido(props.rolesDeProceso?.(i) ?? [], peticion.roles) && (props.medicionesDeProceso?.(i) ?? 0) === peticion.mediciones && mismoContenido(props.versionesDeProceso?.(i) ?? [], peticion.versiones)) props.onBorrar(i, conVersiones);
       else { pedirBorrar(i); setAviso({ texto: S.app.confirmarCambio, fin: false }); return; }
     }
     cerrar();
@@ -157,6 +167,7 @@ export function PestanasProcesos(props: {
                 {/* #803: the roles that lose a pool link with it (RM-03 § 7), after the map nodes. */}
                 {peticion.roles.length > 0 && <p>{S.procesos.confirmarBorrarEnRoles(peticion.roles.length, peticion.roles.join(', '))}</p>}
                 {peticion.mediciones > 0 && <p>{S.procesos.confirmarBorrarMediciones(peticion.mediciones)}</p>}
+                <DeleteProcessVersions count={peticion.versiones.length} checked={conVersiones} onChange={setConVersiones} />
               </div>
               : (
                 <label className="campo-proceso">
@@ -165,7 +176,7 @@ export function PestanasProcesos(props: {
                 </label>
               )}
             <div className="acciones">
-              {aviso?.fin !== true && <button type="submit" className="boton primario" aria-disabled={props.deshabilitado || undefined} disabled={peticion.tipo !== 'borrar' && nombre.trim() === ''}>
+              {aviso?.fin !== true && <button ref={botonAceptar} type="submit" className="boton primario" aria-disabled={props.deshabilitado || undefined} disabled={peticion.tipo !== 'borrar' && nombre.trim() === ''}>
                 {peticion.tipo === 'nuevo' ? S.procesos.crear : peticion.tipo === 'renombrar' ? S.procesos.renombrar : S.procesos.borrar}
               </button>}
               <button type="button" className="boton" onClick={cerrar}>{aviso?.fin === true ? S.app.cerrar : S.app.cancelar}</button>
