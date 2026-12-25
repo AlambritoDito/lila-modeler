@@ -114,6 +114,7 @@ export class DesktopStore implements ProjectSessionStore {
     const raw = await this.bridge.readProject(dir);
     const { document, problems } = toProjectDocument(raw);
     this.anterior = this.estado();
+    this.lastVersion = null;
     this.occupied = new Set(raw.occupiedSlugs ?? []);
     this.present = raw.attachments ?? [];
     this.activeDir = dir;
@@ -211,7 +212,10 @@ export class DesktopStore implements ProjectSessionStore {
       traducirOcupada(error, dir);
     }
     this.activeDir = dir;
-    this.activeDocument = document;
+    // The texts of a new version are on disk now (RM-09 § 2.5): they are not written again.
+    const { versionContents: _written, ...saved } = document;
+    this.activeDocument = saved;
+    this.lastVersion = null;
     if (isNewDestination) {
       this.activeModelFile = undefined;
       this.activeLoose = false;
@@ -275,9 +279,19 @@ export class DesktopStore implements ProjectSessionStore {
     this.activeLoose = false;
   }
 
-  /** #1233: the frozen files stay in the main process; no channel reads one yet (#1234). */
-  async readVersionFile(): Promise<null> {
-    return null;
+  /** The version last asked to main; a name asked twice is asked again, the disk may have changed. */
+  private lastVersion: { key: string; files: Promise<Map<string, Uint8Array>>; asked: Set<string> } | null = null;
+
+  /** #1234: main answers one whole version, so that reading it is one call and not one per file. */
+  async readVersionFile(id: string, version: string, name: string): Promise<Uint8Array | null> {
+    const key = JSON.stringify([id, version]);
+    if (this.lastVersion?.key !== key || this.lastVersion.asked.has(name)) {
+      const files = Promise.resolve(this.bridge.readVersion?.(id, version)).then((found) => new Map(found ?? []));
+      this.lastVersion = { key, files, asked: new Set() };
+    }
+    const { files, asked } = this.lastVersion;
+    asked.add(name);
+    return (await files).get(name) ?? null;
   }
 
   presentEntries(): readonly AttachmentEntry[] {
@@ -352,6 +366,7 @@ export class DesktopStore implements ProjectSessionStore {
     if (raw === null) return null;
     const { document, problems } = toProjectDocument(raw);
     this.anterior = this.estado();
+    this.lastVersion = null;
     this.occupied = new Set(raw.occupiedSlugs ?? []);
     this.present = raw.attachments ?? [];
     this.activeDir = dir;

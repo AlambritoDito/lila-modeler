@@ -16,20 +16,28 @@
  * with real files and no Electron.
  */
 import { createHash } from 'node:crypto';
-import { lstat, readFile, realpath } from 'node:fs/promises';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import {
+  decodeLilaArchive,
+  isCatalogId,
   isVersionCardPath,
   keepUnseenVersions,
   ProjectFormatError,
   readLilaPreserved,
+  readVersionCardBytes,
   versionCardPaths,
+  versionFileReader,
+  versionPath,
+  VERSIONS_DIR,
   type AttachmentEntry,
   type CatalogObject,
   type LilaPreserved,
   type ProjectDocument,
+  type VersionCard,
 } from '@lila-modeler/engine/project';
 import {
+  folderVersionReader,
   isLilaPath,
   keptFromFolder,
   keptFromPreserved,
@@ -74,6 +82,48 @@ export type Source = {
 /** The registered source of each open project, by project id. */
 export type SourceRegistry = Map<string, Source>;
 
+/** The id of the project on screen, when it has a source: the only one whose versions are read (#1234). */
+const onScreen = new WeakMap<SourceRegistry, string>();
+
+function setOnScreen(registry: SourceRegistry, id: string | undefined): void {
+  if (id === undefined) onScreen.delete(registry);
+  else onScreen.set(registry, id);
+}
+
+/** The window shows a project with no file behind it: the last read is taken back and nothing is open. */
+export function forgetProject(registry: SourceRegistry): void {
+  undoLastRead(registry, true);
+  onScreen.delete(registry);
+}
+
+/**
+ * The frozen files of version `version` of the open project, by name, from its source (RM-09 § 2.5):
+ * only the names its card lists, and those not there are left out. `null` when `project` is not the
+ * open one or its source has no card with that id that can be read.
+ */
+export async function readVersionFiles(registry: SourceRegistry, project: unknown, version: unknown): Promise<[string, Uint8Array][] | null> {
+  const source = typeof project === 'string' && onScreen.get(registry) === project ? registry.get(project) : undefined;
+  if (source === undefined || !isCatalogId(version)) return null;
+  const entry = versionPath(version);
+  const bytes =
+    source.kind === 'folder' ? source.kept.objects.get(entry) : Object.hasOwn(source.preserved.objects, entry) ? source.preserved.objects[entry] : undefined;
+  if (bytes === undefined) return null;
+  const read = readVersionCardBytes(version, bytes);
+  if (!('card' in read)) return null;
+  const names = read.card.files.map((file) => file.name);
+  // A folder is read now, not from its listing: only what the card names, never through a link.
+  const reader =
+    source.kind === 'lila'
+      ? versionFileReader(source.preserved)
+      : folderVersionReader(source.path, { entries: names.map((name) => ({ file: `${VERSIONS_DIR}/${version}/${name}`, size: 0 })) });
+  const files: [string, Uint8Array][] = [];
+  for (const name of names) {
+    const held = await reader(version, name);
+    if (held !== null) files.push([name, held]);
+  }
+  return files;
+}
+
 /** How to take back the last read, while it may still turn out not to have opened (#1398). */
 const lastRead = new WeakMap<SourceRegistry, (doubt: boolean) => void>();
 
@@ -91,8 +141,10 @@ export function undoLastRead(registry: SourceRegistry, doubt = false): void {
 
 function keepUndo(registry: SourceRegistry, id: string, restore: (doubt: boolean) => void): void {
   const before = registry.get(id);
+  const shown = onScreen.get(registry);
   lastRead.set(registry, (doubt) => {
     restore(doubt);
+    setOnScreen(registry, shown);
     if (before === undefined) registry.delete(id);
     else registry.set(id, before);
   });
@@ -114,6 +166,7 @@ export async function readProjectKeeping(
     keepUndo(registry, document.id, restore);
     const source: Source = { kind: 'lila', path: dir, preserved, baseline: knownBaseline(document, registry.get(document.id)?.baseline) };
     registry.set(document.id, source);
+    setOnScreen(registry, document.id);
     return { document, problems, loose, attachments: attachmentsOf(source) };
   }
   const { kept, document, problems, loose } = await readProjectFolder(dir, modelFile);
@@ -121,6 +174,7 @@ export async function readProjectKeeping(
   const source: Source = { kind: 'folder', path: dir, kept, baseline: knownBaseline(document, registry.get(document.id)?.baseline) };
   if (loose) registry.delete(document.id);
   else registry.set(document.id, source);
+  setOnScreen(registry, loose ? undefined : document.id);
   return { document, problems, loose, attachments: loose ? [] : attachmentsOf(source) };
 }
 
@@ -270,6 +324,7 @@ async function writeKeeping(
     throw copy?.kind === 'folder' ? asCopySourceError(error, copy.path, folderKept ?? copy.kept) : error;
   }
   lastRead.delete(registry); // What was written is what is known now.
+  if (options.diagramOnly !== true) setOnScreen(registry, document.id);
   const register = (source: Source): SaveReply => {
     registry.set(document.id, source);
     return { ...report, attachments: attachmentsOf(source) };
@@ -376,9 +431,10 @@ type ProjectProblems = Awaited<ReturnType<typeof readProjectFolder>>['problems']
 
 /**
  * A KPI whose file was excluded is not deleted (RM-05 § 10.4), and a record file that was may name a
- * document as evidence (RM-10 § 5.3): the restored project must know.
+ * document as evidence (RM-10 § 5.3): the restored project must know. Nor is the id of a version card
+ * that was excluded taken again (RM-09 § 2.2).
  */
-const ofRecords = (problems: ProjectProblems): ProjectProblems => problems.filter((p) => /^records($|\/kpi-observation\/|\/quality)/.test(p.file));
+const ofRecords = (problems: ProjectProblems): ProjectProblems => problems.filter((p) => /^records($|\/kpi-observation\/|\/quality|\/process-version($|\/))/.test(p.file));
 
 /** What the restore found at the source `recovery-source.json` names. */
 export type RestoredSource =
@@ -386,10 +442,18 @@ export type RestoredSource =
   | { readonly kind: 'none' }
   /**
    * Found and registered for the restored project: a save to `path` is in place. `problems`: the
-   * measurement (#967) and quality record files of the source that cannot be read, which the recovery copy does not say.
+   * measurement (#967), quality record and version card files of the source that cannot be read, which
+   * the recovery copy does not say. `versions`: the source's cards the copy lacks, loaded again (RM-09 § 2.5).
    * `attachments`: the entries it holds.
    */
-  | { readonly kind: 'registered'; readonly path: string; readonly container: Source['kind']; readonly problems: ProjectProblems; readonly attachments: readonly AttachmentEntry[] }
+  | {
+      readonly kind: 'registered';
+      readonly path: string;
+      readonly container: Source['kind'];
+      readonly problems: ProjectProblems;
+      readonly attachments: readonly AttachmentEntry[];
+      readonly versions?: readonly VersionCard[];
+    }
   /** `path` is gone, unreadable, or holds another project: the restored copy has the document only. */
   | { readonly kind: 'gone'; readonly path: string };
 
@@ -419,12 +483,17 @@ export async function restoreSource(
   // A record written beside another copy does not describe this one.
   if (projectHash(id) !== record.project) return { kind: 'none' };
   let path = record.source;
-  // A version card the copy lacks is never taken for a deleted one (RM-09 § 2.5): the source's stays.
+  // A version card the copy lacks is never taken for a deleted one (RM-09 § 2.5): the source's stays,
+  // unless the window gets it back (`versions`, only into a version 3 copy, which can hold it).
   const held = new Set(Object.keys(recovery.preserved.objects));
-  const files = record.files?.filter(([name]) => {
+  const version3 = decodeLilaArchive(recoveryBytes).document.formatVersion === 3;
+  const lacked = (document: ProjectDocument): VersionCard[] =>
+    version3 ? (document.versions ?? []).filter((card) => !held.has(versionPath(card.id))) : [];
+  const known = (name: string, back: ReadonlySet<string> = new Set()): boolean => {
     const entry = name.split(sep).join('/');
-    return !isVersionCardPath(entry) || held.has(entry);
-  });
+    return !isVersionCardPath(entry) || held.has(entry) || back.has(entry);
+  };
+  const files = record.files?.filter(([name]) => known(name));
   // A source that cannot be reached or read: what the crashed session saw of it is still adopted, so
   // a later save onto it does not write over what changed or appeared since (#1028).
   const unread = (): RestoredSource => {
@@ -436,19 +505,33 @@ export async function restoreSource(
     if (isLilaPath(path)) {
       const { document, preserved, problems } = await readQuietly(() => readLilaFile(path));
       if (document.id !== id) return { kind: 'gone', path: record.source };
+      const versions = lacked(document);
+      const seen = new Set([...held, ...versions.map((card) => versionPath(card.id))]);
       adoptDiskState(path, files ?? []);
-      rememberLilaCards(path, new Set([...seenLilaCards(path), ...held]));
-      const source: Source = { kind: 'lila', path, preserved: keepUnseenVersions(preserved, held), baseline: document, restored: true };
+      rememberLilaCards(path, new Set([...seenLilaCards(path), ...seen]));
+      const source: Source = { kind: 'lila', path, preserved: keepUnseenVersions(preserved, seen), baseline: document, restored: true };
       registry.set(id, source);
-      return { kind: 'registered', path, container: 'lila', problems: ofRecords(problems), attachments: attachmentsOf(source) };
+      setOnScreen(registry, id);
+      return { kind: 'registered', path, container: 'lila', problems: ofRecords(problems), attachments: attachmentsOf(source), ...(versions.length > 0 ? { versions } : {}) };
     }
     const { document, kept, loose, problems } = await readQuietly(() => readProjectFolder(path));
     if (loose) return unread();
     if (document.id !== id) return { kind: 'gone', path: record.source };
-    adoptDiskState(path, files ?? []);
+    // The cards the window gets back are its own, so that deleting one of them deletes its file.
+    const versions = lacked(document);
+    const back = new Set(versions.map((card) => versionPath(card.id)));
+    const adopted = record.files?.filter(([name]) => known(name, back)) ?? [];
+    for (const entry of back) {
+      const name = entry.split('/').join(sep);
+      if (record.files === undefined || adopted.some(([file]) => file === name)) continue;
+      const info = await stat(join(path, name));
+      adopted.push([name, info.mtimeMs, info.size, true]);
+    }
+    adoptDiskState(path, adopted);
     const source: Source = { kind: 'folder', path, kept, baseline: document, restored: true };
     registry.set(id, source);
-    return { kind: 'registered', path, container: 'folder', problems: ofRecords(problems), attachments: attachmentsOf(source) };
+    setOnScreen(registry, id);
+    return { kind: 'registered', path, container: 'folder', problems: ofRecords(problems), attachments: attachmentsOf(source), ...(versions.length > 0 ? { versions } : {}) };
   } catch {
     return unread();
   }

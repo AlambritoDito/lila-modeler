@@ -20,6 +20,7 @@ export function isBpmnPath(p: string): boolean {
  */
 export { isLilaPath, isMiscasedModelFile } from '@lila-modeler/engine/project-fs';
 import { isLilaPath } from '@lila-modeler/engine/project-fs';
+import { VersionError } from '@lila-modeler/engine/project';
 
 /**
  * La ruta que el diálogo nativo de «Guardar como» devolvió, con la extensión `.lila` puesta si le
@@ -77,4 +78,12 @@ export function openPathRequest(filePath: string, realDir: string): OpenPathRequ
     return { dir: realDir };
   }
   return { dir: realDir, file: path.basename(filePath) };
+}
+
+/**
+ * The error of an Open as the window gets it: a frozen folder or its `model.bpmn` (RM-09 § 2.3),
+ * which the engine refuses in English, says it in the app's language. Anything else as it is.
+ */
+export function openError(error: unknown, locale: 'en' | 'es'): unknown {
+  return error instanceof VersionError ? new Error(error.textIn(locale)) : error;
 }

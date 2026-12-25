@@ -38,7 +38,7 @@
  *   (the copy could not be written; the system's code is in the text). None names a path.
  */
 import type { EncodingNote } from '@lila-modeler/engine/bpmn';
-import type { AttachmentEntry, AttachmentRef } from '@lila-modeler/engine/project';
+import type { AttachmentEntry, AttachmentRef, VersionCard } from '@lila-modeler/engine/project';
 import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { ProjectDocument, ProjectProblem } from './projectTypes.js';
 
@@ -259,7 +259,18 @@ export interface LilaBridge {
    * user discarded it (which deletes it). `attachments` (#948): the entries its source and the
    * staging folder hold, for `presentEntries`.
    */
-  takeRecovery?(): Promise<{ readonly bytes: Uint8Array; readonly problems?: readonly { readonly file: string; readonly message: string }[]; readonly attachments?: readonly AttachmentEntry[] } | null>;
+  takeRecovery?(): Promise<{
+    readonly bytes: Uint8Array;
+    readonly problems?: readonly { readonly file: string; readonly message: string }[];
+    /** #1234: version cards of the source that the copy lacks, loaded again (RM-09 § 2.5). */
+    readonly versions?: readonly VersionCard[];
+    readonly attachments?: readonly AttachmentEntry[];
+  } | null>;
+  /**
+   * #1234: the frozen files of version `version` of the open project `project`, as `[name, bytes]`;
+   * only the names its card lists, a missing one left out. `null` when there is no such version.
+   */
+  readVersion?(project: string, version: string): Promise<readonly (readonly [string, Uint8Array])[] | null>;
 }
 
 /**
