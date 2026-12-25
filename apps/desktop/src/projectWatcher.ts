@@ -20,7 +20,7 @@
 import { lstatSync, readdirSync, watch as fsWatch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
 import path from 'node:path';
-import { isAttachmentEntry } from '@lila-modeler/engine/project';
+import { isAttachmentEntry, isQualityEntry, QUALITY_DIRS } from '@lila-modeler/engine/project';
 
 /** How long the watcher waits for a burst of events (a save writes and renames) to settle. */
 export const RELOAD_DEBOUNCE_MS = 300;
@@ -47,7 +47,7 @@ export interface ProjectWatcher {
 }
 
 /** The folders of `records/` whose files are part of the project. */
-const RECORD_FOLDERS = ['kpi-observation', 'process-version'];
+const RECORD_FOLDERS = ['kpi-observation', 'process-version', ...[...QUALITY_DIRS.values()].map((folder) => folder.slice('records/'.length))];
 
 /**
  * The files of a project folder that make up the project (ADR-018, ADR-029), by their path
@@ -55,7 +55,8 @@ const RECORD_FOLDERS = ['kpi-observation', 'process-version'];
  * `model.bpmn` and `*.scenario.json` of `processes/<slug>/`, and the catalog objects
  * `catalog/<type>/<id>.json` of a version 3 repository (RM-01 § 1.1), with its maps and KPI
  * measurement files (`records/kpi-observation/<KPI id>.json`, RM-05 § 2.1), its version cards
- * (`records/process-version/<id>.json`, RM-09 § 2.1; the frozen files under them do not count) and attached files
+ * (`records/process-version/<id>.json`, RM-09 § 2.1; the frozen files under them do not count), its quality
+ * records and their switch (`isQualityEntry`, RM-10 § 2.1) and attached files
  * (`attachments/<entry name>`, RM-04 § 2.2). Nothing deeper or elsewhere: a copy
  * the user keeps in a subfolder (`copia-vieja/model.bpmn`) is not the project. Also left out:
  * temporary files of an atomic write (`*.tmp-…`), hidden files, exports, and `runs/*.result.json`,
@@ -70,6 +71,8 @@ export function relevantProjectFile(relative: string): boolean {
   if (parts.length === 1) return modelOrScenario || name === 'lila-project.json';
   // An attached file (RM-04 § 2.2): the entry grammar only.
   if (parts.length === 2 && parts[0] === 'attachments') return isAttachmentEntry(parts.join('/'));
+  // The switch of the quality records, and the records, which are three parts and match below.
+  if (parts.length === 2 && isQualityEntry(parts.join('/'))) return true;
   // A map (RM-02 § 1.1): `maps/<id>.json`, one level deep.
   if (parts.length === 2) return parts[0] === 'maps' && name.endsWith('.json') && name.length > '.json'.length;
   if (parts.length !== 3 || parts[1]!.startsWith('.')) return false;
