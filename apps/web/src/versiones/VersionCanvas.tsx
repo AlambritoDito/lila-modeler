@@ -22,6 +22,8 @@ export interface CanvasReady {
 
 export interface VersionCanvasProps {
   readonly xml: string;
+  /** Diagrams with the same `keep` are drawn where the last one was left: level, position and zoom. Without it, only the same `xml`. */
+  readonly keep?: string | undefined;
   /** Changes with the theme: the diagram is drawn again with its colours, where it was. */
   readonly theme: string;
   /** What a screen reader calls the diagram. */
@@ -33,13 +35,13 @@ export interface VersionCanvasProps {
 /** An element of the diagram as the sub-process navigation needs it. */
 interface Plane { readonly id: string; readonly businessObject?: { readonly id: string; readonly name?: string } }
 
-export function VersionCanvas({ xml, theme, label, onReady }: VersionCanvasProps): React.JSX.Element {
+export function VersionCanvas({ xml, keep, theme, label, onReady }: VersionCanvasProps): React.JSX.Element {
   const S = useStrings();
   const T = S.versiones.canvas;
   const box = useRef<HTMLDivElement>(null);
   const viewer = useRef<NavigatedViewer | null>(null);
   /** What to put back after drawing the same diagram again. */
-  const kept = useRef<{ xml: string; root: string; viewbox: { x: number; y: number; width: number; height: number }; focus: boolean } | null>(null);
+  const kept = useRef<{ of: string; root: string; viewbox: { x: number; y: number; width: number; height: number }; focus: boolean } | null>(null);
   /** The sub-process on screen; `null` on the whole diagram. */
   const [inside, setInside] = useState<{ readonly name: string } | null>(null);
   const finger = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -71,7 +73,7 @@ export function VersionCanvas({ xml, theme, label, onReady }: VersionCanvasProps
       viewer.current = candidato;
       drawn = true;
       const canvas = candidato.get<Canvas>('canvas');
-      const before = kept.current?.xml === xml ? kept.current : null;
+      const before = kept.current?.of === (keep ?? xml) ? kept.current : null;
       const top = canvas.getRootElement();
       // The name of a sub-process, never its id.
       const nameOf = (e: Plane | undefined): string => e?.businessObject?.name?.trim() || T.subprocess;
@@ -115,7 +117,7 @@ export function VersionCanvas({ xml, theme, label, onReady }: VersionCanvasProps
       if (drawn) {
         const canvas = made!.get<Canvas>('canvas');
         const { x, y, width, height } = canvas.viewbox();
-        kept.current = { xml, root: canvas.getRootElement().id, viewbox: { x, y, width, height }, focus: container.contains(document.activeElement) };
+        kept.current = { of: keep ?? xml, root: canvas.getRootElement().id, viewbox: { x, y, width, height }, focus: container.contains(document.activeElement) };
       }
       release?.();
       viewer.current = null;
@@ -130,7 +132,14 @@ export function VersionCanvas({ xml, theme, label, onReady }: VersionCanvasProps
     c?.zoom(Math.min(4, Math.max(0.2, c.zoom() * factor)));
   };
   // `'auto'` centres it; diagram-js accepts it, its typings only list a point.
-  const fit = (): void => { canvas()?.zoom('fit-viewport', 'auto' as unknown as { x: number; y: number }); };
+  const fit = (): void => {
+    const c = canvas();
+    if (c === undefined) return;
+    c.zoom('fit-viewport', 'auto' as unknown as { x: number; y: number });
+    // A margin, so that what stands out of an element at the edge is whole.
+    const { x, y, width, height } = c.viewbox();
+    if (width > 0 && height > 0) c.viewbox({ x: x - width * 0.03, y: y - height * 0.03, width: width * 1.06, height: height * 1.06 });
+  };
   /** The button pressed goes away with its level: the diagram takes the focus. */
   const focusDiagram = (): void => box.current?.querySelector<SVGElement>('svg[tabindex]')?.focus();
   const up = (): void => {

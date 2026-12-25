@@ -510,10 +510,10 @@ export class DesktopStore implements ProjectSessionStore {
  */
 function rechazoAdjunto(error: unknown): never {
   const message = error instanceof Error ? error.message : '';
-  const found = /E-ADJUNTO \(([a-z-]+)(?: (\d+))?\)/.exec(message);
+  const found = /E-ADJUNTO \(([a-z-]+)(?: (\d+))?\)(?: \[([^\]]*)\])?/.exec(message);
   if (found !== null) {
-    const [, reason, limit] = found;
-    throw new AttachmentError({ reason: reason as AttachmentRefusal, ...(limit === undefined ? {} : { limit: Number(limit) }) });
+    const [, reason, limit, file] = found;
+    throw new AttachmentError({ reason: reason as AttachmentRefusal, ...(limit === undefined ? {} : { limit: Number(limit) }), ...(file === undefined ? {} : { name: decodeURIComponent(file) }) });
   }
   const text = /Error: (?:E-DESTINO-INVALIDO|E-APERTURA|E-ADJUNTO): (.+)$/s.exec(message)?.[1];
   throw text === undefined ? error : new Error(text);

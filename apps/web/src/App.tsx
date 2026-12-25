@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { projectStore } from './project';
 import { processSlug, qualityEnabled, withProcesses, type CatalogObject, type ProcessDocument } from '@lila-modeler/engine/project';
+import { storeFiles } from './calidad/adjuntos';
 import { useQualityHost } from './calidad/appHost';
 import { hiddenCount } from './calidad/comun';
 import { useQualityProblems } from './calidad/problems';
@@ -194,7 +195,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   });
   const {
     documentoDelCatalogo, cambiarCatalogo, editarCeldaCatalogo, cambiarCatalogoEnProcesos, deshacerCambioCatalogo,
-    borrarMedicionesSinKpi, documentoDeMediciones, escribirMediciones, medicionesDeProceso, escribirMapa,
+    borrarMedicionesSinKpi, documentoDeMediciones, escribirMediciones, medicionesDeProceso, versionesDeProceso, escribirMapa,
     escribirCamposDelMapa, usosDeMapa, usosDeProceso, rolesConEnlaceAlProceso, nuevoMapa, renombrarMapa, borrarMapa,
     snapshot, snapshotConRevision, conProcesos, nuevoProceso, renombrarProceso, borrarProceso,
   } = useOperacionesDeProyecto({
@@ -315,6 +316,8 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   });
   /** #1300: what the screens of quality records take from the app (RM-10). A new `revision` when what they show may have changed. */
   const qualityHost = useQualityHost({
+    // #1306: offered by a store that can stage a file, and then its save writes it.
+    files: adapter === null ? undefined : storeFiles(adapter, () => projectId, apertura),
     revision: useMemo(() => ({}), [extras, procesos, projectName, revision]),
     snapshot, showIds: avanzado, loose: suelto, document: documentoDeMediciones, ask: preguntarMejora, read: versiones.read,
     busy: () => ocupada({ ioLock, respuestaPerdida, respuestaFaltantes, respuestaMejora, pendingAction }),
@@ -365,7 +368,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     seleccionMapa, activarDestino, hayCarriles, setModelador, setEstado, rutasActivas, reproduciendo, pestanaDock,
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
-    rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
+    rolesConEnlaceAlProceso, medicionesDeProceso, versionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
     savedToken, versiones, qualityHost, registrosOcultos: ocultosAhora, setRegistrosOcultos,
   };
 }

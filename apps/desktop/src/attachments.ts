@@ -40,8 +40,8 @@ export interface StagingRecord {
 }
 
 export interface StagingOptions {
-  /** The project hash `recovery-source.json` names, never deleted (§ 11); `null` when none. */
-  readonly protectedProject: () => Promise<string | null>;
+  /** The project hashes the recovery copies name (`recovery-source.json`, § 11; kept ones too), never deleted. */
+  readonly protectedProject: () => Promise<string | null | readonly (string | null)[]>;
   /** Test seam: runs between the `fstat` of the source and the copy. */
   readonly afterStat?: () => Promise<void>;
   /** Test seam: the bytes of each read of the source. */
@@ -271,15 +271,16 @@ export function createStaging(root: string, options: StagingOptions) {
   /** Deletes every staging folder but the protected one and those in `keep`. Never throws. */
   const remove = (keep: ReadonlySet<string>): Promise<void> => exclusive(async () => {
     try {
-      const kept = await options.protectedProject();
+      // Before anything is forgotten or deleted; if it throws, nothing is.
+      const kept = [await options.protectedProject()].flat();
       for (const folder of [...session.keys()]) {
         const name = path.basename(folder);
-        if (name !== kept && !keep.has(name)) session.delete(folder);
+        if (!kept.includes(name) && !keep.has(name)) session.delete(folder);
       }
       // A linked root is left alone: nothing outside `root` is ever deleted.
       if (!(await lstat(root)).isDirectory()) return;
       for (const name of await readdir(root)) {
-        if (!PROJECT_FOLDER.test(name) || name === kept || keep.has(name)) continue;
+        if (!PROJECT_FOLDER.test(name) || kept.includes(name) || keep.has(name)) continue;
         // `rm` removes a link itself, at any depth, and does not follow it.
         await rm(path.join(root, name), { recursive: true, force: true }).catch(() => {});
       }
@@ -510,10 +511,10 @@ function requireStageRequest(value: unknown): { project: string; dir: unknown; i
 }
 
 /**
- * A refusal as the renderer gets it: `E-ADJUNTO (<reason>[ <limit>]): <text>`, which `DesktopStore`
- * turns back into an `AttachmentError`. A system failure keeps its code and loses its paths.
+ * A refusal as the renderer gets it: `E-ADJUNTO (<reason>[ <limit>])[ [<file name>]]: <text>`, which
+ * `DesktopStore` turns back into an `AttachmentError`. The name, never the path, is URL encoded. A system failure keeps its code and loses its paths.
  */
-function stagingError(error: unknown, strings: Strings): Error {
+function stagingError(error: unknown, strings: Strings, file?: string): Error {
   const S = strings.adjunto;
   if (!(error instanceof AttachmentError)) {
     const code = (error as { code?: unknown }).code;
@@ -527,7 +528,8 @@ function stagingError(error: unknown, strings: Strings): Error {
     : reason === 'empty' ? S.vacio
     : reason === 'name' ? S.nombre
     : S.ilegible;
-  return new Error(`E-ADJUNTO (${reason}${limit === undefined ? '' : ` ${limit}`}): ${text}`);
+  const named = file === undefined ? '' : ` [${encodeURIComponent(file.replace(/\p{Cs}/gu, ''))}]`;
+  return new Error(`E-ADJUNTO (${reason}${limit === undefined ? '' : ` ${limit}`})${named}: ${text}`);
 }
 
 const LISTED = 10;
@@ -580,6 +582,6 @@ export async function handleStage(
   try {
     return await deps.staging.stage({ project: request.project, dir, id: request.id, source });
   } catch (error) {
-    throw stagingError(error, deps.strings());
+    throw stagingError(error, deps.strings(), path.basename(source));
   }
 }

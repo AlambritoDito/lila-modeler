@@ -164,11 +164,6 @@ export interface ProjectSessionStore extends ProjectStore {
    */
   stage?(project: string, id: string): Promise<AttachmentRef | null>;
   /**
-   * Set only by a store whose save writes what `stage` staged (#940, #948). Without it no screen may
-   * offer to add a file through `stage`: the saved file would name bytes it does not hold (#1306).
-   */
-  readonly savesStaged?: true;
-  /**
    * The entries under `attachments/` of the open container as last read or saved, names and sizes; not the
    * staged ones, which are those `stage` answered with. In the browser, after a reload they are there
    * once `missingKeptEntries` resolved.

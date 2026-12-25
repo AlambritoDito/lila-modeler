@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachmentsHotel, attachmentsHotelEntries } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
 import { createStaging, handleStage, readStagingIndex, type StagingOptions } from './attachments.js';
@@ -116,7 +116,7 @@ describe('lila:stageAttachment (#938)', () => {
     ];
     for (const [file, reason] of cases) {
       const error = await handler(file, s).call({ project: 'p1', dir: null, id: ID }).then(() => null, (e: Error) => e);
-      expect(error?.message, file).toMatch(new RegExp(`^E-ADJUNTO \\(${reason}( \\d+)?\\): `));
+      expect(error?.message, file).toMatch(new RegExp(`^E-ADJUNTO \\(${reason}( \\d+)?\\) \\[${encodeURIComponent(basename(file)).replace(/\./g, '\\.')}\\]: `));
       expect(error?.message).not.toContain(tmp);
       expect(await tree(root)).toEqual(before);
     }

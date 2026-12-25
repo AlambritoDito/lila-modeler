@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
-import { applyCatalogEdits, createMap, deleteMap, detachProcess, mapIndex, updateMap, withoutPoolLinksTo, newProcessId, nextScenarioRevisions, processesOf, processSlug, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
+import { applyCatalogEdits, createMap, deleteMap, deleteProcessVersions, detachProcess, mapIndex, updateMap, withoutPoolLinksTo, newProcessId, nextScenarioRevisions, processesOf, processSlug, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
 import type { ProcessIR } from '@lila-modeler/engine';
 import { attemptDeleteOrphan, motivoDelModelo, rewrittenProcesses, type OrphanAttempt, type OrphanStatement, type ReferenceChanges } from './catalogDelete';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
@@ -24,6 +24,7 @@ import type { ProjectDocument, StoredRun } from './store/ProjectStore';
 import type { Strings } from './strings.types';
 import type { Rastro } from './trail';
 import type { Escenarios } from './App';
+import { processVersionIds } from './versiones/DeleteProcessVersions';
 
 /** #794: a serial per map object, so the change state sees a map the canvas edited (same id and revision, new object). */
 const serieDeMapas = new WeakMap<MapDocument, number>();
@@ -449,6 +450,10 @@ export function useOperacionesDeProyecto(de: {
     const id = procesos[indice]?.id;
     return id === undefined ? 0 : (extrasDelRepositorio.current.measurements ?? []).reduce((n, f) => n + f.measurements.filter((m) => m.process === id).length, 0);
   }
+  /** #1238: the versions of the process at `indice`; its delete confirmation says how many. */
+  function versionesDeProceso(indice: number): readonly string[] {
+    return processVersionIds(documentoDelCatalogo(), procesos[indice]?.id);
+  }
   /**
    * #794: a command of the map canvas (or its undo/redo), stored at once in the document: the map
    * keeps the revision it was read at until a save (`mapasAlGuardar`). The map as read comes back as
@@ -647,7 +652,7 @@ export function useOperacionesDeProyecto(de: {
   }
 
   /** Deletes a process (#498) after the tab's confirmation; the last one cannot go. */
-  async function borrarProceso(indice: number): Promise<void> {
+  async function borrarProceso(indice: number, conVersiones = false): Promise<void> {
     if (procesos.length < 2 || ioLock.current || procesos[indice] === undefined) return;
     // #793: the map nodes that show it become placeholders named after it, applied in the same
     // update as the delete (RM-02 § 7.3); a map on the canvas stays there, drawn with them.
@@ -658,7 +663,9 @@ export function useOperacionesDeProyecto(de: {
       try {
         const separado = detachProcess(documentoConProcesos(), id);
         const limpio = withoutPoolLinksTo(separado.document, id);
-        if (separado.detached.length > 0 || limpio.updated.length > 0) cambios = extrasDe(limpio.document);
+        // #1238: its versions stay unless asked for; after the maps, so that a refusal there deletes none.
+        const sin = conVersiones ? deleteProcessVersions(limpio.document, id) : { document: limpio.document, deleted: [] };
+        if (separado.detached.length > 0 || limpio.updated.length > 0 || sin.deleted.length > 0) cambios = extrasDe(sin.document);
       } catch (e) { setIoError(S.mapas.errorCambio(e instanceof Error ? e.message : String(e))); return; }
     }
     // «Undo last catalog change» stays; what it puts back holds no link to the deleted process.
@@ -688,7 +695,7 @@ export function useOperacionesDeProyecto(de: {
 
   return {
     documentoDelCatalogo, cambiarCatalogo, editarCeldaCatalogo, cambiarCatalogoEnProcesos, deshacerCambioCatalogo,
-    borrarMedicionesSinKpi, documentoDeMediciones, escribirMediciones, medicionesDeProceso, escribirMapa,
+    borrarMedicionesSinKpi, documentoDeMediciones, escribirMediciones, medicionesDeProceso, versionesDeProceso, escribirMapa,
     escribirCamposDelMapa, usosDeMapa, usosDeProceso, rolesConEnlaceAlProceso, nuevoMapa, renombrarMapa, borrarMapa,
     snapshot, snapshotConRevision, conProcesos, nuevoProceso, renombrarProceso, borrarProceso,
   };
