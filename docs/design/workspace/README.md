@@ -4,7 +4,7 @@
 
 ## In three minutes
 
-**The problem.** Lila has a good simulator and a good repository, but the repository lives in a File menu: nine views, each a dialog that covers the diagram, closes when a link is followed and starts over. Search does not know the other processes. Ten frequent tasks take **54 actions** and cover the diagram 8 times. [Audit →](01-audit.md)
+**The problem.** Lila has a good simulator and a good repository, but the repository lives in a File menu: nine views, each a dialog that covers the diagram, closes when a link is followed and starts over. Search does not know the other processes. Ten frequent tasks take **54 actions** and cover the diagram 8 times. [Audit →](01-audit.md) (At the audit's commit; [today's count is lower](06-measurements.md#62-the-ten-tasks).)
 
 **The proposal for the computer: A · Studio.** A workbench in the way of Ableton Live or Premiere. The document in the centre; docked, resizable panels around it; a layout for each kind of work; one selection shared by everything. In the prototype the same ten tasks take **29 actions**; that is the target for the build, not yet a result. [Prototype](prototypes/a-studio.html) · [Detail →](04-computer.md)
 

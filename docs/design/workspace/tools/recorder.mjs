@@ -3,6 +3,7 @@
 // and CHROME at a headless Chrome.
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
+import { count } from './count.mjs';
 
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT_CORE).href);
 export const browser = await chromium.launch({ executablePath: process.env.CHROME, headless: true });
@@ -19,18 +20,15 @@ export async function newPage(url, options = {}) {
 
 export const results = [];
 
-/** One task: counts actions, surface changes and how often a modal covered the diagram. */
+/** One task: records its actions; count.mjs turns them into the three figures. */
 export class Task {
-  constructor(id, name, page, start = 'canvas') { Object.assign(this, { id, name, page, at: start, log: [], crossings: 0, covers: 0, covered: false }); }
+  constructor(id, name, page, start = 'canvas') { Object.assign(this, { id, name, page, at: start, log: [], actions: [] }); }
 
-  /** One action (click, shortcut, typed value) on `surface`. */
+  /** One action (click, shortcut, typed value) on `surface`; `wait`: milliseconds, or a function that resolves once the action has taken effect. */
   async act(surface, what, run, wait = 350) {
     await run(this.page);
-    await this.page.waitForTimeout(wait);
-    if (surface !== this.at) { this.crossings += 1; this.at = surface; }
-    const covered = await this.page.evaluate(() => document.querySelector('dialog:modal') !== null);
-    if (covered && !this.covered) this.covers += 1;
-    this.covered = covered;
+    if (typeof wait === 'function') await wait(this.page); else await this.page.waitForTimeout(wait);
+    this.actions.push({ surface, covered: await this.page.evaluate(() => document.querySelector('dialog:modal') !== null) });
     this.log.push(`${surface}: ${what}`);
   }
 
@@ -54,7 +52,7 @@ export class Task {
   async done(check) {
     const ok = await check(this.page);
     if (!ok) throw new Error(`${this.id}: the task did not end where it should`);
-    results.push({ id: this.id, name: this.name, actions: this.log.length, crossings: this.crossings, covers: this.covers, log: this.log });
+    results.push({ id: this.id, name: this.name, ...count(this.at, this.actions), log: this.log });
     if (process.env.SHOTS) { mkdirSync(process.env.SHOTS, { recursive: true }); await this.page.screenshot({ path: `${process.env.SHOTS}/${this.id}.png` }); }
     await this.page.context().close();
   }
