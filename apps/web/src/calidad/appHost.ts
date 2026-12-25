@@ -9,7 +9,7 @@ import { upgradesToVersion3, type ProjectDocument, type ReadVersionFile } from '
 import type { UpgradeQuestion } from '../catalogUpgrade';
 import { qualityUndo, type CatalogUndoEntry } from '../catalogUndo';
 import { strings } from '../i18n';
-import type { QualityHost, QualityOperation } from './host';
+import type { QualityFiles, QualityHost, QualityOperation } from './host';
 
 /** How often a change looks whether the save or the opening it waits for has ended. */
 const WAIT_MS = 50;
@@ -24,6 +24,8 @@ export interface QualityApp {
   readonly snapshot: () => Promise<ProjectDocument>;
   readonly read: ReadVersionFile;
   readonly showIds: boolean;
+  /** `storeFiles`, when the store can stage a file. */
+  readonly files?: QualityFiles | undefined;
   /** A save, an opening or another holder of the file lock is running. */
   readonly busy: () => boolean;
   /** Which opened project this is: a new number for another one, the same for a reload of it. */
@@ -85,6 +87,7 @@ export function appQualityHost(app: { readonly current: QualityApp }): QualityHo
   return {
     get revision() { return app.current.revision; },
     get showIds() { return app.current.showIds; },
+    get files() { return app.current.files; },
     read: (version, name) => app.current.read(version, name),
     today: () => localDay(new Date()),
     current: async () => {

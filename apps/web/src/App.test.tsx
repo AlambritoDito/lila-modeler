@@ -12440,3 +12440,49 @@ describe('the panel of an object box (#1168)', () => {
     expect(perdido()).toBeUndefined();
   });
 });
+
+it('a file added as evidence is one change that the save writes and the catalog undo takes back; a cancel and another project leave nothing (#1306)', async () => {
+  const sha256 = 'a'.repeat(64);
+  const ref = { file: `attachments/${sha256}.png`, name: 'desk.png', mediaType: 'image/png', size: 4, sha256 };
+  let answer!: (given: typeof ref | null) => void;
+  const stage = vi.fn(() => new Promise<typeof ref | null>((resolve) => { answer = resolve; }));
+  Object.assign(session, { stage });
+  await montar();
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  const finding = QUALITY_RECORDS.find((r) => r.type === 'quality-finding')!.name;
+  const app = () => vi.mocked(useQualityHost).mock.calls.at(-1)![0];
+  const documents = () => (app().document().catalog ?? []).filter((o) => o.type === 'document').map((o) => o.name);
+  const before = documents();
+  const press = (text: string) => act(async () => { [...ventanaCalidad()!.querySelectorAll('button')].find((b) => b.textContent === text)!.click(); });
+  const open = async () => { await abrirVistaCalidad(); await hayEspera(() => { expect(ventanaCalidad()!.textContent).toContain(finding); }); await press(finding); await hayEspera(() => { expect(ventanaCalidad()!.textContent).toContain(T.calidad.evidencias.agregarArchivo); }); };
+
+  await open();
+  await press(T.calidad.evidencias.agregarArchivo);
+  await act(async () => { answer(null); });
+  await press(T.calidad.formulario.guardar);
+  expect(documents()).toEqual(before);
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+
+  await open();
+  await press(T.calidad.evidencias.agregarArchivo);
+  await act(async () => { answer(ref); });
+  await hayEspera(() => { expect(ventanaCalidad()!.textContent).toContain('desk.png'); });
+  await press(T.calidad.formulario.guardar);
+  await hayEspera(() => { expect(documents()).toContain('desk'); });
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  await cerrarCalidad();
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(documents()).toEqual(before);
+  expect(app().document().qualityRecords).toEqual(QUALITY_RECORDS);
+
+  // Another project is opened while the dialog is up: nothing lands in it.
+  await open();
+  await press(T.calidad.evidencias.agregarArchivo);
+  await abrirConCambios(proyecto('p1306', 'Otro') as ProjectDocument);
+  await act(async () => { answer(ref); });
+  await act(async () => {});
+  expect(app().document().catalog ?? []).toEqual([]);
+  expect(app().document().qualityRecords ?? []).toEqual([]);
+});

@@ -7,19 +7,21 @@
  * Whoever mounts it keys it by what it shows, and asks `handle.mayLeave` before showing another one.
  */
 import {
-  createQualityRecord, QUALITY_KINDS, QUALITY_STATES, qualityList, RecordError, updateQualityRecord,
+  AttachmentError, createQualityRecord, newCatalogId, QUALITY_KINDS, QUALITY_STATES, qualityList, RecordError, updateQualityRecord,
   type ProjectDocument, type QualityFields, type QualityRecord, type QualityTarget, type RecordKey, type RecordModels, type RecordTarget, type RecordType,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { flushSync } from 'react-dom';
 import { pickerOptions } from '../catalogPicker';
 import { useFormularioPendiente } from '../edicionEnCurso';
+import { addDocuments, shownName, type StagedFile } from './adjuntos';
+import { Evidencias, sizeText } from './Evidencias';
 import { useLocale, useStrings } from '../i18n';
 import { BotonMas } from '../ProcessCard';
 import { FILAS_POR_TANDA } from '../RiskRegister';
 import { Buscador, type Choice } from './Buscador';
 import { qualityTexts, reason } from './comun';
-import type { QualityHost } from './host';
+import type { PickedFile, QualityHost } from './host';
 import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import { answered, Borrar, Estado, type Asked } from './QualityState';
 import { FIELDS, LISTS, PAIRS, REQUIRED, STATE_FIELDS, type Values } from './registro';
@@ -161,7 +163,8 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   const key = 'id' in target ? target : null;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [gone, setGone] = useState(false);
-  const [elsewhere, setElsewhere] = useState(false);
+  /** How many times the record changed elsewhere while this form was open. */
+  const [elsewhere, setElsewhere] = useState(0);
   /** `finding`: the one an `open-actions` names, for the way to it. */
   const [refused, setRefused] = useState<{ readonly field?: string | undefined; readonly text: string; readonly hint?: string | undefined; readonly finding?: string | undefined } | null>(null);
   /** The refusal of a change of state or of a delete, shown by the panel that asked for it. */
@@ -178,6 +181,14 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   const [rows, setRows] = useState(FILAS_POR_TANDA);
   /** Bumped after a write that did not happen: the project may have changed while it ran. */
   const [missed, setMissed] = useState(0);
+  /** Files picked and staged, to become documents on Save (#1306). */
+  const [pending, setPending] = useState<readonly StagedFile[]>([]);
+  const [notes, setNotes] = useState<readonly string[]>([]);
+  /** The name of the file the last pick added, to say so. */
+  const [added, setAdded] = useState('');
+  const [reading, setReading] = useState(false);
+  const pendingNow = useRef(pending);
+  pendingNow.current = pending;
   const running = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -212,7 +223,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         if (key === null || record === undefined || !here) return { ...now, document };
         const stored = valuesOf(record);
         if (same(stored, now.base)) return { ...now, document };
-        setElsewhere(true);
+        setElsewhere((n) => n + 1);
         // What was not typed over follows the file; what was typed stays.
         const values: Record<string, unknown> = { ...stored };
         for (const f of FIELDS[type]) {
@@ -226,9 +237,15 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   }, [host.revision, missed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const values = loaded?.values ?? {};
+  /** What a late answer finds, not what was there when it was asked for. */
+  const valuesNow = useRef(values);
+  valuesNow.current = values;
+  const baseNow = useRef<Values>({});
+  baseNow.current = loaded?.base ?? {};
   const edited = loaded !== null && Object.keys(changes(loaded.base, values, type)).length > 0;
   // What a panel was answered is as much the person's as what a field was typed.
-  const dirty = edited || answered(asked);
+  // A file picked, or still being read, is something the person did too.
+  const dirty = edited || answered(asked) || pending.length > 0 || reading;
   useEffect(() => { if (gone) { setAsked(null); setDeleting(false); } }, [gone]);
   // What the person typed and no value holds: half a date, or a name in a picker that was not chosen.
   const halfInput = (): HTMLInputElement | null => [...(form.current?.querySelectorAll<HTMLInputElement>('input[type="date"]') ?? [])].find((i) => i.validity.badInput) ?? null;
@@ -374,6 +391,81 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     return F.pistaFechaReal;
   }
 
+  /** Why a file was refused (RM-04 § 2.6), with its name and the limit it passed. */
+  function refusedFile(name: string, { reason: why, limit }: AttachmentError['problem']): string {
+    const engine = texts.attachmentRefused(why, undefined);
+    const words = engine.slice(engine.indexOf(': ') + 2, engine.indexOf('. '));
+    return S.calidad.evidencias.rechazado(shownName(name).replace(/^(.{100}).+(.{12})$/su, '$1…$2'), limit === undefined ? words : `${words} (${S.calidad.evidencias.limite(sizeText(limit, locale))})`);
+  }
+
+  /** Asks for files and keeps those the engine accepts; nothing is written until Save. */
+  async function addFiles(): Promise<void> {
+    const files = host.files;
+    if (files === undefined || running.current || reading || gone) return;
+    const E = S.calidad.evidencias;
+    setNotes([]);
+    setAdded('');
+    setUnsaved(false);
+    const busyReading = (): void => { if (alive.current) setReading(true); };
+    try {
+      const picked = await files.pick(() => newCatalogId('document'), busyReading);
+      if (picked === null) return;
+      busyReading();
+      const now = await host.current();
+      // A late answer never lands on another record (another form) or another project.
+      if (!alive.current) return;
+      if (now.id !== project.current) { setNotes([E.otroProyecto]); setMissed((n) => n + 1); return; }
+      accept(now, picked);
+    } catch (e) {
+      if (alive.current) setNotes([reason(e, locale)]);
+    } finally {
+      if (alive.current) setReading(false);
+    }
+  }
+  /** Keeps `file` if it can be added, and says what there is to say when it is not. */
+  function accept(now: ProjectDocument, file: PickedFile): void {
+    const E = S.calidad.evidencias;
+    if ('refused' in file) { setNotes([refusedFile(file.refused.name ?? '', file.refused)]); return; }
+    const { attachment } = file;
+    const listed = (from: Values): readonly string[] => (from['evidenceRefs'] as readonly string[] | undefined) ?? [];
+    const [chosen, stored] = [listed(valuesNow.current), listed(baseNow.current)];
+    const documents = new Map((now.catalog ?? []).flatMap((o) => (o.type === 'document' ? [[o.id, o] as const] : [])));
+    const same = (other: unknown): boolean => {
+      const held = other as Partial<StagedFile['attachment']> | undefined;
+      return held?.sha256 === attachment.sha256 && held.name === attachment.name;
+    };
+    const holds = (id: string): boolean => same(documents.get(id)?.['attachment']);
+    const name = shownName(attachment.name);
+    if (pendingNow.current.some((p) => same(p.attachment))) { setNotes([E.repetido(name)]); return; }
+    // A document of this record already, also one taken off it here: it comes back, not a second one.
+    const inForm = chosen.find(holds);
+    const own = inForm ?? stored.find(holds);
+    if (own !== undefined) {
+      if (inForm === undefined) {
+        // In the order the record holds them, so that putting one back is no change.
+        const next = [...chosen, own];
+        set('evidenceRefs', [...stored.filter((id) => next.includes(id)), ...next.filter((id) => !stored.includes(id))]);
+      }
+      // A save writes bytes with a change of their document, and this would be none: nothing is staged.
+      if (!host.files!.entries().some((e) => e.file === attachment.file)) setNotes([E.sinReponer(name)]);
+      else if (inForm !== undefined) setNotes([E.repetido(name)]);
+      else setAdded(name);
+      return;
+    }
+    try {
+      // Tried on a copy, so that what Save would refuse is refused now.
+      addDocuments(now, [...pendingNow.current, file], host.files!.entries());
+    } catch (e) {
+      setNotes([e instanceof AttachmentError ? refusedFile(attachment.name, e.problem) : E.rechazado(name, reason(e, locale))]);
+      return;
+    }
+    file.keep();
+    const accepted = [...pendingNow.current, file];
+    pendingNow.current = accepted;
+    setPending(accepted);
+    setAdded(name);
+  }
+
   /** A refusal as it is shown: the engine's text, its field and what that field needs. */
   function said(error: unknown, given: Values = {}): { readonly field: string | undefined; readonly text: string; readonly hint: string | undefined; readonly finding: string | undefined } {
     const problem = error instanceof RecordError ? error.problem : undefined;
@@ -381,7 +473,8 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     const finding = problem?.reason === 'open-actions' && type === 'quality-action' ? problem.id : undefined;
     // What a panel refuses is said in the words of the screen, not with ids.
     const words = problem?.reason === 'in-use' ? S.calidad.cambios.masNombran(problem.uses.length)
-      : problem?.reason === 'open-actions' && type === 'quality-finding' ? S.calidad.cambios.elige : reason(error, locale);
+      : problem?.reason === 'open-actions' && type === 'quality-finding' ? S.calidad.cambios.elige
+      : error instanceof AttachmentError ? refusedFile('', error.problem) : reason(error, locale);
     return { field, finding, text: words, hint: field === undefined || problem?.reason !== 'invalid' ? undefined : hint(field, given) };
   }
   function refuse(error: unknown): void {
@@ -404,11 +497,12 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   }
 
   async function save(): Promise<void> {
-    if (running.current || gone) return;
+    if (running.current || reading || gone) return;
     // A panel is open: it is confirmed or left first, and Save writes nothing over it.
     if (asked !== null || deleting) { form.current!.querySelector<HTMLElement>('.calidad-panel[aria-labelledby]')?.focus(); return; }
     setRefused(null);
     setUnsaved(false);
+    setAdded('');
     // The field is shown before it takes the focus: a closed "More details" would not give it.
     const show = (input: HTMLInputElement, field: string, message: string): void => {
       flushSync(() => { setRefused({ field, text: message }); setMore(true); });
@@ -425,18 +519,24 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     // An empty name is refused by the engine, by its field.
     if (key === null) sent['name'] = values['name'] ?? '';
     // Nothing to write: nothing is said to be saved.
-    if (key !== null && Object.keys(sent).length === 0) { onClose({ key: { type, id: key.id }, name: String(values['name']), unchanged: true }); return; }
+    if (key !== null && Object.keys(sent).length === 0 && pending.length === 0) { onClose({ key: { type, id: key.id }, name: String(values['name']), unchanged: true }); return; }
     running.current = true;
     setBusy(true);
     try {
       // May be run twice: it reads the document it is given and writes nothing else.
       const result = await host.change((now) => {
         if (now.id !== project.current) throw new RecordError({ reason: 'no-record', id: key?.id ?? '' });
+        // One change: the documents, their files and the record that names them.
+        const base = pending.length === 0 ? now : addDocuments(now, pending, host.files!.entries());
+        const added = pending.map((p) => p.id);
         if (key !== null) {
-          const change = mergedLists(sent, loaded!.base, recordOf(now, type, key.id));
-          return { ...updateQualityRecord(now, key, change as QualityFields, { today }), id: key.id };
+          const record = recordOf(base, type, key.id);
+          const change = mergedLists(sent, loaded!.base, record);
+          if (added.length > 0) change['evidenceRefs'] = [...((Object.hasOwn(change, 'evidenceRefs') ? change['evidenceRefs'] : record?.evidenceRefs) as string[] | null | undefined ?? []), ...added];
+          return { ...updateQualityRecord(base, key, change as QualityFields, { today }), id: key.id };
         }
-        return createQualityRecord(now, type, sent as QualityFields, { today });
+        const fields = added.length === 0 ? sent : { ...sent, evidenceRefs: [...((sent['evidenceRefs'] ?? []) as string[]), ...added] };
+        return createQualityRecord(base, type, fields as QualityFields, { today });
       });
       running.current = false;
       if (!alive.current) return;
@@ -490,7 +590,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         if (same(stored, now!.base)) return { ...now!, document: result.document };
         return { ...now!, document: result.document, base: stored, values: stored };
       });
-      setElsewhere(false);
+      setElsewhere(0);
       setUnsaved(false);
       return true;
     } catch (e) {
@@ -540,7 +640,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       {err(field)}
     </div>
   );
-  function several(field: 'findingRefs' | 'evidenceRefs', choices: readonly Choice[], add: string): React.JSX.Element {
+  function several(field: 'findingRefs', choices: readonly Choice[], add: string): React.JSX.Element {
     const chosen = list(field);
     const names = new Map(choices.map((c) => [c.value, c.label]));
     const offered = choices.filter((c) => !chosen.includes(c.value));
@@ -554,7 +654,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
               return (
                 <li key={v}>
                   <span className={names.has(v) ? undefined : 'no-resuelto'}>{name}</span>
-                  {field === 'findingRefs' && names.has(v) && <button type="button" className="boton" aria-label={F.abrirDe(name)} onClick={() => leave(() => onOpen({ type: 'quality-finding', id: v }))}>{F.abrir}</button>}
+                  {names.has(v) && <button type="button" className="boton" aria-label={F.abrirDe(name)} onClick={() => leave(() => onOpen({ type: 'quality-finding', id: v }))}>{F.abrir}</button>}
                   <button type="button" className="boton" aria-label={F.quitar(name)} onClick={(e) => {
                     // The row goes with its button: the picker below takes the focus.
                     e.currentTarget.closest('[data-field]')!.querySelector('input')!.focus();
@@ -619,7 +719,17 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     </div>
   );
   const owner = one('ownerRef', catalogChoices.roles, F.elegirResponsable);
-  const evidence = several('evidenceRefs', catalogChoices.documents, F.agregarEvidencia);
+  const evidence = (
+    <Evidencias
+      document={loaded.document} chosen={list('evidenceRefs')} choices={catalogChoices.documents} onChange={(v) => set('evidenceRefs', v)}
+      present={host.files?.entries()}
+      pending={pending} onDrop={(dropped) => { setAdded(''); setPending((now) => now.filter((p) => p.id !== dropped)); }}
+      onAdd={host.files === undefined ? undefined : () => { void addFiles(); }} reading={reading} added={added} notes={notes}
+      invalid={invalid('evidenceRefs')} described={described('evidenceRefs')}
+    >
+      {err('evidenceRefs')}
+    </Evidencias>
+  );
   const stateChoice = key === null && (
     <div className="calidad-dato corto" data-field="state">
       <label>
@@ -667,13 +777,13 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       </header>
       {notice != null && <p className="calidad-nota calidad-guardado">{notice}</p>}
       {gone && <p ref={goneNote} tabIndex={-1} className="calidad-atencion" role="alert">{F.borrado}</p>}
-      {elsewhere && !gone && <p className="calidad-atencion" role="status">{F.cambiado}</p>}
+      {elsewhere > 0 && !gone && <p className="calidad-atencion" role="status">{F.cambiado}</p>}
       {stored !== undefined && !gone && (
         <Estado
           type={type} id={stored.id} document={loaded.document} record={stored} values={values} changed={changes(loaded.base, values, type)}
-          today={() => host.today()} busy={busy} refused={deleting ? null : changeRefused} write={write} onRefuse={setChangeRefused}
+          today={() => host.today()} busy={busy || reading} refused={deleting ? null : changeRefused} write={write} onRefuse={setChangeRefused}
           asked={deleting ? null : asked} onAsk={(next) => { setDeleting(false); setAsked(next); }} onDrop={drop}
-          followedBy={followedBy} onOpen={(t) => leave(() => onOpen(t))}
+          followedBy={followedBy} onOpen={(t) => leave(() => onOpen(t))} elsewhere={elsewhere}
         />
       )}
       {stateFields !== false && key !== null && stateFields}
@@ -708,7 +818,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
       )}
       {stored !== undefined && !gone && (
         <Borrar
-          type={type} id={stored.id} document={loaded.document} record={stored} dirty={dirty} busy={busy}
+          type={type} id={stored.id} document={loaded.document} record={stored} dirty={dirty} busy={busy || reading} elsewhere={elsewhere}
           refused={deleting ? changeRefused?.text ?? null : null} write={write}
           asking={deleting} onAsking={(next) => { setDeleting(next); setChangeRefused(null); }}
           onDeleted={() => { setLoaded((now) => ({ ...now!, values: now!.base })); onClose({ key: { type, id: stored.id }, name: stored.name, deleted: true }); }}
@@ -721,7 +831,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
             <button type="button" className="boton primario" onClick={() => {
               const { then, only } = asking;
               setAsking(null);
-              if (only === undefined) { setLoaded({ ...loaded, values: loaded.base }); setAsked(null); }
+              if (only === undefined) { setLoaded({ ...loaded, values: loaded.base }); setAsked(null); setPending([]); setNotes([]); setAdded(''); }
               then();
             }}>{asking.only === undefined ? F.descartar : S.calidad.cambios.descartarRespuestas}</button>
             <button type="button" className="boton" autoFocus onClick={keep}>{F.seguir}</button>
@@ -737,7 +847,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
           )}
           {unsaved && typedNow && <p className="calidad-atencion" role="status">{F.sinGuardar}</p>}
           {/* One primary button at a time: with a panel open it is the panel's. */}
-          {asked === null && !deleting && <button type="submit" className="boton primario" aria-disabled={busy || gone}>{busy ? F.guardando : key === null ? F.crear : F.guardar}</button>}
+          {asked === null && !deleting && <button type="submit" className="boton primario" aria-disabled={busy || reading || gone}>{busy ? F.guardando : key === null ? F.crear : F.guardar}</button>}
           <button type="button" className="boton" aria-disabled={busy} onClick={() => leave(() => onClose())}>{F.cancelar}</button>
         </div>
       </div>

@@ -119,6 +119,10 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-formulario .no-resuelto { color: var(--fg-muted); font-style: italic; }
 .calidad-elegidos > li, .calidad-vinculados > ul > li { align-items: center; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
 .calidad-elegidos > li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.calidad-detalle { color: var(--fg-muted); display: block; font-size: 11px; }
+.calidad-agregar-archivo { align-self: flex-start; }
+.calidad-notas { overflow-wrap: anywhere; scroll-margin-bottom: 72px; }
+.calidad-pregunta-evidencia p { overflow-wrap: anywhere; }
 .calidad-vinculados { border-top: 1px solid var(--border-strong); display: flex; flex-direction: column; gap: 6px; padding-top: 12px; }
 .calidad-vinculados > div { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
 .calidad-vinculados h4 { font-size: 13px; }
@@ -134,7 +138,7 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-estado > p:focus-visible, .calidad-panel:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: 2px; }
 .calidad-transiciones { display: flex; flex-wrap: wrap; gap: 8px; }
 .calidad-panel { border: 1px solid var(--border-strong); display: flex; flex-direction: column; gap: 10px; padding: 12px; }
-.calidad-panel { scroll-margin-bottom: 72px; }
+.calidad-panel, .calidad-cambiado { scroll-margin-bottom: 72px; }
 .calidad-panel h4 { font-size: 14px; margin: 0; }
 /* While a transition is being confirmed its dates are in the panel, not twice on screen. */
 .calidad-estado:has(> .calidad-panel[tabindex]) ~ .calidad-fila.del-estado:not(.a-la-vista) { display: none; }

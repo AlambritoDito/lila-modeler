@@ -1,6 +1,6 @@
 /** The quality Hotel of the engine (#1291) as a `QualityHost` in memory: for the tests of the screens and their demo page. */
 import type { ProjectDocument, ReadVersionFile } from '@lila-modeler/engine/project';
-import type { QualityHost } from './host';
+import type { QualityFiles, QualityHost } from './host';
 
 export interface MemoryQualityHost extends QualityHost {
   /** The project as `change` left it. */
@@ -12,6 +12,7 @@ export interface MemoryQualityHost extends QualityHost {
 export interface MemoryQualityOptions {
   readonly today?: string;
   readonly showIds?: boolean;
+  readonly files?: QualityFiles;
   /** Called after each change, to draw again. */
   readonly onChange?: (host: MemoryQualityHost) => void;
 }
@@ -37,6 +38,7 @@ export function memoryQualityHost(document: ProjectDocument, read: ReadVersionFi
     },
     today: () => options.today ?? TODAY,
     showIds: options.showIds ?? false,
+    files: options.files,
   };
   return host;
 }

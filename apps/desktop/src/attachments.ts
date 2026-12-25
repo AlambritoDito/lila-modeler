@@ -511,10 +511,10 @@ function requireStageRequest(value: unknown): { project: string; dir: unknown; i
 }
 
 /**
- * A refusal as the renderer gets it: `E-ADJUNTO (<reason>[ <limit>]): <text>`, which `DesktopStore`
- * turns back into an `AttachmentError`. A system failure keeps its code and loses its paths.
+ * A refusal as the renderer gets it: `E-ADJUNTO (<reason>[ <limit>])[ [<file name>]]: <text>`, which
+ * `DesktopStore` turns back into an `AttachmentError`. The name, never the path, is URL encoded. A system failure keeps its code and loses its paths.
  */
-function stagingError(error: unknown, strings: Strings): Error {
+function stagingError(error: unknown, strings: Strings, file?: string): Error {
   const S = strings.adjunto;
   if (!(error instanceof AttachmentError)) {
     const code = (error as { code?: unknown }).code;
@@ -528,7 +528,8 @@ function stagingError(error: unknown, strings: Strings): Error {
     : reason === 'empty' ? S.vacio
     : reason === 'name' ? S.nombre
     : S.ilegible;
-  return new Error(`E-ADJUNTO (${reason}${limit === undefined ? '' : ` ${limit}`}): ${text}`);
+  const named = file === undefined ? '' : ` [${encodeURIComponent(file.replace(/\p{Cs}/gu, ''))}]`;
+  return new Error(`E-ADJUNTO (${reason}${limit === undefined ? '' : ` ${limit}`})${named}: ${text}`);
 }
 
 const LISTED = 10;
@@ -581,6 +582,6 @@ export async function handleStage(
   try {
     return await deps.staging.stage({ project: request.project, dir, id: request.id, source });
   } catch (error) {
-    throw stagingError(error, deps.strings());
+    throw stagingError(error, deps.strings(), path.basename(source));
   }
 }

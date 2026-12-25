@@ -93,9 +93,23 @@ interface StateProps {
   readonly followedBy: string | undefined;
   /** Another record; the form asks first about what was typed. */
   readonly onOpen: (target: FormTarget) => void;
+  /** How many times the record changed elsewhere while the form was open. */
+  readonly elsewhere: number;
 }
 
-export function Estado({ type, id, document, record, values, changed, today, busy, refused, asked, onAsk, onDrop, write, onRefuse, followedBy, onOpen }: StateProps): React.JSX.Element {
+/** The notice of a change made elsewhere, said again where a question is: the top of the form may be out of sight. */
+function Elsewhere(): React.JSX.Element {
+  const text = useStrings().calidad.formulario.cambiado;
+  const note = useRef<HTMLParagraphElement>(null);
+  // The whole question first, so that its buttons stay in sight; then the notice, if the question is taller than the window.
+  useEffect(() => {
+    note.current?.parentElement?.scrollIntoView?.({ block: 'nearest' });
+    note.current?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
+  return <p ref={note} tabIndex={-1} className="calidad-atencion calidad-cambiado" role="alert">{text}</p>;
+}
+
+export function Estado({ type, id, document, record, values, changed, today, busy, refused, asked, onAsk, onDrop, write, onRefuse, followedBy, onOpen, elsewhere }: StateProps): React.JSX.Element {
   const S = useStrings();
   const C = S.calidad.cambios;
   const F = S.calidad.formulario;
@@ -306,6 +320,7 @@ export function Estado({ type, id, document, record, values, changed, today, bus
           {refused !== null && !(refused.field !== undefined && (refused.field in dates || refused.field === 'effective')) && (
             <p className="catalogo-error" role="alert">{[refused.text, refused.hint].filter(Boolean).join(' ')}</p>
           )}
+          {elsewhere > 0 && <Elsewhere key={elsewhere} />}
           <div className="calidad-transiciones">
             {!blocked && <button type="button" className="boton primario" aria-disabled={busy} onClick={() => void confirm()}>{label(asked.to)}</button>}
             <button type="button" className="boton" onClick={onDrop}>{C.dejar}</button>
@@ -350,6 +365,7 @@ interface DeleteProps {
   readonly onAsking: (asking: boolean) => void;
   readonly write: Write;
   readonly onDeleted: () => void;
+  readonly elsewhere: number;
 }
 
 /** The records that name this one, which lose that reference when it is deleted (§ 4.4). */
@@ -359,7 +375,7 @@ function users(document: ProjectDocument, type: RecordType, id: string): string[
   return found.map((r) => r.id);
 }
 
-export function Borrar({ type, id, document, record, dirty, busy, refused, asking, onAsking, write, onDeleted }: DeleteProps): React.JSX.Element {
+export function Borrar({ type, id, document, record, dirty, busy, refused, asking, onAsking, write, onDeleted, elsewhere }: DeleteProps): React.JSX.Element {
   const S = useStrings();
   const C = S.calidad.cambios;
   const uid = useId();
@@ -373,6 +389,10 @@ export function Borrar({ type, id, document, record, dirty, busy, refused, askin
   // The delete question must not end up under the sticky footer.
   const question = useRef<HTMLDivElement>(null);
   useEffect(() => { if (asking) question.current?.scrollIntoView?.({ block: 'nearest' }); }, [asking, refused]);
+  /** The change elsewhere a press of *Delete* has already stopped at. */
+  const [seen, setSeen] = useState(0);
+  // A write of this form reads the record again: the next change is a new one.
+  useEffect(() => { if (elsewhere === 0) setSeen(0); }, [elsewhere]);
   const used = users(document, type, id).length;
   const kinds = new Set((document.catalog ?? []).flatMap((o) => (o.type === 'document' ? [o.id] : [])));
   const evidence = [...new Set(record.evidenceRefs ?? [])].filter((ref) => kinds.has(ref)).length;
@@ -393,9 +413,12 @@ export function Borrar({ type, id, document, record, dirty, busy, refused, askin
       {evidence > 0 && <p>{C.evidenciaQueda(evidence)}</p>}
       {dirty && <p>{C.seDescarta}</p>}
       {refused !== null && <p className="catalogo-error" role="alert">{refused}</p>}
+      {elsewhere > 0 && <Elsewhere key={elsewhere} />}
       <div className="calidad-transiciones">
         <button type="button" className="boton primario" aria-disabled={busy} onClick={() => {
           if (busy) return;
+          // A change the person may not have read: this press only takes them to the notice.
+          if (elsewhere > seen) { setSeen(elsewhere); question.current!.querySelector<HTMLElement>('.calidad-cambiado')!.focus(); return; }
           void write((now) => {
             const uses = users(now, type, id);
             // More records name it than the person was told: ask again, with the new number.

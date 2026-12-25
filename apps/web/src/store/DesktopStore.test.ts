@@ -1084,6 +1084,8 @@ describe('DesktopStore and attachments (#938)', () => {
     const remote = (message: string) => async () => { throw new Error(`Error invoking remote method 'lila:stageAttachment': Error: ${message}`); };
     bridge.stageAttachment = remote('E-ADJUNTO (too-large 10): The file is too large.');
     await expect(store.stage('p', 'd')).rejects.toMatchObject({ code: 'LILA-ATTACHMENT', problem: { reason: 'too-large', limit: 10 } });
+    bridge.stageAttachment = remote(`E-ADJUNTO (empty) [${encodeURIComponent('mi foto (1) [a].png')}]: The file is empty.`);
+    await expect(store.stage('p', 'd')).rejects.toMatchObject({ problem: { reason: 'empty', name: 'mi foto (1) [a].png' } });
     bridge.stageAttachment = remote('ENOSPC: The file could not be copied; nothing was attached.');
     await expect(store.stage('p', 'd')).rejects.toThrow('ENOSPC');
   });

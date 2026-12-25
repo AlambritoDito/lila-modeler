@@ -3,7 +3,7 @@
  * The form of one audit, finding or action (#1304): the acceptance criteria over the quality Hotel
  * and the versions Hotel, through the view that shows it, at `today` 2027-01-05.
  */
-import { createQualityRecord, encodeLila, processesOf, QUALITY_STATES, updateQualityRecord, withProcesses, type ProjectDocument, type QualityRecord, type QualityTarget, type ReadVersionFile, type VersionCard } from '@lila-modeler/engine/project';
+import { ATTACHMENT_TYPES, attachmentExtension, attachmentName, attachmentOf, attachmentPath, AttachmentError, checkNewAttachment, createQualityRecord, encodeLila, processesOf, QUALITY_STATES, sha256Hex, updateCatalogObject, updateQualityRecord, withProcesses, type AttachmentRef, type ProjectDocument, type QualityRecord, type QualityTarget, type ReadVersionFile, type VersionCard } from '@lila-modeler/engine/project';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -13,14 +13,16 @@ import {
 } from '../../../../packages/engine/test/project/fixtures/quality-hotel';
 import { NIGHT_AUDIT } from '../../../../packages/engine/test/project/fixtures/risk-hotel';
 import { qualityFieldNames } from '../../../../packages/engine/src/project/quality';
+import { qualityEditedSince, qualityUndo, undoCatalogChange } from '../catalogUndo';
 import { hayFormularioPendiente } from '../edicionEnCurso';
 import { setLocale } from '../i18n';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
+import { storeFiles } from './adjuntos';
 import { qualityTexts } from './comun';
 import { FIELDS, NEXT } from './registro';
 import { memoryQualityHost, TODAY, type MemoryQualityHost } from './fixture';
-import { QualityRecords, QualityRecordsWindow, type QualityRecordsProps } from './QualityRecords';
+import { QualityRecords, QualityRecordsWindow, type QualityRecordsGuard, type QualityRecordsProps } from './QualityRecords';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const F = en.calidad.formulario;
@@ -1099,6 +1101,353 @@ describe('what the review of #1305 found', () => {
   });
 });
 
+/** #1306: files as evidence, over a store that stages one file at a time, as both of the app's do. */
+describe('evidence with files', () => {
+  const E = en.calidad.evidencias;
+  const fake = (name: string, content = name): File => {
+    const data = new TextEncoder().encode(content);
+    return { name, size: data.length, arrayBuffer: async () => data.buffer } as unknown as File;
+  };
+  /** The files the next dialogs of the store answer with, one each, once `answer` says so; none: cancelled. */
+  let queue: File[] = [];
+  let answer = Promise.resolve();
+  function dialog(files: readonly File[], after: Promise<void> = Promise.resolve()): void {
+    queue = [...files];
+    answer = after;
+  }
+  let limits: ProjectDocument['limits'];
+  const stage = vi.fn(async (_project: string, _id: string): Promise<AttachmentRef | null> => {
+    const file = queue.shift();
+    await answer;
+    if (file === undefined) return null;
+    try {
+      checkNewAttachment({ limits }, [], file);
+    } catch (e) {
+      // As the stores do: the refusal names the file.
+      throw new AttachmentError({ ...(e as AttachmentError).problem, name: file.name });
+    }
+    const data = new Uint8Array(await file.arrayBuffer());
+    const [name, sha256] = [attachmentName(file.name), await sha256Hex(data)];
+    return { file: attachmentPath(sha256, name), name, mediaType: ATTACHMENT_TYPES.get(attachmentExtension(name)!)!, size: data.length, sha256 };
+  });
+  /** A store that holds nothing yet. */
+  const withFiles = (): void => {
+    limits = undefined;
+    dialog([]);
+    stage.mockClear();
+    host = Object.assign(host, { files: storeFiles({ stage }, () => host.document.id) });
+  };
+  async function start(open: () => Promise<void>): Promise<void> {
+    await mount();
+    withFiles();
+    await open();
+  }
+  const list = (): string[] => [...box.querySelectorAll('[data-field="evidenceRefs"] li > span')].map((s) => s.textContent!);
+  const notes = (): string[] => [...box.querySelectorAll('[data-field="evidenceRefs"] .calidad-error')].map((s) => s.textContent!);
+  /** *Add file* once for each file of the dialog. */
+  const addFile = async (): Promise<void> => {
+    do {
+      await click(button(E.agregarArchivo));
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+      await until(() => button(E.agregarArchivo)!.getAttribute('aria-disabled') === 'false');
+    } while (queue.length > 0);
+  };
+  const documents = (document: ProjectDocument) => (document.catalog ?? []).filter((o) => o.type === 'document');
+
+  it('offers no file where the app cannot stage one', async () => {
+    await mount();
+    await openRecord(record(FINDING).name);
+    expect(button(E.agregarArchivo)).toBeUndefined();
+  });
+
+  it('writes three photos, their documents and the record as one change, on Save', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    expect(box.textContent).toContain(T.qualityEvidenceAdded());
+    const before = host.document;
+    dialog([fake('one.png'), fake('two.png'), fake('three.png')]);
+    await addFile();
+    expect(list()).toHaveLength(4);
+    expect(list()[1]).toBe(`oneone.png · 7 B · ${E.porAgregar}`);
+    expect(host.document).toBe(before);
+    // What the screen accepted is staged for good.
+    expect(host.files!.entries()).toHaveLength(3);
+    await submit();
+    expect(host.before).toHaveLength(1);
+    expect(record(FINDING).evidenceRefs).toHaveLength(4);
+    const made = documents(host.document).filter((o) => !documents(before).some((b) => b.id === o.id));
+    expect(made.map((o) => o.name).sort()).toEqual(['one', 'three', 'two']);
+    expect(made.every((o) => attachmentOf(o) !== null)).toBe(true);
+    // Saved and read again, they are there.
+    const read = entries(host.document);
+    expect(made.every((o) => read[`catalog/document/${o.id}.json`] !== undefined)).toBe(true);
+
+    // Undo takes back the record and the documents nobody else asked for.
+    const entry = qualityUndo(before, host.document)!;
+    const undone = undoCatalogChange(host.document, entry);
+    expect(undone.catalog).toEqual(before.catalog);
+    expect(undone.qualityRecords).toEqual(before.qualityRecords);
+    // Unless one of them was edited since: then nothing is undone, and it is named.
+    const edited = updateCatalogObject(host.document, { id: made[0]!.id, baseRevision: made[0]!.revision, name: 'Renamed' }).document;
+    expect(qualityEditedSince(edited, entry)).toEqual(['Renamed']);
+    expect(undoCatalogChange(edited, entry)).toBe(edited);
+  });
+
+  it('writes a new record and its file together, and nothing when the form is discarded', async () => {
+    await start(() => openNew(F.nuevos['quality-finding']));
+    await click(box.querySelector('summary'));
+    const before = host.document;
+    dialog([fake('desk.png')]);
+    await addFile();
+    await click(button(F.cancelar));
+    expect(box.textContent).toContain(F.pregunta);
+    await click(button(F.seguir));
+    expect(host.document).toBe(before);
+    await type(field('name'), 'Wet floor');
+    await submit();
+    expect(host.before).toHaveLength(1);
+    const made = host.document.qualityRecords!.find((r) => r.name === 'Wet floor')!;
+    expect(documents(host.document).find((o) => o.id === made.evidenceRefs![0])!.name).toBe('desk');
+  });
+
+  it('says why a file was not added, and keeps the others', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake('one.png')]);
+    await addFile();
+    dialog([fake('run.exe')]);
+    await addFile();
+    expect(notes()).toEqual([expect.stringContaining('Not added, run.exe: files with this extension cannot be attached.')]);
+    expect(list()).toHaveLength(2);
+    // The same file again.
+    dialog([fake('one.png')]);
+    await addFile();
+    expect(notes()).toEqual([E.repetido('one.png')]);
+    expect(list()).toHaveLength(2);
+    // A cancelled dialog adds and says nothing.
+    await addFile();
+    expect([list().length, notes()]).toEqual([2, []]);
+    // Removed before Save, it is never written.
+    await click(button(F.quitar('one')));
+    await submit();
+    expect(documents(host.document).map((o) => o.name)).not.toContain('one');
+  });
+
+  it('shortens a very long name in a refusal, keeping its end and the reason', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake(`${'x'.repeat(1000)}.exe`)]);
+    await addFile();
+    expect(notes()).toEqual([`Not added, ${'x'.repeat(100)}…${'x'.repeat(8)}.exe: the file name is empty, too long, or holds characters it cannot have.`]);
+  });
+
+  it('announces a file that was added, until it is saved', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    const region = (): string => box.querySelector('[data-field="evidenceRefs"] [role="status"]')!.textContent!;
+    dialog([fake('one.png')]);
+    await addFile();
+    expect(region()).toBe(E.agregado('one.png'));
+    dialog([fake('run.exe')]);
+    await addFile();
+    expect(region()).not.toContain(E.agregado('one.png'));
+    dialog([fake('two.png')]);
+    await addFile();
+    await submit();
+    expect(box.textContent).not.toContain(E.agregado('two.png'));
+  });
+
+  it('refuses a full repository and a too large file before anything is written', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    limits = { repositoryBytes: 8, attachmentBytes: 8 };
+    host = Object.assign(host, { current: async () => ({ ...host.document, limits }) });
+    dialog([fake('one.png'), fake('two.png')]);
+    await addFile();
+    expect(notes()).toEqual([expect.stringContaining('two.png: the attachments of the repository would be too large together (at most 8 B).')]);
+    dialog([fake('a-long-name.png')]);
+    await addFile();
+    expect(notes()).toEqual([expect.stringContaining('Not added, a-long-name.png: the file is too large (at most 8 B).')]);
+    expect(host.before).toHaveLength(0);
+  });
+
+  it('waits for the files before Save, and drops an answer that arrives for another project', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => { answer = resolve; });
+    dialog([fake('one.png')], slow);
+    await click(button(E.agregarArchivo));
+    expect(box.textContent).toContain(E.leyendo);
+    await submit();
+    expect(form()).not.toBeNull();
+    await elsewhere((now) => ({ ...now, id: 'another-project' }));
+    await act(async () => { answer(); });
+    await until(() => notes().length > 0);
+    expect(notes()).toEqual([E.otroProyecto]);
+    expect(list()).toHaveLength(1);
+  });
+
+  it('keeps the focus on the button while reading and after', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    let answer!: () => void;
+    dialog([fake('one.png')], new Promise((resolve) => { answer = resolve; }));
+    const add = button(E.agregarArchivo)!;
+    add.focus();
+    await click(add);
+    await act(async () => { answer(); });
+    await until(() => list().length === 2);
+    expect(document.activeElement).toBe(add);
+  });
+
+  it('reads the evidence as it is when the files arrive', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake('one.png')]);
+    await addFile();
+    await submit();
+    await openRecord(record(FINDING).name);
+    let answer!: () => void;
+    dialog([fake('one.png')], new Promise((resolve) => { answer = resolve; }));
+    await click(button(E.agregarArchivo));
+    // Taken off the record while the dialog was open.
+    await click(button(F.quitar('one')));
+    await act(async () => { answer(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(notes()).toEqual([]);
+    expect(list()).toContain('oneone.png · 7 B');
+  });
+
+  it('brings back the document taken off the record, not a second one, when its file is added again', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake('one.png')]);
+    await addFile();
+    await submit();
+    await openRecord(record(FINDING).name);
+    const before = host.document;
+    await click(button(F.quitar('one')));
+    dialog([fake('one.png')]);
+    await addFile();
+    expect(list()).toEqual([expect.any(String), 'oneone.png · 7 B']);
+    await submit();
+    expect(host.document).toBe(before);
+  });
+
+  it('puts a brought-back document where the record had it, so that nothing changes', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake('one.png'), fake('two.png')]);
+    await addFile();
+    await submit();
+    await openRecord(record(FINDING).name);
+    const before = host.document;
+    await click(button(F.quitar('one')));
+    dialog([fake('one.png')]);
+    await addFile();
+    await submit();
+    expect(host.document).toBe(before);
+  });
+
+  it('says that it cannot put back the file of a document it holds or held, and stages nothing', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake('one.png')]);
+    await addFile();
+    await submit();
+    withFiles();
+    await openRecord(record(FINDING).name);
+    dialog([fake('one.png')]);
+    await addFile();
+    expect([notes(), host.files!.entries()]).toEqual([[E.sinReponer('one.png')], []]);
+    await click(button(F.quitar('one')));
+    dialog([fake('one.png')]);
+    await addFile();
+    expect([notes(), host.files!.entries(), list().length]).toEqual([[E.sinReponer('one.png')], [], 2]);
+  });
+
+  it('writes no transition and no delete while files are being read', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => { answer = resolve; });
+    dialog([fake('one.png')], slow);
+    await click(button(E.agregarArchivo));
+    const ways = [...box.querySelectorAll('.calidad-transiciones button'), button(C.borrar)!];
+    for (const way of ways) await click(way);
+    expect(ways.map((w) => w.getAttribute('aria-disabled'))).toEqual(ways.map(() => 'true'));
+    expect(box.querySelector('.calidad-panel')).toBeNull();
+    await act(async () => { answer(); });
+    await until(() => list().length === 2);
+  });
+
+  it('waits for the dialog of a store, which gets one dialog at a time', async () => {
+    await mount();
+    let answer!: (ref: null) => void;
+    const stage = vi.fn(() => new Promise<null>((resolve) => { answer = resolve; }));
+    host = Object.assign(host, { files: storeFiles({ stage }, () => host.document.id) });
+    await openRecord(record(FINDING).name);
+    await click(button(E.agregarArchivo));
+    await click(button(E.agregarArchivo));
+    await type(field('name'), 'Saved over the dialog');
+    await submit();
+    expect([stage.mock.calls.length, host.before.length, form() !== null]).toEqual([1, 0, true]);
+    await act(async () => { answer(null); });
+    await until(() => button(E.agregarArchivo)!.getAttribute('aria-disabled') === 'false');
+    await submit();
+    expect(host.before).toHaveLength(1);
+  });
+
+  it('says that the file of a document is not in this copy', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake('one.png')]);
+    await addFile();
+    await submit();
+    withFiles();
+    await openRecord(record(FINDING).name);
+    expect(list()[1]).toBe(`oneone.png · 7 B · ${E.archivoFalta}`);
+  });
+
+  it('says nothing of a file where the app can add none', async () => {
+    await start(() => openRecord(record(FINDING).name));
+    dialog([fake('one.png')]);
+    await addFile();
+    await submit();
+    host = Object.assign(host, { files: undefined });
+    await openRecord(record(FINDING).name);
+    expect(list()[1]).toBe('oneone.png · 7 B');
+  });
+
+  it('brings what was not added into sight', async () => {
+    const seen = vi.fn();
+    (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView = function (this: HTMLElement) { seen(this.className); };
+    try {
+      await start(() => openRecord(record(FINDING).name));
+      dialog([fake('run.exe')]);
+      await addFile();
+      expect(seen).toHaveBeenCalledWith('calidad-notas');
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it('forgets the picked files when the person discards, even if the form stays up', async () => {
+    const guard: { current: QualityRecordsGuard | null } = { current: null };
+    await mount(qualityHotel(), { guard });
+    withFiles();
+    await openRecord(record(FINDING).name);
+    dialog([fake('one.png'), fake('run.exe')]);
+    await addFile();
+    expect(list()).toHaveLength(2);
+    // Whoever asked to leave does nothing that takes the form down.
+    await act(async () => { guard.current!.mayLeave(() => {}); });
+    await click(button(F.descartar));
+    expect(form()).not.toBeNull();
+    expect([list().length, notes()]).toEqual([1, []]);
+  });
+
+  it('shows each document with its file and size or its URL, and takes it off the record only', async () => {
+    await mount();
+    await elsewhere((now) => ({ ...now, catalog: now.catalog!.map((o) => (o.id === NIGHT_AUDIT ? { ...o, url: 'https://example.test/night' } : o)) }));
+    await openRecord(record(FINDING).name);
+    expect(list()[0]).toContain('https://example.test/night');
+    const before = documents(host.document);
+    await click(button(F.quitar(before.find((o) => o.id === NIGHT_AUDIT)!.name)));
+    await submit();
+    expect(record(FINDING).evidenceRefs ?? []).toEqual([]);
+    expect(documents(host.document)).toEqual(before);
+  });
+});
+
 describe('what the second look at #1305 found', () => {
   const panel = (): HTMLElement => box.querySelector<HTMLElement>('.calidad-estado > .calidad-panel')!;
   const ask = async (name: string): Promise<void> => { await click(button(`${name}…`)); };
@@ -1387,5 +1736,66 @@ describe('the same meaning of typed text in the panels of a record (#1305)', () 
     expect(hayFormularioPendiente()).toBe(true);
     await click(button(F.cancelar));
     expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(F.pregunta);
+  });
+});
+
+describe('a change made elsewhere is said where the question is (#1306, from the QA of #1581)', () => {
+  const note = (): HTMLElement | null => box.querySelector('.calidad-panel .calidad-cambiado');
+  const theirs = async (text: string): Promise<void> => {
+    await elsewhere((now) => updateQualityRecord(now, { type: 'quality-finding', id: FINDING }, { description: text }, { today: TODAY }).document);
+    await until(() => note() !== null);
+  };
+
+  it('the first Delete after a change only shows the notice, and the next one deletes', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(C.borrar));
+    expect(note()).toBeNull();
+    await theirs('Theirs');
+    expect([note()!.textContent, note()!.getAttribute('role')]).toEqual([F.cambiado, 'alert']);
+    await click(button(C.borrarSi));
+    expect(record(FINDING)).toBeDefined();
+    expect(document.activeElement).toBe(note());
+    // A further change stops the next press again.
+    await theirs('Theirs again');
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await click(button(C.borrarSi));
+    expect(record(FINDING)).toBeDefined();
+    await click(button(C.borrarSi));
+    await until(() => host.document.qualityRecords!.every((r) => r.id !== FINDING));
+  });
+
+  it('a change made before the question was opened is said in it, and stops the first Delete too', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await elsewhere((now) => updateQualityRecord(now, { type: 'quality-finding', id: FINDING }, { description: 'Theirs' }, { today: TODAY }).document);
+    await until(() => box.textContent!.includes(F.cambiado));
+    await click(button(C.borrar));
+    await click(button(C.borrarSi));
+    expect(record(FINDING)).toBeDefined();
+  });
+
+  it('a change after one of this form own writes stops Delete again', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(C.borrar));
+    await theirs('Theirs');
+    await click(button(C.borrarSi));
+    await click(button(C.conservar));
+    await click(button(`${C.acciones['quality-finding'].dismissed}…`));
+    await click(button(C.acciones['quality-finding'].dismissed));
+    await until(() => record(FINDING).state === 'dismissed' && !box.textContent!.includes(F.cambiado));
+    await click(button(C.borrar));
+    await theirs('Theirs again');
+    await click(button(C.borrarSi));
+    expect(record(FINDING)).toBeDefined();
+  });
+
+  it('the panel of a change of state says it too', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(`${C.acciones['quality-finding'].closed}…`));
+    await theirs('Theirs');
+    expect(note()!.textContent).toBe(F.cambiado);
   });
 });
