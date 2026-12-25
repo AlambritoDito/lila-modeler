@@ -36,13 +36,19 @@ import { desktopStrings } from './strings/index.js';
 
 /** When false, the disk has no hard links (exFAT, some network disks). */
 const disk = vi.hoisted(() => ({ links: true }));
+/** Folders that cannot be listed, as with mode `-wx` (which root ignores). */
+const unlistable = vi.hoisted(() => new Set<string>());
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   const link: typeof fs.link = async (from, to) => {
     if (!disk.links) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
     await fs.link(from, to);
   };
-  return { ...fs, link };
+  const readdir = (async (path: string, options: never) => {
+    if (unlistable.has(path)) throw Object.assign(new Error(`EACCES: ${path}`), { code: 'EACCES', syscall: 'scandir', path });
+    return fs.readdir(path, options);
+  }) as typeof fs.readdir;
+  return { ...fs, link, readdir };
 });
 
 const XML = '<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"/>';
@@ -159,6 +165,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  unlistable.clear();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -411,10 +418,10 @@ describe('a copy the source folder refuses (#816 round 2, #817)', () => {
     for (const error of [toFolder, toLila]) {
       expect({ reason: error.reason, code: error.code, entry: error.entry, source: error.source }).toEqual({ reason: 'uncarried', code: 'E-ENTRY-PATH', entry: ODD, source: fsrc });
       expect(copySourceMessage(desktopStrings('en'), error)).toBe(
-        `The copy was not saved: "${ODD}" in ${fsrc} could not be read, or its name cannot be copied (see the problems shown when the project was opened). Nothing was written. Fix or rename it there, then save again.`,
+        `The copy was not saved: "${ODD}" in ${fsrc} could not be read, or its name cannot be copied. Nothing was written. Fix or rename it there, then save again.`,
       );
       expect(copySourceMessage(desktopStrings('es'), error)).toBe(
-        `La copia no se guardó: "${ODD}", en ${fsrc}, no se pudo leer o su nombre no se puede copiar (mira los problemas que se mostraron al abrir el proyecto). No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,
+        `La copia no se guardó: "${ODD}", en ${fsrc}, no se pudo leer o su nombre no se puede copiar. No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,
       );
     }
     expect(await folderHashes(oldFolder)).toEqual(folderBefore);
@@ -1612,4 +1619,65 @@ describe('a loose diagram and an outside change (#948)', () => {
     expect(report.attachmentsRemoved).toEqual([]);
     expect(sha256(new Uint8Array(await readFile(join(at, ENTRY.txt))))).toBe(shaOf(attachmentsHotelEntries()[ENTRY.txt]!));
   });
+});
+
+describe('«Save as» from a folder with a folder that can no longer be listed (#1505)', () => {
+  const RUN = { id: 'r1', scenarioName: 'AS-IS', inputs: {}, result: {} };
+  const PROCESS = 'processes/front-desk';
+  /** A version 1 project with one run, or the repository of `sixEntries` with what else it needs. */
+  async function source(version: 1 | 3): Promise<string> {
+    const from = join(dir, 'source');
+    await writeFolder(
+      from,
+      version === 1
+        ? {
+            'lila-project.json': json({ version: 1, id: 'v1', name: 'One', model: { id: 'Process_FrontDesk', name: 'model.bpmn', revision: 1 }, scenarioRevisions: {} }),
+            'model.bpmn': strToU8(BPMN),
+            'runs/r1.result.json': json(RUN),
+          }
+        : { ...sixEntries(), [`${PROCESS}/runs/r1.result.json`]: json(RUN) },
+    );
+    return from;
+  }
+
+  it.each([
+    [1, 'runs'],
+    [1, '.'],
+    [3, `${PROCESS}/runs`],
+    [3, PROCESS],
+    [3, 'catalog/role'],
+    [3, 'maps'],
+    [3, 'records/process-version'],
+    [3, 'attachments'],
+  ] as const)('version %i, "%s": refused to a folder and to a .lila, naming it, and nothing is written', async (version, folder) => {
+    const from = await source(version);
+    await mkdir(join(from, folder), { recursive: true });
+    const { document } = await readProjectKeeping(sources, from);
+    await mkdir(join(dir, 'copy'));
+    const before = await folderHashes(dir);
+    unlistable.add(join(from, folder));
+    for (const to of [join(dir, 'copy'), join(dir, 'copy.lila')]) {
+      const error: unknown = await writeProjectKeeping(sources, to, document, { saveAs: true }).then(() => 'written', (e: unknown) => e);
+      expect(error).toBeInstanceOf(CopySourceError);
+      expect(error).toMatchObject({ reason: 'uncarried', entry: folder, source: from });
+    }
+    unlistable.clear();
+    expect(await folderHashes(dir)).toEqual(before);
+    expect(await readdir(join(dir, 'copy'))).toEqual([]);
+    // Once it can be listed again, the copy is written with what it holds.
+    await writeProjectKeeping(sources, join(dir, 'copy'), document, { saveAs: true });
+  });
+
+  it('runs/ replaced by a file is refused the same way; moved away, the copy holds the runs', async () => {
+    const from = await source(1);
+    const { document } = await readProjectKeeping(sources, from);
+    await rename(join(from, 'runs'), join(dir, 'aside'));
+    await writeFile(join(from, 'runs'), 'not a folder');
+    await mkdir(join(dir, 'copy'));
+    await expect(writeProjectKeeping(sources, join(dir, 'copy'), document, { saveAs: true })).rejects.toMatchObject({ entry: 'runs' });
+    await rm(join(from, 'runs'));
+    await writeProjectKeeping(sources, join(dir, 'copy'), document, { saveAs: true });
+    expect(Object.keys(await folderHashes(join(dir, 'copy')))).toContain('runs/r1.result.json');
+  });
+
 });

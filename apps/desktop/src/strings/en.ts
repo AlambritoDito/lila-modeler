@@ -198,7 +198,7 @@ export const en = {
   /** #817: a copy refused because of the folder the project was opened from (`keptEntries.ts`, `CopySourceError`). */
   copiaOrigen: {
     noCopiable: (entrada: string, origen: string) =>
-      `The copy was not saved: "${entrada}" in ${origen} could not be read, or its name cannot be copied (see the problems shown when the project was opened). Nothing was written. Fix or rename it there, then save again.`,
+      `The copy was not saved: "${entrada}" in ${origen} could not be read, or its name cannot be copied. Nothing was written. Fix or rename it there, then save again.`,
     cambiado: (entrada: string, origen: string) =>
       `The copy was not saved: "${entrada}" changed or disappeared in ${origen}, where the project was opened from, while it was being copied. Nothing was written. Check that folder, then save again.`,
     symlink: (entrada: string, origen: string) =>

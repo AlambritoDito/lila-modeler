@@ -17,7 +17,7 @@
  */
 import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath, stat } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import {
   decodeLilaArchive,
   isCatalogId,
@@ -231,13 +231,16 @@ function attachmentsOf(source: Source): readonly AttachmentEntry[] {
  * What the folder `source` keeps now: the listing is re-done at write time (#816), so an entry
  * added or removed since the folder was read is carried as it is now. If the folder cannot be read
  * any more, what was listed when it was read is used, and the engine refuses the copy with
- * `E-CAMBIO-EXTERNO` if one of those entries is gone.
+ * `E-CAMBIO-EXTERNO` if one of those entries is gone. A folder that cannot be listed (#1505) may hold
+ * what that listing lacks: it is `uncarried`, and the copy is refused naming it.
  */
 async function freshKept(source: Extract<Source, { kind: 'folder' }>): Promise<FolderKept> {
   try {
     return (await readQuietly(() => readProjectFolder(source.path))).kept;
-  } catch {
-    return source.kept;
+  } catch (error) {
+    const { syscall, path } = error as NodeJS.ErrnoException;
+    if (syscall !== 'scandir') return source.kept;
+    return { ...source.kept, uncarried: [relative(source.path, path!).split(sep).join('/') || '.'] };
   }
 }
 
