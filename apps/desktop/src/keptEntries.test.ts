@@ -360,10 +360,10 @@ describe('a repository goes back to one process whose scenario is not UTF-8 (#13
     else await writeFile(path, zipSync(repository(ids)));
     const { document, problems } = await readProjectKeeping(sources, path);
     expect(problems).toHaveLength(2);
-    // What the app sends once `a` is deleted (`snapshotConRevision`): version 1, the process at the top.
+    // What the app sends once `a` is deleted (`snapshotConRevision`) and `b` is named as the project: version 1, the process at the top.
     const { process: _process, processes, ...rest } = document;
-    const { slug, name, ...left } = processes![0]!;
-    const sent: ProjectDocument = { ...rest, ...left, ...(told ? { process: { slug, name } } : {}) };
+    const { slug, name: _name, ...left } = processes![0]!;
+    const sent: ProjectDocument = { ...rest, ...left, ...(told ? { process: { slug, name: document.name } } : {}) };
     const read = async (at: string): Promise<Uint8Array | undefined> => (at.endsWith('.lila') ? unzipSync(new Uint8Array(await readFile(at)))[NAME] : new Uint8Array(await readFile(join(at, NAME))));
     for (let save = 0; save < 2; save++) {
       await writeProjectKeeping(sources, path, sent, {});

@@ -155,7 +155,7 @@ export const versionesEn = {
       ...(n === 0 ? [] : [`It appears in ${n === 1 ? '1 version' : `${n} versions`}, where it shows as unresolved.`]),
       ...(unreadable === 0 ? [] : [`${unreadable === 1 ? '1 version' : `${unreadable} versions`} could not be read.`]),
     ].join(' '),
-    changed: 'The versions changed while this was open. Nothing was deleted. Check it and choose again.',
+    changed: 'The project changed while this was open. Nothing was deleted. Check it and choose again.',
     failed: (why: string) => `It could not be checked which saved versions use it, and nothing was deleted. ${why}`,
   },
   compare: {
