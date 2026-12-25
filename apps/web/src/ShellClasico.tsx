@@ -352,7 +352,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #1303: the saved version a row of the quality records opened, over them, and the opening it belongs to. */
   const [versionDeCalidad, setVersionDeCalidad] = useState<{ readonly id: string; readonly apertura: number } | null>(null);
   const [filtroCalidad, setFiltroCalidad] = useState<{ readonly filtros?: QualityFilters; readonly vez: number }>({ vez: 0 });
-  /** #1307: how «Open in the list» asks a form of the open list before the list is replaced. */
+  /** #1307: how the windows of quality records, the list and the ones below, are asked before they are taken away. */
   const salidaCalidad = useRef<{ readonly mayLeave: (then: () => void) => boolean }>(null);
   /**
    * #1307: the record windows asked for from a card or the panel, the one on top last: a card opened over
@@ -360,6 +360,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
    */
   const [registrosDeFicha, setRegistrosDeFicha] = useState<readonly { readonly record: QualityOpenRecord; readonly apertura: number; readonly n: number }[]>([]);
   const registrosPedidos = useRef(0);
+  const salidasDeFicha = useRef(new Map<number, { readonly mayLeave: (then: () => void) => boolean }>());
   /** #968: the KPI board. */
   const [kpisAbierto, setKpisAbierto] = useState(false);
   /** #969: the KPI shown, over the board or the catalog panel. */
@@ -491,17 +492,11 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   }
   /** #1307: the list filtered as a card or the panel asks. A card has closed by then. */
   function verCalidad(filtros: QualityFilters): void {
-    const abrir = (): void => {
-      soltarVistas();
+    soltarVistas(() => {
       setRegistrosOcultos(0);
       setFiltroCalidad(({ vez }) => ({ filtros, vez: vez + 1 }));
       setCalidadAbierta(true);
-    };
-    setFichaObjeto(null);
-    setFichaAbierta(false);
-    setFichaTapada(false);
-    // The list may be open under the card with a form typed in: that is asked first.
-    if (salidaCalidad.current?.mayLeave(abrir) !== false) abrir();
+    });
   }
   /** #1307: what the cards and the panel need to show the quality records; none for a loose diagram. */
   const tarjetasCalidad: QualityCards | undefined = suelto ? undefined : {
@@ -511,7 +506,16 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   // #1307: a record window of another opening is not drawn, and the cards it left closed under it go.
   useEffect(() => {
     if (registrosDeFicha.every((r) => r.apertura === apertura)) return;
-    soltarVistas();
+    // Another project: what was typed about the one before goes with it, unasked.
+    setFichaObjeto(null);
+    setFichaAbierta(false);
+    setCatalogoAbierto(false);
+    setResumenAbierto(false);
+    setSipocDe(null);
+    setImpacto(null);
+    setCalidadAbierta(false);
+    setFichaTapada(false);
+    setResumenTapado(false);
     setRegistrosDeFicha([]);
   }, [apertura]); // eslint-disable-line react-hooks/exhaustive-deps
   /** #968: the KPI board, under the same conditions as the catalog panel. */
@@ -575,17 +579,33 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setFichaTapada(true);
     return 'esperar';
   }
-  /** #929: a row leads away from the dialogs (canvas, map): every one of them goes. */
-  function soltarVistas(): void {
+  /**
+   * #1307: the one place where the windows of quality records are taken away. Each with typed text asks
+   * first, and `seguir` runs once they are gone; «Keep editing» leaves that window, and nothing follows.
+   */
+  function dejarCalidad(seguir?: () => void): void {
+    const guardas = [salidaCalidad.current, ...salidasDeFicha.current.values()].filter((g) => g !== null);
+    if (guardas.length === 0) { setCalidadAbierta(false); seguir?.(); return; }
+    const desde = (i: number): void => {
+      const guarda = guardas[i];
+      if (guarda === undefined) {
+        flushSync(() => { setCalidadAbierta(false); setRegistrosDeFicha([]); setVersionDeCalidad(null); });
+        seguir?.();
+      } else if (guarda.mayLeave(() => desde(i + 1))) desde(i + 1);
+    };
+    desde(0);
+  }
+  /** #929: a row leads away from the dialogs (canvas, map): every one of them goes, and then `seguir` runs. */
+  function soltarVistas(seguir?: () => void): void {
     setFichaObjeto(null);
     setFichaAbierta(false);
     setCatalogoAbierto(false);
     setResumenAbierto(false);
     setSipocDe(null);
     setImpacto(null);
-    setCalidadAbierta(false);
     setFichaTapada(false);
     setResumenTapado(false);
+    dejarCalidad(seguir);
   }
   /**
    * #1016: a row of an impact report that replaces what is under it: the report and every card go,
@@ -606,8 +626,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     });
     if (salidaPanel.current !== null && !(await salidaPanel.current())) return;
     if (aperturaActual.current !== de) return;
-    flushSync(soltarVistas);
-    seguir();
+    await new Promise<void>((listo) => { soltarVistas(listo); });
+    if (aperturaActual.current === de) seguir();
   }
   /** #1016: the process card a report row asks for. */
   function fichaDeProcesoDesdeImpacto(slug: string): void {
@@ -623,15 +643,14 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     return { type: 'process', id: id ?? slug };
   }
   function irDesdeFichaObjeto(destino: DestinoFicha): void {
-    soltarVistas();
-    void irDesdeFicha(destino);
+    soltarVistas(() => void irDesdeFicha(destino));
   }
   /**
    * #1015: a process without suppliers or customers leads to its panel, where they are added: the
    * pool selected, or nothing, which shows the process of the diagram.
    */
   async function irAPanelDeProceso(slug: string, { bpmnProcess, name }: { bpmnProcess: string; name: string }, lista: 'suppliers' | 'customers'): Promise<void> {
-    soltarVistas();
+    await new Promise<void>((listo) => { soltarVistas(listo); });
     await irAUso({ slug, element: '' }, true);
     // A switch of process that was refused has said why itself.
     if (procesos.length > 1 && procesoEnLienzo.current !== slug) return;
@@ -1510,8 +1529,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         evaluar={(riesgo, peticion) => cambiarCatalogo((doc) => evaluarRiesgo(doc, riesgo, peticion, S, locale), true)}
         puedeDeshacer={deshacerCatalogo !== null}
         onDeshacer={() => void deshacerCambioCatalogo()}
-        onIr={(uso, proceso) => { soltarVistas(); void irAUso(uso, proceso); }}
-        onMapa={(uso) => { soltarVistas(); abrirMapaEnNodo(uso.map, uso.node, true); }}
+        onIr={(uso, proceso) => soltarVistas(() => void irAUso(uso, proceso))}
+        onMapa={(uso) => soltarVistas(() => abrirMapaEnNodo(uso.map, uso.node, true))}
         onFicha={fichaDesdeCatalogo}
         onImpacto={({ type, id }) => setImpacto({ type, id })}
         salir={salidaPanel}
@@ -1535,7 +1554,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         mostrarIds={avanzado}
         onExportar={(datos, proceso) => exportarRaci('xlsx', datos, `${S.fichaProceso.archivo} ${proceso}`)}
         inicial={fichaDeProceso}
-        onIr={(destino) => { setResumenAbierto(false); setImpacto(null); void irDesdeFicha(destino); }}
+        onIr={(destino) => { setResumenAbierto(false); setImpacto(null); dejarCalidad(() => void irDesdeFicha(destino)); }}
         onImpacto={(slug) => setImpacto(impactoDeProceso(slug))}
         onFicha={setFichaObjeto}
         onSipoc={(slug) => setSipocDe({ inicial: slug })}
@@ -1569,7 +1588,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         tapada={resumenTapado || fichaAbierta || fichaObjeto !== null}
         onExportar={(datos) => exportarRaci('xlsx', datos, S.resumenRepositorio.archivo)}
         onIr={irDesdeFichaObjeto}
-        onMapa={(mapa, nodo) => { soltarVistas(); abrirMapaEnNodo(mapa, nodo, true); }}
+        onMapa={(mapa, nodo) => soltarVistas(() => abrirMapaEnNodo(mapa, nodo, true))}
         onFicha={setFichaObjeto}
         onProceso={(slug) => { setFichaDeProceso(slug); setFichaAbierta(true); }}
         onCatalogo={(objeto) => {
@@ -1613,7 +1632,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onImpacto={setImpacto}
         onExportar={(datos, nombre) => exportarRaci('xlsx', datos, `${S.fichaObjeto.archivo} ${nombre}`)}
         onIr={irDesdeFichaObjeto}
-        onMapa={(mapa, nodo) => { soltarVistas(); abrirMapaEnNodo(mapa, nodo, true); }}
+        onMapa={(mapa, nodo) => soltarVistas(() => abrirMapaEnNodo(mapa, nodo, true))}
         onCatalogo={catalogoDesdeFicha}
         quality={tarjetasCalidad}
         onCerrar={() => { setFichaObjeto(null); setFichaTapada(false); }}
@@ -1633,8 +1652,9 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       {/* #1307: beside the cards, not inside one, and keyed by the opening: nothing typed reaches another project. */}
       {registrosDeFicha.filter((r) => r.apertura === apertura).map((r) => <QualityRecordWindow
         key={`${r.apertura}:${r.n}`} host={qualityHost} record={r.record}
+        salir={(guarda) => { if (guarda === null) return undefined; salidasDeFicha.current.set(r.n, guarda); return () => { salidasDeFicha.current.delete(r.n); }; }}
         // Before going to the canvas, every view under the window goes too.
-        onGoTo={(target) => { if (!('object' in target)) soltarVistas(); irACalidad(target); }}
+        onGoTo={(target) => { if ('object' in target) irACalidad(target); else soltarVistas(() => irACalidad(target)); }}
         onOpenVersion={(target) => { if (!('object' in target) && target.version !== undefined) setVersionDeCalidad({ id: target.version.id, apertura }); }}
         onClose={() => setRegistrosDeFicha((all) => all.filter((o) => o.n !== r.n))}
       />)}

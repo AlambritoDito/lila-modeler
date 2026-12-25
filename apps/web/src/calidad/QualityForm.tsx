@@ -46,6 +46,15 @@ export interface QualityFormHandle {
   readonly mayLeave: (then: () => void) => boolean;
 }
 
+/** `mayLeave` of the window `body` is in. When it has to ask, the window comes to the top: a card may have taken its place. */
+export function askInWindow(body: HTMLElement | null, mayLeave: () => boolean): boolean {
+  if (mayLeave()) return true;
+  const dialog = body?.closest('dialog');
+  dialog?.close();
+  dialog?.showModal();
+  return false;
+}
+
 export interface QualityFormProps {
   readonly host: QualityHost;
   readonly target: FormTarget;

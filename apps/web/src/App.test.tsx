@@ -11861,3 +11861,32 @@ it('with quality records off a card has no section for them (#1307)', async () =
   await asentarReparse();
   expect(seccionCalidad()).toBeNull();
 });
+
+it('what leaves a record window from the card over it asks about the typed text first (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  const nombre = await abrirRegistro('quality-finding/quality-finding-b7x1n5t9c3ld');
+  teclear(nombre, 'Typed over');
+  const ventana = () => ventanasDeRegistro()[0]!;
+  const tarjeta = () => container.querySelector<HTMLDialogElement>('dialog.ficha-de-objeto')!;
+  const abrirControl = async (): Promise<void> => {
+    await hayEspera(() => { expect(ventana().querySelector('button[aria-label*="reconciliation"]')).not.toBeNull(); });
+    await act(async () => { botonEn(ventana().querySelector('button[aria-label*="reconciliation"]')!.parentElement!, T.calidad.formulario.abrir).click(); });
+    await hayEspera(() => { expect(tarjeta()?.querySelector('[data-seccion="quality"]')).toBeTruthy(); });
+  };
+  const aLaLista = () => act(async () => { botonEn(tarjeta().querySelector('[data-seccion="quality"]')!, T.calidad.seccion.verLista).click(); });
+  await abrirControl();
+  // The card opened without a question; leaving from it does ask, and the window is back to be answered.
+  expect(ventana().querySelector('.calidad-confirmar')).toBeNull();
+  await aLaLista();
+  expect(ventana().open).toBe(true);
+  expect(ventanaCalidad()).toBeNull();
+  await act(async () => { botonEn(ventana(), T.calidad.formulario.seguir).click(); });
+  expect(nombre.value).toBe('Typed over');
+  await abrirControl();
+  await aLaLista();
+  await act(async () => { botonEn(ventana(), T.calidad.formulario.descartar).click(); });
+  await hayEspera(() => { expect(ventanaCalidad()).not.toBeNull(); });
+  expect(ventanasDeRegistro()).toEqual([]);
+});

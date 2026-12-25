@@ -5,12 +5,12 @@
  * of the project, so that it dies with it and nothing typed reaches another one.
  */
 import type { QualityTarget } from '@lila-modeler/engine/project';
-import { useRef, useState } from 'react';
+import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { useStrings } from '../i18n';
 import { Ventana } from '../versiones/Ventana';
 import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import type { QualityHost } from './host';
-import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
+import { askInWindow, QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
 import type { QualityOpenRecord } from './QualitySection';
 import './calidad.css';
 
@@ -23,9 +23,11 @@ export interface QualityRecordWindowProps {
   readonly onGoTo: (target: QualityTarget) => void;
   /** Opens a saved version read-only (#1236). Without it the form offers no button for it. */
   readonly onOpenVersion?: ((target: QualityTarget) => void) | undefined;
+  /** How the app asks about typed text before it takes the window away. */
+  readonly salir?: Ref<Pick<QualityFormHandle, 'mayLeave'>> | undefined;
 }
 
-export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersion }: QualityRecordWindowProps): React.JSX.Element {
+export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersion, salir }: QualityRecordWindowProps): React.JSX.Element {
   const S = useStrings().calidad;
   const F = S.formulario;
   const [forms, setForms] = useState<readonly { readonly target: FormTarget; readonly n: number; readonly name: string }[]>(() => [{ target: { type: record.type, id: record.id }, n: 0, name: record.name }]);
@@ -43,6 +45,9 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
     body.current?.closest('dialog')?.querySelector<HTMLButtonElement>(':scope > header button')?.click();
   };
   const shown = forms.at(-1)!;
+  useImperativeHandle(salir, () => ({
+    mayLeave: (then) => leaving.current || askInWindow(body.current, () => form.current?.mayLeave(then) ?? true),
+  }));
 
   async function open(target: FormTarget): Promise<void> {
     const name = 'id' in target ? (await host.current()).qualityRecords?.find((r) => r.type === target.type && r.id === target.id)?.name ?? target.id : F.nuevos[target.type];
