@@ -1267,3 +1267,46 @@ describe('what the early QA of #1304 found', () => {
     expect(host.before).toEqual([]);
   });
 });
+
+describe('what the early QA of #1305 found', () => {
+  const ask = async (to: string): Promise<HTMLButtonElement> => {
+    const opener = button(`${(C.acciones['quality-finding'] as Record<string, string>)[to]}…`)!;
+    await act(async () => { opener.focus(); opener.click(); });
+    return opener;
+  };
+  const closedOn = (): HTMLInputElement => box.querySelector<HTMLInputElement>('.calidad-panel input[name="closedOn"]')!;
+
+  it('an answer changed and put back asks nothing', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await ask('closed');
+    const proposed = closedOn().value;
+    await type(closedOn(), '2027-01-03');
+    expect(hayFormularioPendiente()).toBe(true);
+    await type(closedOn(), proposed);
+    expect(hayFormularioPendiente()).toBe(false);
+    await click(button(C.dejar));
+    expect(box.querySelector('.calidad-confirmar')).toBeNull();
+    expect(box.querySelector('.calidad-panel')).toBeNull();
+  });
+
+  it('"Keep as it is" and Escape give the focus back to the button that opened the panel', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const closing = await ask('closed');
+    await act(async () => { button(C.dejar)!.focus(); button(C.dejar)!.click(); });
+    expect(document.activeElement).toBe(closing);
+    const dismissing = await ask('dismissed');
+    await press(document.activeElement!, 'Escape');
+    expect(document.activeElement).toBe(dismissing);
+  });
+
+  it('a record deleted elsewhere while the focus is in what goes with it leaves the focus on the notice', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await act(async () => { button(C.borrar)!.focus(); });
+    await elsewhere((now) => ({ ...now, qualityRecords: now.qualityRecords!.filter((r) => r.id !== FINDING) }));
+    await until(() => box.textContent!.includes(F.borrado));
+    expect(document.activeElement!.textContent).toBe(F.borrado);
+  });
+});

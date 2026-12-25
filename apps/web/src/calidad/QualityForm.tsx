@@ -182,7 +182,12 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
   const heading = useRef<HTMLHeadingElement>(null);
   // Deleted from outside: said at the top of a form that may be scrolled to its end.
   const goneNote = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { if (gone) goneNote.current?.scrollIntoView?.({ block: 'nearest' }); }, [gone]);
+  useEffect(() => {
+    if (!gone) return;
+    goneNote.current?.scrollIntoView?.({ block: 'nearest' });
+    // What held the focus may have gone with the record: the notice takes it.
+    if (globalThis.document.activeElement === globalThis.document.body) goneNote.current?.focus();
+  }, [gone]);
   const alive = useRef(true);
   /** The project this form was opened on: a write never lands on another one. */
   const project = useRef<string | null>(null);
@@ -651,7 +656,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         {key !== null && host.showIds && <span className="registro-id">{key.id}</span>}
       </header>
       {notice != null && <p className="calidad-nota calidad-guardado">{notice}</p>}
-      {gone && <p ref={goneNote} className="calidad-atencion" role="alert">{F.borrado}</p>}
+      {gone && <p ref={goneNote} tabIndex={-1} className="calidad-atencion" role="alert">{F.borrado}</p>}
       {elsewhere && !gone && <p className="calidad-atencion" role="status">{F.cambiado}</p>}
       {stored !== undefined && !gone && (
         <Estado
