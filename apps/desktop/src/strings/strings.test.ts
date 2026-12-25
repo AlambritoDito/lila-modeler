@@ -115,6 +115,7 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       mapaRiesgos: 'Mapa de calor de riesgos…',
       // #787: the risk–control matrix is new.
       matrizRiesgos: 'Matriz riesgo–control…',
+      registrosCalidad: 'Registros de calidad…',
       kpis: 'KPIs',
       deshacerCatalogo: 'Deshacer el último cambio del catálogo',
       // #797: new.

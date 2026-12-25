@@ -1026,6 +1026,27 @@ describe('DesktopStore and attachments (#938)', () => {
     await expect(store.saveProject(document)).rejects.toThrow(/^The attached file "a\.pdf" can no longer be read\.$/);
   });
 
+  it('shows the refusal of a save over an unreadable measurement file in words, without the IPC error (#1191)', async () => {
+    const bridge = new FakeBridge();
+    bridge.openRecentImpl = async () => reply({});
+    const store = new DesktopStore(bridge);
+    const document = (await store.openRecent('/a.lila'))!;
+    bridge.writeProject = async () => {
+      throw new Error('Error invoking remote method \'lila:writeProject\': Error: E-DOCUMENTO (measurements): Nothing was saved: records/kpi-observation/a.json cannot be read.');
+    };
+    await expect(store.saveProject(document)).rejects.toThrow(/^Nothing was saved: records\/kpi-observation\/a\.json cannot be read\.$/);
+  });
+
+  it('a measurement file that cannot be asked about says nothing (#1191)', async () => {
+    const bridge = new FakeBridge();
+    const store = new DesktopStore(bridge);
+    expect(await store.measurementFile('p', 'a')).toBeNull();
+    Object.assign(bridge, { measurementFile: async (project: string, kpi: string) => (project === 'p' && kpi === 'a' ? 'unreadable' : 'absent') });
+    expect(await store.measurementFile('p', 'a')).toBe('unreadable');
+    Object.assign(bridge, { measurementFile: async () => { throw new Error('x'); } });
+    expect(await store.measurementFile('p', 'a')).toBeNull();
+  });
+
   it('presentEntries follows the open repository: undoOpen goes back, forget empties it', async () => {
     const bridge = new FakeBridge();
     bridge.openRecentImpl = async (dir) => reply(dir === '/a.lila' ? { attachments } : {});
