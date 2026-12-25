@@ -13,6 +13,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { useLocale, useStrings } from '../i18n';
 import { qualityTexts } from './comun';
 import type { QualityHost } from './host';
+import { apart } from './QualityList';
 import './calidad.css';
 
 /** The record whose window a row asks for. */
@@ -161,6 +162,13 @@ export function QualitySection({ on, host, subject, onShowAll, onOpen, onLeave, 
   }, [view]);
   if (view === null) return null;
 
+  // Two records of one name are told apart: the day of an audit or a finding (never of an action), else a number.
+  const shownRows = new Map(view.groups.flatMap((g) => g.rows).map((r) => [`${r.type}/${r.id}`, r]));
+  const names = new Map((host.showIds ? [] : apart(
+    [...shownRows].map(([value, r]) => ({ value, label: r.name })),
+    (value) => { const r = shownRows.get(value)!; return r.type === 'quality-action' ? undefined : r.foundOn ?? r.doneOn ?? r.dueOn ?? r.closedOn; },
+  )).map((c) => [c.value, c.label]));
+
   function when(r: QualityRow): React.ReactNode {
     if (r.overdue) return <strong className="calidad-vencido">{L.vencido(r.dueOn!)}</strong>;
     if (r.verifiedOn !== undefined) return L.verificado(r.verifiedOn);
@@ -183,7 +191,7 @@ export function QualitySection({ on, host, subject, onShowAll, onOpen, onLeave, 
               from.current = `${r.type}/${r.id}`;
               onOpen({ type: r.type, id: r.id, name: r.name, leave: onLeave });
             }}
-          >{r.name}</button>
+          >{names.get(`${r.type}/${r.id}`) ?? r.name}</button>
           {host.showIds && <span className="registro-id">{r.id}</span>}
           {r.via !== undefined && <span className="calidad-seccion-via">{L.porHallazgo(via?.name ?? r.via)}</span>}
         </div>

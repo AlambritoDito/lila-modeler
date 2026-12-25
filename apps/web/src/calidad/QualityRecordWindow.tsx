@@ -18,7 +18,7 @@ export interface QualityRecordWindowProps {
   readonly record: QualityOpenRecord;
   /** The window closed: the app drops it. */
   readonly onClose: () => void;
-  /** Goes to what an entry of the record is about. The window and the card have closed by then. */
+  /** Goes to what an entry of the record is about. A card or a version opens over the window; before anything else the window and the card close. */
   readonly onGoTo: (target: QualityTarget) => void;
   /** Opens a saved version read-only (#1236). Without it the form offers no button for it. */
   readonly onOpenVersion?: ((target: QualityTarget) => void) | undefined;
@@ -62,12 +62,15 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
             backLabel={forms.length > 1 ? F.volver(forms.at(-2)!.name) : S.seccion.volver}
             onOpen={(target) => void open(target)}
             onGoTo={(target) => {
+              // From the form: a version is opened read-only or not at all, never its working draft in its place.
+              const version = 'version' in target && target.version !== undefined;
+              // A card or a saved version opens over the window: nothing typed is at stake.
+              if (version) { onOpenVersion?.(target); return; }
+              if ('object' in target) { onGoTo(target); return; }
               // The window first: the app may look for an open dialog.
               close();
               record.leave?.();
-              // From the form: a version is opened read-only or not at all, never its working draft in its place.
-              if ('version' in target && target.version !== undefined) onOpenVersion?.(target);
-              else onGoTo(target);
+              onGoTo(target);
             }}
             onClose={(result) => {
               if (result !== undefined) setWritten(result.deleted === true ? S.cambios.eliminado(result.name) : F.guardado(result.name));

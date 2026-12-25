@@ -14,7 +14,7 @@ import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken } from './project';
-import { adoptReference, applyCatalogBatch, CatalogError, catalogKey, createCatalogObject, formatVersionOf, isKnownCatalogType, updateCatalogObject, processesOf, processSlug, resolveMapTarget, withProcesses, type CatalogObject, type KnownCatalogType, type ProcessDocument, type KpiPlace, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
+import { qualityEnabled, adoptReference, applyCatalogBatch, CatalogError, catalogKey, createCatalogObject, formatVersionOf, isKnownCatalogType, updateCatalogObject, processesOf, processSlug, resolveMapTarget, withProcesses, type CatalogObject, type KnownCatalogType, type ProcessDocument, type KpiPlace, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { attemptDelete, type DeleteChoice, type DeleteStatement } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
@@ -25,6 +25,8 @@ import { RepositorySummary } from './RepositorySummary';
 import { devolverFoco, ProcessCard, type DestinoFicha } from './ProcessCard';
 import { RiskRegister } from './RiskRegister';
 import { qualityTexts } from './calidad/comun';
+import { QualityRecordWindow } from './calidad/QualityRecordWindow';
+import type { QualityCards, QualityOpenRecord } from './calidad/QualitySection';
 import { QualityRecordsWindow } from './calidad/QualityRecords';
 import type { QualityFilters, QualityTarget } from '@lila-modeler/engine/project';
 import { KpiBoard } from './KpiBoard';
@@ -345,6 +347,14 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const [calidadAbierta, setCalidadAbierta] = useState(false);
   /** #1303: the filters the list opens with. They are read when it mounts, so `vez` is in its key: another `vez`, another list. */
   const [filtroCalidad, setFiltroCalidad] = useState<{ readonly filtros?: QualityFilters; readonly vez: number }>({ vez: 0 });
+  /** #1307: how «Open in the list» asks a form of the open list before the list is replaced. */
+  const salidaCalidad = useRef<{ readonly mayLeave: (then: () => void) => boolean }>(null);
+  /**
+   * #1307: the record windows asked for from a card or the panel, the one on top last: a card opened over
+   * one of them may ask for another, and what was typed under it stays.
+   */
+  const [registrosDeFicha, setRegistrosDeFicha] = useState<readonly { readonly record: QualityOpenRecord; readonly apertura: number; readonly n: number }[]>([]);
+  const registrosPedidos = useRef(0);
   /** #968: the KPI board. */
   const [kpisAbierto, setKpisAbierto] = useState(false);
   /** #969: the KPI shown, over the board or the catalog panel. */
@@ -469,6 +479,31 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     if ('object' in target) setFichaObjeto({ type: target.object.type as 'risk' | 'control', id: target.object.id });
     else void irAUso({ slug: target.process.slug!, element: target.element?.id ?? '' }, target.element === undefined);
   }
+  /** #1307: the list filtered as a card or the panel asks. A card has closed by then. */
+  function verCalidad(filtros: QualityFilters): void {
+    const abrir = (): void => {
+      soltarVistas();
+      setRegistrosOcultos(0);
+      setFiltroCalidad(({ vez }) => ({ filtros, vez: vez + 1 }));
+      setCalidadAbierta(true);
+    };
+    setFichaObjeto(null);
+    setFichaAbierta(false);
+    setFichaTapada(false);
+    // The list may be open under the card with a form typed in: that is asked first.
+    if (salidaCalidad.current?.mayLeave(abrir) !== false) abrir();
+  }
+  /** #1307: what the cards and the panel need to show the quality records; none for a loose diagram. */
+  const tarjetasCalidad: QualityCards | undefined = suelto ? undefined : {
+    on: qualityEnabled(extras), host: qualityHost, onShowAll: verCalidad,
+    onOpen: (record) => setRegistrosDeFicha((all) => [...all, { record, apertura, n: ++registrosPedidos.current }]),
+  };
+  // #1307: a record window of another opening is not drawn, and the cards it left closed under it go.
+  useEffect(() => {
+    if (registrosDeFicha.every((r) => r.apertura === apertura)) return;
+    soltarVistas();
+    setRegistrosDeFicha([]);
+  }, [apertura]); // eslint-disable-line react-hooks/exhaustive-deps
   /** #968: the KPI board, under the same conditions as the catalog panel. */
   function abrirKpis(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
@@ -1482,6 +1517,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onImpacto={(slug) => setImpacto(impactoDeProceso(slug))}
         onFicha={setFichaObjeto}
         onSipoc={(slug) => setSipocDe({ inicial: slug })}
+        quality={tarjetasCalidad}
         onCerrar={() => setFichaAbierta(false)}
       />}
       {sipocDe !== null && <SipocView
@@ -1553,6 +1589,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onIr={irDesdeFichaObjeto}
         onMapa={(mapa, nodo) => { soltarVistas(); abrirMapaEnNodo(mapa, nodo, true); }}
         onCatalogo={catalogoDesdeFicha}
+        quality={tarjetasCalidad}
         onCerrar={() => { setFichaObjeto(null); setFichaTapada(false); }}
       />}
       {registroAbierto && <RiskRegister
@@ -1564,7 +1601,14 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onAbrirRiesgo={(id) => { if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'risk', id })); }}
         onCerrar={() => setRegistroAbierto(false)}
       />}
-      {calidadAbierta && <QualityRecordsWindow key={`${apertura}:${filtroCalidad.vez}`} host={qualityHost} loose={suelto} initialFilter={filtroCalidad.filtros} onGoTo={irACalidad} onClose={() => setCalidadAbierta(false)} />}
+      {calidadAbierta && <QualityRecordsWindow key={`${apertura}:${filtroCalidad.vez}`} host={qualityHost} loose={suelto} initialFilter={filtroCalidad.filtros} salir={salidaCalidad} onGoTo={irACalidad} onClose={() => setCalidadAbierta(false)} />}
+      {/* #1307: beside the cards, not inside one, and keyed by the opening: nothing typed reaches another project. */}
+      {registrosDeFicha.filter((r) => r.apertura === apertura).map((r) => <QualityRecordWindow
+        key={`${r.apertura}:${r.n}`} host={qualityHost} record={r.record}
+        // Before going to the canvas, every view under the window goes too.
+        onGoTo={(target) => { if (!('object' in target)) soltarVistas(); irACalidad(target); }}
+        onClose={() => setRegistrosDeFicha((all) => all.filter((o) => o.n !== r.n))}
+      />)}
       {kpisAbierto && <KpiBoard
         leer={leerParaRaci}
         revision={revisionDeKpis}
@@ -2266,6 +2310,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
             avanzado={avanzado}
             catalogo={catalogoPanel}
             llamables={llamables}
+            quality={tarjetasCalidad && { ...tarjetasCalidad, proceso: procesos[activo]?.slug ?? processSlug(projectName) }}
             kpis={suelto ? undefined : { leer: procesoDelLienzo, revision: revisionDeKpis, clave: `${apertura}:${carga}:${procesos[activo]?.slug ?? ''}`,
               onAbrir: (kpi, lugar) => setKpiVisto({ kpi, lugar }) }}
             simulacion={{

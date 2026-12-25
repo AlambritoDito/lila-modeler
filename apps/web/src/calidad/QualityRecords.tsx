@@ -242,10 +242,15 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
  * The view in the window Classic opens it in. It closes before going to a process or an element. The card
  * of a risk or a control opens over it and gives the focus back; a record opens over the list.
  */
-export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & { readonly onClose: () => void }): React.JSX.Element {
+export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, salir, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & {
+  readonly onClose: () => void;
+  /** How the app asks a form with typed text before it replaces the window with another list (#1307). */
+  readonly salir?: Ref<Pick<QualityRecordsGuard, 'mayLeave'>> | undefined;
+}): React.JSX.Element {
   const S = useStrings();
   const [enabled, setEnabled] = useState(false);
   const view = useRef<QualityRecordsGuard>(null);
+  useImperativeHandle(salir, () => ({ mayLeave: (then) => view.current?.mayLeave(then) ?? true }));
   const body = useRef<HTMLDivElement>(null);
   /** The person has just discarded what was typed: the close goes on. */
   const leaving = useRef(false);

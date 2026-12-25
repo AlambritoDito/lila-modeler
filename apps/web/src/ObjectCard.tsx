@@ -126,6 +126,8 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
     if (pedidoVisto.current === pedido) return;
     pedidoVisto.current = pedido;
     abrir(pedido);
+    // #1307: asked from a window that is over the card: it comes on top of that window.
+    if (dialogo.current?.open === false) dialogo.current.showModal();
   }, [pedido]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { type, id } = actual.objeto;

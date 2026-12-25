@@ -11312,3 +11312,94 @@ describe('the panel of an object box (#1168)', () => {
     expect(perdido()).toBeUndefined();
   });
 });
+
+// ---------- quality records on the cards (RM-10, #1307) ----------
+
+const seccionCalidad = () => ficha()?.querySelector<HTMLElement>('[data-seccion="quality"]') ?? null;
+/** The record windows on screen, the list apart: it has its switch. */
+const ventanasDeRegistro = () => [...container.querySelectorAll<HTMLDialogElement>('dialog.versiones-ventana')].filter((d) => d.querySelector('input[role="switch"]') === null);
+const PROCESO_CON_REGISTROS = 'check-in';
+
+async function fichaConRegistros(): Promise<void> {
+  await abrirFichaDe(PROCESO_CON_REGISTROS);
+  await hayEspera(() => { expect(seccionCalidad()).not.toBeNull(); });
+}
+async function abrirRegistro(id: string): Promise<HTMLInputElement> {
+  await act(async () => { seccionCalidad()!.querySelector<HTMLButtonElement>(`[data-record="${id}"]`)!.click(); });
+  await hayEspera(() => { expect(ventanasDeRegistro().at(-1)?.querySelector('input[type="text"], input:not([type])')).toBeTruthy(); });
+  return ventanasDeRegistro().at(-1)!.querySelector<HTMLInputElement>('input[type="text"], input:not([type])')!;
+}
+const botonEn = (raiz: Element, texto: string) => [...raiz.querySelectorAll('button')].find((b) => b.textContent === texto)!;
+
+it('the process card lists its quality records; a write in the window of a row is unsaved and can be undone (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  await fichaConRegistros();
+  const nombre = await abrirRegistro('quality-finding/constructor');
+  teclear(nombre, 'Renamed from the card');
+  await act(async () => { botonEn(ventanasDeRegistro()[0]!, T.calidad.formulario.guardar).click(); });
+  await hayEspera(() => { expect(container.textContent).toContain(T.app.sinGuardar); });
+  // Saved, the window goes and the card is back.
+  await hayEspera(() => { expect(ventanasDeRegistro()).toEqual([]); });
+  expect(ficha()!.open).toBe(true);
+  await click(T.app.guardar);
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].qualityRecords!.map((r) => r.name)).toContain('Renamed from the card');
+});
+
+it('«Open in the list» closes the card and shows the list filtered by its process (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  const listados = seccionCalidad()!.querySelectorAll('[data-record]').length;
+  await act(async () => { botonEn(seccionCalidad()!, T.calidad.seccion.verLista).click(); });
+  expect(ficha()).toBeNull();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+  expect(ventanaCalidad()!.querySelectorAll('tr[data-record]').length).toBeLessThanOrEqual(listados);
+  expect([...ventanaCalidad()!.querySelectorAll('button.calidad-ficha')].map((b) => b.textContent).join()).toContain('Check-in');
+});
+
+it('a control opened from a record window that is over its card comes on top of it (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+  const enlace = [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')].find((b) => b.textContent!.startsWith('Control: '))!;
+  const control = enlace.textContent!.slice('Control: '.length);
+  await act(async () => { enlace.click(); });
+  const tarjeta = () => [...container.querySelectorAll<HTMLDialogElement>('dialog:not(.versiones-ventana)')].find((d) => d.textContent!.includes(control))!;
+  await hayEspera(() => { expect(tarjeta()?.querySelector('[data-seccion="quality"] [data-record]')).toBeTruthy(); });
+  await act(async () => { tarjeta().querySelector<HTMLButtonElement>('[data-record^="quality-action/"]')!.click(); });
+  await hayEspera(() => { expect(ventanasDeRegistro()).toHaveLength(1); });
+  expect(tarjeta().open).toBe(false);
+  await hayEspera(() => { expect(ventanasDeRegistro()[0]!.querySelector(`button[aria-label="${T.calidad.formulario.abrirDe(control)}"]`)).not.toBeNull(); });
+  await act(async () => { ventanasDeRegistro()[0]!.querySelector<HTMLButtonElement>(`button[aria-label="${T.calidad.formulario.abrirDe(control)}"]`)!.click(); });
+  await hayEspera(() => { expect(tarjeta().open).toBe(true); });
+  expect(ventanasDeRegistro()).toHaveLength(1);
+});
+
+it('a copy of the project opened with a record window open and typed in drops the window and is not written (#1307)', async () => {
+  const menu = await remontarConMenu();
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  await fichaConRegistros();
+  teclear(await abrirRegistro('quality-finding/constructor'), 'Typed, never saved');
+  vi.mocked(session.openProject).mockResolvedValueOnce(readLila(hotelArchive(QUALITY_FILES)));
+  await act(async () => { menu('abrir'); });
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  await asentarReparse();
+  await hayEspera(() => { expect(ventanasDeRegistro()).toEqual([]); });
+  expect(ficha()).toBeNull();
+  await click(T.app.guardar);
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].qualityRecords).toEqual(QUALITY_RECORDS);
+});
+
+it('with quality records off a card has no section for them (#1307)', async () => {
+  const apagado = hotelArchive({ ...QUALITY_FILES, 'records/quality.json': '{"formatVersion":1,"enabled":false}\n' });
+  await abrirConCambios(readLila(apagado));
+  await asentarReparse();
+  await abrirFichaDe(PROCESO_CON_REGISTROS);
+  await asentarReparse();
+  expect(seccionCalidad()).toBeNull();
+});
