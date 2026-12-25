@@ -439,14 +439,18 @@ Opening is tolerant where the format is loose and strict where it is not:
   a save that would write a catalog object or a map over a file that already could not be read when
   the project was opened (one broken after that is replaced if you choose to overwrite), and, in a
   folder that stays as it is, a save of a run with the id of an unreadable one (`E-RUN-DUPLICADO`). A
-  copy into another folder still replaces that folder whole, what it cannot read included.
+  copy into another folder that holds a project still replaces it whole, what it cannot read included.
+- **«Save as» removes nothing from a folder that holds no project** (#1562): one with no `model.bpmn`
+  and no manifest with an id. Its files stay, whatever their names, and those where the layout reads
+  them are part of the project from the next opening on. A scenario the save writes over is replaced,
+  and one that does not read is kept as `<name>.unreadable.scenario.json`.
 - **A copy takes nothing unseen from a folder the session knows** (#1401). In a folder whose project
   this session has read, or written with a copy or «Save as», a copy removes, or writes over, only
   the files it saw there as they are now.
   One that another program added or changed since refuses the copy (`E-CAMBIO-EXTERNO`, naming it)
   and nothing is written, unless it already holds what the copy writes, or the save overwrites. This
   covers the files of the layout: the process files at the root and under `processes/`,
-  `catalog/<type>/*.json` and the reserved folders. Any other folder is replaced whole, one known
+  `catalog/<type>/*.json` and the reserved folders. Any other folder that holds a project is replaced whole, one known
   only through a loose diagram, or through a recovery record of an earlier build, included.
 - A missing `lila-project.json` or a missing `model.bpmn` is **fatal**: there is no project.
 - A **byte order mark** at the start of a file (one, and only there) is not part of its text, in a
@@ -519,7 +523,7 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   changed in the session with the bytes it was read from. The engine is given them: `preserved`
   (from `readLilaFile`, or `preservedFromFolder` for a folder) to `writeLilaFile`, and `kept` (from
   `keptFromPreserved`, or `keptFromFolder` for a folder) to `writeProjectFolder`. A copy into a
-  folder replaces the destination whole, and refuses names that would be the same file on many
+  folder replaces a project there whole, and refuses names that would be the same file on many
   systems (`LILA-NAME-CLASH`, shown as `E-NOMBRE-DUPLICADO`) before writing anything. An engine
   caller that writes a new destination without them writes it without them.
 - **On Windows, names it cannot hold are refused.** A write to a folder (a copy, a save in place,
@@ -590,6 +594,14 @@ file is left out, reported in `problems` and kept as every file that could not b
 would indent it past these bounds it is written compact, and where that is not possible either, the
 save is refused before anything is written. A map is bounded by its own
 2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
+
+A save lays out anew what it composes, so a file that was read thanks to its padding can come out too
+short for its values. A catalog object, scenario, run, measurement file or version card with more than
+2,000,000 values is therefore written with spaces at its end until it has 8 characters per value, and
+the next open reads it whole (#1440); so is a scenario frozen in a saved version. Spaces do not help
+one with more than about 67 million values, nor one other than a scenario nested too deeply, which can
+only come in a document (a `.lila.json` or browser storage): it is saved as it is, and the next open
+leaves it out, reports it and keeps it, as above.
 
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision

@@ -5,8 +5,9 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { projectStore } from './project';
-import { processSlug, withProcesses, type CatalogObject, type ProcessDocument } from '@lila-modeler/engine/project';
+import { processSlug, qualityEnabled, withProcesses, type CatalogObject, type ProcessDocument } from '@lila-modeler/engine/project';
 import { useQualityHost } from './calidad/appHost';
+import { hiddenCount } from './calidad/comun';
 import { useIndiceDeUsos } from './mapa/useIndiceDeUsos';
 import type { PestanaDock } from './DockSimular';
 import type { ProjectDocument } from './store/ProjectStore';
@@ -202,6 +203,8 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setDeshacerCatalogo, setRastro, fijarExtras, tomarIoLock, aceptaPerdida, preguntarMejora, alCambiarModelo,
     cargarProceso, volverAlProceso, abrirMapa, sembrar, sinRastro: SIN_RASTRO, confirmarEdicion,
   });
+  /** #1302: the records the opened project hides, for the notice of the status bar (RM-10 § 3.3); 0 says nothing. */
+  const [registrosOcultos, setRegistrosOcultos] = useState(0);
   useEnfocarBpmn(navegacion, { ioBusy, modelador });
   const hayMapa = mapaEnLienzo !== undefined;
   const { LienzoMapa, conLienzoMapa } = useMapCanvas({ modelador, hayMapa, bpmnEnLienzo, keeper, mapa: mapaEnLienzo?.id });
@@ -257,7 +260,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     escenarioId, baseId, modo, tokenRef, revisionRef, aperturaActual, extrasDelRepositorio, slugsEnDisco, slugsBorrados, procesoEnLienzo, idSinLista,
     respuestaMejora, origenDuplicado, nodosVistos, conocidos, sembrados, setIoError, ioBusy, ioLock, tomarIoLock, pendingAction, setPendingAction,
     setBienvenida, setCambioExterno, respuestaPerdida, aceptaPerdida, respuestaFaltantes, setFaltantes, setSuelto, setArchivo, setEscenarios,
-    setProcesos, setSavedToken, setCatalogoGuardado, setMapasGuardados, setTablasAbierto, setActivo, setRastro, setAvisoLlamada, setProjectProblems,
+    setProcesos, setSavedToken, setCatalogoGuardado, setMapasGuardados, setTablasAbierto, setActivo, setRastro, setAvisoLlamada, setRegistrosOcultos, setProjectProblems,
     setApertura, setDeshacerCatalogo, setProjectId, setProjectName, setProcesoId, setComparacion, setFallaComparar, setScenarioRevisions, setRuns,
     setEscenarioId, setBaseId, setSeleccion, setCorrida, setIr, setModo, snapshot, snapshotConRevision, partesDelToken, fijarExtras, extrasDe,
     marcaDeMapas, sinRastro: SIN_RASTRO, cargarProceso, volverAlProceso, anunciarCarga, cancelarCorrida, confirmarEdicion, responderMejora,
@@ -315,6 +318,11 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     apply: (documento, entrada) => { fijarExtras(extrasDe(documento)); setDeshacerCatalogo(entrada); },
   });
 
+  // #1302: the notice "hidden" speaks of the document shown. Records turned on by any means (the
+  // switch, a reload of a file changed outside) end it until another project is opened.
+  if (registrosOcultos > 0 && qualityEnabled(extras)) setRegistrosOcultos(0);
+  const ocultosAhora = registrosOcultos > 0 ? hiddenCount(documentoDeMediciones()) : 0;
+
   function elegirModo(m: ModoId): void {
     if (!bpmnEnLienzo && m !== 'modelar') return; // #791: Simulate and Results are a process's.
     setModo(m);
@@ -352,7 +360,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, versionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken, versiones, qualityHost,
+    savedToken, versiones, qualityHost, registrosOcultos: ocultosAhora, setRegistrosOcultos,
   };
 }
 

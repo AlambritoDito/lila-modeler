@@ -29,6 +29,7 @@ export const es: Strings = {
     registroRiesgos: 'Registro de riesgos…',
     mapaRiesgos: 'Mapa de calor de riesgos…',
     matrizRiesgos: 'Matriz riesgo–control…',
+    registrosCalidad: 'Registros de calidad…',
     kpis: 'KPIs',
     raci: 'Matriz RACI…',
     tablas: 'Tablas…',
@@ -156,6 +157,16 @@ export const es: Strings = {
     `La carpeta se movió o se borró mientras se guardaba, así que el guardado no terminó: ${folder}. ${wrote ? 'Si está ahora en otro sitio, puede tener archivos nuevos y anteriores.' : 'No se guardó nada.'} Usa «Guardar como» para conservar tu trabajo.`,
   archivoMasNuevo: (archivo: string, version: number) =>
     `No se escribió nada: "${archivo}" declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Guárdalo con otro nombre.`,
+  medicionesIlegibles: (archivo, contenedor) =>
+    `No se guardó nada: el archivo de mediciones ${archivo}, en ${contenedor}, no se puede leer, y al guardar se perdería lo que contiene o tus mediciones de ese KPI. Repara o quita ese archivo y luego usa «Guardar como».`,
+  medicionesSinCargar: {
+    mensaje: 'La copia no tendrá las últimas mediciones',
+    detalle: (archivos, contenedor) =>
+      `Se reparó o cambió en ${contenedor} después de que Lila lo leyó: ${archivos}.\n\nLa copia solo recibe las mediciones que tienes en pantalla, y ${contenedor} conserva las suyas. Para traerlas, vuelve a abrir ese proyecto: se pierden los cambios que no hayas guardado.`,
+    guardar: 'Guardar sin ellas',
+    cancelado: (archivos, contenedor) =>
+      `No se guardó nada: el proyecto en pantalla no tiene las mediciones que ${contenedor} tiene ahora en ${archivos}. Vuelve a abrir ese proyecto para traerlas, o usa «Guardar como» para guardar sin ellas.`,
+  },
   copiaOrigen: {
     noCopiable: (entrada, origen) =>
       `La copia no se guardó: "${entrada}", en ${origen}, no se pudo leer o su nombre no se puede copiar (mira los problemas que se mostraron al abrir el proyecto). No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,
