@@ -116,9 +116,10 @@ export function Estado({ type, id, document, record, values, changed, today, bus
   const was = useRef(open);
   useEffect(() => {
     if (open !== undefined) panel.current?.focus();
-    // The panel went with the focus in it: the state takes it, or what is offered next.
+    // The panel went with the focus in it: the button that opened it takes it back, else what is offered next or the state.
     else if (was.current !== undefined && (globalThis.document.activeElement === null || globalThis.document.activeElement === globalThis.document.body)) {
-      (offer.current?.querySelector('button') ?? line.current)?.focus();
+      const opener = line.current?.parentElement?.querySelector<HTMLElement>(`[data-to="${was.current}"]`);
+      (opener ?? offer.current?.querySelector('button') ?? line.current)?.focus();
     }
     was.current = open;
   }, [open]);
@@ -192,7 +193,12 @@ export function Estado({ type, id, document, record, values, changed, today, bus
   const typeOver = (field: string, value: unknown): void => {
     onRefuse(null);
     const typed: Record<string, unknown> = { ...asked!.typed, [field]: value };
+    // The proposed date put back by hand is no answer: nothing to ask about when leaving.
     if (value === undefined) delete typed[field];
+    else if (field !== 'effective') {
+      const { [field]: _, ...rest } = typed;
+      if (datesAfter(type, record.state, asked!.to, values, rest, asked!.today)[field] === value) delete typed[field];
+    }
     onAsk({ ...asked!, typed, newDay: false });
   };
   const choose = (ids: readonly string[], choice: Choice): void => {
@@ -232,7 +238,7 @@ export function Estado({ type, id, document, record, values, changed, today, bus
       <p ref={line} tabIndex={-1} role="status">{C.ahora(states[type][state] ?? state)}</p>
       <div className="calidad-transiciones" role="group" aria-label={C.titulo}>
         {(NEXT[type][state] ?? []).map((to) => (
-          <button type="button" className="boton" key={to} aria-expanded={asked?.to === to} aria-disabled={busy} onClick={() => {
+          <button type="button" className="boton" key={to} data-to={to} aria-expanded={asked?.to === to} aria-disabled={busy} onClick={() => {
             if (busy) return;
             onRefuse(null);
             // What was answered for another transition is kept: it applies where the same is asked.
@@ -245,7 +251,7 @@ export function Estado({ type, id, document, record, values, changed, today, bus
           className="calidad-panel" role="group" aria-labelledby={`${uid}-titulo`} tabIndex={-1} ref={panel}
           onKeyDown={(e) => {
             // Enter in a date confirms the change, never the form around it.
-            if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { e.preventDefault(); if (!blocked) void confirm(); }
+            if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { e.preventDefault(); if (!blocked && !e.repeat) void confirm(); }
           }}
         >
           <h4 id={`${uid}-titulo`}>{label(asked.to)}</h4>

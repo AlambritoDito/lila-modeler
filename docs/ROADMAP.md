@@ -142,7 +142,7 @@ chart are not ([RM-03](CATALOG_TYPES.md) derives the org chart from catalog obje
   merge them. References are `{ process, element }` with a reserved `version` member
   (REPOSITORY_CONTRACT.md § 3.3).
 - **Compatibility:** already true for processes: v1 opens as a one-process repository without
-  rewriting its files, and a one-process project is still saved as v1, byte for byte (plus unknown
+  rewriting its files, and a project whose only process is named as it is still saved as v1, byte for byte (plus unknown
   entries now preserved, REPOSITORY_CONTRACT.md § 1.4). Keep that when adding objects: content that
   needs repository features (a catalog, attachments) requires a version 3 save
   (REPOSITORY_CONTRACT.md § 1.3). Builds 1.0.0-beta.15 and later refuse version 3

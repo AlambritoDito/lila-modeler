@@ -8,9 +8,10 @@
  * checked that `file` is an authorized path before getting here. Nothing in this module decides
  * whether a path may be touched. Moved from `apps/desktop/src/` with `projectIO.ts` (#466).
  */
-import { lstat, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, open, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
+import { readFile } from './read-file.js';
 import {
   ARCHIVE_BYTES,
   attachmentIndex,
@@ -34,11 +35,12 @@ import {
   withProcesses,
   withAttachments,
 } from '../project/index.js';
+import { agentToolMessages } from '../messages/agent-tools.js';
 import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProcessDocument, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
-  excludedMeasurements,
+  ExcludedMeasurementsError,
   refusedQuality,
   excludedVersion,
   ProjectIOError,
@@ -171,6 +173,7 @@ export function asProjectIOError(error: unknown): never {
         error.damagedEntry,
       );
     }
+    if (error.code === 'LILA-MANIFEST' && error.reason === 'too-large') throw new ProjectIOError('E-MANIFEST-LIMITE', agentToolMessages('es').manifestNotWritable());
     if (error.reason === 'inflated') {
       // On read: nothing was going to be written, so not the text of a save (RM-04 § 10.1).
       throw new ProjectIOError(
@@ -181,7 +184,9 @@ export function asProjectIOError(error: unknown): never {
     if (error.file !== undefined && isQualityEntry(error.file)) {
       throw new ProjectIOError(code, refusedQuality(error.file, error.reason === 'too-large' ? 'too-large' : 'unreadable'));
     }
-    if (error.file !== undefined) throw new ProjectIOError(code, (error.file.startsWith(`${VERSIONS_DIR}/`) ? excludedVersion : excludedMeasurements)(error.file));
+    if (error.file !== undefined) {
+      throw error.file.startsWith(`${VERSIONS_DIR}/`) ? new ProjectIOError(code, excludedVersion(error.file)) : new ExcludedMeasurementsError(code, error.file);
+    }
     // An entry-path refusal names the entry and the reason (#725), a name clash the two names
     // (RM-04 § 9.1): the fixed text alone would not.
     const named = error.code === 'LILA-ENTRY-PATH' || error.code === 'LILA-NAME-CLASH' || error.code === 'LILA-MAP-LIMIT';
@@ -616,6 +621,9 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
     report = carried.length === 0 ? settled.report : { ...settled.report, damagedCarried: carried.sort() };
   } catch (error) {
     asProjectIOError(error);
+  }
+  if (report.attachmentsRemoved.length > 0) {
+    await options.beforeRemove?.(new Map(report.attachmentsRemoved.map((name) => [name, preserved!.entries[name]!])));
   }
   const tmp = `${target}.tmp-${crypto.randomUUID()}`;
   const busy = (): ProjectIOError =>

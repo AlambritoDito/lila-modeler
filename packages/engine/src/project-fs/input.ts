@@ -17,7 +17,7 @@
 import { lstat, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { messages, type Locale } from '../messages/index.js';
+import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import {
   decodeLilaArchive,
   formatVersionOf,
@@ -50,8 +50,8 @@ import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { sameValue } from '../project/versions.js';
 import { readLilaBytes, writeLilaFile, type WriteLilaOptions } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
-import { LeftoverError, assertNotFrozen, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards, type WriteReport } from './projectIO.js';
-import { readFile } from './read-file.js';
+import { LeftoverError, NotRegularFileError, assertNotFrozen, assertNotSpecialTarget, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards, type WriteReport } from './projectIO.js';
+import { readFile, saidIn } from './read-file.js';
 
 const SCENARIO_SUFFIX = '.scenario.json';
 const MODEL_FILE = 'model.bpmn';
@@ -121,14 +121,13 @@ function isVersion2(document: ProjectDocument): boolean {
 
 /**
  * Where `input`'s process is once `written` is on disk (#613): its slug and its virtual folder. A
- * project with a single process is written as version 1 (`encodeLila`, #517), whose process is
- * named after the project and lives at the archive's root, so a version 2 archive with a single
- * process gets a new slug on its first write; what a write reports has to name the process as it is
- * now. With several processes nothing moves, and nothing moves in a version 3 archive either: it
- * never goes back to version 1 (RM-01 § 1.3).
+ * project whose only process is named after it is written as version 1 (`encodeLila`), with the
+ * process at the archive's root, so a version 2 archive that lists just that one may give it a new
+ * slug on its first write; what a write reports has to name the process as it is now. In a version 2
+ * or 3 archive nothing moves.
  */
 export function lilaWritten(input: LilaProcess, written: ProjectDocument): { readonly slug: string; readonly root: string } {
-  if ((written.processes?.length ?? 0) > 0 || formatVersionOf(written) === 3) return { slug: input.process.slug, root: `${input.file}/processes/${input.process.slug}/` };
+  if (formatVersionOf(written) !== 1) return { slug: input.process.slug, root: `${input.file}/processes/${input.process.slug}/` };
   return { slug: processSlug(written.name), root: `${input.file}/` };
 }
 
@@ -150,7 +149,7 @@ async function readLila(
     bytes = await readLilaBytes(path);
   } catch (error) {
     if ((error as { code?: unknown }).code === 'ENOENT') throw new Error(messages(locale).mcp.fileMissing(path));
-    throw error;
+    throw saidIn(error, locale);
   }
   try {
     const { document, preserved } = decodeLilaArchive(bytes);
@@ -265,6 +264,9 @@ async function readFolder(
   const info = await lstat(join(path, MANIFEST_FILE)).catch(() => null);
   if (info === null) throw new Error(C.exportNeedsLila(path));
   let manifest: { id?: unknown } | null = null;
+  await assertNotSpecialTarget(join(path, MANIFEST_FILE)).catch((error: unknown) => {
+    throw saidIn(error, locale);
+  });
   try {
     if (info.isFile()) manifest = parseProjectJson(await readFile(join(path, MANIFEST_FILE), 'utf8')) as { id?: unknown } | null;
   } catch {
@@ -281,7 +283,7 @@ async function readFolder(
     if (document.id !== manifest.id) throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
     return { document, problems: read.problems, readVersionFile: folderVersionReader(path, read.kept) };
   } catch (error) {
-    if (!(error instanceof ProjectIOError)) throw error;
+    if (!(error instanceof ProjectIOError) || error instanceof NotRegularFileError) throw saidIn(error, locale);
     const reason = error.code === 'E-SIN-MODELO' ? 'model' : error.code === 'E-SYMLINK' ? 'link' : 'manifest';
     throw new Error(C.exportFolderUnreadable(path, error.code, reason));
   }
@@ -513,7 +515,7 @@ async function exclusive<T>(file: string, work: () => Promise<T>): Promise<T> {
  * tell «changed on disk» (`E-CAMBIO-EXTERNO`) and «busy» (`E-ARCHIVO-OCUPADO`) apart without
  * reading the text.
  */
-function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-ESCENARIO-NO-UTF8' | 'E-ARCHIVO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO' | 'E-DESTINO-INVALIDO'): Error & { code: string } {
+function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-ESCENARIO-NO-UTF8' | 'E-ARCHIVO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO' | 'E-DESTINO-INVALIDO' | 'E-MANIFEST-LIMITE'): Error & { code: string } {
   return Object.assign(new Error(message), { code });
 }
 
@@ -539,6 +541,7 @@ export function lilaWriteError(error: ProjectIOError, file: string, locale: Loca
   const C = messages(locale).cli;
   if (error.code === 'E-SOLO-LECTURA') return codedError(C.lilaReadOnly(file), error.code);
   if (error.code === 'E-ENLACE-ROTO') return codedError(C.lilaBrokenLink(file), error.code);
+  if (error.code === 'E-MANIFEST-LIMITE') return codedError(`${file}: ${agentToolMessages(locale).manifestNotWritable()}`, error.code);
   if (error instanceof LeftoverError) return codedError(C.lilaLeftover(file, error.path, error.kind, error.reason), 'E-DESTINO-INVALIDO');
   return new Error(`${file}: ${error.code}: ${error.message}`);
 }

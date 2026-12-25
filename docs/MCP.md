@@ -31,7 +31,10 @@ UTF-8, once per answer and in the language of the call: in `encodingWarning` of 
 line per file), or in a further text block when the answer is an error or has structured content. An
 answer that already says it (the `notes` of `compare_scenarios` or `export_document`) does not repeat
 it, and the reader's line for that file is left out of `notes` and of the `problems` block that follows
-an answer (the `problems` of `get_project` are its data and stay). A tool that looks at the whole repository opens all its processes; a tool given `version`, to read or
+an answer (the `problems` of `get_project` are its data and stay). An answer names at most 20 of those
+files and says how many more there are (`lila` names them all on stderr); the reader's lines for those
+it does not name are left out too, and a warning over 5,000 characters, which takes a very long name
+inside an archive, keeps its beginning and its end. A tool that looks at the whole repository opens all its processes; a tool given `version`, to read or
 export a saved version, opens none. With `dryRun`, a change the real call would refuse for this reason is refused too.
 
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
@@ -398,16 +401,17 @@ process stays as it was, and `dryRun` checks everything and writes nothing. `wri
 the file was saved; `summary` says what happened in one line.
 
 - **`rename_process`** sets the process's `name`, the one its canvas tab shows. The slug (its
-  `processes/<slug>/` folder) never changes. A project with a single process is written as a
-  version 1 archive, whose process is named after the project, so renaming its process is refused.
+  `processes/<slug>/` folder) never changes. In a project with a single process the rename is
+  refused.
   The same name writes nothing.
 - **`delete_process`** removes a process with its scenarios and saved runs, listed in
   `removedScenarios` and `removedRuns`. The last process cannot be deleted. Neither can one that a
   call activity of another process names in its `calledElement` (with or without a prefix, as
   `tns:Process_B`): the refusal lists those call activities as `slug/elementId (name)`; point them
-  elsewhere, or clear them, with `edit_process`'s `setCalledProcess`. Down to one
-  process, the project is written as a version 1 archive, where that process takes the project's
-  name and slug: `notes` says so and `slugs` lists what is left. A process that nodes of a map
+  elsewhere, or clear them, with `edit_process`'s `setCalledProcess`. `slugs` lists
+  what is left. Down to one process, that one keeps its name and slug; if it is named as the
+  project, the project is written as a version 1 archive, where the slug follows the name, and
+  `notes` says so. A process that nodes of a map
   target (RM-02 § 7.3) is refused with `E-PROCESO-EN-USO` and those nodes as `<map id>/<node id>`,
   unless `removeReferences: true`: then those nodes become placeholders named after the process in
   the same write, listed in `detached` (`[]` when none). `removeReferences` does not override the
@@ -838,7 +842,7 @@ included), validates it like `validate_bpmn`, and writes it into the `.lila`. `l
 - **The slug** of the new `processes/<slug>/` is `process`, or one derived from the name (`name`,
   else `outline.name`). A slug already in the file is an error and nothing is written. A `project`
   that does not exist is created as a one-process `.lila` whose slug comes from the name (a
-  different `process` is an error there, since a one-process file cannot carry its own slug). Every
+  different `process` is an error there, since that process is named as the project and version 1 carries no slug). Every
   other process stays byte for byte as it was; the write is the same atomic, locked write as
   `patch_scenario`'s.
 - **A malformed outline** fails with every problem at once, in the call's language, each with its

@@ -11,13 +11,13 @@
  * mounted and closed, and reads the repository again when it comes back.
  */
 import {
-  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, readableField,
+  OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processesOf, qualityList, readableField,
   type CardReference, type ObjectCard as Ficha, type ProjectDocument, type RiskAssessment,
 } from '@lila-modeler/engine/project';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { QualitySection, type QualityCards } from './calidad/QualitySection';
 import { useLocale, useStrings } from './i18n';
-import { BotonMas, devolverFoco, useAnfitrion, useFocoDentro, type DestinoFicha } from './ProcessCard';
+import { BotonMas, devolverFoco, useAnfitrion, useFocoDentro, useSinInforme, type DestinoFicha } from './ProcessCard';
 import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
 
 /** A catalog object by its type and id. */
@@ -44,6 +44,8 @@ interface Props {
   onExportar: (datos: Uint8Array, nombre: string) => Promise<string | null>;
   /** An element of a process. The card has closed by then. */
   onIr: (destino: DestinoFicha) => void;
+  /** RM-07 § 11.2: a node of a map. The card has closed by then. Without it no «On maps» is shown. */
+  onMapa?: ((mapa: string, nodo: string) => void) | undefined;
   /**
    * The catalog panel on an object: `'esperar'` when it opened over the card (which comes back when
    * it closes), `'cerrar'` when it was already under the card, `'no'` when it did not open.
@@ -51,6 +53,8 @@ interface Props {
   onCatalogo: (objeto: ObjetoFicha) => 'esperar' | 'cerrar' | 'no';
   /** #1307: the quality records that concern a risk, control, role or document, beside the card. Without it there is no section. */
   quality?: QualityCards | undefined;
+  /** #1016: the impact report of the object shown, over this card; no button without it. */
+  onImpacto?: ((objeto: ObjetoFicha) => void) | undefined;
   onCerrar: () => void;
 }
 
@@ -61,7 +65,7 @@ interface Paso {
   readonly limites?: ReadonlyMap<string, number>;
 }
 
-export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExportar, onIr, onCatalogo, quality, onCerrar }: Props): React.JSX.Element {
+export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExportar, onIr, onMapa, onCatalogo, onImpacto, quality, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaObjeto;
   const C = S.fichaProceso;
@@ -74,6 +78,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
   // Both captured on the first render, before anything here moves the focus or opens a dialog.
   const previo = useRef(document.activeElement as HTMLElement | null);
   const restaurar = useAnfitrion();
+  const sinInforme = useSinInforme();
   const base = useId();
   const [pila, setPila] = useState<readonly Paso[]>([{ objeto: pedido }]);
   const actual = pila[pila.length - 1]!;
@@ -117,9 +122,18 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
   }, [tapada]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pedidoVisto = useRef(pedido);
+  /** #1307: the windows the card came on top of, and how many steps it had then. */
+  const encima = useRef<{ readonly ventana: HTMLDialogElement; readonly foco: Element | null; readonly pasos: number }[]>([]);
   useEffect(() => {
     if (pedidoVisto.current === pedido) return;
     pedidoVisto.current = pedido;
+    // #1307: asked from a window that is over the card: it comes on top, taking that window's place until it closes.
+    if (dialogo.current?.open === false) {
+      const ventana = document.querySelector<HTMLDialogElement>('dialog[open]');
+      if (ventana !== null) encima.current.push({ ventana, foco: document.activeElement, pasos: pila.length });
+      ventana?.close();
+      dialogo.current.showModal();
+    }
     abrir(pedido);
   }, [pedido]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -147,6 +161,11 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
     );
     return () => { vigente = false; };
   }, [repositorio, type, id, locale]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // #1307: a record can name an object no process uses; the card does not say «not used» above the list of it.
+  const registrado = useMemo(() => quality?.on === true && documento !== null
+    && qualityList(documento, { drafts: new Map(), versions: new Map() }, { object: `${type}/${id}`, today: quality.host.today(), limit: 0 }).total > 0,
+  [quality?.on, documento?.qualityRecords, type, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Never export a card older than the repository: off until it has been read again.
   const vieja = leida !== null && leida.revision !== revision;
@@ -176,15 +195,28 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
     mostrar([...pila.slice(0, -1), { objeto: actual.objeto, ...(fila === undefined ? {} : { fila }), limites }, { objeto: siguiente }]);
   }
 
-  function volver(): void {
-    const antes = pila[pila.length - 2]!;
+  /** Back to the step `n`, the ones after it gone. */
+  function volverA(n: number): void {
+    const antes = pila[n - 1]!;
     pendiente.current = antes.fila;
-    mostrar([...pila.slice(0, -2), { objeto: antes.objeto }], antes.limites);
+    mostrar([...pila.slice(0, n - 1), { objeto: antes.objeto }], antes.limites);
+  }
+
+  function volver(): void {
+    volverA(pila.length - 1);
   }
 
   /** Closes and shows again the dialog the card was opened over, with the focus where it was. */
   function cerrar(): void {
     dialogo.current?.close();
+    // #1307: it came over a window: that one comes back, and the card waits under it as it was.
+    const sobre = encima.current.pop();
+    if (sobre?.ventana.isConnected === true) {
+      sobre.ventana.showModal();
+      if (sobre.foco instanceof HTMLElement) sobre.foco.focus();
+      volverA(sobre.pasos);
+      return;
+    }
     restaurar();
     devolverFoco(previo.current);
     onCerrar();
@@ -360,7 +392,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
             ? <p className="ficha-descripcion">{object.description}</p>
             : <p className="catalogo-vacio">{F.sinDescripcion}</p>}
         </div>
-        {!usado && <p className="ficha-sin-uso">{f.unreadable.length === 0 ? F.sinUso : F.sinUsoLegible}</p>}
+        {!usado && !(registrado && f.unreadable.length === 0) && <p className="ficha-sin-uso">{f.unreadable.length === 0 ? F.sinUso : F.sinUsoLegible}</p>}
         {datos(object)}
         {lista('references', f.references, referencia)}
         {f.inherent !== undefined && f.residual !== undefined && evaluacion(f.inherent, f.residual)}
@@ -387,6 +419,14 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
           enlaceObjeto(`de/${i}`, use, use.name),
           <span>{[nombreTipo(use.type), campo(use.field), ...(use.labels === undefined ? [] : [use.labels.join('; ')])].join(' · ')}</span>,
         ))}
+        {onMapa !== undefined && f.mapUses !== undefined && lista('mapUses', f.mapUses, (use, i) => {
+          const nombre = use.nodeName || use.node;
+          return par(
+            `${use.map}/${use.node}`,
+            boton(`mapa/${i}`, `${use.mapName} › ${nombre}`, S.resumenRepositorio.abrirNodo(nombre, use.mapName), () => { dialogo.current?.close(); onMapa(use.map, use.node); }),
+            <span>{use.group === undefined ? '' : F.grupo(use.group)}</span>,
+          );
+        })}
         {f.unreadable.length > 0 && lista('unreadable', f.unreadable, (p) => par(p.slug, <span>{p.name || p.slug}</span>, <span className="ficha-marca">{F.noLegible}</span>))}
       </>
     );
@@ -409,6 +449,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
             {F.incluirPersonas}
           </label>}
           <button type="button" className="boton" disabled={ficha === null || vieja} onClick={() => { if (ficha !== null) void exportar(ficha); }}>{C.exportarXlsx}</button>
+          {onImpacto !== undefined && sinInforme && <button type="button" className="boton" disabled={objeto === undefined} onClick={() => onImpacto(actual.objeto)}>{S.impacto.abrir}</button>}
           <button type="button" className="boton" disabled={objeto === undefined} onClick={() => alCatalogo(actual.objeto)}>{F.editar}</button>
           <button type="button" className="boton" onClick={cerrar}>{C.cerrar}</button>
         </div>

@@ -27,7 +27,11 @@ archivos que no es UTF-8, una vez por respuesta y en el idioma de la llamada: en
 la respuesta JSON (una línea por archivo), o en un bloque de texto más cuando la respuesta es un error
 o lleva contenido estructurado. Una respuesta que ya lo dice (las `notes` de `compare_scenarios` o
 `export_document`) no lo repite, y la línea del lector sobre ese archivo se quita de `notes` y del
-bloque `problems` que sigue a una respuesta (los `problems` de `get_project` son sus datos y se quedan). Una tool que mira todo el repositorio abre todos sus procesos; una tool a la que
+bloque `problems` que sigue a una respuesta (los `problems` de `get_project` son sus datos y se quedan).
+Una respuesta nombra como mucho 20 de esos archivos y dice cuántos más hay (`lila` los nombra todos en
+stderr); las líneas del lector sobre los que no nombra también se quitan, y un aviso de más de 5000
+caracteres, que solo se da con un nombre muy largo dentro de un archivo comprimido, conserva su
+principio y su final. Una tool que mira todo el repositorio abre todos sus procesos; una tool a la que
 se le pasa `version`, para leer o exportar una versión guardada, no abre ninguno. Con `dryRun`, un cambio que la llamada real rechazaría por este
 motivo también se rechaza.
 
@@ -421,16 +425,15 @@ procesos quedan como estaban y `dryRun` comprueba todo y no escribe nada. `writt
 guardó el archivo; `summary` dice en una línea lo que pasó.
 
 - **`rename_process`** cambia el `name` del proceso, el que muestra su pestaña del lienzo. El slug
-  (su carpeta `processes/<slug>/`) nunca cambia. Un proyecto con un solo proceso se escribe como un
-  archivo de versión 1, cuyo proceso se llama como el proyecto, así que renombrar ese proceso se
+  (su carpeta `processes/<slug>/`) nunca cambia. En un proyecto con un solo proceso se
   rechaza. El mismo nombre no escribe nada.
 - **`delete_process`** quita un proceso con sus escenarios y sus corridas guardadas, que se listan
   en `removedScenarios` y `removedRuns`. El último proceso no se puede borrar. Tampoco uno que una
   actividad de llamada de otro proceso nombra en su `calledElement` (con o sin prefijo, como
   `tns:Process_B`): el rechazo lista esas actividades como `slug/idElemento (nombre)`; apúntalas a
-  otro lado, o quítales el destino, con el `setCalledProcess` de `edit_process`. Si queda un
-  solo proceso, el proyecto se escribe como un archivo de versión 1, donde ese proceso toma el
-  nombre y el slug del proyecto: `notes` lo dice y `slugs` lista lo que queda. Un proceso al que
+  otro lado, o quítales el destino, con el `setCalledProcess` de `edit_process`. `slugs` lista lo
+  que queda. Si queda un solo proceso, conserva su nombre y su slug; si se llama como el proyecto, el
+  proyecto se escribe como un archivo de versión 1, donde el slug sale del nombre, y `notes` lo dice. Un proceso al que
   apuntan nodos de un mapa (RM-02 § 7.3) se rechaza con `E-PROCESO-EN-USO` y esos nodos como
   `<id de mapa>/<id de nodo>`, salvo con `removeReferences: true`: entonces esos nodos pasan a ser
   marcadores con el nombre del proceso en la misma escritura, listados en `detached` (`[]` si no hay
@@ -862,7 +865,7 @@ incluidos), lo valida como `validate_bpmn` y lo escribe en el `.lila`. `lila pro
 - **El slug** del nuevo `processes/<slug>/` es `process`, o uno derivado del nombre (`name`, si no
   `outline.name`). Un slug que ya está en el archivo es un error y no se escribe nada. Un `project`
   que no existe se crea como un `.lila` de un proceso cuyo slug sale del nombre (ahí un `process`
-  distinto es un error: un archivo de un proceso no puede llevar su propio slug). Todos los demás
+  distinto es un error: ese proceso se llama como el proyecto y la versión 1 no lleva slug). Todos los demás
   procesos quedan byte a byte como estaban; la escritura es la misma, atómica y con candado, que
   la de `patch_scenario`.
 - **Un esquema mal formado** falla con todos sus problemas a la vez, en el idioma de la llamada,

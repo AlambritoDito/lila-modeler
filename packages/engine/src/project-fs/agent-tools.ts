@@ -42,6 +42,7 @@ import type { ProcessIR } from '../core/ir.js';
 import { toCsv } from '../csv.js';
 import { assertFolder } from '../cli-shared.js';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
+import { JSON_DEPTH, tooDeepScenario } from '../project/json-bounds.js';
 import { raciMatrix, type RaciMatrix } from '../process-document.js';
 import {
   applyCatalogBatch,
@@ -305,7 +306,7 @@ export async function annotateLilaElement(request: AnnotateRequest): Promise<Ann
     const written = changed && !dryRun ? await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale) : null;
     return {
       file: lila.file,
-      // The slug in the file as written (#613): a one-process version 2 archive is version 1 after it.
+      // The slug in the file as written (#613): a one-process version 2 archive may be version 1 after it.
       process: written === null ? lila.process.slug : lilaWritten(lila, written).slug,
       elementId: id,
       ...(holder === id ? {} : { documentationOn: holder }),
@@ -1367,6 +1368,10 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
     // A scenario that extends none needs its model; inside the archive it is always `model.bpmn`.
     scenarios[entry] = model === undefined && scenario['extends'] === undefined ? { model: MODEL_ENTRY, ...scenario } : { ...scenario };
   }
+
+  // #1414: said in the caller's language, before `encodeLila` refuses it in English.
+  const deep = tooDeepScenario([{ scenarios }]);
+  if (deep !== undefined) throw new Error(T.jsonTooDeepToWrite(deep, JSON_DEPTH));
 
   const document: ProjectDocument = {
     version: 1,

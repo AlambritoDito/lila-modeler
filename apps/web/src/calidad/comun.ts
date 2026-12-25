@@ -19,13 +19,10 @@ export function recordCount(document: ProjectDocument): number {
 }
 
 /**
- * The notice "hidden" of § 3.3, or `null` when there is nothing to say: the switch is on, or there is no record.
- * The app says it once per open of the project: it asks when it opens one, and never again for that one.
+ * The `<n>` of the notice "hidden" of § 3.3: the records of a project that keeps them off, 0 when there is nothing to say.
+ * The app says it once per open of the project, and words it with `qualityHidden` each time it draws it.
  */
-export function hiddenNotice(document: ProjectDocument, locale: Locale): string | null {
-  const count = qualityEnabled(document) ? 0 : recordCount(document);
-  return count === 0 ? null : qualityTexts(locale).qualityHidden(count);
-}
+export const hiddenCount = (document: ProjectDocument): number => (qualityEnabled(document) ? 0 : recordCount(document));
 
 /** `records/quality.json` could not be read: the switch cannot be changed (§ 3.2). */
 export const switchUnreadable = (document: ProjectDocument): boolean => document.problems?.some((p) => p.file === QUALITY_SETTINGS_FILE) === true;

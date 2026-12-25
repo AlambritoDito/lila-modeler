@@ -52,8 +52,14 @@ export function Buscador({ label, choices, value, missing, placeholder, describe
 
   const close = (): void => { setQuery(null); setOpen(false); setActive(0); };
   const choose = (next: string): void => { close(); if (next !== (value ?? '')) onChoose(next); };
-  /** Leaving the field: an emptied one drops the value held; anything else typed goes back. */
-  const leave = (): void => { if (value !== undefined && query !== null && query.trim() === '') choose(''); else close(); };
+  /** Typed and not chosen: the form asks before dropping it, and writes nothing while it is there. */
+  const unchosen = needle !== '' && needle !== fold(held);
+  /** Leaving the field: an emptied one drops the value held; a name that was not chosen stays to be seen. */
+  const leave = (): void => {
+    if (value !== undefined && query !== null && query.trim() === '') choose('');
+    else if (unchosen) { setOpen(false); setActive(0); }
+    else close();
+  };
 
   return (
     <div className="selector-catalogo">
@@ -61,7 +67,7 @@ export function Buscador({ label, choices, value, missing, placeholder, describe
         <input
           type="text" role="combobox" autoComplete="off" aria-label={label} aria-autocomplete="list" aria-expanded={open} aria-controls={id}
           aria-activedescendant={open && at >= 0 ? `${id}-${at}` : undefined} aria-describedby={described} aria-invalid={invalid === true ? true : undefined}
-          placeholder={placeholder} value={query ?? held}
+          placeholder={placeholder} value={query ?? held} data-typed={unchosen ? '' : undefined}
           onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); }}
           onClick={() => setOpen(true)}
           onBlur={leave}
@@ -72,6 +78,8 @@ export function Buscador({ label, choices, value, missing, placeholder, describe
             } else if (e.key === 'Enter') {
               // Never the submit of the form around it.
               e.preventDefault();
+              // A held key chooses nothing: the focus may have come from the button that took a row away.
+              if (e.repeat) return;
               const row = drawn[at];
               if (value !== undefined && query !== null && query.trim() === '') choose('');
               else if (open && row !== undefined) choose(row.value);

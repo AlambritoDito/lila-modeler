@@ -89,6 +89,15 @@ describe('recovery-source.json beside the copy (#817, RM-04 § 11)', () => {
     expect(await readRecoverySource(join(dir, 'recovery.lila'))).toBeNull();
   });
 
+  it('the unreadable measurement files are read back; a list that is not of names is left out (#1191)', async () => {
+    const file = join(await mkdtemp(join(tmpdir(), 'lila-recovery-')), 'recovery.lila');
+    const record = { version: 1, project, source: '/work/src.lila', unreadable: ['records/kpi-observation/a.json'] } as const;
+    await writeRecoveryCopy(file, new Uint8Array([1]), record);
+    expect(await readRecoverySource(file)).toEqual(record);
+    await writeRecoveryCopy(file, new Uint8Array([1]), { ...record, unreadable: [1] as never });
+    expect(await readRecoverySource(file)).toEqual({ version: 1, project, source: '/work/src.lila' });
+  });
+
   it('reading at launch also removes the temporary files of a record', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'lila-recovery-'));
     await writeFile(join(dir, 'recovery-source.json.tmp-1234'), '{');

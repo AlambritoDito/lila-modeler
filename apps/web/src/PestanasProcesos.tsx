@@ -56,7 +56,9 @@ export function PestanasProcesos(props: {
   /** #791: a new value opens the Maps list (File → Open map…). */
   pedirMapas?: number;
   /** #793: «New map…», and «Rename…»/«Delete…» on the map tab (`MapsMenu`). */
-  onNuevoMapa?: (nombre: string) => void;
+  onNuevoMapa?: ((nombre: string, tipo?: string) => void) | undefined;
+  /** #1165: «New map…» asks the kind (`MapsMenu`). */
+  elegirTipoDeMapa?: boolean | undefined;
   onRenombrarMapa?: (id: string, nombre: string) => void;
   onBorrarMapa?: (id: string) => void;
   /** #793: the nodes of other maps that target the map `id`, as `<map name> › <node shown name>`. */
@@ -111,7 +113,7 @@ export function PestanasProcesos(props: {
     <nav id={props.idRegion} className="diagramas">
       {props.mapas !== undefined && (
         <MapsMenu proyecto={props.proyecto} mapas={props.mapas} mapa={mapa} deshabilitado={props.deshabilitado} onMapa={props.onMapa} onAbrirElMapa={props.onAbrirElMapa} pedirMapas={props.pedirMapas}
-          onNuevo={props.onNuevoMapa} onRenombrar={props.onRenombrarMapa} onBorrar={props.onBorrarMapa} usos={props.usosDeMapa} />
+          onNuevo={props.onNuevoMapa} elegirTipo={props.elegirTipoDeMapa} onRenombrar={props.onRenombrarMapa} onBorrar={props.onBorrarMapa} usos={props.usosDeMapa} />
       )}
       {props.origen !== null && (
         <button type="button" className="enlace volver-origen" disabled={props.deshabilitado} onClick={props.onVolver}>

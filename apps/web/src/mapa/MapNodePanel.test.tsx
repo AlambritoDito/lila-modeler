@@ -6,20 +6,23 @@
  * put back that write nothing, the problem list and its selection, the unknown colour and category
  * kept, and the ids variant. The real-app check (CDP) is the QA agent's.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, createRef, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Selection from 'diagram-js/lib/features/selection/Selection';
 import {
-  isFaultyMapItem, lintMaps, MAP_PALETTE, mapIndex, newProcessId, processesOf, withMaps, withProcesses,
+  withMapKind,
+  isFaultyMapItem, mapRelations, usageIndex, lintMaps, MAP_PALETTE, mapIndex, newProcessId, processesOf, withMaps, withProcesses,
   type MapDocument, type MapLink, type MapNode, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { COLORES } from '../colores';
-import { confirmarEdicionEnCurso, hayBorradorPendiente } from '../edicionEnCurso';
+import { confirmarEdicionEnCurso, hayBorradorDeMapa, hayBorradorPendiente } from '../edicionEnCurso';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
 import { BACK_OFFICE_MAP_ID, CHECK_IN, HOTEL_MAP_ID, hotelWithMapsDocument, type HotelMapsVariant } from '../maps.fixture';
-import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { MapCanvas, type MapCanvasHandle } from './MapCanvas';
 import { MapNodePanel, TOKENS } from './MapNodePanel';
 
@@ -87,7 +90,7 @@ const BROKEN_ID = 'map-br0k3nr3fs01';
 interface Banco { documento: ProjectDocument; lienzo: MapCanvasHandle | null; escritos: number }
 
 /** The canvas and the panel as `App.tsx` wires them: each command's map goes into the document. */
-function Banco({ inicial, mapaId, ref }: { inicial: ProjectDocument; mapaId: string; ref: Ref<Banco> }): React.JSX.Element {
+function Banco({ inicial, mapaId, ref, onObjeto }: { inicial: ProjectDocument; mapaId: string; ref: Ref<Banco>; onObjeto?: ((destino: unknown) => void) | undefined }): React.JSX.Element {
   const [documento, setDocumento] = useState(inicial);
   const [seleccion, setSeleccion] = useState<readonly string[]>([]);
   const lienzo = useRef<MapCanvasHandle>(null);
@@ -99,7 +102,8 @@ function Banco({ inicial, mapaId, ref }: { inicial: ProjectDocument; mapaId: str
     <>
       <MapCanvas ref={lienzo} documento={documento} mapa={mapa} canvas="light" tema={1} onCambio={escribir} onSeleccion={setSeleccion} />
       <MapNodePanel documento={documento} mapa={mapa} seleccion={seleccion}
-        onNodo={(id, c) => lienzo.current?.cambiarNodo(id, c) ?? false} onSeleccionar={(id) => lienzo.current?.seleccionar(id) ?? false} onMapa={escribir} />
+        onNodo={(id, c) => lienzo.current?.cambiarNodo(id, c) ?? false} onSeleccionar={(id) => lienzo.current?.seleccionar(id) ?? false} onMapa={escribir}
+        onTipo={onObjeto === undefined ? undefined : escribir} onObjeto={onObjeto} />
     </>
   );
 }
@@ -112,9 +116,9 @@ interface Montado {
   readonly deshacer: () => Promise<void>;
 }
 
-async function montar(variante: HotelMapsVariant | undefined, mapaId: string, documento?: ProjectDocument): Promise<Montado> {
+async function montar(variante: HotelMapsVariant | undefined, mapaId: string, documento?: ProjectDocument, onObjeto?: (destino: unknown) => void): Promise<Montado> {
   const ref = createRef<Banco>();
-  await act(async () => root.render(<Banco ref={ref} inicial={documento ?? hotelWithMapsDocument(variante)} mapaId={mapaId} />));
+  await act(async () => root.render(<Banco ref={ref} inicial={documento ?? hotelWithMapsDocument(variante)} mapaId={mapaId} onObjeto={onObjeto} />));
   const mapa = () => ref.current!.documento.maps!.find((m) => m.id === mapaId)!;
   return {
     banco: () => ref.current!,
@@ -459,6 +463,7 @@ it('a text typed in a field and not written yet counts as pending; Esc and leavi
   const nombreDelMapa = panel().querySelector<HTMLInputElement>('input[type="text"]')!;
   await escribirYSalir(nombreDelMapa, 'Hotel TYPED', 'nada');
   expect(hayBorradorPendiente()).toBe(true);
+  expect(hayBorradorDeMapa(), 'an undo must not draw the map over it (#1164)').toBe(true);
   await escribirYSalir(nombreDelMapa, 'Hotel TYPED', 'Escape');
   expect(hayBorradorPendiente()).toBe(false);
   await escribirYSalir(nombreDelMapa, 'Hotel TYPED', 'nada');
@@ -477,4 +482,123 @@ it('an object box is not titled as a label: its own title, the name of its objec
   const { target } = m.nodo('node-pms000000001');
   await act(async () => boton(en.propiedades.colores.rojo).click());
   expect(m.nodo('node-pms000000001')).toMatchObject({ color: 'red', target });
+});
+
+describe('kinds and object boxes (#1165)', () => {
+  const PAY = 'node-pay000000001';
+  const clase = (): HTMLSelectElement | undefined => [...panel().querySelectorAll<HTMLLabelElement>('label.campo')].find((l) => l.querySelector('span')?.textContent === en.mapas.tipo)?.querySelector('select') ?? undefined;
+  const combo = (): HTMLInputElement | null => panel().querySelector<HTMLInputElement>('input[role="combobox"]');
+  const filas = (): string[] => [...panel().querySelectorAll('[role="option"]')].map((o) => o.textContent!);
+  const grupos = (): string[] => [...panel().querySelectorAll('.selector-catalogo-grupo')].map((o) => o.textContent!);
+  const elegirFila = async (texto: string): Promise<void> => {
+    await act(async () => { [...panel().querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === texto)!.click(); });
+  };
+  const conNodos = (nodos: MapNode[], kind?: string): ProjectDocument => {
+    const doc = mapKindsHotel();
+    return { ...doc, maps: doc.maps!.map((m) => (m.id !== APPLICATIONS_MAP_ID ? m : withMapKind({ ...m, nodes: [...m.nodes, ...nodos] }, kind))) };
+  };
+  const caja = (id: string, target?: { type: string; object: string }): MapNode => ({ id, kind: 'object', x: 0, y: 900, width: 180, height: 72, ...(target ? { target } : {}) });
+
+  it('the kind changes from the map panel and back, the nodes untouched; an unknown one shows in quotes; none without onTipo', async () => {
+    await montar(undefined, APPLICATIONS_MAP_ID, conNodos([], 'applications'));
+    expect(clase()).toBeUndefined();
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    const m = await montar(undefined, APPLICATIONS_MAP_ID, conNodos([], 'applications'), () => {});
+    const nodos = m.mapa().nodes;
+    expect(clase()!.value).toBe('applications');
+    await elegir(clase()!, '');
+    expect(Object.hasOwn(m.mapa(), 'kind')).toBe(false);
+    await elegir(clase()!, 'applications');
+    expect(m.mapa().kind).toBe('applications');
+    expect(m.mapa().nodes).toBe(nodos);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await montar(undefined, APPLICATIONS_MAP_ID, conNodos([], 'constructor'), () => {});
+    expect(clase()!.selectedOptions[0]!.textContent).toBe('«constructor»');
+  });
+
+  it('a resolved box: what it shows, Open, Pick another of its type only, and Detach that takes the name', async () => {
+    const abiertos: unknown[] = [];
+    const m = await montar(undefined, APPLICATIONS_MAP_ID, mapKindsHotel(), (d) => abiertos.push(d));
+    await m.seleccionar(PAY);
+    expect(panel().textContent).toContain('System: Payment gateway');
+    await act(async () => boton(P.abrirObjeto).click());
+    expect(abiertos).toEqual([{ type: 'system', object: PAYMENT_GATEWAY }]);
+    await act(async () => boton(P.elegirOtro).click());
+    expect(document.activeElement).toBe(combo());
+    expect(filas()).toEqual(['Payment gateway · System', 'Property system · System']);
+    await elegirFila('Property system · System');
+    expect(m.nodo(PAY).target).toEqual({ type: 'system', object: PROPERTY_SYSTEM });
+    expect(combo()).toBeNull();
+    expect(document.activeElement).toBe(boton(P.elegirOtro));
+    await act(async () => boton(P.separar).click());
+    expect(m.nodo(PAY)).not.toHaveProperty('target');
+    expect(m.nodo(PAY).name).toBe('Property system');
+    expect(document.activeElement).toBe(boton(P.elegir));
+  });
+
+  it('a placeholder offers the types of the map kind, and every registered type on a process map; no Create, no persons', async () => {
+    const m = await montar(undefined, APPLICATIONS_MAP_ID, conNodos([caja('hueco')], 'documents'));
+    await m.seleccionar('hueco');
+    await act(async () => boton(P.elegir).click());
+    expect(filas()).toEqual(['Registration card · Document']);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    const p = await montar(undefined, APPLICATIONS_MAP_ID, conNodos([caja('hueco')]));
+    await p.seleccionar('hueco');
+    await act(async () => boton(P.elegir).click());
+    expect(grupos()).toEqual(['Documents', 'Systems']);
+    await escribirYSalir(combo()!, 'Booking portal', 'nada');
+    expect(filas()).toEqual([]);
+  });
+
+  it('a broken box and a person target: the panel shows the id, Detach invents no name; the canvas does not say it', async () => {
+    const m = await montar(undefined, APPLICATIONS_MAP_ID, conNodos([caja('roto', { type: 'system', object: 'person-ana' }), caja('plano', { type: 'person', object: 'person-ana' })]));
+    const dibujado = (id: string): string => container.querySelector(`[data-element-id="n:${id}"] .djs-visual`)!.textContent!;
+    for (const id of ['roto', 'plano']) {
+      expect(dibujado(id).replace(/\s/g, ''), id).toContain('aperson(nameleftout)');
+      expect(dibujado(id), id).not.toContain('person-ana');
+    }
+    await m.seleccionar('roto');
+    expect(panel().textContent).toContain('Missing system person-ana');
+    await act(async () => boton(P.separar).click());
+    expect(m.nodo('roto')).not.toHaveProperty('target');
+    expect(m.nodo('roto')).not.toHaveProperty('name');
+    await m.seleccionar('plano');
+    expect(panel().textContent).toContain('person person-ana');
+    expect(boton(P.elegirOtro)).toBeUndefined();
+  });
+});
+
+describe('the numbers of an object box (#1167)', () => {
+  const doc = mapKindsHotel();
+  const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  const pintar = (seleccion: string[], relaciones: Parameters<typeof MapNodePanel>[0]['relaciones']): Promise<void> => act(async () => root.render(
+    <MapNodePanel documento={doc} mapa={mapa} seleccion={seleccion} relaciones={relaciones} onNodo={() => false} onSeleccionar={() => false} onMapa={() => {}} />));
+
+  it('are said in the panel; while reading, it says so; with unread processes, at least and how many', async () => {
+    const r = mapRelations(doc, mapa.id, await usageIndex(doc));
+    const numeros = (): string | undefined => container.querySelector('.panel-mapa-numeros')?.textContent ?? undefined;
+    await pintar(['node-pms000000001'], { estado: 'leyendo' });
+    expect(numeros()).toBeUndefined();
+    expect(container.textContent).toContain(en.mapas.relaciones.leyendo);
+    await pintar(['node-pms000000001'], { estado: 'listas', relaciones: r, ilegibles: [] });
+    expect(numeros()).toBe('Used by 1 process');
+    await pintar(['node-pay000000001'], { estado: 'listas', relaciones: { ...r, partial: true }, ilegibles: ['Billing'] });
+    expect(numeros()).toBe('Used by at least 0 processes');
+    expect(container.textContent).toContain('1 process cannot be read');
+    // A placeholder says no number.
+    await pintar(['node-l0yalty00001'], { estado: 'listas', relaciones: r, ilegibles: [] });
+    expect(numeros()).toBeUndefined();
+  });
+});
+
+it('the notices of the panel are inset as the rest of it, and not announced (#1167)', async () => {
+  const doc = mapKindsHotel();
+  const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  await act(async () => root.render(<MapNodePanel documento={doc} mapa={mapa} seleccion={[]} relaciones={{ estado: 'leyendo' }} onNodo={() => false} onSeleccionar={() => false} onMapa={() => {}} />));
+  const aviso = container.querySelector('.panel-mapa > .mapa-avisos')!;
+  expect(aviso.getAttribute('role')).toBeNull();
+  expect(readFileSync(resolve(import.meta.dirname, '../app.css'), 'utf8')).toContain('.panel-mapa > .mapa-avisos { margin: 0 12px 12px; }');
 });

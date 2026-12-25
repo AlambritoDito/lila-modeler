@@ -1,12 +1,18 @@
-import { readFileSync } from 'node:fs';
 import { decodeBpmnBytes, type EncodingNote } from '../bpmn/decode.js';
 import { messages, type Locale } from '../messages/index.js';
 import { localizedReason } from '../project/json-bounds.js';
 import type { LilaProcess } from './input.js';
+import { readFileSync, saidIn } from './read-file.js';
 
 /** A `.bpmn` on disk as text, with the localized warning when its encoding had to be guessed. */
 export function readBpmnFile(path: string, locale: Locale = 'en'): { xml: string; encodingWarning?: string } {
-  const { xml, encoding } = decodeBpmnBytes(readFileSync(path));
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(path);
+  } catch (error) {
+    throw saidIn(error, locale);
+  }
+  const { xml, encoding } = decodeBpmnBytes(bytes);
   return encoding === undefined ? { xml } : { xml, encodingWarning: warningOf(path, encoding, locale) };
 }
 

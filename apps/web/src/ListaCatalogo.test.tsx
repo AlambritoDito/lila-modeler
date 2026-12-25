@@ -15,7 +15,7 @@ const P = T.catalogo.panel;
 const OBJETOS: readonly CatalogObject[] = ['Auditor', 'Cashier', 'Receptionist'].map((name) => ({ type: 'role', id: name.toLowerCase(), name, revision: 1 }));
 const desmontar: Array<() => void> = [];
 
-function montar(inicial: readonly string[]): { raiz: HTMLElement; escrito: ReturnType<typeof vi.fn> } {
+function montar(inicial: readonly string[], conGuardar?: (guardar: (ids: readonly string[]) => void) => void): { raiz: HTMLElement; escrito: ReturnType<typeof vi.fn> } {
   const raiz = document.createElement('div');
   document.body.append(raiz);
   const react = createRoot(raiz);
@@ -23,6 +23,7 @@ function montar(inicial: readonly string[]): { raiz: HTMLElement; escrito: Retur
   const catalogo: CatalogoPanel = { objetos: OBJETOS, conCatalogo: true, crear: vi.fn(async () => null), adoptar: vi.fn(async () => null) };
   function Arnes(): React.JSX.Element {
     const [ids, setIds] = useState(inicial);
+    conGuardar?.(setIds);
     return <ListaCatalogo campo="Roles" tipo="role" ids={ids} catalogo={catalogo} onCambiar={(v) => { escrito(v); setIds(v ?? []); }} />;
   }
   act(() => { react.render(<Arnes />); });
@@ -122,6 +123,57 @@ describe('ListaCatalogo (#789)', () => {
     pintar(['receptionist', 'auditor']);
     pintar(['receptionist']);
     expect(valores(raiz)).toEqual(['Receptionist']);
+  });
+
+  it('never moves a typed text to the id another change puts in its row, and keeps it when the row is the same', () => {
+    const raiz = document.createElement('div');
+    document.body.append(raiz);
+    const react = createRoot(raiz);
+    const escrito = vi.fn();
+    const catalogo: CatalogoPanel = { objetos: OBJETOS, conCatalogo: true, crear: vi.fn(async () => null), adoptar: vi.fn(async () => null) };
+    const pintar = (ids: readonly string[]): void => act(() => { react.render(<ListaCatalogo campo="Roles" tipo="role" ids={ids} catalogo={catalogo} onCambiar={escrito} />); });
+    desmontar.push(() => { act(() => { react.unmount(); }); raiz.remove(); });
+    // An undo puts an id where the empty row was.
+    pintar(['receptionist']);
+    pulsar(boton(raiz, P.listaAnadirA('Roles')));
+    teclear(campos(raiz)[1]!, 'cash');
+    pintar(['receptionist', 'auditor']);
+    expect(valores(raiz)).toEqual(['Receptionist', 'Auditor']);
+    // And one before the row being changed.
+    teclear(campos(raiz)[0]!, 'cash');
+    pintar(['auditor', 'receptionist']);
+    expect(valores(raiz)).toEqual(['Auditor', 'Receptionist']);
+    // One after it moves nothing.
+    pintar(['receptionist']);
+    teclear(campos(raiz)[0]!, 'cash');
+    pintar(['receptionist', 'auditor']);
+    expect(valores(raiz)).toEqual(['cash', 'Auditor']);
+    expect(escrito).not.toHaveBeenCalled();
+  });
+
+  it('keeps the field and the focus of a row whose own choice was stored', () => {
+    const { raiz } = montar(['receptionist']);
+    pulsar(boton(raiz, P.listaAnadirA('Roles')));
+    const nueva = campos(raiz)[1]!;
+    teclear(nueva, 'cash');
+    tecla(nueva, 'Enter');
+    expect(campos(raiz)[1]).toBe(nueva);
+    expect(document.activeElement).toBe(nueva);
+  });
+
+  it('does not take for its own a list it wrote before and that an undo stores again', () => {
+    let guardar!: (ids: readonly string[]) => void;
+    const { raiz, escrito } = montar(['receptionist'], (g) => { guardar = g; });
+    pulsar(boton(raiz, P.listaAnadirA('Roles')));
+    teclear(campos(raiz)[1]!, 'cash');
+    tecla(campos(raiz)[1]!, 'Enter');
+    act(() => guardar(['receptionist']));
+    pulsar(boton(raiz, P.listaAnadirA('Roles')));
+    teclear(campos(raiz)[1]!, 'audi');
+    act(() => guardar(['receptionist', 'cashier']));
+    expect(valores(raiz)).toEqual(['Receptionist', 'Cashier']);
+    tecla(campos(raiz)[1]!, 'Enter');
+    expect(escrito).toHaveBeenCalledTimes(1);
   });
 
   it('describes the field of a repeated entry with its note', () => {

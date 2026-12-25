@@ -15,13 +15,13 @@ import {
 } from '../../src/project-fs/index.js';
 
 /** Holds a listing of a `catalog` folder until the test lets it fail. */
-const gate = vi.hoisted(() => ({ fail: undefined as undefined | Promise<void>, reached: () => {} }));
+const gate = vi.hoisted(() => ({ fail: undefined as undefined | Promise<void>, reached: () => {}, pass: 0 }));
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
   return {
     ...fs,
     readdir: (async (path: string, options: never) => {
-      if (gate.fail !== undefined && path.endsWith('catalog')) {
+      if (gate.fail !== undefined && path.endsWith('catalog') && gate.pass-- <= 0) {
         const { fail } = gate;
         gate.fail = undefined;
         gate.reached();
@@ -123,8 +123,10 @@ describe('rememberState (#1398)', () => {
 });
 
 describe('a refused folder read (#1398)', () => {
-  const refused = (): { fail: () => void; reached: Promise<void> } => {
+  /** `pass`: the listings of `catalog` let through: a read records what the folder holds first (#1401). */
+  const refused = (pass = 1): { fail: () => void; reached: Promise<void> } => {
     let fail = (): void => {};
+    gate.pass = pass;
     gate.fail = new Promise<void>((resolve) => (fail = resolve));
     const reached = new Promise<void>((resolve) => (gate.reached = resolve));
     return { fail, reached };
@@ -153,10 +155,16 @@ describe('a refused folder read (#1398)', () => {
     expect(diskState(dir)).toEqual(after);
   });
 
+  it('is not refused over the record of what the folder holds (#1401)', async () => {
+    const { fail } = refused(0);
+    fail();
+    await expect(readProjectFolder(dir)).resolves.toMatchObject({ problems: [] });
+  });
+
   it('stays quiet when the read only lists', async () => {
     await readProjectFolder(dir);
     const before = diskState(dir);
-    const { fail, reached } = refused();
+    const { fail, reached } = refused(0); // A quiet read records nothing.
     const failing = expect(readQuietly(() => readProjectFolder(dir))).rejects.toThrow('refused');
     await reached;
     // A loose diagram of the folder: recorded, but not a new state of the project.

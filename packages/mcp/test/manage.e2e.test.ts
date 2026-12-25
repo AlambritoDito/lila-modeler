@@ -107,7 +107,8 @@ test('rename_process and delete_process; refusals and dry runs write nothing', a
   expect(deleted.isError, deleted.text).toBe(false);
   expect(JSON.parse(deleted.text)).toMatchObject({ written: true, removedScenarios: ['as-is.scenario.json'], removedRuns: [], slugs: ['pedido'] });
   const single = JSON.parse((await call('get_project', { project: 'processes.lila' })).text);
-  expect(single).toMatchObject({ formatVersion: 1, processes: [{ processId: 'Process_Restaurante' }] });
+  // Its name is not the project's (`pedido`): it is kept (#1175).
+  expect(single).toMatchObject({ formatVersion: 2, processes: [{ slug: 'pedido', name: 'Pedido', processId: 'Process_Restaurante' }] });
   const last = await call('delete_process', { project: 'processes.lila', process: 'pedido', locale: 'es' });
   expect(last.text).toMatch(/^delete_process: pedido es el único proceso/);
   const one = await call('rename_process', { project: 'processes.lila', process: 'pedido', name: 'X' });
