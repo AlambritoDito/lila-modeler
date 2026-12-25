@@ -275,11 +275,11 @@ export interface LilaBridge {
 
 /**
  * What `exportar` saves: the diagram (#451), the process document (#454), and the results'
- * workbook and CSV and a theme (#564).
+ * workbook and CSV and a theme (#564), and the BPMN of a saved version as its bytes (#1236).
  */
 export type Exportacion =
   | { readonly nombre: string; readonly tipo: 'svg' | 'pdf' | 'html' | 'csv' | 'json'; readonly datos: string }
-  | { readonly nombre: string; readonly tipo: 'png' | 'docx' | 'xlsx'; readonly datos: Uint8Array };
+  | { readonly nombre: string; readonly tipo: 'png' | 'docx' | 'xlsx' | 'bpmn'; readonly datos: Uint8Array };
 
 /**
  * Preferencias de apariencia persistidas (LILA-113). Las dos son opcionales: un `estado.json`
