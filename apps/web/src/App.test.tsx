@@ -11171,6 +11171,40 @@ it('a target picked in a quality form closes the window and selects the element 
   expect(mocks.seleccionar).toHaveBeenLastCalledWith([]);
 });
 
+it('closing and deleting a finding from the window are each one change that the catalog undo takes back (#1305)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await click(T.app.guardar);
+  const guardados = async () => { await click(T.app.guardar); return vi.mocked(session.saveProject).mock.calls.at(-1)![0].qualityRecords!; };
+  const antes = await guardados();
+  const name = 'Identity not checked for late arrivals';
+  const abrirHallazgo = async () => {
+    await abrirVistaCalidad();
+    await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+    await act(async () => { [...ventanaCalidad()!.querySelectorAll<HTMLElement>('table button, table tr')].find((b) => b.textContent!.startsWith(name))!.click(); });
+    await hayEspera(() => { expect(formularioCalidad()).not.toBeNull(); });
+  };
+  const deshacer = async () => { await act(async () => { botonDeshacerCatalogo().click(); }); expect(container.textContent).not.toContain(T.app.sinGuardar); };
+  await abrirHallazgo();
+  await hayEspera(() => { expect(ventanaCalidad()!.textContent).toContain(T.calidad.cambios.acciones['quality-finding'].closed); });
+  await pulsarEnCalidad(`${T.calidad.cambios.acciones['quality-finding'].closed}…`);
+  await pulsarEnCalidad(T.calidad.cambios.acciones['quality-finding'].closed);
+  await hayEspera(() => { expect(container.textContent).toContain(T.app.sinGuardar); });
+  await cerrarCalidad();
+  await deshacer();
+  await abrirHallazgo();
+  await hayEspera(() => { expect(ventanaCalidad()!.textContent).toContain(T.calidad.cambios.borrar); });
+  await pulsarEnCalidad(T.calidad.cambios.borrar);
+  await pulsarEnCalidad(T.calidad.cambios.borrarSi);
+  await hayEspera(() => { expect(container.textContent).toContain(T.app.sinGuardar); });
+  await cerrarCalidad();
+  const borrados = await guardados();
+  expect(borrados.map((r) => r.id)).toEqual(antes.map((r) => r.id).filter((id) => id !== 'quality-finding-b7x1n5t9c3ld'));
+  expect(JSON.stringify(borrados)).not.toContain('quality-finding-b7x1n5t9c3ld');
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(await guardados()).toEqual(antes);
+});
+
 describe('the relations of a map (#1167)', () => {
   const lienzoDeMapa = () => mocks.mapaCanvas as unknown as { mapa: { revision: number }; relaciones?: import('./mapa/useIndiceDeUsos').RelacionesDelMapa; catalogo: import('./SelectorCatalogo').CatalogoPanel };
   async function abrirAplicaciones(lectura?: Promise<string>): Promise<void> {

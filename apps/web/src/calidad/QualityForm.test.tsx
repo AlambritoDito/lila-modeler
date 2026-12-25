@@ -997,6 +997,21 @@ describe('what the review of #1305 found', () => {
     expect(host.before).toEqual([]);
   });
 
+  it('a key held down presses no button, and still writes lines in a text', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const repeated = (element: Element): boolean => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+      act(() => { element.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect(repeated(button(C.borrar)!)).toBe(true);
+    await ask(C.acciones['quality-finding'].closed);
+    expect(repeated(dated('closedOn'))).toBe(true);
+    expect(host.before).toEqual([]);
+    expect(repeated(form()!.querySelector('textarea')!)).toBe(false);
+  });
+
   it('the date kept by the state left is shown and stays', async () => {
     await mount();
     await openRecord(DONE_ACTION);

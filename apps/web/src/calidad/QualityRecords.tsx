@@ -9,7 +9,7 @@ import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useStat
 import { flushSync } from 'react-dom';
 import { useLocale, useStrings } from '../i18n';
 import { Ventana } from '../versiones/Ventana';
-import { ignoreSecondClick } from './clics';
+import { ignoreHeldEnter, ignoreSecondClick } from './clics';
 import { qualityTexts, reason, recordCount, switchUnreadable } from './comun';
 import type { QualityHost } from './host';
 import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
@@ -174,6 +174,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
     <div
       className={read.enabled ? 'calidad-vista encendida' : 'calidad-vista'}
       onClickCapture={ignoreSecondClick}
+      onKeyDownCapture={ignoreHeldEnter}
       onKeyDown={(e) => {
         // Escape is the question's while it is asked: the window it may be in stays open.
         if (!asking || e.key !== 'Escape') return;
