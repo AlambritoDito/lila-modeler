@@ -14,8 +14,9 @@ Nothing converts, migrates or rewrites in between. The folder is what you keep i
 and merges, which is the whole reason it is the primary form. The `.lila` is what you hand to
 somebody: one file to attach, download or double-click.
 
-A project can hold **several processes** (ADR-029, #498). With one, it is the version 1 layout
-below, unchanged; with two or more, it is a version 2 *repository* where each process keeps that
+A project can hold **several processes** (ADR-029, #498). With one named as the
+project, it is the version 1 layout below, unchanged; with two or more, or with one that has a name
+of its own, it is a version 2 *repository* where each process keeps that
 same layout under `processes/<slug>/` (see [Version 2](#version-2-the-repository)). A repository
 with catalog objects — roles, units, systems and documents, and those of [the catalog
 types](CATALOG_TYPES.md) contract — is version 3 (see [Version 3](#version-3-the-catalog)), as [the
@@ -174,7 +175,8 @@ than carrying somebody else's version forward.
 
 ## Version 2: the repository
 
-A project with more than one process is written as version 2 (ADR-029). The manifest keeps its
+A project with more than one process, or whose only process has a name of its own (#1175), is
+written as version 2 (ADR-029). The manifest keeps its
 name, `lila-project.json`, and lists the processes; each process is exactly the version 1 layout,
 without a manifest of its own, in its folder:
 
@@ -205,22 +207,26 @@ processes/<slug>/runs/<id>.result.json
 - **The slug is the folder**: lowercase `a-z`, digits and hyphens, unique in the project, derived
   from the name when the process is created and never changed by a rename. `name` is what the
   canvas tab shows. The order of `processes` is the order of the tabs.
-- **Version 2 is written only when it is needed.** While a project has one process it is saved as
-  version 1, byte for byte, so the builds that only read version 1 keep opening it. Adding a second
-  process writes version 2; deleting back to one writes version 1 again.
-  A version 2 manifest that lists a single process (written by another tool, or edited by hand) is
-  still read as a repository: that process keeps its slug and name, and a process added later goes
-  next to it instead of moving it to a new folder — until it is saved as a one-process project
-  (version 1). From then on its slug and name come from the project's name again, so the slug can
-  change. Adding a process keeps it version 2; any other save counts, the engine's included: once
-  the CLI or the MCP server writes into such a `.lila` (a scenario, a saved run, an edited process)
-  it is version 1, and an agent that still passes the old slug as `--process` (`process` in the MCP
-  tools) gets «has no process». With a single process, leave `--process` out.
+- **Version 2 is written only when it is needed.** While the only process of a project is named as the
+  project it is saved as version 1, byte for byte, so the builds that only read version 1 keep
+  opening it. Adding a second process writes version 2, and so does an only process whose name is
+  not the project's (#1175): version 1 has no place for that name, and gives the process the
+  project's. So deleting back to one process writes version 1 only when the one left is named as the
+  project; otherwise the project stays version 2, and that process keeps its name, its slug and its
+  folder on every save, from the app, the CLI and the MCP server alike.
+  A version 2 manifest that lists a single process with the project's name (written by another tool,
+  or edited by hand) is still read as a repository: that process keeps its slug, and a process added
+  later goes next to it instead of moving it to a new folder — until it is saved with that one
+  process (version 1). From then on its slug comes from the project's name again, so it can change,
+  and an agent that still passes the old slug as `--process` (`process` in the MCP tools) gets «has
+  no process». With a single process, leave `--process` out. Builds from before #1175 that read
+  version 2 (1.0.x included) open a version 2 project with a single process, but they save it as version 1 and its
+  name is lost there.
 - **A version 1 project reads as a one-process repository**, folder and `.lila` alike. Nothing
   migrates: opening and saving it without changes gives back the same bytes.
 - **The folder moves, it does not copy.** The first version 2 save of a version 1 *folder* moves
   the first process's `model.bpmn`, scenarios and runs from the root into `processes/<slug>/`, in
-  the same all-or-nothing commit as the rest of the save. Going back to one process writes the root
+  the same all-or-nothing commit as the rest of the save. Going back to version 1 writes the root
   files again and leaves `processes/` on disk for you to remove. A deleted process's folder stays
   too, orphaned, and it never comes back: a new process never takes a slug that is listed on disk,
   that has a folder under `processes/`, or that was deleted in the session — «Cobro» becomes

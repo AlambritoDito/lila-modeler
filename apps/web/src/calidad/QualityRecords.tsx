@@ -206,7 +206,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
           <label className="calidad-interruptor">
             <input
               ref={control} type="checkbox" role="switch" checked={read.enabled}
-              aria-disabled={blocked} aria-describedby={read.enabled ? `${id}-notas` : `${id}-recomendacion ${id}-notas`}
+              aria-disabled={blocked} aria-describedby={[...(read.broken ? [`${id}-ilegible`] : []), ...(read.enabled ? [] : [`${id}-recomendacion`]), `${id}-notas`].join(' ')}
               onChange={() => {
                 if (blocked || asking) return;
                 if (read.enabled && read.count > 0) setAsking(true);
@@ -224,7 +224,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
           )}
         </div>
         <p className="calidad-nota" id={`${id}-notas`}>{texts.qualityOwnNotes()}</p>
-        {read.broken && <p className="catalogo-error" role="status">{reason(new RecordError({ reason: 'settings-unreadable' }), locale)}</p>}
+        {read.broken && <p id={`${id}-ilegible`} className="catalogo-error" role="status">{reason(new RecordError({ reason: 'settings-unreadable' }), locale)}</p>}
         {error !== null && <p className="catalogo-error" role="alert">{error}</p>}
       </div>
       {/* Never hidden and there before its text, so that what was written is announced. */}
@@ -235,9 +235,9 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
 
 /**
  * The view in the window Classic opens it in. It closes before going to a process or an element. The card
- * of a risk or a control opens over it and gives the focus back; a record opens over the list.
+ * of a risk or a control, and a saved version, open over it and give the focus back; a record opens over the list.
  */
-export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & { readonly onClose: () => void }): React.JSX.Element {
+export function QualityRecordsWindow({ onClose, onGoTo, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & { readonly onClose: () => void }): React.JSX.Element {
   const S = useStrings();
   const [enabled, setEnabled] = useState(false);
   const view = useRef<QualityRecordsGuard>(null);
@@ -259,7 +259,6 @@ export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props 
         <QualityRecords
           {...props} guard={view} onEnabled={setEnabled}
           onGoTo={(target) => { if (!('object' in target)) flushSync(onClose); onGoTo(target); }}
-          onOpenVersion={onOpenVersion && ((target) => { flushSync(onClose); onOpenVersion(target); })}
         />
       </div>
     </Ventana>

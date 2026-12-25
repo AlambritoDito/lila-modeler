@@ -27,8 +27,8 @@
  * Version 2 (ADR-029, #498) is the repository: the same manifest file with `"version": 2` and a
  * `processes` list, and each process's version 1 layout (model, scenarios, runs — no manifest of
  * its own) under `processes/<slug>/`. It is written ONLY when the document has more than one
- * process: a project that never grew a second one keeps producing the version 1 archive, byte for
- * byte, so the builds that only read version 1 go on opening it.
+ * process, or one with a name of its own (#1175): any other project keeps producing the version 1
+ * archive, byte for byte, so the builds that only read version 1 go on opening it.
  *
  * Every `.lila` a released version wrote keeps opening (`docs/PROJECT_FORMAT.md`, «Compatibility»).
  * The one shape the reader repairs is the legacy loose-diagram project (#699, `projectModelOf`).

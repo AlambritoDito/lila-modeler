@@ -1286,7 +1286,7 @@ export function registerAgentTools(
       title: 'Rename process',
       description:
         'Renames one process of a .lila: sets its `name`, the one its canvas tab shows; its slug never ' +
-        'changes. Refused in a project with a single process, whose name is the project\'s. The same ' +
+        'changes. Refused in a project with a single process. The same ' +
         'name writes nothing (`written: false`). Atomic and locked like every write; `dryRun` writes ' +
         'nothing. Returns `{ file, dryRun, written, process, before, after, summary, notes }`. Like ' +
         '`lila process rename`.',
@@ -1316,8 +1316,9 @@ export function registerAgentTools(
         'Deletes one process of a .lila with its scenarios and saved runs, listed in ' +
         '`removedScenarios` and `removedRuns`. Refused for the last process, and for a process that a ' +
         'call activity of another process names in its `calledElement` (the refusal lists them as ' +
-        '`slug/elementId (name)`). Down to one process, the project is written as a version 1 archive ' +
-        'and its process takes the project\'s name (`notes` says so; `slugs` lists what is left). ' +
+        '`slug/elementId (name)`). `slugs` lists what is left. Down to one process, it keeps its name ' +
+        'and slug; when that name is the project\'s, the project is written as a version 1 archive ' +
+        'and the slug follows the name (`notes` says so). ' +
         'A process that nodes of a map target is refused with E-PROCESO-EN-USO and those nodes as ' +
         '`mapId/nodeId`, unless `removeReferences: true`: then they become placeholders named after the ' +
         'process in the same write, listed in `detached`. `removeReferences` does not override the ' +
