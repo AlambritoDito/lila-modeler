@@ -342,9 +342,47 @@ describe('a version 2 manifest that lists a single process (#517, items 4 and 5)
     expect((await readdir(join(dir, 'processes'))).sort()).toEqual(['envio', 'facturacion', 'pedido']);
   });
 
-  it('withProcesses without the option still folds one process into a plain version 1 document', () => {
+  it('withProcesses without the option still folds a process named as the project into a plain version 1 document', () => {
     expect(withProcesses(repo(), processesOf(repo()).slice(0, 1))).toEqual(v1);
     expect(withProcesses(repo(), processesOf(repo()).slice(1), { repository: true }).process).toEqual({ slug: 'facturacion', name: 'Facturación' });
+  });
+});
+
+describe('an only process with a name of its own (#1175)', () => {
+  const manifest = async (): Promise<unknown> => JSON.parse(await readFile(join(dir, 'lila-project.json'), 'utf8'));
+
+  it('the only process of a version 1 folder, renamed: its files move to its folder, and it keeps its name', async () => {
+    await writeProjectFolder(dir, v1);
+    const named = withProcesses(v1, [{ ...processesOf(v1)[0]!, name: 'Archivo' }]);
+    await writeProjectFolder(dir, named);
+    expect(await manifest()).toMatchObject({ version: 2, name: v1.name, processes: [{ slug: 'pedido', name: 'Archivo' }] });
+    await expect(readFile(join(dir, 'model.bpmn'))).rejects.toMatchObject({ code: 'ENOENT' });
+    const saved = await files(dir);
+    const { document, problems } = await readProjectFolder(dir);
+    expect(problems).toEqual([]);
+    expect(processesOf(document)).toEqual(processesOf(named));
+    await writeProjectFolder(dir, document);
+    expect(await files(dir)).toEqual(saved);
+    // Named as the project again: version 1, at the root.
+    await writeProjectFolder(dir, withProcesses(document, [{ ...processesOf(document)[0]!, name: v1.name }]));
+    expect(await manifest()).toMatchObject({ version: 1 });
+    expect((await readProjectFolder(dir)).document).toEqual(v1);
+  });
+
+  it('deleting down to it keeps it in its folder', async () => {
+    const repo = withProcesses(v1, [...processesOf(v1), facturacion]);
+    await writeProjectFolder(dir, repo);
+    await writeProjectFolder(dir, withProcesses(repo, [facturacion]));
+    expect(await manifest()).toMatchObject({ version: 2, processes: [{ slug: 'facturacion', name: 'Facturación' }] });
+    expect(processesOf((await readProjectFolder(dir)).document)).toEqual([facturacion]);
+  });
+
+  it('a loose diagram has no place for the name: only its file is written', async () => {
+    await writeFile(join(dir, 'ventas.bpmn'), XML('Process_Ventas'));
+    const xml = XML('Process_Otro');
+    const loose = withProcesses(v1, [{ ...processesOf(v1)[0]!, name: 'Archivo', model: { ...v1.model, name: 'ventas.bpmn', xml } }]);
+    await writeProjectFolder(dir, loose, { modelFile: 'ventas.bpmn', diagramOnly: true });
+    expect(await files(dir)).toEqual({ 'ventas.bpmn': xml });
   });
 });
 

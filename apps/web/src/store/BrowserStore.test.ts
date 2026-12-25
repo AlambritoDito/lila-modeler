@@ -274,6 +274,16 @@ describe('BrowserStore', () => {
       expect(store.restoreSession()).toEqual(repo);
     });
 
+    it('an only process with a name of its own keeps it in the file and after a reload (#1175)', async () => {
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      const named: ProjectDocument = { ...DOC, process: { slug: 'archivo', name: 'Archivo' } };
+      await new BrowserStore().saveProject(named);
+
+      const blob = (URL.createObjectURL as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Blob;
+      expect(decodeLila(new Uint8Array(await blob.arrayBuffer()))).toEqual(named);
+      expect(new BrowserStore().restoreSession()).toEqual(named);
+    });
+
     it('openProject abre el .lila que acaba de descargarse', async () => {
       const store = new BrowserStore();
       const promesa = store.openProject();

@@ -2136,13 +2136,14 @@ it('a first process the canvas refuses does not keep the repository shut (#762)'
 });
 
 it('deleting down to one process says which one stayed only when a scenario is not UTF-8 (#1361)', async () => {
-  for (const problems of [undefined, [{ file: 'processes/cobro/as-is.scenario.json', message: '', encoding: { kind: 'replaced', readAs: 'UTF-8' } as const }]]) {
+  for (const problems of [undefined, [{ file: 'processes/organizacion/as-is.scenario.json', message: '', encoding: { kind: 'replaced', readAs: 'UTF-8' } as const }]]) {
     lienzoQueRecuerda();
-    const doc = repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'cobro', name: 'Cobro' }]);
+    // Named as the project: one with a name of its own always says it (#1175).
+    const doc = repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'organizacion', name: 'Organización' }]);
     await abrirRepositorio(problems === undefined ? doc : { ...doc, problems });
     await borrarConfirmando('Pedido');
     await click(T.app.guardar);
-    expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].process).toEqual(problems === undefined ? undefined : { slug: 'cobro', name: 'Cobro' });
+    expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].process).toEqual(problems === undefined ? undefined : { slug: 'organizacion', name: 'Organización' });
   }
 });
 
@@ -2172,9 +2173,61 @@ it('a repository that lists a single process opens with its name and keeps its s
   expect(guardado.processes?.map((p) => p.slug)).toEqual(['envio']);
 });
 
+describe('the only process keeps its name in the file (#1175)', () => {
+  const guardado = (): ProjectDocument => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const releer = (): ProjectDocument => decodeLila(encodeLila(guardado()));
+  async function renombrarPrimero(nombre: string, nuevo: string): Promise<void> {
+    await act(async () => pestanasProceso()[0]!.click());
+    await act(async () => porEtiqueta(T.procesos.renombrarProceso(nombre)).click());
+    teclear(container.querySelector<HTMLInputElement>('dialog.dialogo-proceso input')!, nuevo);
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+  }
+
+  it('a version 2 file with one named process, edited and saved twice; growing keeps its folder', async () => {
+    lienzoQueRecuerda();
+    await abrirRepositorio(repositorio([{ slug: 'archivo', name: 'Archivo' }]));
+    for (let vez = 0; vez < 2; vez++) {
+      await act(async () => mocks.changed());
+      await click(T.app.guardar);
+      expect(releer().process).toEqual({ slug: 'archivo', name: 'Archivo' });
+    }
+    await nuevoProcesoConNombre('Envío');
+    await click(T.app.guardar);
+    expect(guardado().process).toEqual({ slug: 'archivo', name: 'Archivo' });
+  });
+
+  it('deleting down to one process', async () => {
+    lienzoQueRecuerda();
+    await abrirRepositorio(repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'cobro', name: 'Cobro' }]));
+    await borrarConfirmando('Pedido');
+    await click(T.app.guardar);
+    expect(releer().process).toEqual({ slug: 'cobro', name: 'Cobro' });
+  });
+
+  it('a version 1 project: edited it is version 1; its only process renamed it is not, and named back it is', async () => {
+    lienzoQueRecuerda();
+    const { process: _process, ...v1 } = repositorio([{ slug: 'x', name: 'x' }]);
+    vi.mocked(session.openProject).mockResolvedValueOnce(v1);
+    await click(T.app.abrir);
+    await act(async () => mocks.changed());
+    await click(T.app.guardar);
+    expect(guardado().process).toBeUndefined();
+    await nuevoProcesoConNombre('Segundo');
+    await renombrarPrimero('Organización', 'Archivo');
+    await borrarConfirmando('Segundo');
+    await click(T.app.guardar);
+    expect(releer().process).toEqual({ slug: 'organizacion', name: 'Archivo' });
+    await nuevoProcesoConNombre('Segundo');
+    await renombrarPrimero('Archivo', 'Organización');
+    await borrarConfirmando('Segundo');
+    await click(T.app.guardar);
+    expect(guardado().process).toBeUndefined();
+  });
+});
+
 it('once saved back to one process (version 1), growing again takes a new folder: the old one is stale (#517)', async () => {
   lienzoQueRecuerda();
-  await abrirRepositorio(repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'cobro', name: 'Cobro' }]));
+  await abrirRepositorio(repositorio([{ slug: 'pedido', name: 'Organización' }, { slug: 'cobro', name: 'Cobro' }]));
   await borrarConfirmando('Cobro');
   await click(T.app.guardar);
   expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].processes).toBeUndefined();
@@ -2182,7 +2235,7 @@ it('once saved back to one process (version 1), growing again takes a new folder
   await click(T.app.guardar);
   const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
   // `processes/pedido/` still holds the copy from before the version 1 save; it is not reused.
-  expect(guardado.process).toEqual({ slug: 'pedido-2', name: 'Pedido' });
+  expect(guardado.process).toEqual({ slug: 'organizacion', name: 'Organización' });
   expect(guardado.processes?.map((p) => p.slug)).toEqual(['envio']);
 });
 
@@ -3576,6 +3629,27 @@ async function montar(store: ProjectSessionStore = session) {
   await act(async () => {});
 }
 const EDITADO = () => seedModelXml().replace(/(<bpmn:task id="[^"]+" name=")[^"]*/, '$1Tarea renombrada');
+
+it('the recovery copy of a version 1 project keeps the name given to its only process (#1175)', async () => {
+  vi.useFakeTimers();
+  try {
+    const puente = puenteRecuperacion(null);
+    await montar();
+    lienzoQueRecuerda();
+    await nuevoProcesoConNombre('Segundo');
+    await act(async () => pestanasProceso()[0]!.click());
+    await act(async () => porEtiqueta(T.procesos.renombrarProceso(T.app.proyectoDemo)).click());
+    teclear(container.querySelector<HTMLInputElement>('dialog.dialogo-proceso input')!, 'Archivo');
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+    await act(async () => pestanasProceso()[1]!.click());
+    await act(async () => porEtiqueta(T.procesos.borrarProceso('Segundo')).click());
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    const copia = decodeLila(puente.writeRecovery.mock.calls.at(-1)![0] as Uint8Array);
+    expect(copia.name).toBe(T.app.proyectoDemo);
+    expect(processesOf(copia).map((p) => p.name)).toEqual(['Archivo']);
+  } finally { vi.useRealTimers(); }
+});
 
 it('5 s after an edit the desktop sends writeRecovery a .lila with the edit; with no changes it writes nothing (#459)', async () => {
   const puente = puenteRecuperacion(null);

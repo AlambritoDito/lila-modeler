@@ -173,16 +173,27 @@ describe('deleteLilaProcess', () => {
     expect(processesOf(read(file))).toEqual([before[0], before[2]]);
   });
 
-  test('down to one process: a version 1 archive that get_project reads, the runs gone', async () => {
+  test('down to one process with a name of its own: it keeps its name, slug and version 2 (#1175)', async () => {
     const file = await repository([copia()]);
+    const copy = processesOf(read(file))[1]!;
+    const dry = await deleteLilaProcess({ file, process: 'pedido', dryRun: true });
+    const result = await deleteLilaProcess({ file, process: 'pedido' });
+    expect(result).toMatchObject({ slugs: ['copia'], notes: [] });
+    expect(dry).toMatchObject({ slugs: ['copia'], notes: [] });
+    expect(processesOf(read(file))).toEqual([copy]);
+    expect(await lilaProjectInventory({ file })).toMatchObject({ formatVersion: 2, processes: [{ slug: 'copia', name: 'Copia' }] });
+  });
+
+  test('down to one process named as the project: a version 1 archive that get_project reads, the runs gone', async () => {
+    const file = await repository([{ ...copia(), name: read(EXAMPLE_LILA).name }]);
     const copy = processesOf(read(file))[1]!;
     const result = await deleteLilaProcess({ file, process: 'pedido' });
     expect(result.removedScenarios).toEqual(['as-is.scenario.json', 'to-be-3-cajeros.scenario.json']);
     expect(result.removedRuns).toEqual(['run-1', 'run-2']);
     expect(result.summary).toMatch(/with 2 scenarios and 2 saved runs/);
-    // A version 1 project's process is named after the project, and so is its slug.
+    // Version 1 has no slug: it follows the project's name.
     expect(result.slugs).toEqual(['pedido']);
-    expect(result.notes).toEqual([expect.stringMatching(/"Copia" is now the only process.*slug pedido/)]);
+    expect(result.notes).toEqual([expect.stringMatching(/"pedido" is now the only process.*slug pedido/)]);
     const written = read(file);
     expect(written.process).toBeUndefined();
     expect(written.processes).toBeUndefined();
@@ -307,7 +318,8 @@ describe('lila process|scenario rename|delete', () => {
     expect(processesOf(read(file))[1]!.name).toBe('Copy');
     out = [];
     expect(await main(['--lang', 'es', 'process', 'delete', file, 'pedido'])).toBe(0);
-    expect(out.join('\n')).toMatch(/Borrado el proceso "Pedido" \(pedido\).*2 escenarios y 2 corridas guardadas[\s\S]*"Copy" queda como único proceso/);
+    expect(out.join('\n')).toMatch(/Borrado el proceso "Pedido" \(pedido\).*2 escenarios y 2 corridas guardadas/);
+    expect(read(file).process).toEqual({ slug: 'copia', name: 'Copy' });
     expect(read(file).processes).toBeUndefined();
   });
 
