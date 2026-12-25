@@ -68,7 +68,7 @@ import {
 import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, runProblem } from './document.js';
 import { agentToolMessages } from '../messages/agent-tools.js';
 import type { Locale } from '../messages/types.js';
-import { JSON_DEPTH, JsonBoundsError, overBounds, parseProjectEntry, parseProjectJson, tooDeepScenario } from './json-bounds.js';
+import { entryText, JSON_DEPTH, JsonBoundsError, overBounds, parseProjectEntry, parseProjectJson, tooDeepScenario, withRoom } from './json-bounds.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
 import {
@@ -823,7 +823,7 @@ export function encodeLila(
       }
       // #1361: a scenario that was not UTF-8 and that still says the same keeps its bytes.
       const own = source === undefined ? undefined : scenarioOriginal(preserved?.objects[`${source}${name}`], process.scenarios[name]);
-      put(`${prefix}${name}`, own ?? json(process.scenarios[name]));
+      put(`${prefix}${name}`, own ?? strToU8(entryText(process.scenarios[name])));
     }
     for (const run of [...process.runs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
       const name = `${RUNS_DIR}/${run.id}${RUN_SUFFIX}`;
@@ -832,7 +832,7 @@ export function encodeLila(
       }
       // #1421: a run that was not UTF-8 and that still says the same keeps its bytes.
       const own = source === undefined ? undefined : scenarioOriginal(preserved?.objects[`${source}${name}`], run);
-      put(`${prefix}${name}`, own ?? json(run));
+      put(`${prefix}${name}`, own ?? strToU8(entryText(run)));
     }
   };
 
@@ -859,7 +859,7 @@ export function encodeLila(
     for (const object of [...(valid.catalog ?? [])].sort(compareCatalogObjects)) {
       const path = catalogObjectPath(object);
       const bytes = json(canonicalCatalogObject(object));
-      put(path, sameObject(preserved?.objects[path], bytes) ?? bytes);
+      put(path, sameObject(preserved?.objects[path], bytes) ?? withRoom(bytes));
     }
   }
 
@@ -874,7 +874,7 @@ export function encodeLila(
   for (const file of valid.measurements ?? []) {
     const path = measurementPath(file.id);
     const bytes = measurementFileBytes(file, preserved?.objects[path]);
-    if (bytes !== null) own.set(path, bytes);
+    if (bytes !== null) own.set(path, withRoom(bytes));
   }
   // And the quality records with their switch (RM-10 § 2.2).
   const refused = refusedQualityFile(valid, (entry) => preserved !== null && Object.hasOwn(preserved.entries, entry), (entry) => preserved?.objects[entry]);
@@ -886,7 +886,7 @@ export function encodeLila(
   // And the version cards (RM-09 § 2.2).
   for (const card of valid.versions ?? []) {
     const path = versionPath(card.id);
-    own.set(path, versionCardBytes(card, preserved?.objects[path]));
+    own.set(path, withRoom(versionCardBytes(card, preserved?.objects[path])));
   }
   // And the frozen files not saved yet (§ 2.5), which `readProjectDocument` checked.
   const contents = versionContentFiles(valid)!;
@@ -1363,6 +1363,8 @@ function projectModelOf<T extends { readonly model: { readonly name: string }; r
 export interface DecodedLila {
   readonly document: ProjectDocument;
   readonly preserved: LilaPreserved;
+  /** The kept entries that do not match their CRC-32, sorted; only when there are any. */
+  readonly damaged?: readonly string[];
 }
 
 /**
@@ -1414,7 +1416,7 @@ export function decodeLilaArchive(bytes: Uint8Array, options: { readonly attachm
       ? 'does not match its checksum: the attachment is damaged; kept as is.'
       : 'does not match its checksum: the file is damaged; not loaded, kept as is.',
   }));
-  return withProblemsFirst([...problems, ...nameProblems], read);
+  return { ...withProblemsFirst([...problems, ...nameProblems], read), damaged };
 }
 
 function withProblemsFirst(problems: readonly ProjectProblem[], read: DecodedLila): DecodedLila {

@@ -10,7 +10,7 @@ import { useStrings } from '../i18n';
 import { Ventana } from '../versiones/Ventana';
 import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import type { QualityHost } from './host';
-import { askInWindow, QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
+import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
 import type { QualityOpenRecord } from './QualitySection';
 import './calidad.css';
 
@@ -23,8 +23,8 @@ export interface QualityRecordWindowProps {
   readonly onGoTo: (target: QualityTarget) => void;
   /** Opens a saved version read-only (#1236). Without it the form offers no button for it. */
   readonly onOpenVersion?: ((target: QualityTarget) => void) | undefined;
-  /** How the app asks about typed text before it takes the window away. */
-  readonly salir?: Ref<Pick<QualityFormHandle, 'mayLeave'>> | undefined;
+  /** As the list's (`QualityRecordsWindow`): `false` while the form holds typed text, then asked about; `then` runs if it is discarded. */
+  readonly salir?: Ref<(then: () => void) => boolean> | undefined;
 }
 
 export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersion, salir }: QualityRecordWindowProps): React.JSX.Element {
@@ -45,9 +45,14 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
     body.current?.closest('dialog')?.querySelector<HTMLButtonElement>(':scope > header button')?.click();
   };
   const shown = forms.at(-1)!;
-  useImperativeHandle(salir, () => ({
-    mayLeave: (then) => leaving.current || askInWindow(body.current, () => form.current?.mayLeave(then) ?? true),
-  }));
+  useImperativeHandle(salir, () => (then) => {
+    if (leaving.current || (form.current?.mayLeave(then) ?? true)) return true;
+    // On top, whatever had taken its place, so that the question is seen.
+    const dialog = body.current?.closest('dialog');
+    dialog?.close();
+    dialog?.showModal();
+    return false;
+  });
 
   async function open(target: FormTarget): Promise<void> {
     const name = 'id' in target ? (await host.current()).qualityRecords?.find((r) => r.type === target.type && r.id === target.id)?.name ?? target.id : F.nuevos[target.type];

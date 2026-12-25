@@ -78,6 +78,8 @@ export function Buscador({ label, choices, value, missing, placeholder, describe
             } else if (e.key === 'Enter') {
               // Never the submit of the form around it.
               e.preventDefault();
+              // A held key chooses nothing: the focus may have come from the button that took a row away.
+              if (e.repeat) return;
               const row = drawn[at];
               if (value !== undefined && query !== null && query.trim() === '') choose('');
               else if (open && row !== undefined) choose(row.value);

@@ -12,7 +12,7 @@ import { Ventana } from '../versiones/Ventana';
 import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import { qualityTexts, reason, recordCount, switchUnreadable } from './comun';
 import type { QualityHost } from './host';
-import { askInWindow, QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
+import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
 import { QualityList, type QualityListHandle, type QualityListProps, type RecordKey } from './QualityList';
 import './calidad.css';
 
@@ -244,14 +244,25 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
  */
 export function QualityRecordsWindow({ onClose, onGoTo, salir, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & {
   readonly onClose: () => void;
-  /** How the app asks a form with typed text before it takes the window away (#1307). */
-  readonly salir?: Ref<Pick<QualityRecordsGuard, 'mayLeave'>> | undefined;
+  /**
+   * For whoever takes the window away without closing it (a link in a card over it): `false` while a
+   * form holds typed text, which is then asked about, and `then` runs if it is discarded.
+   */
+  readonly salir?: Ref<(then: () => void) => boolean> | undefined;
 }): React.JSX.Element {
   const S = useStrings();
   const [enabled, setEnabled] = useState(false);
   const view = useRef<QualityRecordsGuard>(null);
-  useImperativeHandle(salir, () => ({ mayLeave: (then) => askInWindow(body.current, () => view.current?.mayLeave(then) ?? true) }));
   const body = useRef<HTMLDivElement>(null);
+  /** Where the focus last was in the view: a card removed from over it gives nothing back by itself. */
+  const last = useRef<HTMLElement | null>(null);
+  useImperativeHandle(salir, () => (then) => {
+    // Shown again, as a card that had taken its place would do, so that the question is seen.
+    const dialog = body.current?.closest('dialog');
+    if (dialog?.open === false) dialog.showModal();
+    last.current?.focus();
+    return view.current?.mayLeave(then) ?? true;
+  });
   /** The person has just discarded what was typed: the close goes on. */
   const leaving = useRef(false);
   const closeAgain = (): void => {
@@ -265,7 +276,7 @@ export function QualityRecordsWindow({ onClose, onGoTo, salir, ...props }: Omit<
       canClose={() => leaving.current || view.current === null || view.current.mayLeave(closeAgain)}
       onEscape={() => view.current?.escape() ?? false}
     >
-      <div ref={body}>
+      <div ref={body} onFocus={(e) => { last.current = e.target as HTMLElement; }}>
         <QualityRecords
           {...props} guard={view} onEnabled={setEnabled}
           onGoTo={(target) => { if (!('object' in target)) flushSync(onClose); onGoTo(target); }}
