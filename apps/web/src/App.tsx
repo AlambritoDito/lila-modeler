@@ -8,6 +8,8 @@ import { projectStore } from './project';
 import { processSlug, qualityEnabled, withProcesses, type CatalogObject, type ProcessDocument } from '@lila-modeler/engine/project';
 import { useQualityHost } from './calidad/appHost';
 import { hiddenCount } from './calidad/comun';
+import { useQualityProblems } from './calidad/problems';
+import type { Problema } from './escenarioModelo';
 import { useIndiceDeUsos } from './mapa/useIndiceDeUsos';
 import type { PestanaDock } from './DockSimular';
 import type { ProjectDocument } from './store/ProjectStore';
@@ -267,7 +269,9 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     serviciosDe,
   });
 
-  const { tareasIr, nombresModelo, problemasModelo, validacion } = useProblemas(simulacion, { modo, locale, estado, projectProblems });
+  // #1303: filled below, where the quality host is.
+  const [problemasCalidad, setProblemasCalidad] = useState<readonly Problema[]>([]);
+  const { tareasIr, nombresModelo, problemasModelo, validacion } = useProblemas(simulacion, { modo, locale, estado, projectProblems, problemasCalidad });
   useCanvasLayers({
     modelador, modo, locale, corrida, verCuellos, tareasIr, rutasActivas, ir, escenarios, escenarioId, seleccion,
     pasoVisible, escenarioResuelto, cambiarEscenario,
@@ -317,6 +321,8 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     opening: () => aperturaActual.current, extras: () => extrasDelRepositorio.current,
     apply: (documento, entrada) => { fijarExtras(extrasDe(documento)); setDeshacerCatalogo(entrada); },
   });
+  const avisosDeCalidad = useQualityProblems(qualityHost);
+  useEffect(() => setProblemasCalidad(avisosDeCalidad), [avisosDeCalidad]);
 
   // #1302: the notice "hidden" speaks of the document shown. Records turned on by any means (the
   // switch, a reload of a file changed outside) end it until another project is opened.

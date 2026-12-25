@@ -104,7 +104,8 @@ describe('the CRC-32 of every entry (#951)', () => {
     const bytes = flipped(source, ATTACHMENT);
     const damaged = unzipSync(bytes)[ATTACHMENT]!;
     expect(damaged).not.toEqual(PDF);
-    const { document, preserved } = decodeLilaArchive(bytes);
+    const { document, preserved, damaged: names } = decodeLilaArchive(bytes);
+    expect([names, decodeLilaArchive(source).damaged]).toEqual([[ATTACHMENT], undefined]);
     expect(document.problems?.[0]).toEqual({ file: ATTACHMENT, message: 'does not match its checksum: the attachment is damaged; kept as is.' });
     expect(preserved.entries[ATTACHMENT]).toEqual(damaged);
     expect(readLilaPreserved(bytes).preserved.entries[ATTACHMENT]).toEqual(damaged);

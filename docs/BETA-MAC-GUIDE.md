@@ -273,7 +273,10 @@ This is real, working functionality: `DesktopStore` is wired up in `main.tsx` an
   Modeler/`). Saving, or discarding the changes when closing, deletes it. If the app quit without
   either (a crash, a forced quit), the next launch offers **Restore / Discard**: the restored
   project opens as unsaved and with no file behind it, so its first save asks where with
-  **Save as…** — your original file is never overwritten without you choosing it.
+  **Save as…** — your original file is never overwritten without you choosing it. A copy that
+  cannot be opened (written by a newer version, or damaged) is not deleted: it is moved to a
+  `recovery-kept-*` folder in the same data folder, the message says where, and it stays there
+  until you remove it.
 - **What files a project folder holds**: `model.bpmn` (the diagram), one `<name>.scenario.json`
   per scenario (for example `as-is.scenario.json`, `to-be.scenario.json`), `lila-project.json`
   (metadata: id, name, revisions), and a `runs/` subfolder with one saved run per file.

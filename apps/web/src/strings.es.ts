@@ -278,7 +278,7 @@ export const es: Strings = {
     errorAbrirOcupado: (archivo: string): string =>
       `No se abrió "${archivo}": hay otra operación en curso. Vuelve a abrirlo cuando termine.`,
     errorCopiaRecuperacion: (mensaje: string): string =>
-      `No se pudo abrir la copia de recuperación de la última sesión y se descartó: ${mensaje}`,
+      `No se pudo abrir la copia de recuperación de la última sesión: ${mensaje}`,
     errorEscenarioDesconocido: (ruta: string): string => `escenario desconocido: ${ruta}`,
     problemaDeArchivo: (archivo: string, mensaje: string): string => `${archivo}: ${mensaje}`,
     avisoCodificacion: (archivo: string, tipo: 'assumed' | 'mismatch' | 'replaced', leido: string, declarado = 'UTF-8'): string =>
@@ -286,7 +286,7 @@ export const es: Strings = {
       : tipo === 'mismatch' ? `${archivo} declara la codificación ${declarado}, que no coincide con sus bytes; se leyó como ${leido}. Revisa los nombres con acentos.`
       : `${archivo} tiene bytes que no son ${leido} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     avisoEntradasSinRecuperacion: (archivos: string): string =>
-      `Este archivo tiene entradas que Lila no interpreta (${archivos}). Se conservan al guardar en un archivo, pero la recuperación automática de este navegador no las incluirá.`,
+      `La recuperación automática de este navegador no incluirá estos archivos: ${archivos}. Se conservan al guardar en un archivo.`,
     adjuntosNoIncluidos: (archivos: string): string =>
       `Se guardó sin estos archivos adjuntos, que no se encontraron: ${archivos}. Vuelve a adjuntarlos, o quita los adjuntos.`,
     adjuntosDanados: (archivos: string): string =>
@@ -1740,6 +1740,9 @@ export const es: Strings = {
     errorManifiesto: 'El "lila-project.json" del archivo es inválido o de una versión no soportada.',
     errorSinModelo: 'Al archivo le falta "model.bpmn": no es un proyecto .lila.',
     errorEntrada: 'El archivo .lila tiene una entrada con una ruta que no es válida dentro de un proyecto.',
+    /** RM-04 § 10.1 (#933): se rechaza antes de descomprimirlo. El archivo está intacto. */
+    errorLimiteDescomprimido:
+      'Este archivo .lila dice que descomprimido ocuparía 2 GiB o más, más de lo que Lila abre. No se modificó y no está dañado: descomprímelo con cualquier herramienta ZIP y abre la carpeta como proyecto en la app de escritorio, que no tiene ese límite.',
     /** RM-04 § 10.1 y § 9.1: un archivo más allá de los límites del ZIP, y dos nombres que una carpeta fundiría. */
     errorLimiteArchivo:
       'Este proyecto sería demasiado grande para un archivo .lila (2 GiB y 65 535 entradas como máximo); no se escribió nada. Guardarlo como carpeta no tiene ese límite.',
