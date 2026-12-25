@@ -42,8 +42,8 @@ export async function saveLilaRun(input: LilaProcess, run: StoredRun, locale: Lo
       // read the file again and append to what is there now.
       const code = (error as { code?: unknown }).code;
       if ((code !== 'E-CAMBIO-EXTERNO' && code !== 'E-ARCHIVO-OCUPADO') || attempt >= ATTEMPTS) throw error;
-      // A one-process archive is opened without a slug: a version 2 one is written back as version
-      // 1, and its slug changes with it (#517). The checks above still stop a run in another process.
+      // A one-process archive is opened without a slug: a version 2 one may be written back as
+      // version 1, and its slug changes with it (`lilaWritten`). The checks above still stop a run in another process.
       current = await openLilaProcess(input.file, { process: input.slugs.length === 1 ? undefined : process.slug, locale });
     }
   }
@@ -85,6 +85,6 @@ export async function saveSimulationRun(
     scenarioRevision: lila.process.scenarioRevisions[source.label] ?? 0,
   });
   const saved = await saveLilaRun(lila, run, locale);
-  // The slug the process has in the file now (#613): a one-process version 2 archive is version 1 after the write.
+  // The slug the process has in the file now (#613): a one-process version 2 archive may be version 1 after the write.
   return { id: run.id, file: lila.file, process: lilaWritten(saved, saved.document).slug, scenario: source.label };
 }

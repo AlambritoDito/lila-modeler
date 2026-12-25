@@ -7,7 +7,7 @@
  * Ni un solo literal de UI aquí: todo el texto que se lee en pantalla sale de `strings.es.ts`
  * (LILA-066), que es también lo que vigila `strings.test.ts`.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ResolvedScenario } from '@lila-modeler/engine/schema';
 import { compare } from '@lila-modeler/engine';
@@ -30,6 +30,7 @@ import type { QualityFilters, QualityTarget } from '@lila-modeler/engine/project
 import { KpiBoard } from './KpiBoard';
 import { expiredNotice } from './versiones/comunVersiones';
 import { VersionsWindow } from './versiones/VersionsView';
+import { VersionWindow } from './versiones/VersionViewer';
 import { KpiDetail } from './KpiDetail';
 import { KpiImport } from './KpiImport';
 import { attemptDeleteValues, attemptImport, attemptRecord, attemptRelabel } from './kpiWrite';
@@ -87,7 +88,7 @@ import { SipocView } from './SipocView';
 import { ImpactView, type SujetoImpacto } from './ImpactView';
 import { serviciosDe } from './useLienzos';
 import { SIN_RASTRO } from './useNavegacion';
-import { temaClaro } from './useExportaciones';
+import { exportarDeVersion, temaClaro } from './useExportaciones';
 import { useMenuNativo, DESKTOP } from './useMenuNativo';
 import type { Nucleo } from './App';
 import type { Ajustes } from '../../desktop/src/bridge.js';
@@ -358,6 +359,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const [fichaAbierta, setFichaAbierta] = useState(false);
   /** #1235: the opening the versions window was opened in: another document never gets it. */
   const [versionesEn, setVersionesEn] = useState<number | null>(null);
+  /** #1236: the version opened read-only over that list. */
+  const [versionVista, setVersionVista] = useState<string | null>(null);
   /** #929: the object card, and whether the catalog panel it asked for is over it. */
   const [fichaObjeto, setFichaObjeto] = useState<ObjetoFicha | null>(null);
   const [fichaTapada, setFichaTapada] = useState(false);
@@ -488,6 +491,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #1235: the versions of a process, under the same conditions as the catalog panel. */
   function abrirVersiones(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setVersionVista(null);
     setVersionesEn(apertura);
   }
   /** #1015: the SIPOC view, under the same conditions as the catalog panel. */
@@ -1438,7 +1442,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         }}
         eliminar={async (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteStatement) => {
           const intento = await cambiarCatalogoEnProcesos(async (doc) => {
-            const hecho = await attemptDelete(doc, objeto, como, visto);
+            const ahora = objeto.type === 'kpi' ? await adapter?.measurementFile?.(doc.id, objeto.id) ?? null : null;
+            const hecho = await attemptDelete(doc, objeto, como, visto, ahora);
             return hecho.state === 'deleted' ? { result: hecho.result } : { refused: hecho };
           });
           return intento === null ? null : 'refused' in intento ? intento.refused : 'deleted';
@@ -1498,7 +1503,10 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onSipoc={(slug) => setSipocDe({ inicial: slug })}
         onCerrar={() => setFichaAbierta(false)}
       />}
-      {versionesEn === apertura && <VersionsWindow key={apertura} host={versiones} onClose={() => setVersionesEn(null)} />}
+      {versionesEn === apertura && <Fragment key={apertura}>
+        <VersionsWindow host={versiones} onView={setVersionVista} onClose={() => setVersionesEn(null)} />
+        {versionVista !== null && <VersionWindow host={versiones} version={versionVista} onExport={exportarDeVersion} onClose={() => setVersionVista(null)} />}
+      </Fragment>}
       {sipocDe !== null && <SipocView
         leer={leerParaRaci}
         revision={revisionDeKpis}

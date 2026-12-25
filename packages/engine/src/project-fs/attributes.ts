@@ -218,7 +218,7 @@ export async function defineLilaAttribute(request: DefineAttributeRequest): Prom
     }
     return {
       file: lila.file,
-      // The slug in the file as written (#613): a one-process version 2 archive is version 1 after it.
+      // The slug in the file as written (#613): a one-process version 2 archive may be version 1 after it.
       process: written === null ? lila.process.slug : written.slug,
       dryRun,
       changed,

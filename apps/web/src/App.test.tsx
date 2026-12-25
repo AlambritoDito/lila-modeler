@@ -49,7 +49,8 @@ import { createHash } from 'node:crypto';
 import { storageKey } from './channel';
 import { strFromU8, unzipSync } from 'fflate';
 import { marcarBorrador } from './edicionEnCurso';
-import { setLocale } from './i18n';
+import { getLocale, setLocale } from './i18n';
+import { draftOriginLines } from '@lila-modeler/engine/process-document';
 import { menuTemplate } from '../../desktop/src/menu';
 import { desktopStrings } from '../../desktop/src/strings';
 import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
@@ -165,6 +166,14 @@ vi.mock('@lila-modeler/engine/project', async (real) => {
 });
 vi.mock('./calidad/appHost', async (real) => { const modulo = await real<typeof import('./calidad/appHost')>(); return { ...modulo, useQualityHost: vi.fn(modulo.useQualityHost) }; });
 vi.mock('./simulationGate', () => ({ prepareSimulation: mocks.gate }));
+// #1236: `VersionViewer.test.tsx` draws the real canvas; jsdom needs SVG stubs for it.
+vi.mock('./versiones/VersionCanvas', async () => {
+  const { useEffect } = await import('react');
+  return { VersionCanvas: ({ xml, onReady }: { xml: string; onReady: (ready: null) => () => void }) => {
+    useEffect(() => onReady(null), [xml]); // eslint-disable-line react-hooks/exhaustive-deps
+    return <div data-mock="version" />;
+  } };
+});
 vi.mock('./simulationClient', () => ({ runInWorker: mocks.worker }));
 vi.mock('./exportarDiagrama', async (real) => ({ ...(await real<object>()), imprimirSvg: mocks.imprimir, aPng: mocks.aPng, descargar: mocks.descargar }));
 // Mock parcial: `applyTheme` es un espía, pero `tokenToCssVar` sigue siendo el de verdad porque
@@ -2127,13 +2136,14 @@ it('a first process the canvas refuses does not keep the repository shut (#762)'
 });
 
 it('deleting down to one process says which one stayed only when a scenario is not UTF-8 (#1361)', async () => {
-  for (const problems of [undefined, [{ file: 'processes/cobro/as-is.scenario.json', message: '', encoding: { kind: 'replaced', readAs: 'UTF-8' } as const }]]) {
+  for (const problems of [undefined, [{ file: 'processes/organizacion/as-is.scenario.json', message: '', encoding: { kind: 'replaced', readAs: 'UTF-8' } as const }]]) {
     lienzoQueRecuerda();
-    const doc = repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'cobro', name: 'Cobro' }]);
+    // Named as the project: one with a name of its own always says it (#1175).
+    const doc = repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'organizacion', name: 'Organización' }]);
     await abrirRepositorio(problems === undefined ? doc : { ...doc, problems });
     await borrarConfirmando('Pedido');
     await click(T.app.guardar);
-    expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].process).toEqual(problems === undefined ? undefined : { slug: 'cobro', name: 'Cobro' });
+    expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].process).toEqual(problems === undefined ? undefined : { slug: 'organizacion', name: 'Organización' });
   }
 });
 
@@ -2163,9 +2173,61 @@ it('a repository that lists a single process opens with its name and keeps its s
   expect(guardado.processes?.map((p) => p.slug)).toEqual(['envio']);
 });
 
+describe('the only process keeps its name in the file (#1175)', () => {
+  const guardado = (): ProjectDocument => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const releer = (): ProjectDocument => decodeLila(encodeLila(guardado()));
+  async function renombrarPrimero(nombre: string, nuevo: string): Promise<void> {
+    await act(async () => pestanasProceso()[0]!.click());
+    await act(async () => porEtiqueta(T.procesos.renombrarProceso(nombre)).click());
+    teclear(container.querySelector<HTMLInputElement>('dialog.dialogo-proceso input')!, nuevo);
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+  }
+
+  it('a version 2 file with one named process, edited and saved twice; growing keeps its folder', async () => {
+    lienzoQueRecuerda();
+    await abrirRepositorio(repositorio([{ slug: 'archivo', name: 'Archivo' }]));
+    for (let vez = 0; vez < 2; vez++) {
+      await act(async () => mocks.changed());
+      await click(T.app.guardar);
+      expect(releer().process).toEqual({ slug: 'archivo', name: 'Archivo' });
+    }
+    await nuevoProcesoConNombre('Envío');
+    await click(T.app.guardar);
+    expect(guardado().process).toEqual({ slug: 'archivo', name: 'Archivo' });
+  });
+
+  it('deleting down to one process', async () => {
+    lienzoQueRecuerda();
+    await abrirRepositorio(repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'cobro', name: 'Cobro' }]));
+    await borrarConfirmando('Pedido');
+    await click(T.app.guardar);
+    expect(releer().process).toEqual({ slug: 'cobro', name: 'Cobro' });
+  });
+
+  it('a version 1 project: edited it is version 1; its only process renamed it is not, and named back it is', async () => {
+    lienzoQueRecuerda();
+    const { process: _process, ...v1 } = repositorio([{ slug: 'x', name: 'x' }]);
+    vi.mocked(session.openProject).mockResolvedValueOnce(v1);
+    await click(T.app.abrir);
+    await act(async () => mocks.changed());
+    await click(T.app.guardar);
+    expect(guardado().process).toBeUndefined();
+    await nuevoProcesoConNombre('Segundo');
+    await renombrarPrimero('Organización', 'Archivo');
+    await borrarConfirmando('Segundo');
+    await click(T.app.guardar);
+    expect(releer().process).toEqual({ slug: 'organizacion', name: 'Archivo' });
+    await nuevoProcesoConNombre('Segundo');
+    await renombrarPrimero('Archivo', 'Organización');
+    await borrarConfirmando('Segundo');
+    await click(T.app.guardar);
+    expect(guardado().process).toBeUndefined();
+  });
+});
+
 it('once saved back to one process (version 1), growing again takes a new folder: the old one is stale (#517)', async () => {
   lienzoQueRecuerda();
-  await abrirRepositorio(repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'cobro', name: 'Cobro' }]));
+  await abrirRepositorio(repositorio([{ slug: 'pedido', name: 'Organización' }, { slug: 'cobro', name: 'Cobro' }]));
   await borrarConfirmando('Cobro');
   await click(T.app.guardar);
   expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].processes).toBeUndefined();
@@ -2173,7 +2235,7 @@ it('once saved back to one process (version 1), growing again takes a new folder
   await click(T.app.guardar);
   const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
   // `processes/pedido/` still holds the copy from before the version 1 save; it is not reused.
-  expect(guardado.process).toEqual({ slug: 'pedido-2', name: 'Pedido' });
+  expect(guardado.process).toEqual({ slug: 'organizacion', name: 'Organización' });
   expect(guardado.processes?.map((p) => p.slug)).toEqual(['envio']);
 });
 
@@ -3567,6 +3629,27 @@ async function montar(store: ProjectSessionStore = session) {
   await act(async () => {});
 }
 const EDITADO = () => seedModelXml().replace(/(<bpmn:task id="[^"]+" name=")[^"]*/, '$1Tarea renombrada');
+
+it('the recovery copy of a version 1 project keeps the name given to its only process (#1175)', async () => {
+  vi.useFakeTimers();
+  try {
+    const puente = puenteRecuperacion(null);
+    await montar();
+    lienzoQueRecuerda();
+    await nuevoProcesoConNombre('Segundo');
+    await act(async () => pestanasProceso()[0]!.click());
+    await act(async () => porEtiqueta(T.procesos.renombrarProceso(T.app.proyectoDemo)).click());
+    teclear(container.querySelector<HTMLInputElement>('dialog.dialogo-proceso input')!, 'Archivo');
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+    await act(async () => pestanasProceso()[1]!.click());
+    await act(async () => porEtiqueta(T.procesos.borrarProceso('Segundo')).click());
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    const copia = decodeLila(puente.writeRecovery.mock.calls.at(-1)![0] as Uint8Array);
+    expect(copia.name).toBe(T.app.proyectoDemo);
+    expect(processesOf(copia).map((p) => p.name)).toEqual(['Archivo']);
+  } finally { vi.useRealTimers(); }
+});
 
 it('5 s after an edit the desktop sends writeRecovery a .lila with the edit; with no changes it writes nothing (#459)', async () => {
   const puente = puenteRecuperacion(null);
@@ -9955,6 +10038,45 @@ it('after a desktop recovery, a KPI whose measurement file cannot be read is not
   expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
 });
 
+it('after a desktop recovery whose copy holds the measurements, the KPI stays while its file is damaged, and goes once repaired (#1191)', async () => {
+  const file = `records/kpi-observation/${KPI_967.id}.json`;
+  const copia = encodeLila({ ...withCatalog(proyecto('p1191', 'Recuperado') as ProjectDocument, [KPI_967]), measurements: MEDICIONES_967 });
+  puenteRecuperacion(copia);
+  const measurementFile = vi.fn().mockResolvedValue('unreadable');
+  Object.assign(session, { measurementFile });
+  await montar();
+  await abrirCatalogo();
+  await borrarEnCatalogo(KPI_967.name);
+  expect(measurementFile).toHaveBeenCalledWith('p1191', KPI_967.id);
+  expect(rechazoCatalogo()!.textContent).toContain(T.kpi.ilegible(KPI_967.name, file));
+  expect(rechazoCatalogo()!.textContent).not.toContain(T.kpi.borrarConMediciones);
+  expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
+  measurementFile.mockResolvedValue('readable');
+  await pulsarPanel967(T.app.cancelar);
+  await borrarEnCatalogo(KPI_967.name);
+  await pulsarPanel967(T.kpi.borrarConMediciones);
+  expect(mocks.catalogo?.objetos).toEqual([]);
+});
+
+it('a KPI whose file was repaired after the restore is not deleted, and the panel says to open the project again (#1191)', async () => {
+  const file = `records/kpi-observation/${KPI_967.id}.json`;
+  const copia = encodeLila(withCatalog(proyecto('p1191', 'Recuperado') as ProjectDocument, [KPI_967]));
+  puenteRecuperacion(copia, { takeRecovery: vi.fn().mockResolvedValue({ bytes: copia, problems: [{ file, message: 'x' }] }) });
+  Object.assign(session, { measurementFile: vi.fn().mockResolvedValue('readable') });
+  await montar();
+  await abrirCatalogo();
+  await borrarEnCatalogo(KPI_967.name);
+  expect(rechazoCatalogo()!.textContent).toContain(T.kpi.sinCargar(KPI_967.name, file));
+  expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
+});
+
+it('a measurement file repaired before the restore is in the restored project, and in what it saves (#1191)', async () => {
+  const copia = encodeLila(withCatalog(proyecto('p1191', 'Recuperado') as ProjectDocument, [KPI_967]));
+  puenteRecuperacion(copia, { takeRecovery: vi.fn().mockResolvedValue({ bytes: copia, measurements: MEDICIONES_967 }) });
+  await montar();
+  expect((await guardarYLeer()).measurements).toEqual(MEDICIONES_967);
+});
+
 it('#1043: a table cell typed and not committed makes the project unsaved and holds the save (close guard included)', async () => {
   lienzoQueRecuerda();
   let pedirGuardado!: () => Promise<SaveOutcome>;
@@ -11274,6 +11396,117 @@ it('a version created from the window is saved with the project, and the canvas 
   await click(T.app.guardar);
   await vi.waitFor(() => { expect(session.saveProject).toHaveBeenCalled(); });
   expect(vi.mocked(session.saveProject).mock.lastCall![0].versions!.map((v) => v.name)).toContain('Version 3');
+});
+
+// ---------- a saved version opened from the list (#1236) ----------
+
+const ventanaVersion = () => container.querySelector<HTMLElement>('.versiones-visor')?.closest('dialog') ?? null;
+const botonVer = () => ventanaVersiones()!.querySelector<HTMLButtonElement>('[data-version="version-4k9w2m7q1z8c"] button')!;
+async function verUnoPuntoCero(): Promise<void> {
+  const hotel = await (await cargarHotel!()).versionsHotel() as unknown as { files: Record<string, string> };
+  Object.assign(session, { readVersionFile: async (_project: string, id: string, name: string) => {
+    const text = hotel.files[`records/process-version/${id}/${name}`];
+    return text === undefined ? null : new TextEncoder().encode(text);
+  } });
+  // jsdom's click does not focus, as a browser's does.
+  await act(async () => { botonVer().focus(); botonVer().click(); });
+  await vi.waitFor(() => { expect(ventanaVersion()?.querySelector('[data-mock="version"]')).toBeTruthy(); });
+}
+
+it('View opens the version over the list; its export and Close leave the draft as it was, the focus on the row (#1236)', async () => {
+  await abrirHotel();
+  const cargas = mocks.abrir.mock.calls.length;
+  await act(async () => { botonVersiones().click(); });
+  await versionesListas();
+  expect(botonVer().textContent).toBe(T.versiones.versionsView.view);
+  await verUnoPuntoCero();
+  expect(ventanaVersion()!.querySelector('h3')!.textContent).toBe('1.0');
+  await act(async () => { [...ventanaVersion()!.querySelectorAll('button')].find((b) => b.textContent === T.versiones.visor.bpmn)!.click(); });
+  await vi.waitFor(() => { expect(mocks.descargar).toHaveBeenCalledOnce(); });
+  expect(mocks.descargar.mock.calls[0]![1]).toMatch(/1\.0\.bpmn$/);
+  await act(async () => { ventanaVersion()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  expect(ventanaVersion()).toBeNull();
+  expect(ventanaVersiones()!.open).toBe(true);
+  expect(document.activeElement).toBe(botonVer());
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+  expect(mocks.abrir.mock.calls).toHaveLength(cargas);
+});
+
+it('under an open version the native menu and the keys leave the draft alone; another document closes it (#1236)', async () => {
+  const otro = { ...proyecto('otro', 'Otro'), scenarios: {} };
+  (session as unknown as { openRecent: unknown }).openRecent = vi.fn().mockResolvedValue(otro);
+  const menu = await remontarConMenu();
+  await abrirHotel();
+  await act(async () => { menu('versiones'); });
+  await versionesListas();
+  await verUnoPuntoCero();
+  for (const accion of [{ atajo: 'ejecutar' }, { atajo: 'modo:simular' }, { atajo: 'paleta' }, { atajo: 'renombrar' }, 'deshacerCatalogo'] as const) {
+    await act(async () => { menu(accion); });
+  }
+  for (const key of ['Delete', 'k', 'v', 'z']) {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: key !== 'Delete', bubbles: true })); });
+  }
+  expect(document.querySelectorAll('dialog[open]')).toHaveLength(1);
+  expect(container.querySelector('.modo.activo')!.textContent).toBe(T.app.modos.modelar);
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+  expect(mocks.worker).not.toHaveBeenCalled();
+
+  await act(async () => { menu({ openRecent: '/otro' }); });
+  await vi.waitFor(() => { expect(ventanaVersion()).toBeNull(); });
+  expect(ventanaVersiones()).toBeNull();
+  // Nor does it come back with the list of the next project.
+  await abrirHotel();
+  await act(async () => { menu('versiones'); });
+  await versionesListas();
+  expect(ventanaVersion()).toBeNull();
+});
+
+it('the first version of a project of one process is named in the document of its draft (#1236)', async () => {
+  lienzoQueRecuerda();
+  mocks.exportarSvg.mockResolvedValue('<svg id="papel"/>');
+  mocks.aPng.mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+  vi.mocked(session.openProject).mockResolvedValueOnce(proyecto('one', 'One process') as unknown as ProjectDocument);
+  await click(T.app.abrir);
+  await asentarReparse();
+  await act(async () => { botonVersiones().click(); });
+  await vi.waitFor(() => { expect(ventanaVersiones()?.textContent).toContain(T.versiones.versionsView.create); });
+  await pulsarEnVersiones(T.versiones.versionsView.create);
+  await vi.waitFor(() => { expect(ventanaVersiones()!.querySelector<HTMLInputElement>('form input')!.value).toBe('Version 1'); });
+  await pulsarEnVersiones(T.versiones.createVersion.submit);
+  await responderMejora(T.catalogo.mejoraConfirmar);
+  await versionesListas();
+  await cerrarVersiones();
+  mocks.descargar.mockClear();
+  await act(async () => ejecutarArchivo(T.app.exportarHtml));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+  expect(await (mocks.descargar.mock.calls[0]![0] as Blob).text()).toContain('Working draft');
+});
+
+it('the document of the draft carries the origin lines, and without versions is the same as before (#1236)', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T12:00:00') });
+  try {
+    lienzoQueRecuerda();
+    mocks.exportarSvg.mockResolvedValue('<svg id="papel"/>');
+    mocks.aPng.mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+    const hotel = await (await cargarHotel!()).versionsHotel();
+    const documento = async (versions: ProjectDocument['versions']): Promise<string> => {
+      await abrirRepositorio({ ...hotel.document, ...(versions === undefined ? {} : { versions }) });
+      await asentarReparse();
+      mocks.descargar.mockClear();
+      await act(async () => ejecutarArchivo(T.app.exportarHtml));
+      await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+      return (mocks.descargar.mock.calls[0]![0] as Blob).text();
+    };
+    const sin = await documento(undefined);
+    const con = await documento(hotel.cards);
+    const origen = draftOriginLines(hotel.cards, processesOf(hotel.document)[0]!.id, '2027-01-01', getLocale());
+    expect(origen).toHaveLength(3); // The working draft, the released 1.0 and its validity.
+    const parrafos = con.split('\n').filter((line) => !sin.split('\n').includes(line));
+    expect(parrafos.map((p) => new DOMParser().parseFromString(p, 'text/html').body.textContent)).toEqual(origen);
+    expect(con.split('\n').filter((line) => !parrafos.includes(line)).join('\n')).toBe(sin);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe('the relations of a map (#1167)', () => {
