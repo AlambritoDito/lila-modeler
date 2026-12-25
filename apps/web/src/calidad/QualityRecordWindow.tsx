@@ -25,9 +25,11 @@ export interface QualityRecordWindowProps {
   readonly onOpenVersion?: ((target: QualityTarget) => void) | undefined;
   /** As the list's (`QualityRecordsWindow`): `false` while the form holds typed text, then asked about; `then` runs if it is discarded. */
   readonly salir?: Ref<(then: () => void) => boolean> | undefined;
+  /** As the list's: shows the window again, with the focus where it was. */
+  readonly mostrar?: Ref<() => void> | undefined;
 }
 
-export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersion, salir }: QualityRecordWindowProps): React.JSX.Element {
+export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersion, salir, mostrar }: QualityRecordWindowProps): React.JSX.Element {
   const S = useStrings().calidad;
   const F = S.formulario;
   const [forms, setForms] = useState<readonly { readonly target: FormTarget; readonly n: number; readonly name: string }[]>(() => [{ target: { type: record.type, id: record.id }, n: 0, name: record.name }]);
@@ -45,6 +47,12 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
     body.current?.closest('dialog')?.querySelector<HTMLButtonElement>(':scope > header button')?.click();
   };
   const shown = forms.at(-1)!;
+  const last = useRef<HTMLElement | null>(null);
+  useImperativeHandle(mostrar, () => () => {
+    const dialog = body.current?.closest('dialog');
+    if (dialog?.open === false) dialog.showModal();
+    last.current?.focus();
+  });
   useImperativeHandle(salir, () => (then) => {
     if (leaving.current || (form.current?.mayLeave(then) ?? true)) return true;
     // On top, whatever had taken its place, so that the question is seen.
@@ -68,7 +76,7 @@ export function QualityRecordWindow({ host, record, onClose, onGoTo, onOpenVersi
         canClose={() => leaving.current || form.current === null || form.current.mayLeave(close)}
         onEscape={() => { form.current?.escape(); return form.current !== null; }}
       >
-        <div ref={body} className="calidad-vista">
+        <div ref={body} className="calidad-vista" onFocus={(e) => { last.current = e.target as HTMLElement; }}>
           {written !== null && <p role="status" className="calidad-nota">{written}</p>}
           <QualityForm
             key={shown.n} handle={form} host={host} target={shown.target} opensVersions={onOpenVersion !== undefined}

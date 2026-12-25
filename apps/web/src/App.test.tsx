@@ -12617,3 +12617,34 @@ it('closing the list a card opened leaves the focus on the canvas, not on the pa
   await cerrarCalidad();
   expect(mocks.enfocar).toHaveBeenCalled();
 });
+
+it('a row of a report opened from the card over a record window brings that window back (#1307)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await fichaConRegistros();
+  const nombre = await abrirRegistro('quality-finding/quality-finding-b7x1n5t9c3ld');
+  teclear(nombre, 'Typed over');
+  const ventana = (i: number) => ventanasDeRegistro()[i]!;
+  const abrirControl = async (i: number): Promise<void> => {
+    await hayEspera(() => { expect(ventana(i).querySelector('button[aria-label*="reconciliation"]')).not.toBeNull(); });
+    await act(async () => { ventana(i).querySelector<HTMLButtonElement>('button[aria-label*="reconciliation"]')!.click(); });
+    await hayEspera(() => { expect(fichaObjeto()?.open).toBe(true); });
+  };
+  const fila = async (): Promise<void> => { await paso(IMPACTO); await paso('Overbooking'); await fichaObjetoLista('Overbooking'); };
+  await abrirControl(0);
+  await fila();
+  await paso('Esc');
+  expect([abiertos(), ventana(0).open, nombre.value]).toEqual([1, true, 'Typed over']);
+  // Two windows: the one on top comes back first, then the one under it.
+  await abrirControl(0);
+  await hayEspera(() => { expect(fichaObjeto()!.querySelector('[data-seccion="quality"] [data-record^="quality-action/"]')).not.toBeNull(); });
+  await act(async () => { fichaObjeto()!.querySelector<HTMLButtonElement>('[data-record^="quality-action/"]')!.click(); });
+  await hayEspera(() => { expect(ventanasDeRegistro()).toHaveLength(2); });
+  await abrirControl(1);
+  await fila();
+  await paso('Esc');
+  expect([abiertos(), ventana(1).open]).toEqual([1, true]);
+  await act(async () => { ventana(1).dispatchEvent(new Event('cancel', { cancelable: true })); });
+  await hayEspera(() => { expect(ventanasDeRegistro()).toHaveLength(1); });
+  await hayEspera(() => { expect([abiertos(), ventana(0).open, nombre.value]).toEqual([1, true, 'Typed over']); });
+});
