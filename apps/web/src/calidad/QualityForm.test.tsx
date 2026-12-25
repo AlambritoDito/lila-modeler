@@ -1362,3 +1362,30 @@ describe('what the first QA round of #1304 found', () => {
     expect([rows().length, picker.getAttribute('aria-expanded')]).toEqual([before.length - 1, 'false']);
   });
 });
+
+describe('the same meaning of typed text in the panels of a record (#1305)', () => {
+  it('half a date in the panel of a change of state is unsaved and asked about', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(`${C.acciones['quality-finding'].closed}…`));
+    const date = box.querySelector<HTMLInputElement>('.calidad-panel input[name="closedOn"]')!;
+    Object.defineProperty(date, 'validity', { value: { badInput: true } });
+    await act(async () => { date.dispatchEvent(new KeyboardEvent('keyup', { key: '1', bubbles: true })); });
+    expect(hayFormularioPendiente()).toBe(true);
+    await click(button(F.cancelar));
+    expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(F.pregunta);
+  });
+
+  it('a delete question alone holds nothing typed; over typed text, leaving asks', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await click(button(C.borrar));
+    expect(hayFormularioPendiente()).toBe(false);
+    await click(button(C.conservar));
+    await type(field('cause'), 'Mine');
+    await click(button(C.borrar));
+    expect(hayFormularioPendiente()).toBe(true);
+    await click(button(F.cancelar));
+    expect(box.querySelector('.calidad-confirmar')!.textContent).toContain(F.pregunta);
+  });
+});
