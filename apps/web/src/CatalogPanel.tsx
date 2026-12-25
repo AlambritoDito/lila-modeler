@@ -696,7 +696,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             {(dice.unreadable !== null || dice.measurements > 0) && <p className="catalogo-aviso" role="alert">{dice.unreadable === null ? S.kpi.confirmarBorrado(dice.name, dice.measurements) : (dice.repaired ? S.kpi.sinCargar : S.kpi.ilegible)(dice.name, dice.unreadable)}</p>}
             {calidad}
             <div className="acciones">
-              {dice.unreadable === null && <button type="button" className="boton" onClick={() => borrar(objeto, {})}>{dice.measurements > 0 ? S.kpi.borrarConMediciones : P.borrarDe(dice.name)}</button>}
+              {dice.unreadable === null && <button type="button" className="boton" onClick={() => borrar(objeto, {})}>{dice.measurements > 0 ? S.kpi.borrarConMediciones : <span className="nombre-recortado">{P.borrarDe(dice.name)}</span>}</button>}
               <button type="button" className="boton" onClick={() => { setPedido(null); buscador.current?.focus(); }}>{S.app.cancelar}</button>
             </div>
           </div>

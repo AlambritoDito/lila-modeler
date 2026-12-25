@@ -8,8 +8,9 @@
  * or cancel of them, another object, another project or the panel closing aborts it, so that what runs
  * is what was on screen when the button was pressed.
  */
-import { catalogKey, type CatalogObject, type ProjectDocument } from '@lila-modeler/engine/project';
+import { catalogKey, qualityUses, type CatalogObject, type ProjectDocument } from '@lila-modeler/engine/project';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { qualityNumberLines } from '../calidad/DeleteQuality';
 import { attemptDelete, versionsStatement, type DeleteChoice, type VersionsStatement } from '../catalogDelete';
 import { sinDobleClic } from '../confirmacion';
 import { useLocale, useStrings } from '../i18n';
@@ -27,7 +28,10 @@ const markOf = (document: ProjectDocument): string => JSON.stringify([
   document.id,
   (document.versions ?? []).map((card) => [card.id, card.files]),
   (document.problems ?? []).filter((p) => CARD_FILE.test(p.file)).map((p) => p.file),
+  unreadRecords(document),
 ]);
+/** #1308 (RM-10 § 5.3): each confirmation says how many record files could not be read, this one too. */
+const unreadRecords = (document: ProjectDocument): number => qualityUses(document, {}).unreadableRecords;
 
 export type ObjectVersionsSource = Pick<VersionsHost, 'current' | 'read'> & {
   /** `anyVersion` of the project, known at once: a project without versions deletes as ever. */
@@ -40,7 +44,7 @@ export type ObjectVersionsSource = Pick<VersionsHost, 'current' | 'read'> & {
 interface Found {
   readonly phase: 'found';
   readonly key: string;
-  readonly says: VersionsStatement | null;
+  readonly says: (VersionsStatement & { readonly records: number }) | null;
   readonly mark: string;
   /** The panel would not ask, so this does. */
   readonly own: boolean;
@@ -114,17 +118,18 @@ export function useObjectVersions({ source, selected, question, objects, run }: 
       const objectIn = (d: ProjectDocument): CatalogObject | undefined => d.catalog?.find((o) => catalogKey(o) === key);
       const pressed = JSON.stringify(objectIn(document));
       let files = 0;
-      let says: VersionsStatement | null;
+      let says: Found['says'];
       let asked: boolean;
       let other: boolean;
       // The file can change on disk and be read again meanwhile: what is said is of the project as it is at the end.
       for (;;) {
-        says = await versionsStatement(document, async (id, name) => {
+        const uses = await versionsStatement(document, async (id, name) => {
           if (over()) throw new DOMException('aborted', 'AbortError');
           // A turn for the page now and then, so that Cancel can be pressed.
           if (++files % 20 === 0) await new Promise((done) => setTimeout(done));
           return source!.read(id, name);
         }, object);
+        says = uses === null ? null : { ...uses, records: unreadRecords(document) };
         if (over()) return;
         // With an answer the panel is asking already. Without one it may ask, or delete at once.
         // With the object as it is there: an older revision is refused, and would count as asked.
@@ -189,8 +194,11 @@ export function useObjectVersions({ source, selected, question, objects, run }: 
       return (
         <div className="campo catalogo-en-uso" role="group" aria-label={S.catalogo.panel.borrarDe(object.name)} onClickCapture={sinDobleClic}>
           {lines}
+          {/* When the panel asks, it says this itself. */}
+          {says !== null && qualityNumberLines({ qualityUses: 0, unreadableRecords: says.records }, locale)
+            .map((line) => <p key={line} className="catalogo-aviso" role="alert">{line}</p>)}
           <div className="acciones">
-            <button type="button" className="boton" onClick={() => { swallowRestOfClick(); void check(object, undefined, state); }}>{S.catalogo.panel.borrarDe(object.name)}</button>
+            <button type="button" className="boton" onClick={() => { swallowRestOfClick(); void check(object, undefined, state); }}><span className="nombre-recortado">{S.catalogo.panel.borrarDe(object.name)}</span></button>
             {cancel}
           </div>
         </div>
