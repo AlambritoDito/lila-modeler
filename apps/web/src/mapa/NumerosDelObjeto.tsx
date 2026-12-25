@@ -1,7 +1,7 @@
 /**
  * The numbers of an object box in the map node panel (#1167, RM-07 § 4.4, RM-08 § 8): the processes
  * that make it and use it, or that they are still being read. The lists of those processes (#1168)
- * go here, from `de.relaciones.processes`.
+ * are in `RelacionesDeCaja.tsx`, from `de.relaciones.processes`.
  */
 import { messages } from '@lila-modeler/engine/messages';
 import { MAP_RELATIONS, mapMadeBy, mapUsedBy, type ResolvedMapTarget } from '@lila-modeler/engine/project';

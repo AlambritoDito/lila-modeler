@@ -1263,3 +1263,36 @@ describe('the object tools and their placement (#1166)', () => {
     expect(m.cambios).toEqual([]);
   });
 });
+
+describe('Put on the map (#1168)', () => {
+  const pisa = (a: MapNode, b: MapNode): boolean => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
+  it('adds a box for a process or an object as one command, over no other box, and keeps the selection', async () => {
+    const m = await montar(mapKindsHotel(), APPLICATIONS_MAP_ID);
+    await un(() => m.seleccion.select(m.el('node-pms000000001') as never));
+    const antes = sinFallos(m.actual());
+    for (const [destino, forma] of [[{ process: 'process-h1chk1n0a2b3' }, ['process', 160, 60]], [{ type: 'system', object: PAYMENT_GATEWAY }, ['object', 180, 72]]] as const) {
+      let dicho: string | null = 'x';
+      await un(() => { dicho = m.handle.ponerEnMapa(destino); });
+      expect(dicho).toBeNull();
+      const puesta = sinFallos(m.actual()).at(-1)!;
+      expect([puesta.kind, puesta.width, puesta.height, puesta.target]).toEqual([...forma, destino]);
+      for (const otra of antes) expect(pisa(puesta, otra), otra.id).toBe(false);
+      expect((m.seleccion.get() as { id: string }[]).map((e) => e.id)).toEqual(['n:node-pms000000001']);
+      await deshacer(m);
+      expect(sinFallos(m.actual())).toHaveLength(antes.length);
+      expect(m.pila.canUndo()).toBe(false);
+    }
+  });
+
+  it('over 2,000 nodes places nothing and says why', async () => {
+    const doc = mapKindsHotel();
+    const base = mapaDe(doc, APPLICATIONS_MAP_ID);
+    const lleno = { ...base, nodes: [...base.nodes, ...Array.from({ length: 2000 - base.nodes.length }, (_, i) => ({ ...nodoNuevo('process'), x: i * 200, y: 2000 }))] };
+    const m = await montar(conMapa(doc, lleno), APPLICATIONS_MAP_ID);
+    let dicho: string | null = null;
+    await un(() => { dicho = m.handle.ponerEnMapa({ process: 'process-h1chk1n0a2b3' }); });
+    expect(dicho).toBe('A map holds at most 2,000 nodes and this one has 2,000: nothing was placed.');
+    expect(m.cambios).toEqual([]);
+  });
+});
