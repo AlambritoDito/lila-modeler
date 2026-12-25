@@ -1,11 +1,16 @@
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { VersionError } from '@lila-modeler/engine/project';
+import { readProjectKeeping } from './keptEntries.js';
 import { decodeLila } from '@lila-modeler/engine/project';
 import type { ProjectDocument } from '@lila-modeler/engine/project';
 import { writeLilaFile } from '@lila-modeler/engine/project-fs';
-import { findBpmnArg, isBpmnPath, isMiscasedModelFile, openPathRequest, withLilaExtension } from './openPath.js';
+import { findBpmnArg, isBpmnPath, isMiscasedModelFile, openPathRequest, withLilaExtension, openError } from './openPath.js';
 
 describe('isBpmnPath', () => {
   it('acepta .bpmn en cualquier combinación de mayúsculas/minúsculas', () => {
@@ -142,3 +147,40 @@ describe('openPathRequest (issue #378)', () => {
     expect(openPathRequest('/descargas/launch.lila', '/descargas/launch.lila')).toEqual({ dir: '/descargas/launch.lila' });
   });
 });
+
+describe('openError (#1234, RM-09 § 2.3)', () => {
+  it.each([
+    ['en', 'E-VERSION: this file belongs to a saved version of /work/hotel; open the repository instead.'],
+    ['es', 'E-VERSION: este archivo es de una versión guardada de /work/hotel; abre el repositorio.'],
+  ] as const)('%s: a refused frozen folder says it in the language of the app', (locale, text) => {
+    expect((openError(new VersionError('frozen', '/work/hotel'), locale) as Error).message).toBe(text);
+  });
+
+  it('leaves any other error as it is', () => {
+    const error = new Error('E-SIN-MODELO');
+    expect(openError(error, 'es')).toBe(error);
+  });
+
+  it('the engine refuses the frozen folder and its model.bpmn; a copy elsewhere and another .bpmn open', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'lila-frozen-'));
+    const frozen = join(root, 'repo', 'records', 'process-version', 'constructor');
+    const copy = join(root, 'elsewhere', 'constructor');
+    await writeFile(join(await made(frozen), 'model.bpmn'), XML);
+    await writeFile(join(await made(copy), 'model.bpmn'), XML);
+    await writeFile(join(root, 'repo', 'lila-project.json'), '{}');
+    await writeFile(join(root, 'repo', 'other.bpmn'), XML);
+    for (const file of [undefined, 'model.bpmn']) {
+      await expect(readProjectKeeping(new Map(), frozen, file)).rejects.toMatchObject({ reason: 'frozen' });
+      await expect(readProjectKeeping(new Map(), copy, file)).resolves.toBeDefined();
+    }
+    await expect(readProjectKeeping(new Map(), join(root, 'repo'), 'other.bpmn')).resolves.toBeDefined();
+    expect(await readdir(frozen)).toEqual(['model.bpmn']);
+  });
+});
+
+const XML = '<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"/>';
+
+async function made(dir: string): Promise<string> {
+  await mkdir(dir, { recursive: true });
+  return dir;
+}

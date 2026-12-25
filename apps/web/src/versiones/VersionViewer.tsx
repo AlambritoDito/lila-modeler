@@ -1,6 +1,7 @@
 /**
  * A saved version, opened read-only (RM-09 § 3.2, #1236): its frozen diagram, the properties of the
- * selected element as text, its scenarios, and the exports. Nothing here calls `host.change`.
+ * selected element as text, its scenarios, and the exports. Nothing here calls `host.change`: recovering is
+ * `RecoverVersion` and deleting is `DeleteVersion`, which the mounter opens.
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import type Canvas from 'diagram-js/lib/core/Canvas';
@@ -12,7 +13,7 @@ import {
 } from '@lila-modeler/engine/bpmn';
 import { versionOriginLines } from '@lila-modeler/engine/process-document';
 import {
-  expectedTypeOf, isExpired, processesOf, processTree, readVersion, withProcesses,
+  expectedTypeOf, isExpired, processesOf, processTree, readVersion, VersionError, withProcesses,
   type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { aPng, limpiarSvg, nombreArchivo } from '../exportarDiagrama';
@@ -43,6 +44,11 @@ export interface VersionViewerProps {
   readonly version: string;
   /** Rejects when the file could not be saved: the view says why. */
   readonly onExport: (file: VersionExport) => Promise<void> | void;
+  /** Without them the button is not drawn. */
+  readonly onCompare?: ((id: string) => void) | undefined;
+  readonly onRecover?: ((id: string) => void) | undefined;
+  /** A released version has no button: it says to archive it first. */
+  readonly onDelete?: ((id: string) => void) | undefined;
   /** Back to the list. Left out where the window or tab around the view already closes it. */
   readonly onClose?: (() => void) | undefined;
 }
@@ -63,7 +69,7 @@ export function VersionViewer(props: VersionViewerProps): React.JSX.Element {
   return <Version key={props.version} {...props} />;
 }
 
-function Version({ host, version, onExport, onClose }: VersionViewerProps): React.JSX.Element {
+function Version({ host, version, onExport, onCompare, onRecover, onDelete, onClose }: VersionViewerProps): React.JSX.Element {
   const S = useStrings();
   const T = S.versiones.visor;
   const locale = useLocale();
@@ -137,7 +143,7 @@ function Version({ host, version, onExport, onClose }: VersionViewerProps): Reac
     const root = canvas.findRoot(element);
     if (root !== undefined && root !== canvas.getRootElement()) canvas.setRootElement(root);
     selection.select(element);
-    canvas.scrollToElement(element);
+    canvas.scrollToElement(element, 1); // Its default (0 too) is 100, and moves an element that is already in view.
   }
 
   /** The frozen diagram as SVG, whatever sub-process is on screen, which stays as it was. */
@@ -213,7 +219,7 @@ function Version({ host, version, onExport, onClose }: VersionViewerProps): Reac
 
   return (
     <article
-      className="versiones-visor" aria-labelledby={heading}
+      className="versiones-visor" aria-labelledby={heading} data-viewer-of={version}
       // A file dropped here is not opened, by the app or by the browser.
       onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'none'; }}
       onDrop={(e) => { e.preventDefault(); e.stopPropagation(); }}
@@ -236,13 +242,17 @@ function Version({ host, version, onExport, onClose }: VersionViewerProps): Reac
             {versionOriginLines(here.saved.card, here.saved.integrity, host.today(), locale).map((line) => <li key={line}>{texto(line)}</li>)}
           </ul>
           <div className="versiones-visor-acciones">
+            {onRecover !== undefined && <button type="button" className="boton primario" onClick={() => onRecover(version)}>{S.versiones.versionsView.recover}</button>}
+            {onCompare !== undefined && <button type="button" className="boton" onClick={() => onCompare(version)}>{S.versiones.versionsView.compare}</button>}
             {button('docx', T.documentWord, false)}
             {button('html', T.documentHtml, false)}
             {button('svg', T.diagramSvg, true)}
             {button('png', T.diagramPng, true)}
             {button('pdf', T.diagramPdf, true)}
             {button('bpmn', T.bpmn, false)}
+            {onDelete !== undefined && card!.state !== 'released' && <button type="button" className="boton" onClick={() => onDelete(version)}>{S.versiones.versionsView.remove}</button>}
           </div>
+          {onDelete !== undefined && card!.state === 'released' && <p className="versiones-visor-proceso versiones-mayuscula">{reason(new VersionError('released'), locale)}</p>}
           {failed !== null && <p className="versiones-fallo" role="alert">{failed}</p>}
           <div className="versiones-visor-partes">
             <VersionCanvas xml={content.model} theme={host.theme} label={T.diagramOf(here.saved.card.name)} onReady={onReady} />

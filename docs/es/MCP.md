@@ -27,7 +27,11 @@ archivos que no es UTF-8, una vez por respuesta y en el idioma de la llamada: en
 la respuesta JSON (una línea por archivo), o en un bloque de texto más cuando la respuesta es un error
 o lleva contenido estructurado. Una respuesta que ya lo dice (las `notes` de `compare_scenarios` o
 `export_document`) no lo repite, y la línea del lector sobre ese archivo se quita de `notes` y del
-bloque `problems` que sigue a una respuesta (los `problems` de `get_project` son sus datos y se quedan). Una tool que mira todo el repositorio abre todos sus procesos; una tool a la que
+bloque `problems` que sigue a una respuesta (los `problems` de `get_project` son sus datos y se quedan).
+Una respuesta nombra como mucho 20 de esos archivos y dice cuántos más hay (`lila` los nombra todos en
+stderr); las líneas del lector sobre los que no nombra también se quitan, y un aviso de más de 5000
+caracteres, que solo se da con un nombre muy largo dentro de un archivo comprimido, conserva su
+principio y su final. Una tool que mira todo el repositorio abre todos sus procesos; una tool a la que
 se le pasa `version`, para leer o exportar una versión guardada, no abre ninguno. Con `dryRun`, un cambio que la llamada real rechazaría por este
 motivo también se rechaza.
 

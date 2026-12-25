@@ -475,7 +475,7 @@ function Compared({ answer: { comparison, names }, document: project, showIds, s
       ))}
       <p className="versiones-nota">{V.namesToday()}</p>
       <div className="versiones-partes">
-        <div className="versiones-lista">
+        <div className="versiones-diferencias">
           {comparison.file.length > 0 && <Group title={T.file} count={comparison.file.length}>{fields(comparison.file)}</Group>}
           {groups.map(({ change, items }) => (
             <Group

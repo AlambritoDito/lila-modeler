@@ -7,12 +7,23 @@ import { createHash } from 'node:crypto';
 import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachmentsHotel, attachmentsHotelEntries } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
 import { createStaging, handleStage, readStagingIndex, type StagingOptions } from './attachments.js';
 import { requireAuthorizedPath } from './authorizedPaths.js';
 import { projectHash, readProjectKeeping, writeProjectKeeping, type SourceRegistry } from './keptEntries.js';
 import { desktopStrings } from './strings/index.js';
+
+/** While set, no `index.json` can be written: a full disk. */
+const disk = vi.hoisted(() => ({ full: false }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  const rename: typeof fs.rename = async (from, to) => {
+    if (disk.full && String(to).endsWith('index.json')) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+    await fs.rename(from, to);
+  };
+  return { ...fs, rename };
+});
 
 const sha = (bytes: string | Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const PDF = '%PDF-1.4 qa synthetic\n'; // 22 bytes
@@ -25,6 +36,7 @@ beforeEach(async () => {
   root = join(tmp, 'userData', 'attachments');
 });
 afterEach(async () => {
+  disk.full = false;
   await rm(tmp, { recursive: true, force: true });
 });
 
@@ -253,15 +265,14 @@ describe('lila:stageAttachment (#938)', () => {
 
   it('leaves no entry without a record when index.json cannot be written, and removes no staged one', async () => {
     const s = staging();
-    await mkdir(join(folderOf('p1'), 'index.json'), { recursive: true });
+    disk.full = true;
     const stage = async (name: string, content: string) =>
       s.stage({ project: 'p1', dir: null, id: ID, source: await source(name, content) });
     await expect(stage('a.pdf', PDF)).rejects.toThrow();
-    expect(await tree(folderOf('p1'))).toEqual(['index.json']);
-    await rm(join(folderOf('p1'), 'index.json'), { recursive: true });
+    expect(await tree(folderOf('p1'))).toEqual([]);
+    disk.full = false;
     const { file } = await stage('a.pdf', PDF);
-    await rm(join(folderOf('p1'), 'index.json'));
-    await mkdir(join(folderOf('p1'), 'index.json'));
+    disk.full = true;
     await expect(stage('a.pdf', PDF)).rejects.toThrow();
     expect(await tree(folderOf('p1'))).toEqual(['attachments', file, 'index.json']);
   });
@@ -318,6 +329,17 @@ describe('the staging folder is deleted (#938, RM-04 § 5.2)', () => {
     await staging().sweep();
     expect(await tree(outside)).toEqual(before);
   });
+});
+
+it('a staging folder that was swept leaves nothing for a save to ask for (#948)', async () => {
+  const s = staging();
+  await s.stage({ project: 'p1', dir: null, id: ID, source: await source('a.pdf') });
+  const staged = () => s.saving('p1', async (session) => session.staged.size);
+  expect(await staged()).toBe(1);
+  await rm(folderOf('p1'), { recursive: true });
+  expect(await staged()).toBe(1);
+  await s.onScreen('p2');
+  expect(await staged()).toBe(0);
 });
 
 describe('`attachments` of the read replies (#938)', () => {

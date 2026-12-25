@@ -76,7 +76,7 @@
 }
 /* CompareDiagram. Outlines and badges in the colours of the diagram, which every theme keeps readable; the sign and the dashes tell the four apart. */
 .versiones-partes { align-items: flex-start; display: flex; flex-wrap: wrap; gap: 16px; }
-.versiones-lista { flex: 1 1 18rem; min-width: 0; }
+.versiones-diferencias { flex: 1 1 18rem; min-width: 0; }
 .versiones-diagrama { flex: 2 1 30rem; min-width: 0; position: sticky; top: 0; }
 .versiones-diagrama-controles { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 6px; }
 .versiones-diagrama-lados { display: flex; gap: 4px; }
@@ -100,3 +100,41 @@ button.versiones-marca:focus-visible { outline: 3px solid var(--diagram-stroke);
 .versiones-fuera { font-size: 12px; margin: -4px 0 4px 4px; }
 /* A side that cannot be drawn leaves its reason, without a canvas or its buttons. */
 .versiones-diagrama.sin-dibujo :is(.versiones-lienzo-botones, .versiones-lienzo-caja, .versiones-lienzo-ayuda) { display: none; }
+/* VersionsView, CreateVersion, EditVersion */
+.versiones-lista, .versiones-lista section { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.versiones-lista :is(h3, h4, p) { margin: 0; }
+.versiones-lista > button { align-self: flex-start; }
+.versiones-dicho:empty { display: none; }
+.versiones-filas { list-style: none; margin: 0; padding: 0; }
+.versiones-filas > li { border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; padding: 10px 0; }
+.versiones-titulo { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.versiones-estado { border: 1px solid var(--border-strong); font-size: 0.85em; padding: 0 6px; }
+.versiones-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.versiones-nota { color: var(--fg-muted); }
+.versiones-aviso { border-left: 3px solid var(--status-warning); padding-left: 8px; }
+.versiones-error { color: var(--status-error); }
+.versiones-formulario { border: 1px solid var(--border-strong); }
+.versiones-formulario select, .versiones-formulario input, .versiones-formulario textarea { box-sizing: border-box; max-width: 24rem; }
+.versiones-formulario textarea { max-width: none; }
+.versiones-confirmar { display: flex; flex-direction: column; gap: 8px; }
+.versiones-formulario .campo { align-items: stretch; text-align: start; }
+
+/* RecoverVersion */
+.versiones-recuperar h3 { font-size: 14px; margin: 0; overflow-wrap: anywhere; }
+.versiones-recuperar p { margin: 0; overflow-wrap: anywhere; }
+.versiones-recuperar [role='status'] p + p { margin-top: 6px; }
+.versiones-destino { border: 1px solid var(--border); margin: 0; min-width: 0; padding: 6px 10px; }
+.versiones-destino label { align-items: baseline; display: flex; gap: 8px; overflow-wrap: anywhere; padding: 3px 0; }
+.campos .versiones-destino input[type='radio'] { flex: none; height: auto; margin: 0; width: auto; }
+.versiones-recuperar .boton { max-width: 100%; white-space: normal; }
+/* DeleteVersion, DeleteProcessVersions and ObjectVersions */
+.versiones-borrar h3 { font-size: 14px; margin: 0; overflow-wrap: anywhere; }
+.versiones-borrar p { margin: 8px 0; overflow-wrap: anywhere; }
+.versiones-borrar .boton { max-width: 100%; white-space: normal; }
+/* The engine's refusals start in lower case, to follow a code. */
+.versiones-mayuscula::first-letter { text-transform: uppercase; }
+.versiones-filas > li:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
+.versiones-proceso label { align-items: baseline; display: flex; gap: 8px; }
+.versiones-proceso input { flex: none; margin: 0; width: auto; }
+.versiones-proceso p { overflow-wrap: anywhere; }
+.versiones-en-versiones p { overflow-wrap: anywhere; }

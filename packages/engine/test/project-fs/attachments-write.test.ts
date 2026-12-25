@@ -1,5 +1,5 @@
 /** #935: both writers write staged attachments, remove settled ones and report (RM-04 § 4.3, § 9.1, § 14.2). */
-import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -9,6 +9,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { AttachmentError, decodeLilaArchive, encodeLila } from '../../src/project/index.js';
 import type { CatalogObject, ProjectDocument } from '../../src/project/index.js';
 import {
+  isOwnSnapshot,
   keptFromFolder,
   keptFromPreserved,
   preservedFromFolder,
@@ -317,6 +318,72 @@ test('a repository without attachments reports nothing and saves the same bytes'
   const { document, preserved } = await readLilaFile(file);
   expect(await writeLilaFile(file, document, { baseline: document, prune: true, staged: new Map() })).toEqual(NONE);
   expect(await readFile(file)).toEqual(Buffer.from(encodeLila(document, preserved)));
+});
+
+describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])('%s: what leaves is given out first (#948)', (kind) => {
+  const read = async (bytes: Uint8Array | CheckedEntry): Promise<string> => sha256(bytes instanceof Uint8Array ? bytes : await readFile(bytes.path));
+
+  test('beforeRemove gets each entry with its bytes while the container still holds all of them', async () => {
+    const { document, save, entries } = await KINDS[kind]();
+    const before = await entries();
+    const seen: Record<string, string> = {};
+    const report = await save(without(document, 'document-txt'), {
+      baseline: document,
+      prune: true,
+      beforeRemove: async (leaving) => {
+        for (const [name, bytes] of leaving) seen[name] = await read(bytes);
+        expect(await entries()).toMatchObject(before);
+      },
+    });
+    expect(Object.keys(seen).sort()).toEqual(report.attachmentsRemoved);
+    expect(seen).toEqual({ [ENTRY.txt]: SOURCE[ENTRY.txt], [ENTRY.orphan]: SOURCE[ENTRY.orphan] });
+  });
+
+  test('a beforeRemove that throws refuses the save, and one with nothing to remove is not called', async () => {
+    const { document, save, entries } = await KINDS[kind]();
+    const before = await entries();
+    const beforeRemove = async (): Promise<void> => {
+      throw new Error('no room');
+    };
+    await expect(save(without(document, 'document-txt'), { baseline: document, beforeRemove })).rejects.toThrow('no room');
+    expect(await entries()).toEqual(before);
+    await save(document, { baseline: document, beforeRemove });
+    await save(without(document, 'document-txt'), { beforeRemove });
+  });
+});
+
+describe('the snapshots of the attachments of a folder (#948)', () => {
+  test('a read records them: an entry changed or removed outside is not own, one with another mode is', async () => {
+    const dir = await folderOf();
+    await readProjectFolder(dir);
+    const [kept, gone] = [join(dir, ENTRY.txt), join(dir, ENTRY.png)];
+    await chmod(kept, 0o600);
+    await rm(gone);
+    expect(await isOwnSnapshot(kept)).toBe(true);
+    expect(await isOwnSnapshot(gone)).toBe(false);
+    await writeFile(kept, 'other');
+    expect(await isOwnSnapshot(kept)).toBe(false);
+    // Read again, what is there is what was last seen; the save asks nothing about it.
+    const { document } = await readProjectFolder(dir);
+    expect(await isOwnSnapshot(gone)).toBe(true);
+    expect(await isOwnSnapshot(kept)).toBe(true);
+    await rm(kept);
+    await writeProjectFolder(dir, document);
+  });
+
+  test('a save records what it wrote and removed, not an entry that stayed', async () => {
+    const dir = await folderOf();
+    const { document } = await readProjectFolder(dir);
+    const bytes = strToU8('new');
+    const next = attached(without(document, 'document-txt', 'document-png'), bytes);
+    const object = JSON.stringify(document.catalog!.find(({ id }) => id === 'document-png')!).replaceAll('document-png', 'pulled');
+    await writeFile(join(dir, 'catalog/document/pulled.json'), object);
+    await writeProjectFolder(dir, next.document, { baseline: document, staged: new Map([[next.entry, await checked(bytes)]]) });
+    for (const name of [next.entry, ENTRY.txt, ENTRY.png]) expect(await isOwnSnapshot(join(dir, name)), name).toBe(true);
+    expect(Object.keys(await tree(dir))).toContain(ENTRY.png);
+    await rm(join(dir, ENTRY.png));
+    expect(await isOwnSnapshot(join(dir, ENTRY.png))).toBe(false);
+  });
 });
 
 describe('a folder, inside the commit', () => {

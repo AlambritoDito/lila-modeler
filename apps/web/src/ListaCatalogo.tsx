@@ -19,11 +19,13 @@ interface Props {
   tipo: KnownCatalogType;
   /** The stored ids, in their order. */
   ids: readonly string[];
+  /** The id of the object that holds the list, when it names its own type: never offered (RM-07 § 5). */
+  propio?: string | undefined;
   catalogo: CatalogoPanel;
   onCambiar: (ids: readonly string[] | null) => void;
 }
 
-export function ListaCatalogo({ campo, tipo, ids, catalogo, onCambiar }: Props): React.JSX.Element {
+export function ListaCatalogo({ campo, tipo, ids, propio, catalogo, onCambiar }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
   const base = useId();
@@ -31,14 +33,28 @@ export function ListaCatalogo({ campo, tipo, ids, catalogo, onCambiar }: Props):
   const anadir = useRef<HTMLButtonElement>(null);
   /** The list an empty row was added to: the row goes away once another list is stored. */
   const [filaNueva, setFilaNueva] = useState<string | null>(null);
-  /** Bumped on a removal: the rows start afresh, so a typed query never moves to another id. */
+  /** Bumped when a row would become another id's: the rows start afresh, so a typed query never moves to it. */
   const [tanda, setTanda] = useState(0);
   const guardada = JSON.stringify(ids);
   const nueva = filaNueva === guardada;
+  /** The list written here until it, or another, is stored: its rows keep their fields and focus. */
+  const [escrita, setEscrita] = useState<string | null>(null);
+  const [vistas, setVistas] = useState(ids);
+  if (JSON.stringify(vistas) !== guardada) {
+    setVistas(ids);
+    setEscrita(null);
+    // Stored by something else (an undo, a reload) with another id in a row on screen, the empty one included.
+    const enPantalla = filaNueva === null ? vistas.length : vistas.length + 1;
+    if (guardada !== escrita && ids.some((id, i) => i < enPantalla && id !== vistas[i])) setTanda((t) => t + 1);
+  }
   // Once another list is stored the empty row is forgotten, so an undo does not bring it back.
   if (filaNueva !== null && !nueva) setFilaNueva(null);
 
-  const escribir = (lista: readonly string[]): void => onCambiar(lista.length > 0 ? [...new Set(lista)] : null);
+  const escribir = (lista: readonly string[]): void => {
+    const unicos = [...new Set(lista)];
+    setEscrita(JSON.stringify(unicos));
+    onCambiar(unicos.length > 0 ? unicos : null);
+  };
   const quitar = (i: number): void => {
     flushSync(() => {
       setTanda((t) => t + 1);
@@ -55,6 +71,7 @@ export function ListaCatalogo({ campo, tipo, ids, catalogo, onCambiar }: Props):
       {filas.map((id, i) => {
         // Ids already in the list are not offered; the row's own stays, so it reads by its name.
         const ocultos = new Set(ids.filter((otro) => otro !== id));
+        if (propio !== undefined && propio !== id) ocultos.add(propio);
         const repetido = id !== undefined && ids.indexOf(id) < i ? `${base}-repetido-${i}` : undefined;
         return (
           <div className="catalogo-fila" key={`${tanda}-${i}`}>

@@ -543,7 +543,8 @@ quits (§ 5.2 table), never earlier. In memory the index is a `Map` (§ 3).
 **A repository never saved** sends `dir: null`. The handler then skips `requireAuthorizedDir` —
 which today throws `E-ARGUMENTO` on anything that is not a non-empty string
 (`requireAuthorizedPath`, `apps/desktop/src/authorizedPaths.ts`) — and uses the staging index only:
-steps 2.2 and 2.3 of the lookup.
+steps 2.2 and 2.3 of the lookup. **A restored repository** (§ 11) sends `dir: null` too until its first
+save: the source the restore found and authorized is then the open container of step 2.1.
 
 **Extended**, without a new channel:
 
@@ -675,6 +676,9 @@ All read the bytes and verify them (§ 8). The outcome by state:
 | `present`, extension outside the allowlist (V8) | `not-openable` | Allowed |
 | `present`, a raster image above 20,971,520 bytes | Open allowed; preview `too-large` | Allowed |
 | `present` otherwise | Allowed (preview: raster images only, else `not-openable`) | Allowed |
+
+The reasons are given in this order: `missing`; `too-large`, by the length of the bytes and before they
+are hashed; `hash-mismatch`; `not-openable`.
 
 The desktop mechanics are in § 16.
 
@@ -1462,6 +1466,8 @@ export interface WriteProjectOptions {
   readonly baseline?: ProjectDocument | null;
   /** § 4.3, explicit clean-up: also remove the V5 entries. */
   readonly prune?: boolean;
+  /** Runs in place before anything is written, with each entry the save may remove: the desktop copies them for undo (#948). Throwing refuses the save. */
+  readonly beforeRemove?: (entries: ReadonlyMap<string, Uint8Array | CheckedEntry>) => Promise<void>;
 }
 export interface WriteReport {
   readonly attachmentsWritten: readonly string[];
@@ -1520,7 +1526,7 @@ exportAttachment(target: AttachmentTarget): Promise<{ path: string; marked: bool
 readAttachment(target: AttachmentTarget): Promise<Uint8Array>;
 // lila:readProject / lila:openRecent — the answer gains
 readonly attachments?: readonly AttachmentEntry[];
-// lila:writeProject — resolves to a WriteReport instead of nothing
+// lila:writeProject — resolves to a WriteReport instead of nothing, with the same `attachments` after the save (#948)
 ```
 
 - `dir` is the project path the renderer already holds and the main process already authorized
@@ -1617,6 +1623,8 @@ An attachment, its name and the archive that carries it may come from anybody. I
     one with a right-to-left override, cannot change which program opens the file;
   - the file is written after its hash is verified, marked as downloaded, and only then made
     read-only, with no execute permission; the temporary folder is removed when the app quits;
+  - a quit does not wait for an open or an export in progress: it is aborted and its partial copy
+    removed, and a file already at the chosen destination stays as it was;
   - a macro-enabled or legacy Office format is not on the list (RM-01 § 6); a `docx` or `xlsx` can
     still carry external links and a `pdf` can carry script, which the program that opens them
     handles — the app shows the file's name, size and origin (the repository) and no more.

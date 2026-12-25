@@ -47,12 +47,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function montar(modelador: Modelador, avanzado = true): HTMLElement {
+function montar(modelador: Modelador, avanzado = true, vencida: string | null = null): HTMLElement {
   const contenedor = document.createElement('div');
   document.body.append(contenedor);
   const raiz = createRoot(contenedor);
   act(() => {
-    raiz.render(<PanelPropiedades modelador={modelador} pestana="propiedades" avisos={6} avanzado={avanzado} />);
+    raiz.render(<PanelPropiedades modelador={modelador} pestana="propiedades" avisos={6} avanzado={avanzado} vencida={vencida} />);
   });
   montados.push(() => {
     act(() => {
@@ -319,5 +319,23 @@ describe('con «Avanzado» apagado (#471): sin id en la cabecera ni fila Id', ()
     const cabecera = panel.querySelector('.propiedades-cabecera');
     expect(cabecera!.querySelector('.propiedades-cabecera-nombre')?.textContent).toBe(nombreDeTipo('bpmn:SequenceFlow'));
     expect(cabecera!.querySelector('.propiedades-cabecera-tipo')).toBeNull();
+  });
+});
+
+describe('an expired released version in the header of its process (#1235)', () => {
+  const aviso = 'Expired: it was valid until 2026-12-31.';
+  const elemento = (type: string, id: string): ElementoLienzo => ({ id, type, businessObject: { id, $type: type, name: 'Billing' } }) as unknown as ElementoLienzo;
+
+  it('says it under the name of the process, and nothing without a notice', () => {
+    const modelador = modeladorFalso({ raiz: elemento('bpmn:Process', 'Process_1') });
+    expect(montar(modelador, true, aviso).querySelector('.propiedades-vencida')!.textContent).toBe(aviso);
+    expect(montar(modelador).querySelector('.propiedades-vencida')).toBeNull();
+  });
+
+  it('says it in the Process section of a diagram with pools, not on a task', () => {
+    const pools = modeladorFalso({ raiz: elemento('bpmn:Collaboration', 'C') });
+    expect(montar(pools, true, aviso).querySelector('.propiedades-seccion .propiedades-vencida')!.textContent).toBe(aviso);
+    const tarea = modeladorFalso({ seleccion: [elemento('bpmn:Task', 'Task_1')], raiz: elemento('bpmn:Process', 'Process_1') });
+    expect(montar(tarea, true, aviso).querySelector('.propiedades-vencida')).toBeNull();
   });
 });

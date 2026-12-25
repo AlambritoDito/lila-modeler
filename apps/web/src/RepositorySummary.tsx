@@ -227,7 +227,10 @@ export function RepositorySummary({ leer, revision, mostrarIds, tapada, onExport
           <><span>{m.mapName}</span><span className="ficha-marca">{m.missingObject !== undefined ? F.falta(nombreTipo(m.missingObject.type), m.missingObject.id)
             : m.process === undefined ? F.falta(F.mapa, m.missingMap ?? '') : F.falta(F.proceso, m.process)}</span></>));
       case 'unusedObjects':
-        return de(r.unusedObjects).map((o, i) => par(i, objeto(o), <span className="ficha-campo">{nombreTipo(o.type)}</span>));
+        return de(r.unusedObjects).map((o, i) => par(i, objeto(o), <>
+          <span className="ficha-campo">{nombreTipo(o.type)}</span>
+          {o.onMaps !== undefined && <span className="ficha-campo">{F.enMapas(o.onMaps)}</span>}
+        </>));
       case 'risksWithoutControl':
         return de(r.risksWithoutControl).map((o, i) => riesgo(o, i));
       case 'elementsWithUncontrolledRisk':
