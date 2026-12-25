@@ -242,11 +242,27 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
  * The view in the window Classic opens it in. It closes before going to a process or an element. The card
  * of a risk or a control, and a saved version, open over it and give the focus back; a record opens over the list.
  */
-export function QualityRecordsWindow({ onClose, onGoTo, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & { readonly onClose: () => void }): React.JSX.Element {
+export function QualityRecordsWindow({ onClose, onGoTo, salir, ...props }: Omit<QualityRecordsProps, 'onEnabled' | 'guard'> & {
+  readonly onClose: () => void;
+  /**
+   * For whoever takes the window away without closing it (a link in a card over it): `false` while a
+   * form holds typed text, which is then asked about, and `then` runs if it is discarded.
+   */
+  readonly salir?: Ref<(then: () => void) => boolean> | undefined;
+}): React.JSX.Element {
   const S = useStrings();
   const [enabled, setEnabled] = useState(false);
   const view = useRef<QualityRecordsGuard>(null);
   const body = useRef<HTMLDivElement>(null);
+  /** Where the focus last was in the view: a card removed from over it gives nothing back by itself. */
+  const last = useRef<HTMLElement | null>(null);
+  useImperativeHandle(salir, () => (then) => {
+    // Shown again, as a card that had taken its place would do, so that the question is seen.
+    const dialog = body.current?.closest('dialog');
+    if (dialog?.open === false) dialog.showModal();
+    last.current?.focus();
+    return view.current?.mayLeave(then) ?? true;
+  });
   /** The person has just discarded what was typed: the close goes on. */
   const leaving = useRef(false);
   const closeAgain = (): void => {
@@ -260,7 +276,7 @@ export function QualityRecordsWindow({ onClose, onGoTo, ...props }: Omit<Quality
       canClose={() => leaving.current || view.current === null || view.current.mayLeave(closeAgain)}
       onEscape={() => view.current?.escape() ?? false}
     >
-      <div ref={body}>
+      <div ref={body} onFocus={(e) => { last.current = e.target as HTMLElement; }}>
         <QualityRecords
           {...props} guard={view} onEnabled={setEnabled}
           onGoTo={(target) => { if (!('object' in target)) flushSync(onClose); onGoTo(target); }}
