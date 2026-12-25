@@ -180,6 +180,21 @@ export class FolderGoneError extends ProjectIOError {
 }
 
 /**
+ * `E-DOCUMENTO`: the document has measurements for a KPI whose file could not be read, which a save
+ * never writes over (RM-05 § 9.1). Its own class so that each front end can say it in its language (#1191).
+ */
+export class ExcludedMeasurementsError extends ProjectIOError {
+  constructor(
+    code: string,
+    /** The entry: `records/kpi-observation/<KPI id>.json`. */
+    readonly entry: string,
+  ) {
+    super(code, excludedMeasurements(entry));
+    this.name = 'ExcludedMeasurementsError';
+  }
+}
+
+/**
  * The takeover of a stale `.lila` lock could not look for, or remove, what an interrupted save left
  * (#1340), so nothing was written. Its own class so that each front end can say it in its language.
  */
@@ -2518,7 +2533,7 @@ interface CopyPlan {
 async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntries, staged: WriteProjectOptions['staged']): Promise<CopyPlan> {
   const version = formatVersionOf(document);
   const excluded = excludedMeasurementEntry(document, (name) => kept.names.includes(name));
-  if (excluded !== undefined) throw new ProjectIOError('E-DOCUMENTO', excludedMeasurements(excluded));
+  if (excluded !== undefined) throw new ExcludedMeasurementsError('E-DOCUMENTO', excluded);
   const keptNames = new Set(kept.names);
   const refused = refusedQualityFile(document, (entry) => keptNames.has(entry), (entry) => kept.objects.get(entry));
   if (refused !== null) throw new ProjectIOError('E-DOCUMENTO', refusedQuality(refused.entry, refused.why));
@@ -3683,8 +3698,11 @@ async function writeFolder(
   await assertNotMiscasedInProject(dir, modelFile);
   const found = copy === null && options.diagramOnly !== true && modelFile === MODEL_FILE ? await unseenInFolder(dir, document, options) : null;
   // A repository (version 2) or a version 3 document, even with one process (RM-01 § 1.3). Also a
-  // version 1 document whose folder another program gave a process (#1392).
-  if (formatVersionOf(document) !== 1 || found?.added !== undefined) {
+  // version 1 document whose folder another program gave a process (#1392). Not a loose diagram whose
+  // only process was named: a `.bpmn` alone has no place for the name (#1175).
+  const version = formatVersionOf(document);
+  const loose = (options.diagramOnly === true || modelFile !== MODEL_FILE) && version === 2 && (document.processes?.length ?? 0) === 0;
+  if ((version !== 1 && !loose) || found?.added !== undefined) {
     const placed = found?.added === undefined ? document : withProcesses(document, found.own, { repository: true });
     return writeRepositoryFolder(dir, placed, options, fsImpl, copy, held, found);
   }
@@ -4552,7 +4570,7 @@ async function measurementChanges(
       }
       if (!catalogObjectFiles.has(dest)) {
         if (current === null || !('file' in readMeasurementBytes(file.id, current))) {
-          throw new ProjectIOError('E-DOCUMENTO', excludedMeasurements(entry));
+          throw new ExcludedMeasurementsError('E-DOCUMENTO', entry);
         }
         if (!overwrite) {
           throw new ProjectIOError('E-CAMBIO-EXTERNO', `Cambiaron en disco desde la última lectura/escritura, sin guardar: ${basename(dest)}.`);
@@ -4742,7 +4760,7 @@ function excludedFile(entry: string): string {
 }
 
 /** The text of `E-DOCUMENTO` for measurements that would replace the excluded file `entry` (RM-05 § 9.1). */
-export function excludedMeasurements(entry: string): string {
+function excludedMeasurements(entry: string): string {
   return `"${entry}" no se pudo leer y se conserva tal cual, así que las mediciones de ese KPI no se pueden escribir encima. No se escribió nada: corrige o quita ese archivo a mano y vuelve a guardar.`;
 }
 

@@ -101,9 +101,23 @@ describe('a version 1 project is a one-process repository', () => {
     expect(withProcesses(v1, [only!])).toEqual(v1);
   });
 
-  test('a single process never writes version 2', () => {
-    const renamed = withProcesses(v1, [{ ...processesOf(v1)[0]!, name: 'Otro', slug: 'otro' }]);
-    expect(JSON.parse(strFromU8(unzipSync(encodeLila(renamed))['lila-project.json']!))).toMatchObject({ version: 1 });
+  test('its process renamed is version 2 and keeps its name and slug across saves; named back, version 1 (#1175)', () => {
+    const renamed = withProcesses(v1, [{ ...processesOf(v1)[0]!, name: 'Otro' }]);
+    const bytes = encodeLila(renamed);
+    expect(JSON.parse(strFromU8(unzipSync(bytes)['lila-project.json']!))).toMatchObject({ version: 2, processes: [{ slug: 'pedido', name: 'Otro' }] });
+    const reopened = decodeLila(bytes);
+    expect(reopened.process).toEqual({ slug: 'pedido', name: 'Otro' });
+    expect(encodeLila(reopened)).toEqual(bytes);
+    // An edit that says nothing of the name keeps it.
+    const edited = withProcesses(reopened, processesOf(reopened).map((p) => ({ ...p, runs: [] })));
+    expect(decodeLila(encodeLila(edited)).process).toEqual({ slug: 'pedido', name: 'Otro' });
+    const back = withProcesses(reopened, [{ ...processesOf(reopened)[0]!, name: v1.name }]);
+    expect(encodeLila(back)).toEqual(encodeLila(v1));
+  });
+
+  test('only the name counts: a slug of its own is version 1, as is the hint of a slug (#1361)', () => {
+    const [only] = processesOf(v1);
+    expect(encodeLila(withProcesses(v1, [{ ...only!, slug: 'otro' }], { repository: true }))).toEqual(encodeLila(v1));
   });
 });
 
@@ -148,6 +162,11 @@ describe('a second process turns it into version 2', () => {
   test('removing the second process writes version 1 again', () => {
     const back = withProcesses(repo, processesOf(repo).slice(0, 1));
     expect(encodeLila(back)).toEqual(encodeLila(v1));
+  });
+
+  test('removing the first leaves the second in version 2, with its name (#1175)', () => {
+    const left = decodeLila(encodeLila(withProcesses(repo, [second])));
+    expect(processesOf(left)).toEqual([second]);
   });
 
   test('the beta.14 reader refuses it cleanly instead of misreading it', () => {

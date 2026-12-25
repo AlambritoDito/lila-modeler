@@ -5,8 +5,9 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { projectStore } from './project';
-import { processSlug, withProcesses, type CatalogObject, type ProcessDocument } from '@lila-modeler/engine/project';
+import { processSlug, qualityEnabled, withProcesses, type CatalogObject, type ProcessDocument } from '@lila-modeler/engine/project';
 import { useQualityHost } from './calidad/appHost';
+import { hiddenCount } from './calidad/comun';
 import { useQualityProblems } from './calidad/problems';
 import type { Problema } from './escenarioModelo';
 import { useIndiceDeUsos } from './mapa/useIndiceDeUsos';
@@ -323,6 +324,11 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   const avisosDeCalidad = useQualityProblems(qualityHost);
   useEffect(() => setProblemasCalidad(avisosDeCalidad), [avisosDeCalidad]);
 
+  // #1302: the notice "hidden" speaks of the document shown. Records turned on by any means (the
+  // switch, a reload of a file changed outside) end it until another project is opened.
+  if (registrosOcultos > 0 && qualityEnabled(extras)) setRegistrosOcultos(0);
+  const ocultosAhora = registrosOcultos > 0 ? hiddenCount(documentoDeMediciones()) : 0;
+
   function elegirModo(m: ModoId): void {
     if (!bpmnEnLienzo && m !== 'modelar') return; // #791: Simulate and Results are a process's.
     setModo(m);
@@ -332,7 +338,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   const { exportarRaci, exportarInformeRol, exportarImagen, exportarDocumento, exportar } = accionesDeExportacion({
     projectName, setIoError, modelador, mapaEnLienzo, confirmarEdicion, extrasDelRepositorio, documentoDeMapas,
     relacionesParaExportar, tema, ioLock, procesos, activo, procesoEnLienzo, S, tomarIoLock, corridaActual, documentoDelCatalogo, escenarios,
-    escenarioId, modelosDeEscenarios, locale, logs, aceptaPerdida, store, procesoId,
+    escenarioId, modelosDeEscenarios, locale, logs, aceptaPerdida, store, procesoId, idSinLista,
   });
   return {
     ...disposicion,
@@ -360,7 +366,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken, versiones, qualityHost, registrosOcultos, setRegistrosOcultos,
+    savedToken, versiones, qualityHost, registrosOcultos: ocultosAhora, setRegistrosOcultos,
   };
 }
 

@@ -35,6 +35,8 @@ const lila = {
   readProject: (dir: string) => ipcRenderer.invoke('lila:readProject', dir) as ReturnType<LilaBridge['readProject']>,
   writeProject: (dir: string, document: unknown, options?: WriteProjectOptions) =>
     ipcRenderer.invoke('lila:writeProject', dir, document, options) as ReturnType<LilaBridge['writeProject']>,
+  measurementFile: (project: string, kpi: string) =>
+    ipcRenderer.invoke('lila:measurementFile', project, kpi) as ReturnType<NonNullable<LilaBridge['measurementFile']>>,
   stageAttachment: (request: { project: string; dir: string | null; id: string }) =>
     ipcRenderer.invoke('lila:stageAttachment', request) as ReturnType<NonNullable<LilaBridge['stageAttachment']>>,
   openAttachment: (target: AttachmentTarget) => ipcRenderer.invoke('lila:openAttachment', target) as Promise<void>,
