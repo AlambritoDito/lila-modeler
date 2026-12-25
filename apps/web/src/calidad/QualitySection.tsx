@@ -11,6 +11,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useStrings } from '../i18n';
+import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import { qualityTexts } from './comun';
 import type { QualityHost } from './host';
 import { apart } from './QualityList';
@@ -155,7 +156,14 @@ export function QualitySection({ on, host, subject, onShowAll, onOpen, onLeave, 
 
   /** The record whose window was asked for from here, so that the focus is not lost with its row. */
   const from = useRef<string | null>(null);
-  const [written, setWritten] = useState<{ readonly of: string; readonly said: string } | null>(null);
+  /** What a window of a row last wrote: `seen` is the project as it was read then, `records` as the write left it. */
+  const [written, setWritten] = useState<{ readonly of: string; readonly said: string; readonly seen: ProjectDocument | null; readonly records: ProjectDocument['qualityRecords'] } | null>(null);
+  /** As it is when the window says what it wrote, which is later than the click of its row. */
+  const read = useRef(project);
+  read.current = project;
+  // Read again without what was written («Undo last catalog change», another change): no longer said.
+  const stale = written !== null && project !== written.seen && project?.qualityRecords !== written.records;
+  useEffect(() => { if (stale) setWritten(null); }, [stale]);
   // A change made in the window can take that row away, or move it, a moment after the focus went back to it.
   useLayoutEffect(() => {
     const at = window.document.activeElement;
@@ -193,7 +201,8 @@ export function QualitySection({ on, host, subject, onShowAll, onOpen, onLeave, 
               e.currentTarget.focus();
               from.current = `${r.type}/${r.id}`;
               setWritten(null);
-              onOpen({ type: r.type, id: r.id, name: r.name, leave: onLeave, onWritten: (said) => setWritten({ of: key, said }) });
+              const onWritten = (said: string): void => void host.current().then((now) => setWritten({ of: key, said, seen: read.current, records: now.qualityRecords }), () => {});
+              onOpen({ type: r.type, id: r.id, name: r.name, leave: onLeave, onWritten });
             }}
           >{names.get(`${r.type}/${r.id}`) ?? r.name}</button>
           {host.showIds && <span className="registro-id">{r.id}</span>}
@@ -210,10 +219,14 @@ export function QualitySection({ on, host, subject, onShowAll, onOpen, onLeave, 
 
   const listed = view.groups.reduce((n, g) => n + g.rows.length, 0);
   return (
-    <section className={`ficha-seccion calidad-seccion ${className}`} data-seccion="quality" aria-labelledby={id}>
+    // As the list: a key held on the button that closed a window over this does not press what gets the focus back.
+    <section
+      className={`ficha-seccion calidad-seccion ${className}`} data-seccion="quality" aria-labelledby={id}
+      onClickCapture={ignoreSecondClick} onKeyDownCapture={ignoreHeldKey}
+    >
       <h3 ref={heading} id={id} tabIndex={-1}>{S.ventana.titulo}{view.total > 0 && <span className="ficha-conteo">{view.total}</span>}</h3>
       {/* There before its text, so that it is announced. */}
-      <p role="status" className="calidad-nota calidad-seccion-escrito">{written?.of === key ? written.said : ''}</p>
+      <p role="status" className="calidad-nota calidad-seccion-escrito">{written?.of === key && !stale ? written.said : ''}</p>
       {view.pending > 0 && (
         <p className="calidad-seccion-resumen">
           <span>{T.pendientes(view.pending)}</span>

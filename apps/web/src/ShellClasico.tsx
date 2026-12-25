@@ -1713,7 +1713,12 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         // Before going to the canvas, every view under the window goes too.
         onGoTo={(target) => { if ('object' in target) irACalidad(target); else soltarVistas(() => irACalidad(target)); }}
         onOpenVersion={(target) => { if (!('object' in target) && target.version !== undefined) setVersionDeCalidad({ id: target.version.id, apertura }); }}
-        onClose={() => setRegistrosDeFicha((all) => all.filter((o) => o.n !== r.n))}
+        onClose={() => {
+          setRegistrosDeFicha((all) => all.filter((o) => o.n !== r.n));
+          // What had the focus before it may have left (its card, through «Open in the list»): the canvas takes it.
+          const foco = document.activeElement;
+          if (foco === null || foco === document.body || foco.closest('dialog:not([open])') !== null) modelador?.enfocar?.();
+        }}
       />)}
       {(calidadAbierta || registrosDeFicha.length > 0) && versionDeCalidad?.apertura === apertura && <VersionWindow host={versiones} version={versionDeCalidad.id} onExport={exportarDeVersion} onClose={() => setVersionDeCalidad(null)} />}
       {kpisAbierto && <KpiBoard
