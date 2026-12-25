@@ -1,29 +1,30 @@
 /**
  * The view "Quality records" (#1302, RM-10 §§ 3.2, 3.3): the switch of the project and, while it is on,
- * room for the list above it. Without a window, as Studio mounts it in a tab; `QualityRecordsWindow`
+ * the list above it (#1303). Without a window, as Studio mounts it in a tab; `QualityRecordsWindow`
  * is the one of Classic. It keeps no document of its own: what it shows is read from the host again on
  * each revision, and the write gets the document as it is then.
  */
-import { qualityEnabled, RecordError, setQualityEnabled } from '@lila-modeler/engine/project';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { qualityEnabled, RecordError, setQualityEnabled, type ProjectDocument } from '@lila-modeler/engine/project';
+import { useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useLocale, useStrings } from '../i18n';
 import { Ventana } from '../versiones/Ventana';
 import { qualityTexts, reason, recordCount, switchUnreadable } from './comun';
 import type { QualityHost } from './host';
+import { QualityList, type QualityListProps } from './QualityList';
 import './calidad.css';
 
-export interface QualityRecordsProps {
+export interface QualityRecordsProps extends Pick<QualityListProps, 'onOpenRecord' | 'onGoTo' | 'onOpenVersion' | 'initialFilter' | 'handle'> {
   readonly host: QualityHost;
   /** A loose `.bpmn`: it has no switch (§ 3.2). The app does not offer the view then either. */
   readonly loose?: boolean | undefined;
   /** Told what the switch says each time it is read, for a window that has another size then. */
   readonly onEnabled?: ((enabled: boolean) => void) | undefined;
-  /** What stands above the switch while it is on. */
-  readonly children?: ReactNode;
 }
 
 interface Read {
   readonly revision: unknown;
+  readonly document: ProjectDocument;
   readonly enabled: boolean;
   /** `records/quality.json` could not be read. */
   readonly broken: boolean;
@@ -31,7 +32,7 @@ interface Read {
   readonly count: number;
 }
 
-export function QualityRecords({ host, loose, onEnabled, children }: QualityRecordsProps): React.JSX.Element {
+export function QualityRecords({ host, loose, onEnabled, ...list }: QualityRecordsProps): React.JSX.Element {
   const V = useStrings().calidad.vista;
   const locale = useLocale();
   const texts = qualityTexts(locale);
@@ -58,7 +59,7 @@ export function QualityRecords({ host, loose, onEnabled, children }: QualityReco
       (document) => {
         if (!live) return;
         const enabled = qualityEnabled(document);
-        setRead({ revision: at, enabled, broken: switchUnreadable(document), count: recordCount(document) });
+        setRead({ revision: at, document, enabled, broken: switchUnreadable(document), count: recordCount(document) });
         onEnabled?.(enabled);
       },
       (e: unknown) => { if (live) setError(reason(e, locale)); },
@@ -110,7 +111,7 @@ export function QualityRecords({ host, loose, onEnabled, children }: QualityReco
       }}
     >
       <p className="calidad-aviso" id={`${id}-recomendacion`}>{texts.qualityNotRecommended()}</p>
-      {read.enabled ? children : read.count > 0 && <p className="calidad-ocultos">{texts.qualityHidden(read.count)}</p>}
+      {read.enabled ? <QualityList {...list} host={host} document={read.document} /> : read.count > 0 && <p className="calidad-ocultos">{texts.qualityHidden(read.count)}</p>}
       <div className="calidad-pie">
         {/* The question hangs over the switch and takes no room: nothing moves under the pointer, so the
             second click of a double click lands on the switch again and answers nothing. */}
@@ -143,14 +144,20 @@ export function QualityRecords({ host, loose, onEnabled, children }: QualityReco
   );
 }
 
-/** The view in the window Classic opens it in. */
-export function QualityRecordsWindow({ onClose, ...props }: Omit<QualityRecordsProps, 'onEnabled'> & { readonly onClose: () => void }): React.JSX.Element {
+/**
+ * The view in the window Classic opens it in. It closes before going to a process or an element. The card
+ * of a risk or a control, and a saved version, open over it, as a record does, and give the focus back to the row.
+ */
+export function QualityRecordsWindow({ onClose, onGoTo, ...props }: Omit<QualityRecordsProps, 'onEnabled'> & { readonly onClose: () => void }): React.JSX.Element {
   const S = useStrings();
   const [enabled, setEnabled] = useState(false);
-  // Wide only when there is something to show above the switch.
   return (
-    <Ventana title={S.calidad.ventana.titulo} size={enabled && props.children !== undefined ? 'ancha' : 'estrecha'} onClose={onClose}>
-      <QualityRecords {...props} onEnabled={setEnabled} />
+    <Ventana title={S.calidad.ventana.titulo} size={enabled ? 'ancha' : 'estrecha'} onClose={onClose}>
+      {/* Gone from the page at once, as the other windows close before they navigate: the app may look for an open dialog. */}
+      <QualityRecords
+        {...props} onEnabled={setEnabled}
+        onGoTo={(target) => { if (!('object' in target)) flushSync(onClose); onGoTo(target); }}
+      />
     </Ventana>
   );
 }

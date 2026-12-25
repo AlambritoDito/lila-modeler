@@ -14,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { asVersion3, catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, createQualityRecord, deleteQualityRecord, setQualityEnabled, updateQualityRecord, processSipoc, type ProcessSipoc } from '@lila-modeler/engine/project';
+import { asVersion3, catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, createQualityRecord, deleteQualityRecord, setQualityEnabled, updateQualityRecord, processSipoc, type ProcessSipoc, type QualityRecord } from '@lila-modeler/engine/project';
 import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
@@ -3451,6 +3451,69 @@ it('restores the saved browser project after the canvas becomes ready', async ()
   await remontar();
   expect(mocks.abrir).toHaveBeenCalledWith(saved.model.xml);
   expect(container.textContent).toContain('Restored project');
+});
+
+describe('attachments kept by the browser (#940)', () => {
+  const sha256 = 'a'.repeat(64);
+  const attachment = { file: `attachments/${sha256}.pdf`, name: 'a.pdf', mediaType: 'application/pdf', size: 1, sha256 };
+  const withFile = (): ProjectDocument => ({ ...proyecto('browser-project', 'Restored project'), formatVersion: 3, catalog: [{ type: 'document', id: 'form', name: 'Form', revision: 1, attachment }] } as ProjectDocument);
+  async function restore(saved: ProjectDocument) {
+    const back = deferred<{ entries: string[]; objects: number }>();
+    const missingKeptEntries = vi.fn(() => back.promise);
+    Object.assign(session, { restoreSession: vi.fn(() => saved), missingKeptEntries });
+    mocks.abrir.mockClear();
+    await remontar();
+    return { back, missingKeptEntries };
+  }
+
+  it('a restored project with an attached file is shown once its files are read back', async () => {
+    const { back, missingKeptEntries } = await restore(withFile());
+    expect(missingKeptEntries).toHaveBeenCalledWith('browser-project');
+    expect(container.textContent).not.toContain('Restored project');
+    await act(async () => { back.resolve({ entries: [], objects: 0 }); });
+    await vi.waitFor(() => expect(container.textContent).toContain('Restored project'));
+  });
+
+  it('an edit made while it waits is not replaced', async () => {
+    const { back } = await restore(withFile());
+    await act(async () => mocks.changed());
+    await act(async () => { back.resolve({ entries: [], objects: 0 }); });
+    await vi.waitFor(() => expect(container.textContent).toContain(T.app.errorProyectoCambio));
+    expect(container.textContent).not.toContain('Restored project');
+  });
+
+  it('one without attached files does not wait, nor asks', async () => {
+    const { missingKeptEntries } = await restore({ ...withFile(), catalog: [{ type: 'document', id: 'form', name: 'Form', revision: 1 }] });
+    expect(container.textContent).toContain('Restored project');
+    expect(missingKeptEntries).not.toHaveBeenCalled();
+  });
+
+  it('a save says what a reload will not bring back, when the store has something to say', async () => {
+    const recoveryNotice = vi.fn(async (): Promise<string | null> => null).mockResolvedValueOnce('Not in recovery: a.pdf');
+    Object.assign(session, { recoveryNotice });
+    vi.mocked(session.saveProject).mockResolvedValueOnce(null);
+    await click(T.app.guardar);
+    expect(recoveryNotice).not.toHaveBeenCalled();
+    await click(T.app.guardar);
+    await vi.waitFor(() => expect(container.textContent).toContain('Not in recovery: a.pdf'));
+    await click(T.app.guardar);
+    await vi.waitFor(() => expect(recoveryNotice).toHaveBeenCalledTimes(2));
+    expect(container.textContent).not.toContain('Not in recovery');
+  });
+
+  it('beside what the save could not write (#948), each said once', async () => {
+    await abrirDocumento(withFile());
+    await esperarReparse();
+    const report = { attachmentsWritten: [], attachmentsRemoved: [], attachmentsNotIncluded: [attachment.file], attachmentsDamaged: [] };
+    Object.assign(session, { recoveryNotice: vi.fn(async (): Promise<string | null> => null).mockResolvedValueOnce('Not in recovery: notes.md') });
+    vi.mocked(session.saveProject).mockImplementation(async (saved, options) => { options?.onReport?.(report); return saved; });
+    const alert = () => container.querySelector('[role="alert"].error')?.textContent ?? '';
+    await click(T.app.guardar);
+    await vi.waitFor(() => expect(alert()).toContain(`${T.app.adjuntosNoIncluidos('"a.pdf" ("Form")')} · Not in recovery: notes.md`));
+    await click(T.app.guardar);
+    await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledTimes(2));
+    expect(alert()).toBe('');
+  });
 });
 
 // Integration: the splash waits for the real shell's readiness callback, including StrictMode.
@@ -11175,6 +11238,100 @@ it('another project opened under the view, a copy with the same id included, dro
   expect([guardado.quality?.enabled, guardado.qualityRecords]).toEqual([true, QUALITY_RECORDS]);
 });
 
+it('the list of quality records goes to what a record is about, and the menu opens its first view again (#1303)', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-05T12:00:00') });
+  try {
+    lienzoQueRecuerda();
+    await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+    await asentarReparse();
+    const tabla = () => hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+    await abrirVistaCalidad();
+    await tabla();
+    expect(ventanaCalidad()!.textContent).toContain('Overdue: 2');
+    const filas = () => ventanaCalidad()!.querySelectorAll('tr[data-record]').length;
+    expect(filas()).toBe(5);
+    // No form yet: a name is text.
+    expect(ventanaCalidad()!.querySelector('button.calidad-nombre')).toBeNull();
+    const goal = [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')].find((b) => b.textContent === 'Billing')!;
+    mocks.seleccionar.mockClear(); mocks.enfocar.mockClear();
+    await act(async () => { goal.click(); });
+    expect(ventanaCalidad()).toBeNull();
+    await hayEspera(() => { expect(pestanasProceso()[1]!.getAttribute('aria-current')).toBe('true'); });
+    expect(mocks.seleccionar).toHaveBeenLastCalledWith([]);
+    // The canvas takes the focus, as after a row of the other views.
+    await hayEspera(() => { expect(mocks.enfocar).toHaveBeenCalled(); });
+    await abrirVistaCalidad();
+    await tabla();
+    expect(filas()).toBe(5);
+    // Nothing about overdue items outside the view.
+    await cerrarCalidad();
+    expect(container.textContent).not.toMatch(/overdue/i);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('a saved version in the list of quality records opens its viewer over it, and the focus comes back to the row (#1303)', async () => {
+  const hotel = await (await cargarHotel!()).versionsHotel();
+  const released = hotel.cards!.find((card) => card.id === 'version-4k9w2m7q1z8c')!;
+  const finding = (version: string): QualityRecord => ({ formatVersion: 1, type: 'quality-finding', id: `quality-finding-${version.slice(-12)}`,
+    name: `About ${version}`, state: 'open', kind: 'observation', about: [{ process: released.process, version }] });
+  lienzoQueRecuerda();
+  await abrirRepositorio({ ...hotel.document, versions: hotel.cards!, quality: { formatVersion: 1, enabled: true }, qualityRecords: [finding(released.id), finding('version-deleted0000')] });
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+  const enlaces = () => [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')];
+  // The deleted version is text.
+  expect(ventanaCalidad()!.textContent).toContain('version-deleted0000 — version not in this repository');
+  expect(enlaces()).toHaveLength(1);
+  const visor = () => [...container.querySelectorAll<HTMLDialogElement>('dialog.versiones-ventana[open]')].find((d) => d.querySelector('h2')!.textContent === T.versiones.visor.title);
+  const enlace = enlaces()[0]!;
+  await act(async () => { enlace.focus(); enlace.click(); });
+  await hayEspera(() => { expect(visor()?.textContent).toContain(released.name); });
+  // Never a second modal: the list is closed while the viewer is up, and comes back as it was.
+  expect(ventanaCalidad()).toBeNull();
+  await act(async () => { visor()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  expect(visor()).toBeUndefined();
+  expect(ventanaCalidad()).not.toBeNull();
+  expect(enlace.isConnected).toBe(true);
+  expect(document.activeElement).toBe(enlace);
+  await cerrarCalidad();
+  await abrirVistaCalidad();
+  expect(visor()).toBeUndefined();
+});
+
+it('a risk or a control in the list of quality records opens its card (#1303)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
+  const goal = [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')].find((b) => b.textContent!.startsWith('Control: '))!;
+  const name = goal.textContent!.slice('Control: '.length);
+  goal.focus();
+  await act(async () => { goal.click(); });
+  const ficha = () => [...container.querySelectorAll<HTMLDialogElement>('dialog:not(.versiones-ventana)')].find((d) => d.open && d.textContent!.includes(name));
+  await hayEspera(() => { expect(ficha()).toBeDefined(); });
+  // Escape on the card: the list is there again, with the focus on the row's link.
+  await act(async () => { ficha()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  await hayEspera(() => { expect(ficha()).toBeUndefined(); });
+  expect(ventanaCalidad()).not.toBeNull();
+  expect(document.activeElement).toBe(goal);
+});
+
+it('the warnings of the quality records are among the problems of the app only while they are on (#1303)', async () => {
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  const avisos = () => Number(/(\d+) warning/.exec(container.textContent!)![1]);
+  await hayEspera(() => { expect(avisos()).toBeGreaterThan(0); });
+  const antes = avisos();
+  await abrirVistaCalidad();
+  await act(async () => { interruptor().click(); });
+  await pulsarEnCalidad(T.calidad.vista.apagar);
+  await cerrarCalidad();
+  await hayEspera(() => { expect(avisos()).toBeLessThan(antes); });
+});
+
 it('the version 3 question of the switch ignores the second click of a double click and a held key (#1302)', async () => {
   await abrirDocumento(proyecto('p1302d', 'Recepción') as ProjectDocument);
   await abrirVistaCalidad();
@@ -11443,6 +11600,167 @@ it('the document of the draft carries the origin lines, and without versions is 
   } finally {
     vi.useRealTimers();
   }
+});
+
+// ---------- recovering a saved version from the list and from the open version (#1237) ----------
+
+const RECUPERADA = 'version-4k9w2m7q1z8c';
+const ventanaRecuperar = () => container.querySelector<HTMLElement>('.versiones-recuperar')?.closest('dialog') ?? null;
+const botonRecuperar = () => ventanaVersiones()!.querySelector<HTMLButtonElement>(`[data-version="${RECUPERADA}"] button[aria-label="${T.versiones.versionsView.actionOf(T.versiones.versionsView.recover, '1.0')}"]`)!;
+const pulsarAlRecuperar = (texto: string) => act(async () => {
+  [...ventanaRecuperar()!.querySelectorAll('button')].find((b) => b.textContent === texto)!.click();
+});
+/** The hotel open, with the versions window on it and the frozen files readable; returns the model of 1.0. */
+async function versionesParaRecuperar(): Promise<string> {
+  await abrirHotel();
+  return abrirListaParaRecuperar();
+}
+async function abrirListaParaRecuperar(): Promise<string> {
+  const hotel = await (await cargarHotel!()).versionsHotel() as unknown as { files: Record<string, string> };
+  Object.assign(session, { readVersionFile: async (_project: string, id: string, name: string) => {
+    const text = hotel.files[`records/process-version/${id}/${name}`];
+    return text === undefined ? null : new TextEncoder().encode(text);
+  } });
+  await act(async () => { botonVersiones().click(); });
+  await versionesListas();
+  return hotel.files[`records/process-version/${RECUPERADA}/model.bpmn`]!;
+}
+async function preguntarPor(boton: HTMLButtonElement): Promise<void> {
+  // jsdom's click does not focus, as a browser's does.
+  await act(async () => { boton.focus(); boton.click(); });
+  await vi.waitFor(() => { expect(ventanaRecuperar()?.querySelector('form')).toBeTruthy(); });
+}
+async function recuperarGuardando(): Promise<void> {
+  await pulsarAlRecuperar(T.versiones.recoverVersion.saveAndRecover);
+  await recuperado();
+}
+/** The dialog says what was done: the question is gone. */
+const recuperado = () => vi.waitFor(() => { expect(ventanaRecuperar()!.querySelector('form')).toBeNull(); });
+
+it('Recover from the list: Cancel gives the focus back to the row; the first button recovers and leaves the list, with the draft in a version (#1237)', async () => {
+  const congelado = await versionesParaRecuperar();
+  const cargas = mocks.abrir.mock.calls.length;
+  await preguntarPor(botonRecuperar());
+  await pulsarAlRecuperar(T.versiones.recoverVersion.cancel);
+  expect(ventanaRecuperar()).toBeNull();
+  expect(document.activeElement).toBe(botonRecuperar());
+  expect(mocks.abrir.mock.calls).toHaveLength(cargas);
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+
+  await preguntarPor(botonRecuperar());
+  await recuperarGuardando();
+  expect(mocks.abrir.mock.lastCall![0]).toBe(congelado);
+  expect(container.querySelector('.archivo.sucio')).not.toBeNull();
+  await pulsarAlRecuperar(T.versiones.recoverVersion.close);
+  expect(ventanaRecuperar()).toBeNull();
+  expect(ventanaVersiones()!.textContent).toContain('Version 3');
+  expect(document.activeElement).toBe(botonRecuperar());
+});
+
+it('Recover from the open version goes back to it when cancelled, and goes when another project is opened (#1237)', async () => {
+  const otro = { ...proyecto('otro', 'Otro'), scenarios: {} };
+  (session as unknown as { openRecent: unknown }).openRecent = vi.fn().mockResolvedValue(otro);
+  const menu = await remontarConMenu();
+  await versionesParaRecuperar();
+  await act(async () => { botonVer().focus(); botonVer().click(); });
+  await vi.waitFor(() => { expect(ventanaVersion()?.querySelector('[data-mock="version"]')).toBeTruthy(); });
+  const enVersion = () => [...ventanaVersion()!.querySelectorAll('button')].find((b) => b.textContent === T.versiones.versionsView.recover)!;
+  await preguntarPor(enVersion());
+  await pulsarAlRecuperar(T.versiones.recoverVersion.cancel);
+  expect(ventanaRecuperar()).toBeNull();
+  expect(document.activeElement).toBe(enVersion());
+
+  await preguntarPor(enVersion());
+  await act(async () => { menu({ openRecent: '/otro' }); });
+  await vi.waitFor(() => { expect(ventanaRecuperar()).toBeNull(); });
+  expect(ventanaVersiones()).toBeNull();
+  // Nor does it come back with the list of the next project.
+  await abrirHotel();
+  await act(async () => { menu('versiones'); });
+  await versionesListas();
+  expect(ventanaRecuperar()).toBeNull();
+});
+
+it('a canvas that cannot open the recovered model says so in the dialog, with no version made and nothing unsaved (#1237)', async () => {
+  await versionesParaRecuperar();
+  const filas = () => ventanaVersiones()!.querySelectorAll('[data-version]').length;
+  const antes = filas();
+  await preguntarPor(botonRecuperar());
+  mocks.abrir.mockResolvedValueOnce(false);
+  await pulsarAlRecuperar(T.versiones.recoverVersion.saveAndRecover);
+  await vi.waitFor(() => { expect(ventanaRecuperar()!.querySelector('[role="alert"]')).toBeTruthy(); });
+  expect(ventanaRecuperar()!.querySelector('[role="alert"]')!.textContent).toBe(T.app.errorAbrirDiagrama('Check-in'));
+  await pulsarAlRecuperar(T.versiones.recoverVersion.cancel);
+  expect(filas()).toBe(antes);
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+});
+
+it('recovering cancels a simulation that is running (#1237)', async () => {
+  mocks.worker.mockReturnValue(new Promise(() => {}));
+  await abrirHotel();
+  await click(T.app.ejecutar);
+  const { signal } = mocks.worker.mock.calls[0]![2] as { signal: AbortSignal };
+  await abrirListaParaRecuperar();
+  await preguntarPor(botonRecuperar());
+  expect(signal.aborted).toBe(false);
+  await recuperarGuardando();
+  expect(signal.aborted).toBe(true);
+});
+
+// The panel is mocked here: a name still being typed on the canvas is committed by the same call.
+it('a value still being typed when Recover is pressed is in the version that keeps the draft (#1237)', async () => {
+  await abrirHotel();
+  let enLienzo = lienzoQueRecuerda().xml();
+  let escribiendo = true;
+  mocks.abrir.mockImplementation(async (xml: string) => { enLienzo = xml; return true; });
+  mocks.exportXml.mockImplementation(async () => enLienzo);
+  mocks.edicionActiva.mockImplementation(() => escribiendo);
+  mocks.completarEdicion.mockImplementation(() => {
+    escribiendo = false;
+    enLienzo = enLienzo.replace('name="', 'name="Half typed ');
+    mocks.changed();
+  });
+  await abrirListaParaRecuperar();
+  await preguntarPor(botonRecuperar());
+  await recuperarGuardando();
+  await pulsarAlRecuperar(T.versiones.recoverVersion.close);
+  await cerrarVersiones();
+  await click(T.app.guardar);
+  await vi.waitFor(() => { expect(session.saveProject).toHaveBeenCalled(); });
+  const guardado = vi.mocked(session.saveProject).mock.lastCall![0];
+  const nueva = guardado.versions!.find((v) => v.name === 'Version 3')!;
+  expect(JSON.stringify(guardado.versionContents![nueva.id])).toContain('Half typed ');
+  expect(guardado.model.xml).not.toContain('Half typed ');
+});
+
+it('«Undo last catalog change» does not bring back a draft that a recovery replaced (#1237)', async () => {
+  lienzoConReferencias();
+  await abrirRepositorio({ ...tresProcesos(), catalog: [RECEPCIONISTA, AGENTE] });
+  await asentarReparse();
+  // A version of the draft as it is, with the reference the change will rewrite.
+  await act(async () => { botonVersiones().click(); });
+  await vi.waitFor(() => { expect(ventanaVersiones()?.textContent).toContain(T.versiones.versionsView.create); });
+  await pulsarEnVersiones(T.versiones.versionsView.create);
+  await vi.waitFor(() => { expect(ventanaVersiones()!.querySelector<HTMLInputElement>('form input')!.value).toBe('Version 1'); });
+  await pulsarEnVersiones(T.versiones.createVersion.submit);
+  await vi.waitFor(() => { expect(ventanaVersiones()!.querySelector('[data-version]')).toBeTruthy(); });
+  await cerrarVersiones();
+  await abrirCatalogo();
+  await borrarEnCatalogo('Receptionist');
+  const selector = campoCatalogo(T.catalogo.panel.reemplazarPor);
+  teclear(selector, 'front');
+  await act(async () => { selector.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  await pulsarEnCatalogo(botonEnCatalogo(T.catalogo.panel.reemplazarYBorrar));
+  await vi.waitFor(() => { expect(filasCatalogo()).toEqual([['Front desk agent', T.catalogo.panel.usos(3)]]); });
+  await escapeEnCatalogo();
+  expect(botonDeshacerCatalogo().disabled).toBe(false);
+
+  await act(async () => { botonVersiones().click(); });
+  await versionesListas();
+  await preguntarPor(ventanaVersiones()!.querySelector<HTMLButtonElement>(`[data-version] button[aria-label="${T.versiones.versionsView.actionOf(T.versiones.versionsView.recover, 'Version 1')}"]`)!);
+  await pulsarAlRecuperar(T.versiones.recoverVersion.discard);
+  await recuperado();
+  expect(botonDeshacerCatalogo().disabled).toBe(true);
 });
 
 describe('the relations of a map (#1167)', () => {
