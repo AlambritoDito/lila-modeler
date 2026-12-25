@@ -1374,8 +1374,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         </div>
       </dialog>}
       {preguntaMejora !== null && <dialog ref={mejoraDialog} className="confirmar-mejora" aria-labelledby="mejora-titulo" aria-describedby="mejora-texto" onCancel={(event) => { event.preventDefault(); responderMejora(false); }}>
-        <h2 id="mejora-titulo">{preguntaMejora.mapa ? S.mapas.mejoraTitulo : S.catalogo.mejoraTitulo}</h2>
-        <p id="mejora-texto">{(preguntaMejora.mapa ? S.mapas.mejoraTexto : S.catalogo.mejoraTexto)(preguntaMejora.appVersion)}</p>
+        <h2 id="mejora-titulo">{preguntaMejora.quality ? S.calidad.host.upgradeTitle : preguntaMejora.mapa ? S.mapas.mejoraTitulo : S.catalogo.mejoraTitulo}</h2>
+        <p id="mejora-texto">{(preguntaMejora.quality ? S.calidad.host.upgradeText : preguntaMejora.mapa ? S.mapas.mejoraTexto : S.catalogo.mejoraTexto)(preguntaMejora.appVersion)}</p>
         <div className="acciones">
           <button className="boton primario" type="button" onClick={() => responderMejora(true)}>{S.catalogo.mejoraConfirmar}</button>
           <button className="boton" type="button" onClick={() => responderMejora(false)}>{S.app.cancelar}</button>
