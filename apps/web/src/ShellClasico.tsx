@@ -29,6 +29,9 @@ import { QualityRecordsWindow } from './calidad/QualityRecords';
 import type { QualityFilters, QualityTarget } from '@lila-modeler/engine/project';
 import { KpiBoard } from './KpiBoard';
 import { expiredNotice } from './versiones/comunVersiones';
+import { CompareVersionsWindow } from './versiones/CompareVersions';
+import { DeleteWindow } from './versiones/DeleteVersion';
+import { anyVersion } from './versiones/ObjectVersions';
 import { RecoverWindow } from './versiones/RecoverVersion';
 import { VersionsWindow } from './versiones/VersionsView';
 import { VersionWindow } from './versiones/VersionViewer';
@@ -329,7 +332,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setPanelAncho, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken, versiones, qualityHost, registrosOcultos, setRegistrosOcultos,
+    savedToken, versiones, versionesDeProceso, qualityHost, registrosOcultos, setRegistrosOcultos,
   } = nucleo;
   // #1098: a question up, or asked while no shell was drawn, is shown by the shell that comes: the
   // hook that asks shows it only when the question changes, and unshown it would never be answered.
@@ -366,6 +369,10 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const [versionVista, setVersionVista] = useState<string | null>(null);
   /** #1237: the version being recovered, over the list or the open version. */
   const [versionRecuperada, setVersionRecuperada] = useState<string | null>(null);
+  /** #1238: the version being deleted, over the list or the open version. */
+  const [versionBorrada, setVersionBorrada] = useState<string | null>(null);
+  /** #1239: the comparison on screen; `version` against the draft, or `null` to choose. `en` as `versionesEn`. */
+  const [versionesComparadas, setVersionesComparadas] = useState<{ readonly en: number; readonly version: string | null } | null>(null);
   /** #929: the object card, and whether the catalog panel it asked for is over it. */
   const [fichaObjeto, setFichaObjeto] = useState<ObjetoFicha | null>(null);
   const [fichaTapada, setFichaTapada] = useState(false);
@@ -516,7 +523,13 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setVersionVista(null);
     setVersionRecuperada(null);
+    setVersionBorrada(null);
     setVersionesEn(apertura);
+  }
+  /** #1239: «Compare with a version», from the draft. */
+  function abrirComparacion(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setVersionesComparadas({ en: apertura, version: null });
   }
   /** #1015: the SIPOC view, under the same conditions as the catalog panel. */
   function abrirSipoc(): void {
@@ -797,7 +810,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #1097: what the commands of `comandos.ts` call. Built again on every render, like the handlers. */
   const manos: Manos = {
     projectAction, guardar, exportar, exportarImagen, exportarDocumento, abrirCatalogo, abrirRaci, abrirTablas, abrirTexto, abrirArbol,
-    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirCalidad, abrirKpis, abrirFicha, abrirVersiones, abrirSipoc, abrirResumen,
+    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirCalidad, abrirKpis, abrirFicha, abrirVersiones, abrirComparacion, abrirSipoc, abrirResumen,
     deshacerCambioCatalogo, abrirListaMapas, abrirElMapa, abrirAcerca, abrirReporte, elegirModo, setRutasActivas,
     abrirAjustes: () => { if (!karaoke && !ajustesDialog.current?.open) ajustesDialog.current?.showModal(); },
   };
@@ -1495,6 +1508,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         }}
         adopcion={adopcionPedida}
         objeto={objetoPedido}
+        versiones={{ current: versiones.current, read: versiones.read, any: () => anyVersion({ ...extras, problems: projectProblems }), opening: () => aperturaActual.current }}
         indice={indiceCatalogo}
         procesos={procesosDelCatalogo}
         documento={documentoDePools}
@@ -1553,10 +1567,12 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onCerrar={() => setFichaAbierta(false)}
       />}
       {versionesEn === apertura && <Fragment key={apertura}>
-        <VersionsWindow host={versiones} onView={setVersionVista} onRecover={setVersionRecuperada} onClose={() => setVersionesEn(null)} />
-        {versionVista !== null && <VersionWindow host={versiones} version={versionVista} onExport={exportarDeVersion} onRecover={setVersionRecuperada} onClose={() => setVersionVista(null)} />}
+        <VersionsWindow host={versiones} onView={setVersionVista} onCompare={(version) => setVersionesComparadas({ en: apertura, version })} onRecover={setVersionRecuperada} onDelete={setVersionBorrada} onClose={() => setVersionesEn(null)} />
+        {versionVista !== null && <VersionWindow host={versiones} version={versionVista} onExport={exportarDeVersion} onCompare={(version) => setVersionesComparadas({ en: apertura, version })} onRecover={setVersionRecuperada} onDelete={setVersionBorrada} onClose={() => setVersionVista(null)} />}
         {versionRecuperada !== null && <RecoverWindow host={versiones} version={versionRecuperada} onClose={() => setVersionRecuperada(null)} />}
+        {versionBorrada !== null && <DeleteWindow host={versiones} version={versionBorrada} onClose={() => setVersionBorrada(null)} />}
       </Fragment>}
+      {versionesComparadas?.en === apertura && <CompareVersionsWindow key={`comparar:${apertura}`} host={versiones} before={versionesComparadas.version} after={null} onClose={() => setVersionesComparadas(null)} />}
       {sipocDe !== null && <SipocView
         leer={leerParaRaci}
         revision={revisionDeKpis}
@@ -2378,7 +2394,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onCambiar={(i) => { if (!bpmnEnLienzo && i === (procesos.length > 1 ? activo : 0)) { volverAlProceso(); setRastro(SIN_RASTRO); } else void cambiarProceso(i); }}
         onNuevo={(nombre) => void nuevoProceso(nombre)}
         onRenombrar={renombrarProceso}
-        onBorrar={(i) => void borrarProceso(i)}
+        onBorrar={(i, conVersiones) => void borrarProceso(i, conVersiones)}
+        versionesDeProceso={versionesDeProceso}
         onCerrarProyecto={() => void projectAction('new')}
         mapas={mapas}
         mapa={mapaEnLienzo ?? null}

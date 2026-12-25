@@ -352,6 +352,21 @@ export function seenLilaCards(file: string): ReadonlySet<string> {
  */
 const quiet = new AsyncLocalStorage<true>();
 
+/**
+ * Forgets the files at or under `root` that are not on disk, before a read whose document replaces the
+ * one held: one that comes back, even with its old time and size, is then somebody else's, noticed by
+ * `isOwnSnapshot` and never removed by a save. A refused read is taken back (`rememberState`).
+ */
+async function forgetGone(root: string): Promise<void> {
+  const at = resolve(root);
+  const all = [...lastSeen.keys(), ...catalogObjectFiles, ...ownedScenarios.keys(), ...seenFiles.keys()];
+  for (const path of new Set(all.filter((path) => under(at, resolve(path))))) {
+    // One that cannot be looked at is not known to be gone.
+    if ((await currentSnapshot(path).catch(() => undefined)) !== null) continue;
+    for (const memory of [lastSeen, catalogObjectFiles, ownedScenarios, seenFiles]) memory.delete(path);
+  }
+}
+
 /** `catalogObjectFiles` as the reader updates it, unless the folder is only being listed. */
 function noteCatalogObjectFile(path: string, isObject: boolean): void {
   if (quiet.getStore() === true) return;
@@ -384,6 +399,29 @@ export async function rememberSnapshot(path: string): Promise<void> {
   const snap = await currentSnapshot(path);
   if (snap === null) lastSeen.delete(path);
   else lastSeen.set(path, snap);
+}
+
+/**
+ * Call it BEFORE reading `path`; what it returns records, once the read has succeeded, the state the
+ * file had then, under each name given (#1339). A state taken after the read may be that of a save
+ * another program made meanwhile, which the next save would then write over unnoticed; an earlier one
+ * can only refuse it (`E-CAMBIO-EXTERNO`). A file that was not there yet is recorded as changed.
+ */
+export async function stateBeforeRead(path: string): Promise<(name?: string) => void> {
+  if (quiet.getStore() === true) return () => {};
+  const snap = await currentSnapshot(path);
+  return (name = path) => {
+    if (snap === null) forgetSnapshots([name]);
+    else lastSeen.set(name, snap);
+  };
+}
+
+/** The bytes of `path`, recorded as seen in the state it had before the read. */
+async function readSeen(path: string): Promise<Buffer> {
+  const seen = await stateBeforeRead(path);
+  const bytes = await readFile(path);
+  seen();
+  return bytes;
 }
 
 /**
@@ -523,9 +561,8 @@ async function readManifest(dir: string, problems: ProjectProblem[], read: Map<s
   let raw: string;
   let bytes: Buffer;
   try {
-    bytes = await readFile(target);
+    bytes = await readSeen(target);
     raw = textOf(bytes);
-    await rememberSnapshot(target);
   } catch (error) {
     if (isNotFound(error)) return defaultManifest(dir);
     throw error;
@@ -591,8 +628,7 @@ async function readScenarios(
       if (await isSymlink(filePath)) {
         throw new Error('es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).');
       }
-      const bytes = await readFile(filePath);
-      await rememberSnapshot(filePath);
+      const bytes = await readSeen(filePath);
       const parsed = parseProjectEntry(textOf(bytes));
       if (!isPlainObject(parsed)) {
         throw new Error('el contenido no es un objeto JSON.');
@@ -816,7 +852,10 @@ async function readOneSave(dir: string, modelFile: string): Promise<ProjectFolde
     while ((await saving()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
     const before = await manifest();
     loaded = new Map();
-    if (!isQuiet()) present = await snapshotsOf(dir);
+    if (!isQuiet()) {
+      await forgetGone(dir);
+      present = await snapshotsOf(dir);
+    }
     const read = await readFolderOnce(dir, modelFile, loaded).then(
       (value) => ({ value }),
       (error: unknown) => ({ error }),
@@ -859,9 +898,8 @@ async function readFolderOnce(dir: string, modelFile: string, loaded: Map<string
   let decoded: DecodedBpmn;
   let modelBytes: Buffer;
   try {
-    modelBytes = await readFile(modelPath);
+    modelBytes = await readSeen(modelPath);
     decoded = decodeBpmnBytes(modelBytes);
-    await rememberSnapshot(modelPath);
   } catch (error) {
     if (isNotFound(error)) {
       throw new ProjectIOError('E-SIN-MODELO', `Falta "${modelFile}" en la carpeta del proyecto: ${dir}`);
@@ -1155,7 +1193,7 @@ async function readCatalog(
       // The bytes, kept as read: a copy writes an unchanged object with them (RM-04 § 9.1).
       let raw: Buffer;
       try {
-        raw = await readFile(path);
+        raw = await readSeen(path);
       } catch (error) {
         // Unreadable (permissions): excluded like a broken object, without stopping the opening.
         noteCatalogObjectFile(path, false);
@@ -1163,7 +1201,6 @@ async function readCatalog(
         excluded.push(file);
         continue;
       }
-      await rememberSnapshot(path);
       const read = readCatalogObject(type.name, name.slice(0, -JSON_SUFFIX.length), textOf(raw));
       if ('object' in read) {
         const [field] = catalogFieldProblems(read.object);
@@ -1206,14 +1243,13 @@ async function readMaps(dir: string, problems: ProjectProblem[], bytes: Map<stri
     const path = join(mapsDir, name);
     let raw: Buffer;
     try {
-      raw = await readFile(path);
+      raw = await readSeen(path);
     } catch (error) {
       // Unreadable (permissions): excluded like a broken map, without stopping the opening.
       noteCatalogObjectFile(path, false);
       if (!isNotFound(error)) problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
       continue;
     }
-    await rememberSnapshot(path);
     const held = asBytes(raw);
     const read = readMapBytes(name.slice(0, -JSON_SUFFIX.length), held);
     if ('map' in read) {
@@ -1245,14 +1281,13 @@ async function readMeasurements(dir: string, problems: ProjectProblem[], bytes: 
     const path = join(folder, name);
     let raw: Buffer;
     try {
-      raw = await readFile(path);
+      raw = await readSeen(path);
     } catch (error) {
       // Unreadable (permissions): excluded like a broken file, without stopping the opening.
       noteCatalogObjectFile(path, false);
       if (!isNotFound(error)) problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
       continue;
     }
-    await rememberSnapshot(path);
     const held = asBytes(raw);
     const read = readMeasurementBytes(name.slice(0, -JSON_SUFFIX.length), held);
     noteCatalogObjectFile(path, 'file' in read);
@@ -1300,7 +1335,9 @@ async function readQuality(
   for (const file of await qualityEntries(dir)) {
     const path = join(dir, ...file.split('/'));
     let held: Uint8Array | null;
+    let seen: () => void;
     try {
+      seen = await stateBeforeRead(path);
       held = (await stat(path)).size > QUALITY_FILE_BYTES ? null : asBytes(await readFile(path));
     } catch (error) {
       // Unreadable (permissions): excluded like a broken file, without stopping the opening.
@@ -1308,7 +1345,7 @@ async function readQuality(
       if (!isNotFound(error)) problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
       continue;
     }
-    await rememberSnapshot(path);
+    seen();
     const read = held === null ? { problem: QUALITY_FILE_TOO_LARGE } : readQualityFile(file, held);
     noteCatalogObjectFile(path, !('problem' in read));
     if ('problem' in read) {
@@ -1355,13 +1392,12 @@ async function readVersions(
     if (await isSymlink(path)) continue; // `keptOf` reports it.
     let raw: Buffer;
     try {
-      raw = await readFile(path);
+      raw = await readSeen(path);
     } catch (error) {
       noteCatalogObjectFile(path, false);
       if (!isNotFound(error)) problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
       continue;
     }
-    await rememberSnapshot(path);
     const held = asBytes(raw);
     const read = readVersionCardBytes(name.slice(0, -JSON_SUFFIX.length), held);
     noteCatalogObjectFile(path, 'card' in read);
@@ -1576,10 +1612,9 @@ async function readRepositoryFolder(
     await assertNotSymlink(modelPath);
     let decoded: DecodedBpmn;
     try {
-      const bytes = await readFile(modelPath);
+      const bytes = await readSeen(modelPath);
       decoded = decodeBpmnBytes(bytes);
       if (unreadableModel(bytes, decoded)) unreadableModels.set(`${prefix}${MODEL_FILE}`, bytes);
-      await rememberSnapshot(modelPath);
     } catch (error) {
       if (isNotFound(error) || isNotDirectory(error)) {
         throw new ProjectIOError('E-SIN-MODELO', `Falta "${prefix}${MODEL_FILE}" en el repositorio: ${dir}`);

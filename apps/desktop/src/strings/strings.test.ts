@@ -106,6 +106,7 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       organigrama: 'Organigrama…',
       fichaProceso: 'Ficha del proceso…',
       versiones: 'Versiones…',
+      compararVersiones: 'Comparar con una versión…',
       sipoc: 'SIPOC…',
       resumenRepositorio: 'Resumen del repositorio',
       mapas: 'Abrir mapa…',

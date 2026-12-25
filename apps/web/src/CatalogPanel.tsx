@@ -32,6 +32,7 @@ import { EnlacesPool } from './EnlacesPool';
 import { EvaluacionRiesgo, type PeticionEvaluacion } from './EvaluacionRiesgo';
 import { sinDobleClic } from './confirmacion';
 import { useStrings } from './i18n';
+import { useObjectVersions, type ObjectVersionsSource } from './versiones/ObjectVersions';
 import { useAnfitrion, useSinInforme } from './ProcessCard';
 import { etiquetasDeUsos } from './mapa/MapNodePanel';
 import { ListaCatalogo } from './ListaCatalogo';
@@ -76,6 +77,8 @@ interface Props {
   /** «Undo last catalog change» (#93): whether there is one, and the command. */
   puedeDeshacer: boolean;
   onDeshacer: () => void;
+  /** #1238: the saved versions, to say which a delete touches. Without it the delete is as before. */
+  versiones?: ObjectVersionsSource | undefined;
   /**
    * Opens the process of `uso` and selects its element — nothing when `proceso`: the use is of the
    * process itself (RM-03 § 5.2). The panel has closed by then.
@@ -96,7 +99,7 @@ interface Props {
 /** As the engine checks a `url` (RM-01 § 2.2): absolute `http`/`https`. The engine has the last word. */
 const ES_URL = /^https?:\/\/\S+$/i;
 
-export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onImpacto, onValoresKpi, puedeDeshacer, onDeshacer, onIr, onMapa, error, onCerrar, salir }: Props): React.JSX.Element {
+export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, onImpacto, onValoresKpi, puedeDeshacer, onDeshacer, onIr, onMapa, error, onCerrar, salir, versiones }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
   const sinInforme = useSinInforme();
@@ -296,7 +299,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   }, [pedido, elegido]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** #675: deletes `objeto`; what the delete takes with it is asked first. `como` answers what is on screen. */
-  function borrar(objeto: CatalogObject, como?: DeleteChoice): void {
+  function borrar(objeto: CatalogObject, como?: DeleteChoice, dicho?: string | null): void {
+    // #1238: the versions are read first, and it is called again with what to say of them.
+    if (dicho === undefined && enVersiones.holds(objeto, como)) return;
     const dice = como === undefined ? undefined : pedido?.dice;
     borrando.current = true;
     void eliminar(objeto, dice !== undefined && dice.measurements > 0 ? { ...como, deleteMeasurements: true } : como, dice).then((hecho) => {
@@ -304,11 +309,14 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
       if (hecho === null) return;
       if (hecho === 'deleted') {
         elegir(null);
+        if (dicho) setAviso({ texto: dicho, clave: '', espera: false });
         buscador.current?.focus();
       } else if (hecho.state === 'gone') perdido(dice?.name ?? objeto.name);
       else setPedido({ dice: hecho.says, cambio: hecho.changed });
     });
   }
+
+  const enVersiones = useObjectVersions({ source: versiones, selected: seleccion, question: pedido, objects: catalogo.objetos, run: borrar });
 
   /** #675: the adoption under review: what it will do, the references it resolves, confirm or cancel. */
   function revisionDeAdopcion(pedida: { readonly type: KnownCatalogType; readonly id: string }): React.JSX.Element {
@@ -632,6 +640,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         {editable && <div className="acciones">
           <button type="button" className="boton" aria-label={P.borrarDe(objeto.name)} onClick={() => borrar(objeto)}>{P.borrar}</button>
         </div>}
+        {editable && enVersiones.view(objeto, dice !== null)}
         {editable && isPanelType(objeto.type) && dice !== null && dice.uses.length > 0 && dice.unreadable === null && (
           // The refusal (RM-01 § 3.4): why, where it is used, and the two ways out. No forced delete.
           <div ref={rechazo} className="campo catalogo-en-uso" role="group" aria-label={P.enUsoGrupo(dice.name)} tabIndex={-1} onClickCapture={pedido?.cambio === true ? sinDobleClic : undefined}>
