@@ -187,7 +187,7 @@ describe('PestanasProcesos: a dialog does what it showed, or asks again (#1045)'
     await pulsar(T.procesos.borrar, 2);
     expect(onBorrar).not.toHaveBeenCalled();
     await pulsar(T.procesos.borrar);
-    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1, false);
     expect(dialogo()).toBeNull();
   });
 
@@ -196,7 +196,7 @@ describe('PestanasProcesos: a dialog does what it showed, or asks again (#1045)'
     await abrir(T.procesos.borrarProceso('Beta'));
     await ver([BETA, GAMMA, ALFA], { roles: ['B', 'A'], usos: ['N › y', 'M › x'], activo: 2 });
     await pulsar(T.procesos.borrar);
-    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0, false);
     expect(dialogo()).toBeNull();
   });
 
@@ -209,7 +209,7 @@ describe('PestanasProcesos: a dialog does what it showed, or asks again (#1045)'
     expect(onBorrar).not.toHaveBeenCalled();
     expect(dialogo()!.textContent).toContain(T.procesos.confirmarBorrar('Beta 2'));
     await pulsar(T.procesos.borrar);
-    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1, false);
   });
 
   it.each([
@@ -252,7 +252,7 @@ describe('PestanasProcesos: a dialog does what it showed, or asks again (#1045)'
     expect(dialogo()!.open).toBe(true);
     await ver([ALFA, BETA]);
     await pulsar(T.procesos.borrar);
-    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(1, false);
   });
 });
 
@@ -276,7 +276,7 @@ describe('PestanasProcesos: quality records in the delete confirmation (#1308)',
     expect(onBorrar).not.toHaveBeenCalled();
     expect(parrafos()).toContain('Named by 2 quality records.');
     await act(async () => borrar().click());
-    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0, false);
   });
 
   // A real browser turns a repeat that is not prevented into a click of the button with the focus.
@@ -288,9 +288,52 @@ describe('PestanasProcesos: quality records in the delete confirmation (#1308)',
     expect(enter(false)).toBe(true);
   });
 
+  it('the box of the versions changes the number, and it is one question', async () => {
+    const onBorrar = vi.fn();
+    await pintar({ onBorrar, versionesDeProceso: () => ['version-a'], registrosDeProceso: (_i, conVersiones) => [conVersiones ? 'Named by 3 quality records.' : 'Named by 1 quality record.'] });
+    await abrir();
+    expect(parrafos().at(-1)).toBe('Named by 1 quality record.');
+    await act(async () => container.querySelector<HTMLInputElement>('dialog input[type="checkbox"]')!.click());
+    expect(parrafos()).toContain('Named by 3 quality records.');
+    expect(parrafos()).not.toContain('Named by 1 quality record.');
+    await act(async () => borrar().click());
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0, true);
+  });
+
   it('none without them', async () => {
     await pintar({ registrosDeProceso: () => [] });
     await abrir();
     expect(parrafos()).toEqual([T.procesos.confirmarBorrar('Check-in')]);
   });
 });
+
+describe('PestanasProcesos: the versions in the delete confirmation (#1238)', () => {
+  it('starts on the button with the box unticked, asks again when the ids change, and says what was answered', async () => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+    const onBorrar = vi.fn();
+    const con = (ids: readonly string[]) => pintar({ onBorrar, versionesDeProceso: () => ids });
+    const pulsar = (texto: string) => act(async () => { [...container.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === texto)!.click(); });
+    const casilla = () => container.querySelector<HTMLInputElement>('dialog input[type="checkbox"]')!;
+    const abrir = () => act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="${T.procesos.borrarProceso('Check-in')}"]`)!.click());
+
+    await con([]);
+    await abrir();
+    expect(casilla()).toBeNull();
+    await pulsar(T.app.cancelar);
+
+    await con(['version-a', 'constructor']);
+    await abrir();
+    expect([casilla().checked, document.activeElement!.textContent]).toEqual([false, T.procesos.borrar]);
+    await act(async () => casilla().click());
+    // As many as before, but another one.
+    await con(['version-b', 'constructor']);
+    await pulsar(T.procesos.borrar);
+    expect(onBorrar).not.toHaveBeenCalled();
+    expect(casilla().checked).toBe(false);
+    await act(async () => casilla().click());
+    await pulsar(T.procesos.borrar);
+    expect(onBorrar).toHaveBeenCalledExactlyOnceWith(0, true);
+  });
+});
+

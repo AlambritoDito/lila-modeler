@@ -13,3 +13,20 @@ export function reason(error: unknown, locale: Locale): string {
 
 /** `6,653 bytes`, exact: the figures of a version are small, and are compared with those of the CLI. */
 export const bytes = (count: number, locale: Locale): string => `${count.toLocaleString(locale === 'es' ? 'es-MX' : 'en-US')} bytes`;
+
+let ending: (() => void) | null = null;
+
+/**
+ * A button that goes once it is pressed: the rest of a double click on it would press whatever is
+ * there now, or take the focus off what says the result. Answers how to stop listening.
+ */
+export function swallowRestOfClick(): () => void {
+  ending?.();
+  const drop = (e: MouseEvent): void => {
+    if (e.detail > 1) { e.preventDefault(); e.stopPropagation(); } else if (e.type === 'mousedown') end();
+  };
+  const end = (): void => { for (const type of ['mousedown', 'click'] as const) window.document.removeEventListener(type, drop, true); };
+  for (const type of ['mousedown', 'click'] as const) window.document.addEventListener(type, drop, true);
+  ending = end;
+  return end;
+}

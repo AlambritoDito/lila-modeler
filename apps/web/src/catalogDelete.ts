@@ -33,6 +33,8 @@ import {
   relationOf,
   type CatalogChange,
   type Measurement,
+  versionUses,
+  type ReadVersionFile,
 } from '@lila-modeler/engine/project';
 import { AnnotationContentLossError, describeContentLoss, PrefixInUseError, readCatalogReferences } from '@lila-modeler/engine/bpmn';
 import { messages } from '@lila-modeler/engine/messages';
@@ -158,6 +160,19 @@ export async function attemptDelete(opened: ProjectDocument, object: Target, cho
   if (says.unreadable !== null || (choice === undefined && asks) || (says.evidence !== null && !confirmed)) return { state: 'asked', says, changed: false };
   const dropEvidence = says.evidence === null ? {} : { dropEvidence: true };
   return { state: 'deleted', result: await deleteCatalogObject(document, { id: object.id, type: object.type, baseRevision: object.revision, ...choice, ...dropEvidence }) };
+}
+
+/** RM-09 § 3.4: in how many saved versions an object appears, and how many could not be read. */
+export interface VersionsStatement {
+  readonly versions: number;
+  readonly unreadable: number;
+}
+
+/** `null`: no version uses the object, and every one was read. */
+export async function versionsStatement(document: ProjectDocument, read: ReadVersionFile, { type, id }: Pick<CatalogObject, 'type' | 'id'>): Promise<VersionsStatement | null> {
+  const { uses, unreadable } = await versionUses(document, read, { type, id });
+  const versions = new Set(uses.map((use) => use.version)).size;
+  return versions + unreadable.length === 0 ? null : { versions, unreadable: unreadable.length };
 }
 
 /** What the KPI board shows before it deletes the measurements of a KPI that does not exist (#968). */

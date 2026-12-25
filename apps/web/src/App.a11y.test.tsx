@@ -283,3 +283,23 @@ it('#826: the textual view is a labelled modal with real headings, buttons for e
   expect(container.querySelector('dialog.texto')).toBeNull();
   expect(document.activeElement).toBe(menu.querySelector('summary'));
 });
+
+it('#1239: the comparison is a labelled modal with a status line and named controls, and Esc gives the focus back', async () => {
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  menu.open = true;
+  // jsdom's click does not focus, as a browser's does.
+  const entrada = [...menu.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === T.versiones.compare.abrir)!;
+  await act(async () => { entrada.focus(); entrada.click(); });
+  const dialogo = container.querySelector<HTMLDialogElement>('dialog.versiones-ventana')!;
+  await vi.waitFor(() => { expect(dialogo.textContent).toContain(T.versiones.compare.noVersions); });
+  expect(dialogo.open).toBe(true);
+  expect(document.getElementById(dialogo.getAttribute('aria-labelledby')!)!.textContent).toBe(T.versiones.compare.title);
+  expect(dialogo.querySelector('[role="status"]')).not.toBeNull();
+  for (const control of dialogo.querySelectorAll<HTMLElement>('button, select')) {
+    const nombre = control.id !== '' ? dialogo.querySelector(`label[for="${control.id}"]`)!.textContent : control.textContent;
+    expect(nombre?.trim(), control.outerHTML).not.toBe('');
+  }
+  await act(async () => { dialogo.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  expect(container.querySelector('dialog.versiones-ventana')).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+});
