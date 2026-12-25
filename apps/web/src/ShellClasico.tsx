@@ -1415,7 +1415,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         }}
         eliminar={async (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteStatement) => {
           const intento = await cambiarCatalogoEnProcesos(async (doc) => {
-            const hecho = await attemptDelete(doc, objeto, como, visto);
+            const ahora = objeto.type === 'kpi' ? await adapter?.measurementFile?.(doc.id, objeto.id) ?? null : null;
+            const hecho = await attemptDelete(doc, objeto, como, visto, ahora);
             return hecho.state === 'deleted' ? { result: hecho.result } : { refused: hecho };
           });
           return intento === null ? null : 'refused' in intento ? intento.refused : 'deleted';

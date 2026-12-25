@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { parseBpmn, undrawableIds, type EncodingNote } from '@lila-modeler/engine/bpmn';
-import { formatVersionOf, localizedReason, processesOf, serializeMap, updateMap, withMaps, withoutSavedVersionContents, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
+import { compareMeasurementFiles, formatVersionOf, localizedReason, processesOf, serializeMap, updateMap, withMaps, withoutSavedVersionContents, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
 import type { OpenPathRequest, Recent, SaveOutcome } from '../../desktop/src/bridge.js';
 import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { Escenarios, ExtrasRepositorio } from './App';
@@ -775,7 +775,11 @@ export function useAbrirDesdeFuera(de: {
     if (soltar === null) { setTimeout(() => restaurarCopiaRef.current(copia), 300); return; }
     // The copy does not say which measurement files its source cannot read (#967): main does.
     void (async () => {
-      if (await activate({ ...readRecovery(copia.bytes, copia.versions), ...(copia.problems?.length ? { problems: copia.problems } : {}) }, false, tokenRef.current)) adapter?.restored?.(copia.attachments ?? []);
+      // Nor hold what the session could not read and was repaired since (#1191).
+      const leida = readRecovery(copia.bytes, copia.versions);
+      const reparadas = copia.measurements ?? [];
+      const measurements = [...(leida.measurements ?? []), ...reparadas].sort(compareMeasurementFiles);
+      if (await activate({ ...leida, ...(reparadas.length > 0 ? { measurements } : {}), ...(copia.problems?.length ? { problems: copia.problems } : {}) }, false, tokenRef.current)) adapter?.restored?.(copia.attachments ?? []);
     })()
       .catch((error: unknown) => {
         setIoError(S.app.errorCopiaRecuperacion(error instanceof Error ? error.message : String(error)));

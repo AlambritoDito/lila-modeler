@@ -10036,6 +10036,45 @@ it('after a desktop recovery, a KPI whose measurement file cannot be read is not
   expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
 });
 
+it('after a desktop recovery whose copy holds the measurements, the KPI stays while its file is damaged, and goes once repaired (#1191)', async () => {
+  const file = `records/kpi-observation/${KPI_967.id}.json`;
+  const copia = encodeLila({ ...withCatalog(proyecto('p1191', 'Recuperado') as ProjectDocument, [KPI_967]), measurements: MEDICIONES_967 });
+  puenteRecuperacion(copia);
+  const measurementFile = vi.fn().mockResolvedValue('unreadable');
+  Object.assign(session, { measurementFile });
+  await montar();
+  await abrirCatalogo();
+  await borrarEnCatalogo(KPI_967.name);
+  expect(measurementFile).toHaveBeenCalledWith('p1191', KPI_967.id);
+  expect(rechazoCatalogo()!.textContent).toContain(T.kpi.ilegible(KPI_967.name, file));
+  expect(rechazoCatalogo()!.textContent).not.toContain(T.kpi.borrarConMediciones);
+  expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
+  measurementFile.mockResolvedValue('readable');
+  await pulsarPanel967(T.app.cancelar);
+  await borrarEnCatalogo(KPI_967.name);
+  await pulsarPanel967(T.kpi.borrarConMediciones);
+  expect(mocks.catalogo?.objetos).toEqual([]);
+});
+
+it('a KPI whose file was repaired after the restore is not deleted, and the panel says to open the project again (#1191)', async () => {
+  const file = `records/kpi-observation/${KPI_967.id}.json`;
+  const copia = encodeLila(withCatalog(proyecto('p1191', 'Recuperado') as ProjectDocument, [KPI_967]));
+  puenteRecuperacion(copia, { takeRecovery: vi.fn().mockResolvedValue({ bytes: copia, problems: [{ file, message: 'x' }] }) });
+  Object.assign(session, { measurementFile: vi.fn().mockResolvedValue('readable') });
+  await montar();
+  await abrirCatalogo();
+  await borrarEnCatalogo(KPI_967.name);
+  expect(rechazoCatalogo()!.textContent).toContain(T.kpi.sinCargar(KPI_967.name, file));
+  expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
+});
+
+it('a measurement file repaired before the restore is in the restored project, and in what it saves (#1191)', async () => {
+  const copia = encodeLila(withCatalog(proyecto('p1191', 'Recuperado') as ProjectDocument, [KPI_967]));
+  puenteRecuperacion(copia, { takeRecovery: vi.fn().mockResolvedValue({ bytes: copia, measurements: MEDICIONES_967 }) });
+  await montar();
+  expect((await guardarYLeer()).measurements).toEqual(MEDICIONES_967);
+});
+
 it('#1043: a table cell typed and not committed makes the project unsaved and holds the save (close guard included)', async () => {
   lienzoQueRecuerda();
   let pedirGuardado!: () => Promise<SaveOutcome>;
