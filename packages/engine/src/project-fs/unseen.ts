@@ -12,7 +12,7 @@ import { processesOf, processSlug, type ProcessDocument, type ProcessManifest, t
 /**
  * Keys: `s:<slug>` (a process, with its id as value), `p:<id>`, `r:<model id>` (the one process of a
  * version 1 project), `<slug>/<file>` (a scenario) and `<slug>/runs/<id>`; the slug is empty in a
- * version 1 project.
+ * version 1 project, whose folder notes its runs too (#1399).
  */
 export interface Known {
   /** What was read or written: what may be taken for deleted. */
@@ -24,7 +24,7 @@ export interface Known {
 /** Exported for `rememberState`. */
 export const known = new Map<string, Known>();
 
-/** `files`: the scenarios and runs too, which only a `.lila` needs (a folder keeps theirs itself). */
+/** `files`: the scenarios and runs too, which only a `.lila` needs (a folder keeps theirs itself, but see #1399). */
 function keysOf(document: ProjectDocument, files: boolean): Map<string, string> {
   const keys = new Map<string, string>();
   const repository = document.process !== undefined || (document.processes?.length ?? 0) > 0;
@@ -32,16 +32,23 @@ function keysOf(document: ProjectDocument, files: boolean): Map<string, string> 
     const at = repository ? p.slug : '';
     keys.set(repository ? `s:${p.slug}` : `r:${p.model.id}`, repository ? (p.id ?? '') : '');
     if (p.id !== undefined) keys.set(`p:${p.id}`, '');
-    if (!files) continue;
-    for (const name of Object.keys(p.scenarios)) keys.set(`${at}/${name}`, '');
-    for (const run of p.runs) keys.set(`${at}/runs/${run.id}`, '');
+    if (files) for (const name of Object.keys(p.scenarios)) keys.set(`${at}/${name}`, '');
+    if (files || !repository) for (const run of p.runs) keys.set(`${at}/runs/${run.id}`, '');
   }
   return keys;
 }
 
-/** After a read of `path` that succeeded, or a write of `document` to it. */
-export function noteProcesses(path: string, document: ProjectDocument, files: boolean): void {
-  known.set(resolve(path), { held: keysOf(document, files), informed: true });
+/**
+ * After a read of `path` that succeeded, or a write of `document` to it. `folderRead`: a read of a
+ * folder, which may take away what is known of its runs but, once something is known of the folder,
+ * never add to it: the document saved later may not be the one it found, as for scenarios (#1395).
+ */
+export function noteProcesses(path: string, document: ProjectDocument, files: boolean, folderRead = false): void {
+  const at = resolve(path);
+  const held = keysOf(document, files);
+  const before = known.get(at);
+  if (folderRead && before !== undefined) for (const key of held.keys()) if (key.startsWith('/runs/') && !before.held.has(key)) held.delete(key);
+  known.set(at, { held, informed: true });
 }
 
 /** What is known of the file or folder that `paths` name (a link and its target), or `null`. */

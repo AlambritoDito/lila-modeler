@@ -2,10 +2,11 @@
  * The write lock of a project (`.lila` or folder), shared by every writer. Node only.
  */
 import { createHash } from 'node:crypto';
-import { open, readdir, readFile, stat, unlink, utimes } from 'node:fs/promises';
+import { open, readdir, stat, unlink, utimes } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import { LeftoverError, ProjectIOError } from './projectIO.js';
+import { readFile } from './read-file.js';
 
 /** Whether the caller of `withLilaLock` still holds its lock. */
 export type LockHeld = () => Promise<boolean>;

@@ -585,6 +585,8 @@ export interface AgentToolMessages {
   // The bounds of a JSON file of a project (#1080)
   jsonTooDeep: (levels: number) => string;
   jsonTooManyValues: () => string;
+  jsonTooDeepToWrite: (file: string, levels: number) => string;
+  manifestNotWritable: () => string;
   // KPI status and measurements (#965)
   kpiStatusHeader: (file: string, today: string) => string;
   kpiNone: () => string;
@@ -642,6 +644,8 @@ export interface AgentToolMessages {
   qualityInUse: (id: string, records: readonly string[]) => string;
   /** #1367: a write kept these entries, which do not match their checksum, under a valid one. */
   damagedCarried: (entries: readonly string[]) => string;
+  /** #1445: how many warnings about files that are not UTF-8 an MCP answer leaves out. */
+  moreNotUtf8: (more: number) => string;
   qualityLimit: (limit: number) => string;
   // The sentences of the refusal that protects evidence (§ 5.3).
   evidenceNothingChanged: (key: string) => string;
@@ -1004,6 +1008,8 @@ const en: AgentToolMessages = {
   insightPersonHidden: () => 'a person (name left out)',
   jsonTooDeep: (levels) => `the JSON is nested more than ${levels} levels deep, more than a project file needs; it was not parsed.`,
   jsonTooManyValues: () => 'the JSON holds too many values for its length, unlike any project file; it was not parsed.',
+  jsonTooDeepToWrite: (file, levels) => `"${file}" is nested more than ${levels} levels deep, so the next open would leave it out. Nothing was written.`,
+  manifestNotWritable: () => '"lila-project.json" would be nested too deeply, or hold too many values, for the next open to read it. Nothing was written.',
   kpiStatusHeader: (file, today) => `KPIs of ${file} on ${today}:`,
   kpiNone: () => 'no KPI to show',
   kpiWhole: () => 'whole indicator',
@@ -1359,6 +1365,8 @@ const en: AgentToolMessages = {
     `the finding ${finding} cannot be ${state} while these actions are open: ${twentyIds(actions, (k) => `and ${k} more`)}.`,
   damagedCarried: (entries) =>
     `the write kept damaged entries as found: ${twentyIds(entries.map(printable), (k) => `and ${k} more`)}. They now have a valid checksum, so opening the project will not report them again; if you need them whole, recover them from a backup.`,
+  moreNotUtf8: (more) =>
+    `warning: and ${more} more ${more === 1 ? 'file that is' : 'files that are'} not UTF-8, not listed here; the lila CLI names them all.`,
   qualityInUse: (id, records) =>
     `${id} is named by ${records.length} records: ${twentyIds(records, (k) => `and ${k} more`)}. Say that the reference may be removed.`,
   qualityLimit: (limit) => `${limit} quality records at most in a repository.`,
@@ -1721,6 +1729,8 @@ const es: AgentToolMessages = {
   insightPersonHidden: () => 'una persona (nombre omitido)',
   jsonTooDeep: (levels) => `el JSON está anidado a más de ${levels} niveles, más de lo que necesita un archivo de proyecto; no se analizó.`,
   jsonTooManyValues: () => 'el JSON contiene demasiados valores para su longitud, a diferencia de cualquier archivo de proyecto; no se analizó.',
+  jsonTooDeepToWrite: (file, levels) => `"${file}" está anidado a más de ${levels} niveles, así que la siguiente apertura lo dejaría fuera. No se escribió nada.`,
+  manifestNotWritable: () => '"lila-project.json" quedaría demasiado anidado, o con demasiados valores, para que la siguiente apertura lo lea. No se escribió nada.',
   kpiStatusHeader: (file, today) => `KPI de ${file} al ${today}:`,
   kpiNone: () => 'no hay ningún KPI que mostrar',
   kpiWhole: () => 'indicador completo',
@@ -2083,6 +2093,8 @@ const es: AgentToolMessages = {
     `el hallazgo ${finding} no puede estar en ${state} mientras estas acciones estén abiertas: ${twentyIds(actions, (k) => `y ${k} más`)}.`,
   damagedCarried: (entries) =>
     `la escritura conservó entradas dañadas tal como estaban: ${twentyIds(entries.map(printable), (k) => `y ${k} más`)}. Ahora tienen una suma de verificación válida, así que al abrir el proyecto ya no se avisará de ellas; si las necesitas íntegras, recupéralas de una copia de seguridad.`,
+  moreNotUtf8: (more) =>
+    `aviso: y ${more} ${more === 1 ? 'archivo más que no es' : 'archivos más que no son'} UTF-8, sin listar aquí; la CLI de lila los nombra todos.`,
   qualityInUse: (id, records) =>
     `${id} está nombrado en ${records.length} registros: ${twentyIds(records, (k) => `y ${k} más`)}. Indica que se puede quitar la referencia.`,
   qualityLimit: (limit) => `${limit} registros de calidad como máximo en un repositorio.`,

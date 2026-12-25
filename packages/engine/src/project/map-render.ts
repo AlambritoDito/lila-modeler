@@ -12,7 +12,7 @@ import { textWidth, wrapText } from '../bpmn/render-svg.js';
 import { messages, type Locale } from '../messages/index.js';
 import { escapeXml } from '../xlsx.js';
 import { printedName } from './insights-persons.js';
-import { linkPath, mapGeometry, mapOf, type MapPoint } from './map-geometry.js';
+import { linkPath, mapGeometry, mapOf, type MapPoint, type shownName as modelName } from './map-geometry.js';
 import { MAP_OBJECT_TYPES, MAP_RELATIONS, type MapRelationRow } from './map-registry.js';
 import { mapMadeBy, mapUsedBy, type MapRelation, type MapRelations } from './map-relations.js';
 import { MAP_PALETTE, type MapColorToken, type MapNode, type MapPaletteEntry } from './maps.js';
@@ -186,6 +186,61 @@ function relationLines(
 }
 
 /**
+ * The `<g data-map-relation>` of each line of `relations`, as `renderMapSvg` draws them with the same
+ * `options`; `nodes` in array order. The app's canvas draws its layer of relations with it.
+ */
+export function mapRelationLines(relations: readonly MapRelation[], nodes: ReadonlyMap<string, MapNode>, options: RenderMapSvgOptions = {}): string[] {
+  const base = options.look === 'theme' && options.colors !== undefined ? options.colors : PAPER;
+  return relationLines(relations, nodes, options.rows ?? MAP_RELATIONS, escapeXml(base.stroke), base.label, () => {});
+}
+
+/**
+ * The `<g data-map-node>` of `node`, showing `shown` (`printedName`), as `renderMapSvg` draws it
+ * with the same `options`. The app's canvas draws its object boxes with it (RM-07 § 3).
+ */
+export function mapNodeSvg(node: MapNode, shown: ReturnType<typeof modelName>, options: RenderMapSvgOptions = {}): string {
+  const base = options.look === 'theme' && options.colors !== undefined ? options.colors : PAPER;
+  const locale = options.locale ?? 'en';
+  const box = `x="${exact(node.x)}" y="${exact(node.y)}" width="${exact(node.width)}" height="${exact(node.height)}"`;
+  const id = escapeXml(node.id);
+  if (node.kind === 'label') {
+    const text = textLines(wrap(node.name ?? '', node.width), node.x, node.y, base.label, false);
+    return `<g data-map-node="${id}"><rect ${box} fill="none" stroke="none"/>${text}</g>`;
+  }
+  const palette = paletteOf(node);
+  const fill = palette?.fill ?? base.fill;
+  const stroke = palette === undefined ? base.stroke : options.canvas === 'dark' ? palette.strokeDark : palette.stroke;
+  const label = palette?.text ?? base.label;
+  let text: string;
+  if (node.kind === 'group') {
+    text = textLines(wrap(shown.name, node.width - 2 * INSET), node.x + INSET, node.y + INSET, label, false);
+  } else {
+    // The broken marker (§ 8.2): a dashed border and a "!" before the name.
+    const lines = wrap(shown.broken ? `! ${shown.name}` : shown.name, node.width - 2 * INSET);
+    let type = '';
+    // Only a type of the registry has a word; a placeholder says no type.
+    const row = node.kind === 'object' && shown.target?.kind === 'object' ? MAP_OBJECT_TYPES[shown.target.type] : undefined;
+    if (row !== undefined && node.height >= SMALL_FROM) {
+      type = textLines([row.names[locale]], node.x + INSET, node.y + INSET, label, false, SMALL_SIZE);
+    }
+    text = type + textLines(lines, node.x + node.width / 2, node.y + (node.height - lines.length * LINE_HEIGHT) / 2, label, true);
+    // How many processes use the object (and make it: RM-08 § 8), at the bottom of a box that has a type line (§ 4.4).
+    const counted = type !== '' && options.relations !== undefined && shown.target?.kind === 'object' ? shown.target : undefined;
+    const uses = counted && mapUsedBy(options.relations!, counted.type, counted.id);
+    if (uses !== undefined) {
+      const made = mapMadeBy(options.relations!, counted!.type, counted!.id);
+      const C = messages(locale).cli;
+      const { partial } = options.relations!;
+      const words = made === undefined ? C.mapUsedBy(uses, partial) : C.mapMadeAndUsedBy(made, uses, partial);
+      const under = wrapText(words, Math.max(node.width - 2 * INSET, SMALL_SIZE), SMALL_SIZE);
+      text += textLines(under, node.x + INSET, node.y + node.height - INSET - under.length * SMALL_SIZE * 1.2, label, false, SMALL_SIZE);
+    }
+  }
+  const dash = shown.broken ? ' stroke-dasharray="6 4"' : '';
+  return `<g data-map-node="${id}"><rect ${box} fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="2"${dash}/>${text}</g>`;
+}
+
+/**
  * The map `mapId` of `document` as SVG. Throws `MapError` `LILA-NO-MAP` when `document` has no
  * loaded map with that id (an excluded map included).
  */
@@ -194,7 +249,6 @@ export function renderMapSvg(document: ProjectDocument, mapId: string, options: 
   const geometry = mapGeometry(map);
   const theme = options.look === 'theme';
   const base = theme && options.colors !== undefined ? options.colors : PAPER;
-  const dark = options.canvas === 'dark';
   const locale = options.locale ?? 'en';
   const shownName = printedName(document, locale);
 
@@ -212,45 +266,7 @@ export function renderMapSvg(document: ProjectDocument, mapId: string, options: 
   const body: string[] = [];
   for (const node of geometry.paintOrder) {
     extend(node.x, node.y, node.width, node.height);
-    const box = `x="${exact(node.x)}" y="${exact(node.y)}" width="${exact(node.width)}" height="${exact(node.height)}"`;
-    const id = escapeXml(node.id);
-    if (node.kind === 'label') {
-      const text = textLines(wrap(node.name ?? '', node.width), node.x, node.y, base.label, false);
-      body.push(`<g data-map-node="${id}"><rect ${box} fill="none" stroke="none"/>${text}</g>`);
-      continue;
-    }
-    const palette = paletteOf(node);
-    const fill = palette?.fill ?? base.fill;
-    const stroke = palette === undefined ? base.stroke : dark ? palette.strokeDark : palette.stroke;
-    const label = palette?.text ?? base.label;
-    const shown = shownName(node);
-    let text: string;
-    if (node.kind === 'group') {
-      text = textLines(wrap(shown.name, node.width - 2 * INSET), node.x + INSET, node.y + INSET, label, false);
-    } else {
-      // The broken marker (§ 8.2): a dashed border and a "!" before the name.
-      const lines = wrap(shown.broken ? `! ${shown.name}` : shown.name, node.width - 2 * INSET);
-      let type = '';
-      // Only a type of the registry has a word; a placeholder says no type.
-      const row = node.kind === 'object' && shown.target?.kind === 'object' ? MAP_OBJECT_TYPES[shown.target.type] : undefined;
-      if (row !== undefined && node.height >= SMALL_FROM) {
-        type = textLines([row.names[locale]], node.x + INSET, node.y + INSET, label, false, SMALL_SIZE);
-      }
-      text = type + textLines(lines, node.x + node.width / 2, node.y + (node.height - lines.length * LINE_HEIGHT) / 2, label, true);
-      // How many processes use the object (and make it: RM-08 § 8), at the bottom of a box that has a type line (§ 4.4).
-      const counted = type !== '' && options.relations !== undefined && shown.target?.kind === 'object' ? shown.target : undefined;
-      const uses = counted && mapUsedBy(options.relations!, counted.type, counted.id);
-      if (uses !== undefined) {
-        const made = mapMadeBy(options.relations!, counted!.type, counted!.id);
-        const C = messages(locale).cli;
-        const { partial } = options.relations!;
-        const words = made === undefined ? C.mapUsedBy(uses, partial) : C.mapMadeAndUsedBy(made, uses, partial);
-        const under = wrapText(words, Math.max(node.width - 2 * INSET, SMALL_SIZE), SMALL_SIZE);
-        text += textLines(under, node.x + INSET, node.y + node.height - INSET - under.length * SMALL_SIZE * 1.2, label, false, SMALL_SIZE);
-      }
-    }
-    const dash = shown.broken ? ' stroke-dasharray="6 4"' : '';
-    body.push(`<g data-map-node="${id}"><rect ${box} fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="2"${dash}/>${text}</g>`);
+    body.push(mapNodeSvg(node, shownName(node), options));
   }
 
   const ink = escapeXml(base.stroke);

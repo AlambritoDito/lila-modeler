@@ -44,7 +44,7 @@ async function opened(extra: Readonly<Record<string, string | null>> = {}): Prom
   return { document, read: versionFileReader(preserved) };
 }
 
-/** The engine on this thread. */
+/** The engine on this thread. The diagram is left out: `VersionMarks.test.tsx` has it. */
 const real: Compare = (document, read, before, after) => compareWithNames(document, read, before, after);
 
 let root: Root;
@@ -73,7 +73,7 @@ async function settle(): Promise<void> {
 }
 
 async function mount(props: Partial<CompareVersionsProps> = {}): Promise<void> {
-  await act(async () => root.render(<CompareVersions host={host()} before={RELEASED} after={null} compare={real} {...props} />));
+  await act(async () => root.render(<CompareVersions host={host()} before={RELEASED} after={null} compare={real} diagram={() => null} {...props} />));
   await settle();
 }
 
@@ -259,7 +259,7 @@ it('draws 2,000 changed items 100 rows at a time, with the total', async () => {
   const compare: Compare = async (project, read) => {
     const real = await compareVersions(project, read, RELEASED, null);
     const { compareModels } = await import('@lila-modeler/engine/bpmn');
-    const none = { elements: new Map(), attributes: new Map(), resources: new Map() };
+    const none = { elements: new Map(), attributes: new Map(), resources: new Map(), drawn: new Set<string>() };
     return { comparison: { ...real, ...(await compareModels(xml(''), xml(' x'))), scenarios: [] } as typeof real, names: { before: none, after: none } };
   };
   await mount({ host: host(big), compare });

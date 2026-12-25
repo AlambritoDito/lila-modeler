@@ -25,6 +25,7 @@ import {
   type OrgPosition,
   type OrgUnitNode,
   processIds,
+  externalUnits,
 } from '@lila-modeler/engine/project';
 
 /** Accents and case ignored, as the pickers and ⌘K search. */
@@ -33,11 +34,48 @@ function fold(text: string): string {
 }
 
 /** The types the panel creates and edits, in the order it lists them. */
-export const PANEL_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi'] as const;
+export const PANEL_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi', 'product', 'data-entity'] as const;
 export type PanelType = (typeof PANEL_TYPES)[number];
 
 export function isPanelType(type: string): type is PanelType {
   return (PANEL_TYPES as readonly string[]).includes(type);
+}
+
+/** `strings().externas`, as far as the mark needs it. */
+interface MarkWords {
+  readonly unidad: string;
+  readonly unidadPor: (unidad: string) => string;
+  readonly rolPor: (unidad: string) => string;
+}
+
+/** Per catalog array, which is replaced and never changed in place: the marks are asked row by row. */
+const MARKS = new WeakMap<readonly CatalogObject[], {
+  readonly from: ReadonlyMap<string, string>;
+  readonly names: ReadonlyMap<string, string>;
+  readonly roles: ReadonlyMap<string, unknown>;
+}>();
+
+/**
+ * #1014 (RM-06 § 3.3): the words that mark the unit or the role `type`/`id` as outside the
+ * organization; `undefined` for an internal one and for every other type (§ 3.2: a role is external
+ * when its unit is). `catalog` is the whole one: `externalUnits` walks it once per array.
+ */
+export function externalText(T: MarkWords, catalog: readonly CatalogObject[], type: string, id: string): string | undefined {
+  if (type !== 'unit' && type !== 'role') return undefined;
+  let marks = MARKS.get(catalog);
+  if (marks === undefined) {
+    MARKS.set(catalog, (marks = {
+      from: externalUnits(catalog),
+      names: new Map(catalog.flatMap((o) => (o.type === 'unit' ? [[o.id, o.name] as const] : []))),
+      roles: new Map(catalog.flatMap((o) => (o.type === 'role' ? [[o.id, o.unitRef] as const] : []))),
+    }));
+  }
+  const unit = type === 'unit' ? id : marks.roles.get(id);
+  const from = typeof unit === 'string' ? marks.from.get(unit) : undefined;
+  if (from === undefined) return undefined;
+  const name = marks.names.get(from)!;
+  if (type === 'role') return T.rolPor(name);
+  return from === id ? T.unidad : T.unidadPor(name);
 }
 
 /** The objects of one type, as the panel lists them. */
@@ -139,7 +177,7 @@ export type OrgRow =
   | { readonly kind: 'unit'; readonly object: CatalogObject; readonly level: number; readonly cycle: boolean; readonly cycleWith?: CatalogObject }
   | {
     readonly kind: 'position'; readonly object: CatalogObject; readonly level: number; readonly head: boolean;
-    readonly roles: readonly string[]; readonly unresolvedRoles: readonly string[];
+    readonly roles: readonly CatalogObject[]; readonly unresolvedRoles: readonly string[];
     /** The names of the first positions it reports to, joined (`''` for none), and how many are left out. */
     readonly reportsTo: string;
     readonly moreReportsTo: number;
@@ -179,7 +217,7 @@ export function orgRows(chart: ReturnType<typeof orgChart>): { tree: OrgRow[]; u
   const place = (rows: OrgRow[], p: OrgPosition, level: number): void => {
     rows.push({
       kind: 'position', object: p.position, level, head: p.head,
-      roles: p.roles.map((r) => r.name), unresolvedRoles: p.unresolvedRoles,
+      roles: p.roles, unresolvedRoles: p.unresolvedRoles,
       reportsTo: reportsTo(p.reportsTo), moreReportsTo: Math.max(0, p.reportsTo.length - REPORTS_TO_SHOWN),
     });
     for (const person of p.persons) rows.push({ kind: 'person', object: person, level: level + 1 });
@@ -229,32 +267,40 @@ export interface ProcessScan {
   readonly references: readonly (ProcessUse & { readonly type: string; readonly id: string })[];
 }
 
-/** What `scanProcesses` remembers between calls: the BPMN each slug was last read from, and what it held. */
-export type ScanCache = Map<string, { readonly source: ProcessSource; readonly scan: ProcessScan }>;
+/** What `scanProcesses` remembers between calls: the BPMN each slug was last read from, and what it held or why it could not be read. */
+export type ScanCache = Map<string, { readonly source: ProcessSource; readonly scan?: ProcessScan; readonly error?: unknown }>;
 
 /**
  * The references of each of `processes`, in their order. A process whose BPMN (and ids) are the
  * ones `cache` last saw is not read again; the others are, through the engine's `usageIndex` with
  * an empty catalog, which lists every reference as it is written. Slugs no longer listed are
- * forgotten. Throws what `usageIndex` throws when a model cannot be read without losing content.
+ * forgotten. Throws what `usageIndex` throws when a model cannot be read without losing content;
+ * with `unreadable` (#1167, RM-07 § 4.4: maps), such a process is listed there and the rest are read.
+ * `pause` is awaited after a process that was read, for a caller with a page to keep drawing.
  */
-export async function scanProcesses(processes: readonly ProcessSource[], cache: ScanCache): Promise<ProcessScan[]> {
+export async function scanProcesses(processes: readonly ProcessSource[], cache: ScanCache, unreadable?: ProcessSource[], pause?: () => void | Promise<void>): Promise<ProcessScan[]> {
   const scans: ProcessScan[] = [];
   for (const source of processes) {
     const known = cache.get(source.slug);
-    if (known !== undefined && known.source.xml === source.xml && known.source.id === source.id) {
-      scans.push(known.scan);
-      continue;
+    let read = known !== undefined && known.source.xml === source.xml && known.source.id === source.id ? known : undefined;
+    if (read === undefined) {
+      try {
+        const index = await usageIndex({
+          version: 1, id: 'scan', name: source.slug,
+          model: { id: source.slug, name: 'model.bpmn', xml: source.xml, revision: 0 },
+          scenarios: {}, scenarioRevisions: {}, runs: [],
+          process: { slug: source.slug, name: source.slug, ...(source.id !== undefined ? { id: source.id } : {}) },
+        });
+        read = { source, scan: { slug: source.slug, processes: processIds(source.xml), references: index.unresolved.filter((r): r is ProcessUse & { type: string; id: string } => 'element' in r) } };
+      } catch (error) {
+        read = { source, error };
+      }
+      cache.set(source.slug, read);
+      await pause?.();
     }
-    const index = await usageIndex({
-      version: 1, id: 'scan', name: source.slug,
-      model: { id: source.slug, name: 'model.bpmn', xml: source.xml, revision: 0 },
-      scenarios: {}, scenarioRevisions: {}, runs: [],
-      process: { slug: source.slug, name: source.slug, ...(source.id !== undefined ? { id: source.id } : {}) },
-    });
-    const scan: ProcessScan = { slug: source.slug, processes: processIds(source.xml), references: index.unresolved.filter((r): r is ProcessUse & { type: string; id: string } => 'element' in r) };
-    cache.set(source.slug, { source, scan });
-    scans.push(scan);
+    if (read.scan !== undefined) scans.push(read.scan);
+    else if (unreadable === undefined) throw read.error;
+    else unreadable.push(source);
   }
   const listed = new Set(processes.map((p) => p.slug));
   for (const slug of [...cache.keys()]) if (!listed.has(slug)) cache.delete(slug);

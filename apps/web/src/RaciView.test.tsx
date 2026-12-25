@@ -9,10 +9,12 @@ import { parseBpmn, readAnnotations } from '@lila-modeler/engine/bpmn';
 import { buildRoleReport, raciMatrix, toDocx, toHtml, type RaciMatrix } from '@lila-modeler/engine/process-document';
 import { processesOf, raciView, raciViewCsv, roleAssignments, type CatalogObject, type ProjectDocument } from '@lila-modeler/engine/project';
 import { strFromU8, unzipSync } from 'fflate';
+import { createHash } from 'node:crypto';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readCsv, readWorkbook } from '../../../packages/engine/src/xlsx-read.js';
+import { sipocHotelRepository } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
 import { setLocale } from './i18n';
 import { AUDITOR, BILLING_CLERK, FINANCE, FRONT_OFFICE, HOTEL_CATALOG, HOTEL_CYCLIC_CATALOG, hotelRepository, LEGACY_ROLE, OPERATIONS, RECEPTIONIST, SHIFT_SUPERVISOR } from './RaciView.fixture';
 import { RaciView } from './RaciView';
@@ -357,6 +359,18 @@ describe('Role report (#737)', () => {
     return salida;
   }
 
+  it('with a saved version, says that it is made from the working drafts (#1236)', async () => {
+    const card = { id: 'version-4k9w2m7q1z8c', process: 'x', processName: 'x', name: '1.0', createdAt: '2026-12-02T09:30:00.000Z', state: 'draft', files: [] } as unknown as NonNullable<ProjectDocument['versions']>[number];
+    const line = 'Made from the working drafts, not from saved versions.';
+    const montado = await montar({ ...hotelRepository(), versions: [card] });
+    const con = await pedir('Receptionist', 'html', montado) as string;
+    expect(con.split('\n').filter((l) => l.includes(line))).toHaveLength(1);
+    desmontar.splice(0).forEach((d) => d());
+    const sin = await pedir('Receptionist', 'html', await montar(hotelRepository())) as string;
+    expect(sin).not.toContain(line);
+    expect(con.split('\n').filter((l) => !l.includes(line)).join('\n')).toBe(sin);
+  });
+
   it('Receptionist → HTML: Greet guest R, Verify booking R (Check-in), Close the stay R (Check-out), equal to its All processes column, from This process and with a unit filter', async () => {
     const doc = hotelRepository();
     const montado = await montar(doc);
@@ -455,5 +469,41 @@ describe('Role report (#737)', () => {
     const role = HOTEL_CATALOG.find((o) => o.id === RECEPTIONIST)!;
     expect(html).toBe(toHtml(buildRoleReport({ role, assignments: roleAssignments(await raciView(hotelRepository(), { locale: 'es' }), RECEPTIONIST), date: fecha, locale: 'es', catalog: HOTEL_CATALOG })));
     expect(html).toContain('Totales');
+  });
+});
+
+describe('external units in the RACI view (#1014)', () => {
+  const conFinanzas = async (): Promise<ProjectDocument> => {
+    const documento = await sipocHotelRepository();
+    return { ...documento, catalog: documento.catalog!.map((o) => (o.id === FINANCE ? { ...o, external: true } : o)) };
+  };
+  const columna = (nombre: string): HTMLElement => [...dialogo().querySelectorAll<HTMLElement>('thead th')].find((th) => th.querySelector('.raci-rol')?.textContent === nombre)!;
+
+  it('marks the column of an external role and the unit filter; the exports keep their bytes; the report says it', async () => {
+    const montado = await montar(await conFinanzas());
+    await alcance(R.todos);
+    expect(columna('Billing clerk').querySelector('.marca-externa')!.textContent).toBe('External (from Finance)');
+    // Part of the column header's text, which names the cells under it.
+    expect(columna('Billing clerk').textContent).toContain('Billing clerk External (from Finance)');
+    expect(columna('Receptionist').querySelector('.marca-externa')).toBeNull();
+    const opciones = [...dialogo().querySelectorAll('.raci-unidad option')].map((o) => o.textContent!.trim());
+    expect(opciones).toContain('Finance · External');
+    expect(opciones).toContain('Booking desk · External (from Travel agency)');
+
+    const boton = (texto: string): HTMLButtonElement => [...dialogo().querySelectorAll('button')].find((b) => b.textContent === texto)!;
+    await act(async () => { boton(R.exportarCsv).click(); });
+    // The hash of the fixture's RACI CSV at e8de79ea, before the mark (and with Finance not ticked).
+    expect(createHash('sha256').update(montado.exportar.mock.calls[0]![1]).digest('hex').slice(0, 16)).toBe('3e374261c8a745e2');
+
+    await act(async () => { [...columna('Billing clerk').querySelectorAll('button')].find((b) => b.textContent === 'HTML')!.click(); });
+    await vi.waitFor(() => { expect(montado.informe).toHaveBeenCalledOnce(); });
+    expect(montado.informe.mock.calls[0]![1]).toContain('Finance, external (from Finance)');
+  });
+
+  it('speaks Spanish: a role is «Externo»', async () => {
+    setLocale('es');
+    await montar(await conFinanzas());
+    await vi.waitFor(() => { expect(columna('Billing clerk')).toBeDefined(); });
+    expect(columna('Billing clerk').querySelector('.marca-externa')!.textContent).toBe('Externo (por Finance)');
   });
 });

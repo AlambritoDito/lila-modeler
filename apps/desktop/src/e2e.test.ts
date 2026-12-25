@@ -70,6 +70,11 @@ describe('e2eOverrides', () => {
     expect(e2eOverrides({ LILA_E2E_RECOVERY: 'yes' })).toEqual({});
   });
 
+  it('LILA_E2E_OPEN_ATTACHMENT=log and LILA_E2E_MARK=fail; anything else is ignored (#939)', () => {
+    expect(e2eOverrides({ LILA_E2E_OPEN_ATTACHMENT: 'log', LILA_E2E_MARK: 'fail' })).toEqual({ openAttachment: 'log', mark: 'fail' });
+    expect(e2eOverrides({ LILA_E2E_OPEN_ATTACHMENT: '1', LILA_E2E_MARK: 'ok' })).toEqual({});
+  });
+
   it('LILA_E2E_LOG con una ruta: se toma tal cual', () => {
     expect(e2eOverrides({ LILA_E2E_LOG: '/tmp/lila-e2e.log' })).toEqual({ logPath: '/tmp/lila-e2e.log' });
   });
