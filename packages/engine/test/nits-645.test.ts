@@ -292,10 +292,10 @@ describe('put_process_bpmn arguments', () => {
   test('a replace dry run on a one-process version 2 file reports the slug and name the write gives', async () => {
     const file = join(scratch, 'pedido.lila');
     copyFileSync(exampleLila, file);
-    // A version 2 archive whose manifest lists one process, `mostrador` (as in written-slug.test.ts).
+    // A version 2 archive whose manifest lists one process, `mostrador`, named as the project (as in written-slug.test.ts).
     const { document } = await readLilaFile(file);
     const copia = { ...processesOf(document)[0]!, slug: 'copia', name: 'Copia' };
-    const entries = unzipSync(encodeLila({ ...document, process: { slug: 'mostrador', name: 'Mostrador' }, processes: [copia] }));
+    const entries = unzipSync(encodeLila({ ...document, process: { slug: 'mostrador', name: document.name }, processes: [copia] }));
     const manifest = JSON.parse(strFromU8(entries['lila-project.json']!)) as { processes: { slug: string }[] };
     manifest.processes = manifest.processes.filter((p) => p.slug === 'mostrador');
     const kept = Object.fromEntries(Object.entries(entries).filter(([name]) => !name.startsWith('processes/copia/')));

@@ -273,8 +273,8 @@ export async function putLilaProcessBpmn(request: PutLilaProcessBpmnRequest): Pr
     next = withProcesses(document, others.map((p) => (p.slug === current.slug ? target : p)));
   }
 
-  // #613: a one-process version 2 archive is written as version 1, and its process then takes the
-  // project's name and the slug that follows it; a dry run reports what the write would give (#645).
+  // #613: a one-process version 2 archive named as its process is written as version 1, where the
+  // process takes the slug that follows the project's name; a dry run reports what the write would give (#645).
   const landed = current === undefined ? target : processesOf(next)[others.findIndex((p) => p.slug === current.slug)]!;
   let { slug, name } = landed;
   let slugs = processesOf(next).map((p) => p.slug);

@@ -564,6 +564,12 @@ describe('DesktopStore — extensiones de OP-14 incremento 2 (recientes, apertur
     expect([...store.occupiedSlugs()].sort()).toEqual(['cobro', 'envio', 'pedido']);
     store.forget();
     expect(store.occupiedSlugs()).toEqual([]);
+    // An only process with a name of its own has a folder too (#1175); one named as the project does not.
+    bridge.queueChooseFolder('/carpeta/otro');
+    await store.saveProject(documentoBase());
+    expect(store.occupiedSlugs()).toEqual([]);
+    await store.saveProject(documentoBase({ process: { slug: 'archivo', name: 'Archivo' } }));
+    expect(store.occupiedSlugs()).toEqual(['archivo']);
   });
 
   it('un diagrama suelto con un segundo proceso (#498) pide destino y se guarda entero', async () => {
@@ -1018,6 +1024,27 @@ describe('DesktopStore and attachments (#938)', () => {
       throw new Error('Error invoking remote method \'lila:writeProject\': Error: E-ADJUNTO (unreadable): The attached file "a.pdf" can no longer be read.');
     };
     await expect(store.saveProject(document)).rejects.toThrow(/^The attached file "a\.pdf" can no longer be read\.$/);
+  });
+
+  it('shows the refusal of a save over an unreadable measurement file in words, without the IPC error (#1191)', async () => {
+    const bridge = new FakeBridge();
+    bridge.openRecentImpl = async () => reply({});
+    const store = new DesktopStore(bridge);
+    const document = (await store.openRecent('/a.lila'))!;
+    bridge.writeProject = async () => {
+      throw new Error('Error invoking remote method \'lila:writeProject\': Error: E-DOCUMENTO (measurements): Nothing was saved: records/kpi-observation/a.json cannot be read.');
+    };
+    await expect(store.saveProject(document)).rejects.toThrow(/^Nothing was saved: records\/kpi-observation\/a\.json cannot be read\.$/);
+  });
+
+  it('a measurement file that cannot be asked about says nothing (#1191)', async () => {
+    const bridge = new FakeBridge();
+    const store = new DesktopStore(bridge);
+    expect(await store.measurementFile('p', 'a')).toBeNull();
+    Object.assign(bridge, { measurementFile: async (project: string, kpi: string) => (project === 'p' && kpi === 'a' ? 'unreadable' : 'absent') });
+    expect(await store.measurementFile('p', 'a')).toBe('unreadable');
+    Object.assign(bridge, { measurementFile: async () => { throw new Error('x'); } });
+    expect(await store.measurementFile('p', 'a')).toBeNull();
   });
 
   it('presentEntries follows the open repository: undoOpen goes back, forget empties it', async () => {

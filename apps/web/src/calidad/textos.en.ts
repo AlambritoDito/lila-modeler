@@ -142,6 +142,7 @@ export const calidadEn = {
     pistaFecha: (hoy: string): string => `Use a date that is not after today (${hoy}).`,
     pistaOrden: (primero: string, segundo: string): string => `«${primero}» cannot be after «${segundo}».`,
     pistaFechaReal: 'Write a whole date.',
+    pistaElegir: 'Choose a name from the list, or clear what is typed.',
     pistaLista: 'At most 50.',
     pistaRespuesta: 'Answer yes or no.',
     pistaNecesaria: (estado: string, campo: string): string => `"${estado}" needs «${campo}».`,

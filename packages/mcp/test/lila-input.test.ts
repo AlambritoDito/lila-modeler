@@ -150,11 +150,12 @@ describe('read-only tools on a .lila', () => {
 });
 
 /**
- * A version 2 archive whose manifest lists a single process, `mostrador` (#517): any write saves it
- * as version 1, where its process is named after the project (`pedido`).
+ * A version 2 archive whose manifest lists a single process, `mostrador` (#517), named as the
+ * project unless `own` (#1175): any write saves it as version 1, where its slug follows that name (`pedido`).
  */
-function oneProcessVersion2(name: string): string {
-  const entries = unzipSync(encodeLila({ ...repositoryDocument(), process: { slug: 'mostrador', name: 'Mostrador' } }));
+function oneProcessVersion2(name: string, own?: string): string {
+  const document = repositoryDocument();
+  const entries = unzipSync(encodeLila({ ...document, process: { slug: 'mostrador', name: own ?? document.name } }));
   const manifest = JSON.parse(strFromU8(entries['lila-project.json']!)) as { processes: { slug: string }[] };
   manifest.processes = manifest.processes.filter((p) => p.slug === 'mostrador');
   const kept = Object.fromEntries(Object.entries(entries).filter(([entry]) => !entry.startsWith('processes/copia/')));
@@ -178,6 +179,14 @@ describe('writes on a one-process version 2 .lila report the process as written 
     // The reply names what is there: the next call by that slug finds it.
     const run = await call('run_simulation', { model: file, process: payload.process, scenario: 'as-is', replications: 1 });
     expect(run.isError, run.text).toBe(false);
+  });
+
+  test('patch_scenario on one with a name of its own: nothing moves (#1175)', async () => {
+    const file = oneProcessVersion2('named.lila', 'Mostrador');
+    const result = await call('patch_scenario', { project: file, scenario: 'as-is', patch: [{ op: 'replace', path: '/resources/cajero/capacity', value: 4 }] });
+    expect(result.isError, result.text).toBe(false);
+    expect(JSON.parse(result.text)).toMatchObject({ process: 'mostrador', scenario: { model: `${file}/processes/mostrador/model.bpmn` } });
+    expect(decodeLila(new Uint8Array(readFileSync(file))).process).toEqual({ slug: 'mostrador', name: 'Mostrador' });
   });
 
   test('run_simulation with saveRun: savedRun.process', async () => {

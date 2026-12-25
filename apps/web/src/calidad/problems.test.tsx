@@ -54,3 +54,29 @@ it('the hook follows the revisions of the host', async () => {
   expect(given).toHaveLength(0);
   act(() => root.unmount());
 });
+
+it('the hook computes again when records, catalog, versions or the ids of a diagram change, not on a move (#1303)', async () => {
+  setLocale('en');
+  const about = { ...first, ownerRef: 'role-gone', about: [{ process: BROKEN.process!.id!, element: 'Task_gone' }] } as QualityRecord;
+  const start: ProjectDocument = { ...BROKEN, qualityRecords: [about] };
+  const host = memoryQualityHost(start, read);
+  let given: readonly unknown[] = [];
+  const Probe = ({ revision }: { revision: number }): null => { given = useQualityProblems({ ...host, revision, current: host.current }); return null; };
+  const root = createRoot(document.createElement('div'));
+  let revision = 0;
+  const show = async (next: ProjectDocument): Promise<readonly unknown[]> => {
+    host.document = next;
+    await act(async () => { root.render(<Probe revision={++revision} />); });
+    for (let turns = 0; turns < 20; turns++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    return given;
+  };
+  const xml = (from: (text: string) => string, of: ProjectDocument = start): ProjectDocument => ({ ...of, model: { ...of.model, xml: from(of.model.xml) } });
+  const before = await show(start);
+  expect(before).toHaveLength(2);
+  expect(await show(xml((text) => text.replace(/ x="(\d+)"/, (_, x) => ` x="${Number(x) + 10}"`)))).toBe(before);
+  const added = await show(xml((text) => text.replace('</bpmn:process>', '<bpmn:task id="Task_gone" /></bpmn:process>')));
+  expect(added).toHaveLength(1);
+  expect(await show({ ...start, catalog: [...start.catalog!, { type: 'role', id: 'role-gone', name: 'Back', revision: 1 }] })).toHaveLength(1);
+  expect(await show({ ...start, qualityRecords: [] })).toHaveLength(0);
+  act(() => root.unmount());
+});

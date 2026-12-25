@@ -194,8 +194,8 @@ export async function patchLilaScenario(request: PatchLilaScenarioRequest): Prom
   const base = loadResolvedScenario(lilaScenarioPath(lila, entry), read, locale);
 
   const written = (target: string, resolvedScenario: ResolvedScenario, notes: string[], document: ProjectDocument): PatchLilaScenarioResult => {
-    // Where the process is in the file now (#613): a one-process version 2 archive is version 1 after
-    // the write, so its slug and the folder its `model` resolves under change with it.
+    // Where the process is in the file now (#613): a one-process version 2 archive may be version 1
+    // after the write, so its slug and the folder its `model` resolves under change with it.
     const { slug, root } = lilaWritten(lila, document);
     const model = resolvedScenario.model.startsWith(lila.root) ? `${root}${resolvedScenario.model.slice(lila.root.length)}` : resolvedScenario.model;
     return { scenario: { ...resolvedScenario, model }, file: lila.file, process: slug, entry: target, written: true, dryRun, notes };

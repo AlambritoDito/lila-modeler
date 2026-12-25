@@ -79,8 +79,9 @@ export interface ProcessDocument {
  *
  * A repository with more than one process (ADR-029, #498) adds `process` — the slug and name of
  * that first process — and `processes`, the others in order. Use `processesOf` and
- * `withProcesses` (`repository.ts`) instead of assembling these by hand. Without `processes` the
- * document is a version 1 project and is written as one, byte for byte.
+ * `withProcesses` (`repository.ts`) instead of assembling these by hand. Without `processes`, and
+ * without a `process` whose name is not the project's (#1175), the document is a version 1 project
+ * and is written as one, byte for byte.
  */
 export interface ProjectDocument {
   readonly version: 1;
@@ -91,8 +92,8 @@ export interface ProjectDocument {
   readonly scenarioRevisions: Readonly<Record<string, number>>;
   readonly runs: readonly StoredRun[];
   /**
-   * Slug and name of the first process: with `processes`, and also when read from a version 2
-   * manifest that lists a single process (#517).
+   * Slug and name of the first process: with `processes`, when the only process has a name of its
+   * own (#1175), and also when read from a version 2 manifest that lists a single process (#517).
    */
   readonly process?: { readonly id?: string; readonly slug: string; readonly name: string };
   /** The repository's other processes, in order (ADR-029). Absent: a one-process project. */
@@ -100,7 +101,7 @@ export interface ProjectDocument {
   /**
    * `3` once the document is a version 3 repository (RM-01 § 1.3): read as one, or given its first
    * catalog object (`asVersion3`). It never goes back, even when the last object is removed.
-   * Absent: version 1 or 2, decided by the number of processes as before.
+   * Absent: version 1 or 2, decided by the processes (`formatVersionOf`).
    */
   readonly formatVersion?: 3;
   /**
