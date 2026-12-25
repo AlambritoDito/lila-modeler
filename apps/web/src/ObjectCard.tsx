@@ -122,12 +122,19 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
   }, [tapada]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pedidoVisto = useRef(pedido);
+  /** #1307: the windows the card came on top of, and how many steps it had then. */
+  const encima = useRef<{ readonly ventana: HTMLDialogElement; readonly foco: Element | null; readonly pasos: number }[]>([]);
   useEffect(() => {
     if (pedidoVisto.current === pedido) return;
     pedidoVisto.current = pedido;
+    // #1307: asked from a window that is over the card: it comes on top, taking that window's place until it closes.
+    if (dialogo.current?.open === false) {
+      const ventana = document.querySelector<HTMLDialogElement>('dialog[open]');
+      if (ventana !== null) encima.current.push({ ventana, foco: document.activeElement, pasos: pila.length });
+      ventana?.close();
+      dialogo.current.showModal();
+    }
     abrir(pedido);
-    // #1307: asked from a window that is over the card: it comes on top of that window.
-    if (dialogo.current?.open === false) dialogo.current.showModal();
   }, [pedido]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { type, id } = actual.objeto;
@@ -183,15 +190,28 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
     mostrar([...pila.slice(0, -1), { objeto: actual.objeto, ...(fila === undefined ? {} : { fila }), limites }, { objeto: siguiente }]);
   }
 
-  function volver(): void {
-    const antes = pila[pila.length - 2]!;
+  /** Back to the step `n`, the ones after it gone. */
+  function volverA(n: number): void {
+    const antes = pila[n - 1]!;
     pendiente.current = antes.fila;
-    mostrar([...pila.slice(0, -2), { objeto: antes.objeto }], antes.limites);
+    mostrar([...pila.slice(0, n - 1), { objeto: antes.objeto }], antes.limites);
+  }
+
+  function volver(): void {
+    volverA(pila.length - 1);
   }
 
   /** Closes and shows again the dialog the card was opened over, with the focus where it was. */
   function cerrar(): void {
     dialogo.current?.close();
+    // #1307: it came over a window: that one comes back, and the card waits under it as it was.
+    const sobre = encima.current.pop();
+    if (sobre?.ventana.isConnected === true) {
+      sobre.ventana.showModal();
+      if (sobre.foco instanceof HTMLElement) sobre.foco.focus();
+      volverA(sobre.pasos);
+      return;
+    }
     restaurar();
     devolverFoco(previo.current);
     onCerrar();

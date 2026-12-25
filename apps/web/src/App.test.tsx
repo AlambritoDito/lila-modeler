@@ -11376,6 +11376,16 @@ it('a control opened from a record window that is over its card comes on top of 
   await act(async () => { ventanasDeRegistro()[0]!.querySelector<HTMLButtonElement>(`button[aria-label="${T.calidad.formulario.abrirDe(control)}"]`)!.click(); });
   await hayEspera(() => { expect(tarjeta().open).toBe(true); });
   expect(ventanasDeRegistro()).toHaveLength(1);
+  const abiertos = () => [...container.querySelectorAll<HTMLDialogElement>('dialog')].filter((d) => d.open);
+  // The card over the window, then the window over the card again, then the card over the list.
+  expect(abiertos()).toEqual([tarjeta()]);
+  const escape = (d: HTMLDialogElement) => act(async () => { d.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  await escape(tarjeta());
+  expect(abiertos()).toEqual([ventanasDeRegistro()[0]]);
+  await escape(ventanasDeRegistro()[0]!);
+  await hayEspera(() => { expect(abiertos()).toEqual([tarjeta()]); });
+  await escape(tarjeta());
+  await hayEspera(() => { expect(abiertos()).toEqual([ventanaCalidad()]); });
 });
 
 it('a copy of the project opened with a record window open and typed in drops the window and is not written (#1307)', async () => {
