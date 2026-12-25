@@ -10,6 +10,7 @@
  * `apps/desktop/src/projectTypes.ts`.
  */
 import type { RunResult } from '@lila-modeler/engine';
+import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { Scenario } from '@lila-modeler/engine/schema';
 import type { SaveOutcome, ImportedBpmn, LilaBridge, LilaProjectDocument, OpenPathRequest, Recent } from '../../../desktop/src/bridge.js';
 import type {
@@ -74,7 +75,7 @@ export class DesktopStore implements ProjectSessionStore {
   private activeLoose = false;
   /** Folders under `processes/` of the active folder, plus every slug saved there since (#498). */
   private occupied = new Set<string>();
-  /** `attachments` of the last read (#938); a new repository has none. */
+  /** `attachments` of the last read or save (#938, #948); a new repository has none. */
   private present: readonly AttachmentEntry[] = [];
 
   constructor(bridge: LilaBridge = requireWindowLila()) {
@@ -132,7 +133,7 @@ export class DesktopStore implements ProjectSessionStore {
    */
   async saveProject(
     document: ProjectDocument,
-    options?: { saveAs?: boolean; overwrite?: boolean; asFolder?: boolean },
+    options?: { saveAs?: boolean; overwrite?: boolean; asFolder?: boolean; onReport?: (report: WriteReport) => void },
   ): Promise<ProjectDocument | null> {
     const explicitSaveAs = options?.saveAs === true;
     // Guardia de identidad (OP-14, revisión de A: "openProject no debe permitir guardar el
@@ -187,9 +188,10 @@ export class DesktopStore implements ProjectSessionStore {
     // diagrama de ventas y dejaba `ventas.bpmn` con la versión vieja. Un "destino nuevo"
     // («Guardar como», o el primer guardado) es siempre un proyecto completo con su `model.bpmn`,
     // así que ahí no se reenvía ni el archivo ni lo de "diagrama suelto".
+    let reply: Awaited<ReturnType<LilaBridge['writeProject']>> | undefined;
     const sobreSuPropiaCarpeta = explicitSaveAs && this.activeLoose && dir === this.activeDir;
     try {
-      await this.bridge.writeProject(dir, document, {
+      reply = await this.bridge.writeProject(dir, document, {
         saveAs: isNewDestination,
         overwrite: options?.overwrite === true,
         ...(isNewDestination || this.activeModelFile === undefined ? {} : { modelFile: this.activeModelFile }),
@@ -217,6 +219,12 @@ export class DesktopStore implements ProjectSessionStore {
     }
     // What was just written is on disk now: those folders stay even if the process is deleted.
     if ((document.processes?.length ?? 0) > 0) for (const p of processesOf(document)) this.occupied.add(p.slug);
+    // What the container holds now; not known after the save of a loose diagram, which has none.
+    if (reply !== undefined) {
+      const { attachments, ...report } = reply;
+      if (attachments !== undefined) this.present = attachments;
+      options?.onReport?.(report);
+    }
     return document;
   }
 
@@ -267,23 +275,45 @@ export class DesktopStore implements ProjectSessionStore {
     this.activeLoose = false;
   }
 
+  /** #1233: the frozen files stay in the main process; no channel reads one yet (#1234). */
+  async readVersionFile(): Promise<null> {
+    return null;
+  }
+
   presentEntries(): readonly AttachmentEntry[] {
     return this.present;
+  }
+
+  /** The first save of a restored copy asks where, but what its source holds is known already (#948). */
+  restored(attachments: readonly AttachmentEntry[]): void {
+    this.present = attachments;
   }
 
   /** #938: `dir` is this store's, `null` while `project` was never saved. */
   async stage(project: string, id: string): Promise<AttachmentRef | null> {
     if (this.bridge.stageAttachment === undefined) return null;
-    const dir = this.activeDocument?.id === project ? this.activeDir : null;
-    try {
-      return await this.bridge.stageAttachment({ project, dir, id });
-    } catch (error) {
-      // Only the message crosses IPC: the reason travels in it (`attachments.ts`).
-      const found = error instanceof Error ? /E-ADJUNTO \(([a-z-]+)(?: (\d+))?\)/.exec(error.message) : null;
-      if (found === null) throw error;
-      const [, reason, limit] = found;
-      throw new AttachmentError({ reason: reason as AttachmentRefusal, ...(limit === undefined ? {} : { limit: Number(limit) }) });
-    }
+    return this.bridge.stageAttachment({ project, dir: this.dirOf(project), id }).catch(rechazoAdjunto);
+  }
+
+  /** The container of `project`: the open one, or `null` while it was never saved. */
+  private dirOf(project: string): string | null {
+    return this.activeDocument?.id === project ? this.activeDir : null;
+  }
+
+  // #939: main finds the file and its name from the document id and the hash. The app's own bridge has
+  // the three channels; only a test double lacks them.
+  async open(id: string, sha256: string, project: string): Promise<void> {
+    await this.bridge.openAttachment!({ project, dir: this.dirOf(project), id, sha256 }).catch(rechazoAdjunto);
+  }
+
+  /** Without the path main answers: nothing in the app needs it. */
+  async export(id: string, sha256: string, project: string): Promise<{ readonly marked: boolean } | null> {
+    const saved = await this.bridge.exportAttachment!({ project, dir: this.dirOf(project), id, sha256 }).catch(rechazoAdjunto);
+    return saved === null ? null : { marked: saved.marked };
+  }
+
+  async read(id: string, sha256: string, project: string): Promise<Uint8Array> {
+    return this.bridge.readAttachment!({ project, dir: this.dirOf(project), id, sha256 }).catch(rechazoAdjunto);
   }
 
   /**
@@ -454,6 +484,22 @@ export class DesktopStore implements ProjectSessionStore {
 }
 
 /**
+ * A refusal of an attachment channel, back as it was in main (`attachments.ts`, `attachmentFiles.ts`).
+ * Only the message crosses IPC: the reason travels in it. A place an export cannot go to, a file the
+ * system did not open and a copy that could not be written come with their text for the user.
+ */
+function rechazoAdjunto(error: unknown): never {
+  const message = error instanceof Error ? error.message : '';
+  const found = /E-ADJUNTO \(([a-z-]+)(?: (\d+))?\)/.exec(message);
+  if (found !== null) {
+    const [, reason, limit] = found;
+    throw new AttachmentError({ reason: reason as AttachmentRefusal, ...(limit === undefined ? {} : { limit: Number(limit) }) });
+  }
+  const text = /Error: (?:E-DESTINO-INVALIDO|E-APERTURA|E-ADJUNTO): (.+)$/s.exec(message)?.[1];
+  throw text === undefined ? error : new Error(text);
+}
+
+/**
  * `E-CARPETA-OCUPADA` reaches here as `"<code>: <Spanish detail>"` from main (#517, item 3): it is
  * shown in the UI language, naming what is in the way so the user knows what to move (QA of #531),
  * instead of raw and only in Spanish. The disk detail quotes `processes/…` or `model.bpmn` when
@@ -462,6 +508,9 @@ export class DesktopStore implements ProjectSessionStore {
  * other error is rethrown as it came.
  */
 function traducirOcupada(error: unknown, dir: string): never {
+  // `E-ADJUNTO` (#948): main says it in the UI language already, with the file and its documents.
+  const adjunto = error instanceof Error ? /E-ADJUNTO \([^)]*\): (.+)$/s.exec(error.message)?.[1] : undefined;
+  if (adjunto !== undefined) throw new Error(adjunto);
   // `E-ARCHIVO-OCUPADO` (#466): another program held the `.lila`'s lock while it saved. Nothing
   // changed on disk and nothing was written; the user only has to try again.
   if (error instanceof Error && error.message.includes('E-ARCHIVO-OCUPADO')) {

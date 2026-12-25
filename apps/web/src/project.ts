@@ -1,7 +1,7 @@
 import { marcarExportador } from '@lila-modeler/engine/bpmn';
 import type { ProcessIR } from '@lila-modeler/engine';
-import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, processesOf, ProjectFormatError, readProjectDocument } from '@lila-modeler/engine/project';
-import type { LilaPreserved, MeasurementFile, ProcessDocument } from '@lila-modeler/engine/project';
+import { ARCHIVE_BYTES, decodeLilaArchive, deletedVersionFiles, encodeLila, processesOf, ProjectFormatError, readProjectDocument } from '@lila-modeler/engine/project';
+import type { LilaPreserved, MeasurementFile, ProcessDocument, QualityRecord, VersionCard } from '@lila-modeler/engine/project';
 import type { ProjectErrorCode } from '@lila-modeler/engine/project';
 import type { ProjectDocument, ProjectSessionStore, ProjectStore, ScenarioDocument } from './store/ProjectStore';
 import { strings } from './i18n';
@@ -171,6 +171,31 @@ export function encodeProject(doc: ProjectDocument): Uint8Array<ArrayBuffer> {
 }
 
 /**
+ * What memory keeps now, for an open that may not take: the function returned puts it back. Another
+ * copy of the open project has its id, and `readLila` had replaced what this one keeps (QA of #1233).
+ */
+export function recordarConservadas(): () => void {
+  const antes = [conservadas, cargas, avisosPendientes].map((mapa) => ({ mapa: mapa as Map<string, unknown>, copia: [...mapa] }));
+  return () => {
+    for (const { mapa, copia } of antes) {
+      mapa.clear();
+      for (const [id, valor] of copia) mapa.set(id, valor);
+    }
+  };
+}
+
+/**
+ * #1233: `datos`, the archive just written for `doc`, becomes what memory keeps when the save added
+ * the frozen files of a new version or left out those of a deleted one (RM-09 §§ 2.5, 3.3). The
+ * engine's writer already applied both rules; without versions nothing changes.
+ */
+export function conservarEscrito(doc: ProjectDocument, datos: Uint8Array): void {
+  const previo = conservadas.get(doc.id);
+  if (doc.versionContents === undefined && (previo === undefined || deletedVersionFiles(doc, Object.entries(previo.objects)).size === 0)) return;
+  conservadas.set(doc.id, decodeLilaArchive(datos).preserved);
+}
+
+/**
  * The warning that automatic recovery in the browser will not include the entries the file of `id`
  * kept (owner decision 4 of #127), or `null`. Once per read: it is taken, not peeked.
  */
@@ -306,6 +331,43 @@ export function measurementsToken(doc: Pick<ProjectDocument, 'measurements'>): s
     measurementSerials.set(file, serial);
     return `|${file.id}:${serial}`;
   }).join('');
+}
+
+const versionSerials = new WeakMap<VersionCard, number>();
+let lastVersionSerial = 0;
+/**
+ * The saved versions' part of a document's change state (#1233): each card's id and the object that
+ * holds it. A card has no revision, and every operation that changes one stores a new object.
+ */
+export function versionsToken(doc: Pick<ProjectDocument, 'versions'>): string {
+  return (doc.versions ?? []).map((card) => {
+    const serial = versionSerials.get(card) ?? ++lastVersionSerial;
+    versionSerials.set(card, serial);
+    return `^${card.id}:${serial}`;
+  }).join('');
+}
+
+const qualitySerials = new WeakMap<object, number>();
+let lastQualitySerial = 0;
+function qualitySerial(value: object): number {
+  const serial = qualitySerials.get(value) ?? ++lastQualitySerial;
+  qualitySerials.set(value, serial);
+  return serial;
+}
+/** By list: the token of 5,000 records is built once per change, not on every render. */
+const recordListTokens = new WeakMap<readonly QualityRecord[], string>();
+/**
+ * The quality part of a document's change state (RM-10, #1300): the content of the switch, which is
+ * a few fields, so that off and on again is as saved; and the object of each record. A record has no
+ * revision (§ 2.2), so nothing of it is read: a change stores a new object, and an undo the very
+ * object of before.
+ */
+export function qualityToken(doc: Pick<ProjectDocument, 'quality' | 'qualityRecords'>): string {
+  const { quality, qualityRecords: records } = doc;
+  if (quality === undefined && records === undefined) return '';
+  let list = records === undefined ? '' : recordListTokens.get(records);
+  if (list === undefined) recordListTokens.set(records!, list = records!.map(qualitySerial).join(','));
+  return `q${quality === undefined ? '' : JSON.stringify(quality)}:${list}`;
 }
 
 /** The one model file of a project folder or `.lila`. */

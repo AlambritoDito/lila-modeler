@@ -7,7 +7,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mapOutline, processesOf, type MapOutlineItem, type MapOutlineNode, type ProjectDocument } from '@lila-modeler/engine/project';
+import { mapOutline, mapRelations, processesOf, usageIndex, withMaps, type MapOutlineItem, type MapOutlineNode, type ProjectDocument } from '@lila-modeler/engine/project';
 import { setLocale } from '../i18n';
 import { HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture';
 import { en as T } from '../strings.en';
@@ -144,8 +144,64 @@ it('object boxes: the name of the object, a placeholder said, a broken one marke
   const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
   const caja = (id: string, type: string) => ({ id, kind: 'object' as const, name: id, x: 0, y: 900, width: 180, height: 72, target: { type, object: 'x-1' } });
   const m = await montar({ ...doc, maps: [{ ...mapa, nodes: [...mapa.nodes, caja('roto', 'system'), caja('rol', 'role')] }] }, APPLICATIONS_MAP_ID);
-  expect(leer(listas()[0]!)).toEqual([['Front office', ['Property system', 'Check-in']], 'Payment gateway', 'Loyalty app (not chosen yet) — placeholder', '! roto', 'rol']);
-  await act(async () => boton('Payment gateway').click());
+  expect(leer(listas()[0]!)).toEqual([['Front office', ['Property system — System', 'Check-in']], 'Payment gateway — System', 'Loyalty app (not chosen yet) — placeholder', '! roto — System', 'rol']);
+  await act(async () => boton('Payment gateway — System').click());
   expect(m.seleccionados).toContain('node-pay000000001');
   expect(m.activados).toEqual([]);
+});
+
+it('object boxes hand up their target when the shell takes it; a person target is not named (#1165)', async () => {
+  const doc = mapKindsHotel();
+  const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  const roto = { id: 'roto', kind: 'object' as const, x: 0, y: 900, width: 180, height: 72, target: { type: 'system', object: 'person-ana' } };
+  const documento = { ...doc, maps: [{ ...mapa, nodes: [...mapa.nodes, roto] }] };
+  const abiertos: unknown[] = [];
+  await act(async () => root.render(<MapOutline documento={documento} mapa={APPLICATIONS_MAP_ID} seleccion={[]} onSeleccionar={() => {}} onActivar={() => {}} onObjeto={(d) => abiertos.push(d)} />));
+  expect(container.textContent).toContain('! a person (name left out) — System');
+  expect(container.textContent).not.toContain('person-ana');
+  await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Payment gateway — System')!.click());
+  expect(abiertos).toEqual([{ type: 'system', object: 'system-h0pay00000b2' }]);
+  await act(async () => setLocale('es'));
+  expect(container.textContent).toContain('! una persona (nombre omitido) — Sistema');
+  await act(async () => setLocale('en'));
+});
+
+describe('with the relations (#1167)', () => {
+  const doc = mapKindsHotel();
+  const conRelaciones = async (documento: ProjectDocument, ilegibles: readonly string[] = []) => {
+    const r = mapRelations(documento, APPLICATIONS_MAP_ID, await usageIndex(documento));
+    await act(async () => root.render(<MapOutline documento={documento} mapa={APPLICATIONS_MAP_ID} seleccion={[]}
+      relaciones={{ estado: 'listas', relaciones: { ...r, partial: ilegibles.length > 0 }, ilegibles }} onSeleccionar={() => {}} onActivar={() => {}} />));
+  };
+  const frases = (): string[] => [...container.querySelectorAll('.mapa-indice-relacion')].map((li) => li.textContent!);
+  const texto = (): string => container.querySelector('.mapa-indice')!.textContent!;
+
+  it('says each relation and number, in English and in Spanish', async () => {
+    await conRelaciones(doc);
+    expect(frases()).toEqual(['Property system depends on Payment gateway', 'Check-in uses Property system']);
+    expect(texto()).toContain('Property system — System · Used by 1 process');
+    setLocale('es');
+    await conRelaciones(doc);
+    expect(frases()).toEqual(['Property system depende de Payment gateway', 'Check-in usa Property system']);
+    expect(texto()).toContain('Lo usa 1 proceso');
+  });
+
+  it('lists an undrawn one as such, says at least and how many processes are unread', async () => {
+    const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+    const encima = { ...mapa, nodes: mapa.nodes.map((n) => ('faulty' in n || n.id !== 'node-pay000000001' ? n : { ...n, x: 270, y: 44 })) };
+    await conRelaciones(withMaps(doc, [encima]), ['Billing']);
+    expect(frases()[0]).toBe('Property system depends on Payment gateway · no line drawn');
+    expect(texto()).toContain('Used by at least 1 process');
+    expect(texto()).toContain('1 process cannot be read, so uses and relations are a minimum: Billing.');
+  });
+
+  it('over the limit, says how many are left out, written without grouping', async () => {
+    const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+    const proceso = mapa.nodes.find((n) => !('faulty' in n) && n.id === 'node-ch3ck1n00001')!;
+    const sistema = mapa.nodes.find((n) => !('faulty' in n) && n.id === 'node-pms000000001')!;
+    const nodes = Array.from({ length: 1000 }, (_, i) => [{ ...proceso, parent: undefined, id: `p${i}`, x: 0, y: i * 100 }, { ...sistema, parent: undefined, id: `s${i}`, x: 1000, y: i * 100 }]).flat();
+    await conRelaciones(withMaps(doc, [{ ...mapa, nodes: nodes as typeof mapa.nodes }]));
+    expect(frases()).toHaveLength(4000);
+    expect(texto()).toContain('996000 relations are left out (limit 4,000).');
+  }, 30000);
 });

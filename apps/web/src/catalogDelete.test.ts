@@ -14,6 +14,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
 import { adoptionPlaces, adoptionRewrites, attemptDelete, referenceChanges, rewrittenProcesses } from './catalogDelete';
+import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { buildIndex, scanProcesses } from './catalogo';
 
 const xml = (task: string, extensions: string): string => `<?xml version="1.0" encoding="UTF-8"?>
@@ -191,4 +192,15 @@ describe('what a task uses, of an unknown type (#1247)', () => {
     const with_ = buildIndex([...catalog, { type: 'product', id: 'product-x', name: 'P', revision: 1 }], scans);
     expect(with_.uses['product/product-x']).toEqual([expect.objectContaining({ slug: 'objects', relation: 'makes:product' })]);
   });
+});
+
+it('#1164: the statement lists the map nodes that show the object, after its other uses', async () => {
+  const hotel = mapKindsHotel();
+  const gateway = hotel.catalog!.find((o) => o.id === PAYMENT_GATEWAY)!;
+  const asked = await attemptDelete(hotel, gateway);
+  expect(asked).toMatchObject({ state: 'asked', says: { uses: [
+    { object: `system/${PROPERTY_SYSTEM}`, field: 'dependsOnRefs' }, { map: APPLICATIONS_MAP_ID, node: 'node-pay000000001' },
+  ] } });
+  const done = await attemptDelete(hotel, gateway, { removeReferences: true }, asked.state === 'asked' ? asked.says : undefined);
+  expect(done).toMatchObject({ state: 'deleted', result: { change: { maps: [APPLICATIONS_MAP_ID] } } });
 });

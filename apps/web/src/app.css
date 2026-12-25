@@ -2673,6 +2673,13 @@ button.gcal-uso-fila:hover {
 .mapa-indice > ul { padding: 0 8px 8px; }
 .mapa-indice-item { background: none; border: none; border-left: 3px solid transparent; border-radius: 0; color: var(--fg-primary); cursor: pointer; display: block; font: inherit; overflow-wrap: anywhere; padding: 3px 6px; text-align: left; width: 100%; }
 .mapa-indice-item:hover { background: var(--bg-elevated); }
+.mapa-indice-relacion { border-left: 3px solid transparent; overflow-wrap: anywhere; padding: 3px 6px; }
+.mapa-relaciones { align-items: center; background: var(--bg-surface); border-bottom: 1px solid var(--border); color: var(--fg-primary); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 16px; padding: calc(4px * var(--espacio, 1)) 14px; }
+.mapa-relaciones label { align-items: center; display: flex; gap: 6px; }
+.mapa-avisos { overflow-wrap: anywhere; }
+.mapa-avisos p { margin: 0; }
+.mapa-indice > .mapa-avisos { color: var(--fg-muted); padding: 4px 12px; }
+.panel-mapa > .mapa-avisos { margin: 0 12px 12px; }
 .mapa-indice-item[aria-current='true'] { border-left-color: var(--fg-primary); font-weight: 600; }
 .mapa-indice :is(summary, .mapa-indice-item):focus-visible { outline: 2px solid var(--fg-primary); outline-offset: -2px; }
 .mapa-titulo { background: var(--bg-surface); border-bottom: 1px solid var(--border); color: var(--fg-primary); font-size: 13px; font-weight: 600; margin: 0; padding: calc(6px * var(--espacio, 1)) 14px; }
@@ -2688,6 +2695,11 @@ button.gcal-uso-fila:hover {
    and a focus ring in fg.primary (accent.primary measured 1.37:1 in Montana). */
 .lienzo.lienzo-mapa .djs-palette { background: var(--bg-surface); border: 1px solid var(--border); border-radius: 0; display: block; left: 14px; top: 14px; width: auto; }
 .lienzo-mapa .djs-palette .djs-palette-toggle { display: none; }
+/* #1166: with an object tool the rail may not fit a short canvas: it scrolls, over the minimap, whose
+   own 175 is lowered so that the name editor and the context pad (100) stay over both. */
+.lienzo.lienzo-mapa .djs-minimap { z-index: 1; }
+.lienzo.lienzo-mapa .djs-palette { max-height: calc(100% - 28px); overflow-y: auto; z-index: 2; }
+.lienzo.lienzo-mapa .djs-direct-editing-parent { z-index: 3; }
 .lienzo-mapa .djs-palette .group { display: flex; flex-direction: column; }
 .lienzo-mapa .djs-palette .entry { align-items: center; background: none; border: none; border-radius: 0; color: var(--fg-primary); cursor: grab; display: flex; float: none; font: 400 12px/1 var(--font-ui); height: calc(30px * var(--espacio, 1)); padding: 0 12px; text-align: left; width: 100%; }
 .lienzo-mapa .djs-palette .entry:hover,
@@ -2938,6 +2950,25 @@ button.gcal-uso-fila:hover {
 /* #793: the map nodes a delete turns into placeholders; a long list scrolls inside the dialog. */
 .usos-mapa { margin: 0 0 16px; max-height: 12rem; overflow: auto; padding-left: 1.25rem; }
 .mapas-lista hr { border: none; border-top: 1px solid var(--border); margin: 0; }
+/* #1166: the picker of several objects. The list scrolls; the rest stays in view. */
+.selector-varios { background: var(--bg-elevated); border: 1px solid var(--border-strong); box-shadow: 0 6px 20px var(--shadow); box-sizing: border-box; color: var(--fg-primary); max-height: 90vh; max-width: calc(100vw - 16px); padding: 16px; width: 30rem; }
+.selector-varios[open] { display: flex; flex-direction: column; gap: 8px; }
+.selector-varios::backdrop { background: rgb(0 0 0 / 50%); }
+.selector-varios h2, .selector-varios p { margin: 0; overflow-wrap: anywhere; }
+.selector-varios input { background: var(--bg-surface); border: 1px solid var(--border-strong); color: var(--fg-primary); font: inherit; padding: calc(5px * var(--espacio, 1)) 8px; }
+.selector-varios [role='listbox'] { border: 1px solid var(--border); flex: 1 1 auto; list-style: none; margin: 0; min-height: 6rem; overflow-y: auto; padding: 2px 0; }
+.selector-varios [role='option'] { align-items: baseline; cursor: pointer; display: flex; overflow-wrap: anywhere; padding: calc(5px * var(--espacio, 1)) 8px; }
+.selector-varios [role='option'] > span { min-width: 0; }
+.selector-varios [role='option']::before { border: 1px solid var(--fg-primary); content: ''; flex: none; height: 9px; margin-right: 8px; width: 9px; }
+.selector-varios [role='option'][aria-selected='true']::before { background: var(--accent-primary); box-shadow: inset 0 0 0 2px var(--bg-elevated); }
+.selector-varios [role='listbox']:focus-visible { outline: 2px solid var(--fg-primary); }
+.selector-varios [role='option'].activa { background: var(--bg-hover); }
+.selector-varios small { color: var(--fg-muted); }
+/* As `.panel-mapa .error`: status.error text is under AA in Montana and Tieso. */
+.selector-varios .error { border-left: 3px solid var(--status-error); color: var(--fg-primary); padding-left: 8px; }
+.selector-varios .crear { align-self: flex-start; overflow-wrap: anywhere; }
+.selector-varios .fila { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+
 /* ---------- paleta de figuras (LILA-207) ---------- */
 
 /* Medidas del artboard 01 (`docs/design/Lila Modeler.dc.html`): raíl de 236 px, filtro y botón
@@ -5933,3 +5964,32 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .importar-kpi-futuro { color: var(--status-warning); }
 .importar-kpi-pie { align-items: center; border-top: 1px solid var(--border); display: flex; flex: none; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding: calc(8px * var(--espacio, 1)) 16px; }
 .importar-kpi-pie p { flex: 1 1 12rem; }
+
+/* #1015: the SIPOC view. Five lists side by side, one below another on a narrow window. */
+.sipoc.catalogo { max-width: min(1200px, 96vw); width: 96vw; }
+.sipoc h2 { margin-right: 0; }
+.sipoc-aviso { margin: 0; overflow-wrap: anywhere; }
+/* Empty it is out of the flow, so it takes no gap. */
+.sipoc-aviso.vacio { position: absolute; }
+.sipoc-aviso.fallo { border-left: 3px solid var(--status-warning); padding-left: 8px; }
+.sipoc-nota { color: var(--fg-muted); margin: 0; overflow-wrap: anywhere; }
+.sipoc-tabla { display: flex; flex-direction: column; gap: calc(8px * var(--espacio, 1)); }
+.sipoc-tabla > h3 { font-size: 1.1em; margin: 0; overflow-wrap: anywhere; }
+.sipoc-columnas { align-items: start; display: grid; gap: calc(12px * var(--espacio, 1)); grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sipoc-columnas > section { min-width: 0; overflow-wrap: anywhere; }
+.sipoc-columnas h4 { align-items: baseline; border-bottom: 1px solid var(--border-strong); display: flex; font-size: 11px; font-weight: 600; gap: 8px; letter-spacing: 0.04em; margin: 0; padding-bottom: 4px; text-transform: uppercase; }
+.sipoc-filas, .sipoc-usos ul { list-style: none; margin: 0; padding: 0; }
+.sipoc-filas > li { border-bottom: 1px solid var(--border); padding: calc(5px * var(--espacio, 1)) 0; }
+.sipoc-detalle { color: var(--fg-muted); font-size: 11px; }
+.sipoc-usos { font-size: 12px; padding-left: 10px; }
+/* The arrow stays beside the start of the called name, however long. */
+.sipoc-llamada { align-items: baseline; display: flex; gap: 6px; }
+.sipoc-llamada > div { min-width: 0; }
+.sipoc-columnas section > .catalogo-vacio { margin-bottom: 4px; }
+.sipoc .sipoc-motivo { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 860px) { .sipoc-columnas { grid-template-columns: minmax(0, 1fr); } }
+
+/* #1165: the kind beside a map's name in the list, and what an object box shows. */
+.mapas-lista .mapas-tipo { color: var(--fg-muted); margin-left: 8px; }
+.panel-mapa .panel-mapa-objeto { margin: 0; overflow-wrap: anywhere; }
+.dialogo-mapa .campo-proceso select { min-width: 0; }

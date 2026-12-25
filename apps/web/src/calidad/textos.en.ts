@@ -3,6 +3,15 @@
  * ones of RM-10 § 3.3, the names of the states and the refusals are the engine's: `calidad/comun.ts`. One block per view, named after its file.
  */
 export const calidadEn = {
+  host: {
+    loose: 'A single diagram has no quality records. Save it as a project first.',
+    projectChanged: 'Another project is open now. Nothing was changed.',
+    undoEdited: (names: readonly string[]): string => `${names.join(', ')} changed after that change, so it cannot be undone without losing the edit.`,
+    /** The version 3 question, asked when records are turned on. */
+    upgradeTitle: 'Upgrade this project for quality records?',
+    upgradeText: (version: string): string =>
+      `Turning quality records on saves this project as a version 3 repository. Versions of Lila Modeler earlier than ${version} cannot open it after that. You are asked only once for this project.`,
+  },
   ventana: {
     titulo: 'Quality records',
   },
@@ -61,7 +70,7 @@ export const calidadEn = {
     delHallazgo: (nombre: string): string => `Finding: ${nombre}`,
     porHallazgo: (nombre: string): string => `Through the finding: ${nombre}`,
     irA: (nombre: string): string => `Go to ${nombre}`,
-    vacio: 'No audits, findings or actions yet. Start with an audit or a finding.',
+    vacio: 'No audits, findings or actions yet.',
     nadaSinTerminar: 'Nothing is unfinished.',
     verTodos: 'Show all states',
     sinCoincidencias: 'No record matches these filters.',

@@ -17,7 +17,7 @@
 import { lstat, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { messages, type Locale } from '../messages/index.js';
+import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import {
   decodeLilaArchive,
   formatVersionOf,
@@ -50,8 +50,8 @@ import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { sameValue } from '../project/versions.js';
 import { readLilaBytes, writeLilaFile, type WriteLilaOptions } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
-import { LeftoverError, assertNotFrozen, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards, type WriteReport } from './projectIO.js';
-import { readFile } from './read-file.js';
+import { LeftoverError, NotRegularFileError, assertNotFrozen, assertNotSpecialTarget, folderVersionReader, ProjectIOError, readProjectFolder, rememberLilaCards, type WriteReport } from './projectIO.js';
+import { readFile, saidIn } from './read-file.js';
 
 const SCENARIO_SUFFIX = '.scenario.json';
 const MODEL_FILE = 'model.bpmn';
@@ -150,7 +150,7 @@ async function readLila(
     bytes = await readLilaBytes(path);
   } catch (error) {
     if ((error as { code?: unknown }).code === 'ENOENT') throw new Error(messages(locale).mcp.fileMissing(path));
-    throw error;
+    throw saidIn(error, locale);
   }
   try {
     const { document, preserved } = decodeLilaArchive(bytes);
@@ -265,6 +265,9 @@ async function readFolder(
   const info = await lstat(join(path, MANIFEST_FILE)).catch(() => null);
   if (info === null) throw new Error(C.exportNeedsLila(path));
   let manifest: { id?: unknown } | null = null;
+  await assertNotSpecialTarget(join(path, MANIFEST_FILE)).catch((error: unknown) => {
+    throw saidIn(error, locale);
+  });
   try {
     if (info.isFile()) manifest = parseProjectJson(await readFile(join(path, MANIFEST_FILE), 'utf8')) as { id?: unknown } | null;
   } catch {
@@ -281,7 +284,7 @@ async function readFolder(
     if (document.id !== manifest.id) throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
     return { document, problems: read.problems, readVersionFile: folderVersionReader(path, read.kept) };
   } catch (error) {
-    if (!(error instanceof ProjectIOError)) throw error;
+    if (!(error instanceof ProjectIOError) || error instanceof NotRegularFileError) throw saidIn(error, locale);
     const reason = error.code === 'E-SIN-MODELO' ? 'model' : error.code === 'E-SYMLINK' ? 'link' : 'manifest';
     throw new Error(C.exportFolderUnreadable(path, error.code, reason));
   }
@@ -513,7 +516,7 @@ async function exclusive<T>(file: string, work: () => Promise<T>): Promise<T> {
  * tell «changed on disk» (`E-CAMBIO-EXTERNO`) and «busy» (`E-ARCHIVO-OCUPADO`) apart without
  * reading the text.
  */
-function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-ESCENARIO-NO-UTF8' | 'E-ARCHIVO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO' | 'E-DESTINO-INVALIDO'): Error & { code: string } {
+function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-ESCENARIO-NO-UTF8' | 'E-ARCHIVO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO' | 'E-DESTINO-INVALIDO' | 'E-MANIFEST-LIMITE'): Error & { code: string } {
   return Object.assign(new Error(message), { code });
 }
 
@@ -539,6 +542,7 @@ export function lilaWriteError(error: ProjectIOError, file: string, locale: Loca
   const C = messages(locale).cli;
   if (error.code === 'E-SOLO-LECTURA') return codedError(C.lilaReadOnly(file), error.code);
   if (error.code === 'E-ENLACE-ROTO') return codedError(C.lilaBrokenLink(file), error.code);
+  if (error.code === 'E-MANIFEST-LIMITE') return codedError(`${file}: ${agentToolMessages(locale).manifestNotWritable()}`, error.code);
   if (error instanceof LeftoverError) return codedError(C.lilaLeftover(file, error.path, error.kind, error.reason), 'E-DESTINO-INVALIDO');
   return new Error(`${file}: ${error.code}: ${error.message}`);
 }

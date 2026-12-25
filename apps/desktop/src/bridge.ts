@@ -32,9 +32,14 @@
  *   `E-RUTA-FUERA`.
  * - `lila:stageAttachment` (#938): `E-ADJUNTO (<reason>[ <limit>]): <text>`, the reasons of RM-04
  *   § 2.6; a system failure while copying keeps its own code (`ENOSPC`…) and names no path.
+ * - `lila:openAttachment`, `lila:exportAttachment`, `lila:readAttachment` (#939): the same reasons;
+ *   `E-DESTINO-INVALIDO` (an export onto the open repository, or onto what is not a file),
+ *   `E-APERTURA` (the system did not open the file; its answer is in the text) and `E-ADJUNTO` alone
+ *   (the copy could not be written; the system's code is in the text). None names a path.
  */
 import type { EncodingNote } from '@lila-modeler/engine/bpmn';
 import type { AttachmentEntry, AttachmentRef } from '@lila-modeler/engine/project';
+import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { ProjectDocument, ProjectProblem } from './projectTypes.js';
 
 /** Valor fijo de `LilaBridge.platform`: distingue esta modalidad de `BrowserStore`/`RemoteStore`. */
@@ -73,6 +78,17 @@ export interface LilaProjectDocument extends ProjectDocument {
 /** Result of a close-time save. Only `saved` permits closing the window. */
 export type SaveOutcome = 'saved' | 'diagram-only' | 'cancelled' | 'failed';
 
+/**
+ * The attached file a channel is asked for (RM-04 § 14): never a name or a path of it. `dir` is the
+ * open container, already authorized, or `null` for a repository never saved, or restored and not saved since.
+ */
+export interface AttachmentTarget {
+  readonly project: string;
+  readonly dir: string | null;
+  readonly id: string;
+  readonly sha256: string;
+}
+
 export interface LilaBridge {
   readonly platform: typeof LILA_PLATFORM;
   readonly version: string;
@@ -109,8 +125,13 @@ export interface LilaBridge {
    * (`E-SYMLINK`), si `options.saveAs` y la carpeta ya tiene otro proyecto (`E-CARPETA-OCUPADA`,
    * OP-14), o si algún archivo cambió en disco desde la última lectura/escritura y no se pidió
    * `options.overwrite` (`E-CAMBIO-EXTERNO`, OP-14 incremento 2).
+   *
+   * #948 (RM-04 § 5.2): also writes the attachments staged for the project and removes those it no
+   * longer refers to, and resolves to the engine's report, with the entries under `attachments/` as
+   * they are after the save (absent when they could not be listed). A staged file the save needs and
+   * that is gone refuses it: `E-ADJUNTO (unreadable): <text for the user>`.
    */
-  writeProject(dir: string, document: ProjectDocument, options?: WriteProjectOptions): Promise<void>;
+  writeProject(dir: string, document: ProjectDocument, options?: WriteProjectOptions): Promise<WriteReport & { readonly attachments?: readonly AttachmentEntry[] }>;
 
   /**
    * #938 (RM-04 § 14): main shows the native open dialog, checks the file and copies it into the
@@ -119,6 +140,19 @@ export interface LilaBridge {
    * `null` if the dialog was cancelled.
    */
   stageAttachment?(request: { readonly project: string; readonly dir: string | null; readonly id: string }): Promise<AttachmentRef | null>;
+
+  /**
+   * #939 (RM-04 § 5.2, § 16): main finds the file of the document, checks its bytes and hands a
+   * read-only temporary copy to the operating system. Resolves once it was handed over.
+   */
+  openAttachment?(target: AttachmentTarget): Promise<void>;
+  /**
+   * #939: the same file, to where the native save dialog says; `null` if it was cancelled. `marked`:
+   * the copy is marked as downloaded, or the system has no such mark; `false` is to be told to the user.
+   */
+  exportAttachment?(target: AttachmentTarget): Promise<{ readonly path: string; readonly marked: boolean } | null>;
+  /** #939: the checked bytes of a raster image, for its preview. */
+  readAttachment?(target: AttachmentTarget): Promise<Uint8Array>;
 
   /**
    * Informa a main si el documento activo tiene cambios sin guardar (OP-14, issue #74): decide si
@@ -222,9 +256,10 @@ export interface LilaBridge {
   /**
    * Asks once per launch, with a native dialog, whether to restore the copy the previous session
    * left behind. Resolves to its bytes on «Restore», and to `null` when there was no copy or the
-   * user discarded it (which deletes it).
+   * user discarded it (which deletes it). `attachments` (#948): the entries its source and the
+   * staging folder hold, for `presentEntries`.
    */
-  takeRecovery?(): Promise<{ readonly bytes: Uint8Array; readonly problems?: readonly { readonly file: string; readonly message: string }[] } | null>;
+  takeRecovery?(): Promise<{ readonly bytes: Uint8Array; readonly problems?: readonly { readonly file: string; readonly message: string }[]; readonly attachments?: readonly AttachmentEntry[] } | null>;
 }
 
 /**
@@ -242,6 +277,12 @@ export type Exportacion =
  * quien las lee (`App.tsx`) descarta el valor que ya no exista y sigue con el de fábrica.
  */
 export interface Ajustes {
+  /** #1099: which interface starts. Any other value is Classic. */
+  readonly interfaz?: 'clasica' | 'estudio';
+  /** #1099: set while Studio is being drawn at a start; still set at the next one means it did not finish. */
+  readonly estudioArrancando?: boolean;
+  /** #1099: Studio's layouts (design 4.2): a plain object of at most 64 KB of JSON, sanitised by its reader. */
+  readonly espacio?: { readonly [clave: string]: unknown };
   readonly tema?: string;
   readonly densidad?: string;
   /**
@@ -347,6 +388,8 @@ export type MenuAction =
   | 'mapaRiesgos'
   // #787: the risk–control matrix, enabled as «RACI matrix…».
   | 'matrizRiesgosControles'
+  // #1302: the quality records view (RM-10), not offered for a loose diagram.
+  | 'registrosCalidad'
   // #968: the KPI board, enabled as «RACI matrix…».
   | 'kpis'
   // #824: the tables view, enabled as «RACI matrix…».
@@ -357,6 +400,8 @@ export type MenuAction =
   // #994: the organization chart, the process card and the repository summary, enabled as «RACI matrix…».
   | 'organigrama'
   | 'fichaProceso'
+  // #1015: the SIPOC view, enabled as «RACI matrix…».
+  | 'sipoc'
   | 'resumenRepositorio'
   // #994: the Maps list, enabled as «RACI matrix…».
   | 'mapas'
@@ -388,6 +433,8 @@ export interface WriteProjectOptions {
   readonly modelFile?: string;
   /** `true` para escribir SOLO ese `.bpmn` (diagrama suelto): sin manifiesto, escenarios ni corridas. */
   readonly diagramOnly?: boolean;
+  /** #948, RM-04 § 4.3: in place, also remove the attachments nothing refers to. */
+  readonly prune?: boolean;
 }
 
 /** Entrada de `listRecents()`: carpeta autorizable de nuevo sin diálogo, y cuándo se abrió. */

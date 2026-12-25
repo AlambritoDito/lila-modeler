@@ -11,10 +11,12 @@ import { join, relative, sep } from 'node:path';
  * The files to precache, relative to the app's base: everything in the build except the worker
  * itself and the legacy font formats (`.woff`, `.eot`, `.ttf`) that Chromium never asks for when
  * a `.woff2` is listed first. `index.html` is cached as `./`, the URL a navigation falls back to.
+ * Studio's own files stay out too (#1099): whoever stays in Classic must not download them. The
+ * worker caches them the first time Studio is opened.
  */
 export function precacheList(files: readonly string[]): string[] {
   return files
-    .filter((f) => f !== 'sw.js' && !/\.(woff|eot|ttf|map)$/i.test(f))
+    .filter((f) => f !== 'sw.js' && !/\.(woff|eot|ttf|map)$/i.test(f) && !/(^|\/)ShellStudio-/.test(f))
     .map((f) => (f === 'index.html' ? './' : f))
     .sort();
 }

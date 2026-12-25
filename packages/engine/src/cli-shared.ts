@@ -45,7 +45,7 @@ import { recordModels, versionModelReader } from './project/quality-list.js';
 import { withProcesses } from './project/repository.js';
 import { formatVersionOf } from './project/upgrade.js';
 import { isLilaPath } from './project-fs/paths.js';
-import { readFileSync, textOf } from './project-fs/read-file.js';
+import { readFileSync, saidIn, textOf } from './project-fs/read-file.js';
 import {
   findLilaScenario,
   lilaScenarioPath,
@@ -96,7 +96,7 @@ export function readJsonFile(file: string, locale: Locale = 'en'): unknown {
     if (error instanceof SyntaxError) {
       throw new Error(messages(locale).cli.invalidJson(file, error.message));
     }
-    throw error;
+    throw saidIn(error, locale);
   }
 }
 
