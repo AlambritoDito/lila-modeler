@@ -193,4 +193,11 @@ export const versionesEn = {
     aspects: { drawn: 'drawn', position: 'position', size: 'size', route: 'route', label: 'label', appearance: 'appearance' },
     sections: { run: 'Run', elements: 'Elements', resources: 'Resources', calendars: 'Calendars' },
   },
+  diagram: {
+    side: 'Side shown',
+    visual: 'Show visual changes',
+    of: (side: string): string => `Diagram: ${side}`,
+    go: 'Go to it on the diagram',
+    off: 'not on the diagram',
+  },
 } as const;

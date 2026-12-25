@@ -192,4 +192,11 @@ export const versionesEs: Widen<typeof versionesEn> = {
     aspects: { drawn: 'dibujo', position: 'posición', size: 'tamaño', route: 'trazo', label: 'etiqueta', appearance: 'apariencia' },
     sections: { run: 'Corrida', elements: 'Elementos', resources: 'Recursos', calendars: 'Calendarios' },
   },
+  diagram: {
+    side: 'Lado mostrado',
+    visual: 'Mostrar cambios visuales',
+    of: (side: string): string => `Diagrama: ${side}`,
+    go: 'Ir a él en el diagrama',
+    off: 'no está en el diagrama',
+  },
 };
