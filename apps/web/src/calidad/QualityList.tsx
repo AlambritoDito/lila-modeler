@@ -241,12 +241,25 @@ export function QualityList({ host, document: project, onOpenRecord, onGoTo, onO
     const row = rowOf(key);
     (row?.querySelector<HTMLElement>('th button, th[tabindex]') ?? count.current)?.focus(options);
   };
-  useImperativeHandle(handle, () => ({ focusRecord: (key) => focusRow(`${key.type}/${key.id}`) }));
+  /** A record just written whose row is not drawn yet: the rows are computed after its names are read. */
+  const awaited = useRef<string | null>(null);
+  useImperativeHandle(handle, () => ({
+    focusRecord: (key) => {
+      const wanted = `${key.type}/${key.id}`;
+      awaited.current = rowOf(wanted) === undefined ? wanted : null;
+      focusRow(wanted);
+    },
+  }));
   // Rows that moved or went take the focus with them: it goes back to the same record, or to the number of records.
   useLayoutEffect(() => {
     const at = window.document.activeElement;
     // Without scrolling: the person may have gone elsewhere in the list since.
     if (focused.current !== null && (at === null || at === window.document.body)) focusRow(focused.current, { preventScroll: true });
+    // Only while the focus still waits where it was put: the person may have gone on.
+    else if (awaited.current !== null && at === count.current && rowOf(awaited.current) !== undefined) {
+      focusRow(awaited.current);
+      awaited.current = null;
+    }
   }, [answer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** A change of filter starts again from the first rows, and drops what the new one makes meaningless. */

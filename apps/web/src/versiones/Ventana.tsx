@@ -12,11 +12,13 @@ export interface VentanaProps {
   readonly size?: 'estrecha' | 'ancha' | undefined;
   /** `false` while closing would lose something: Escape and the button then do nothing but call it. */
   readonly canClose?: (() => boolean) | undefined;
+  /** Escape, before it closes: `true` when something inside took it. */
+  readonly onEscape?: (() => boolean) | undefined;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }
 
-export function Ventana({ title, size, canClose, onClose, children }: VentanaProps): React.JSX.Element {
+export function Ventana({ title, size, canClose, onEscape, onClose, children }: VentanaProps): React.JSX.Element {
   const S = useStrings();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -45,7 +47,7 @@ export function Ventana({ title, size, canClose, onClose, children }: VentanaPro
     <dialog
       ref={dialog} className={`versiones-ventana ${size ?? ''}`} aria-labelledby={id}
       // In React the events of a dialog inside bubble up to here.
-      onCancel={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); close(); } }}
+      onCancel={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); if (onEscape?.() !== true) close(); } }}
       // A second Escape in a row closes it whatever `cancel` said. Another window on top closes it too, and shows it again.
       onClose={(e) => { if (e.target === e.currentTarget && !closed.current && document.querySelector('dialog[open]') === null) e.currentTarget.showModal(); }}
     >

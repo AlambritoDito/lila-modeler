@@ -432,9 +432,11 @@ it('inside the view: the first text of § 3.3 at its head, the list, and the sec
   await act(async () => { root.render(<QualityRecords host={host} onGoTo={() => {}} />); });
   await until(() => box.querySelector('table') !== null);
   const texts = qualityTexts('en');
+  // What a form covers (#1304) is in one block; the switch is below it.
   const view = box.firstElementChild!;
-  expect([view.firstElementChild!.textContent, view.children[1]!.className, view.children[2]!.className]).toEqual([texts.qualityNotRecommended(), 'calidad-lista', 'calidad-pie']);
-  expect(view.children[2]!.textContent).toContain(texts.qualityOwnNotes());
+  const [front, foot] = [view.children[0]!, view.children[1]!];
+  expect([front.firstElementChild!.textContent, front.children[1]!.className, front.children[2]!.className, foot.className]).toEqual([texts.qualityNotRecommended(), 'calidad-nuevos', 'calidad-lista', 'calidad-pie']);
+  expect(foot.textContent).toContain(texts.qualityOwnNotes());
   const off = memoryQualityHost({ ...HOTEL, quality: { formatVersion: 1, enabled: false } }, read);
   await act(async () => { root.render(<QualityRecords host={off} onGoTo={() => {}} />); });
   expect(box.querySelector('.calidad-lista, table')).toBeNull();

@@ -192,6 +192,8 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
               if (n > 0) setActivo((indice + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
             } else if (e.key === 'Enter') {
               e.preventDefault();
+              // A held key chooses nothing: the focus may have come from another control (#1304).
+              if (e.repeat) return;
               // An emptied field clears the reference, even with every object listed under it.
               const fila = filas[indice];
               if (consulta !== null && consulta.trim() === '') confirmarVacio();

@@ -97,6 +97,18 @@ function elegir(texto: string): void {
 }
 
 describe('LaneRole (#734)', () => {
+  it('a held Enter chooses nothing in the catalog picker (#1304)', async () => {
+    pintar(await banco(), 'Lane_Housekeeping');
+    const input = campo();
+    act(() => {
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'housek');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })); });
+    expect([campo().value, boton().disabled]).toEqual(['housek', true]);
+  });
+
   it('starts empty on «Housekeeping», announces after the pick, writes only on the button, and undoes in one step', async () => {
     const b = await banco();
     const antes = await b.exportar();
