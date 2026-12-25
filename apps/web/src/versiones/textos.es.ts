@@ -154,7 +154,7 @@ export const versionesEs: Widen<typeof versionesEn> = {
       ...(n === 0 ? [] : [`Aparece en ${n === 1 ? '1 versión' : `${n} versiones`}, donde se ve sin resolver.`]),
       ...(unreadable === 0 ? [] : [unreadable === 1 ? 'No se pudo leer 1 versión.' : `No se pudieron leer ${unreadable} versiones.`]),
     ].join(' '),
-    changed: 'Las versiones cambiaron mientras esto estaba abierto. No se eliminó nada. Revísalo y elige de nuevo.',
+    changed: 'El proyecto cambió mientras esto estaba abierto. No se eliminó nada. Revísalo y elige de nuevo.',
     failed: (why: string) => `No se pudo revisar qué versiones guardadas lo usan y no se eliminó nada. ${why}`,
   },
   compare: {

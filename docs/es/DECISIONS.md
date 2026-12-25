@@ -479,7 +479,7 @@ proceso al que llama. El primer ticket fijó dos puntos del layout de abajo: el 
 nombre, `lila-project.json`, con `"version": 2` (un `lila-repository.json` aparte lo leería una
 versión 1 como «sin manifiesto» en vez de como una versión más nueva), y la versión 2 solo se escribe
 cuando el proyecto tiene un segundo proceso: un proyecto de un proceso sigue en la versión 1, byte a
-byte. `process.json`, los mapas, los análisis, el catálogo, los tableros, los registros y el
+byte, salvo que su proceso tenga nombre propio (#1175). `process.json`, los mapas, los análisis, el catálogo, los tableros, los registros y el
 `ProjectStore` por objeto todavía no existen. La descripción operativa está en
 `docs/es/PROJECT_FORMAT.md` § Versión 2.
 

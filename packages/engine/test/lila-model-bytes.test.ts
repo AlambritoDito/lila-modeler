@@ -73,8 +73,11 @@ describe('encodeLila keeps the bytes of an unchanged model that is not UTF-8', (
     // Folding back to one process: the one that stays keeps its bytes.
     const read2 = decodeLilaArchive(hand);
     const survivor = processesOf(read2.document)[1]!;
-    const folded = withProcesses(read2.document, [survivor], { repository: true });
+    const folded = withProcesses(read2.document, [{ ...survivor, name: read2.document.name }], { repository: true });
     expect(models(encodeLila(folded, read2.preserved))['model.bpmn']).toBe(Buffer.from(other).toString('latin1'));
+    // One with a name of its own stays in its folder (#1175).
+    const named = withProcesses(read2.document, [survivor]);
+    expect(models(encodeLila(named, read2.preserved))['processes/b/model.bpmn']).toBe(Buffer.from(other).toString('latin1'));
   });
 
   it('valid UTF-8, a U+FFFD of its own included, is written from the text', () => {

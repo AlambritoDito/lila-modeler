@@ -71,8 +71,12 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
     return () => { current = false; };
   }, [host.revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A row that went (deleted on another screen) takes the focus with it.
+  // A row that went (deleted on another screen) takes the focus with it, and what was said of it.
+  const known = useRef(0);
   useEffect(() => {
+    const count = read?.document.versions?.length ?? 0;
+    if (count < known.current) setStatus('');
+    known.current = count;
     const dialog = view.current?.closest('dialog');
     if (dialog?.open === true && !dialog.contains(window.document.activeElement)) heading.current?.focus();
   }, [read]);
@@ -161,7 +165,7 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
           </>}
           {action(V.rename, card, (button) => show({ kind: 'name', id: card.id }, button))}
           {action(V.state, card, (button) => show({ kind: 'state', id: card.id }, button))}
-          {onDelete !== undefined && !released && action(V.remove, card, () => { setStatus(''); onDelete(card.id); })}
+          {onDelete !== undefined && !released && action(V.remove, card, () => onDelete(card.id))}
         </div>
         {/* § 3.3: the engine's refusal, said before it is asked. */}
         {onDelete !== undefined && released && <p className="versiones-nota versiones-mayuscula">{reason(new VersionError('released'), locale)}</p>}

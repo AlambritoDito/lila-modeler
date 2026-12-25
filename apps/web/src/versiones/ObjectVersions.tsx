@@ -102,31 +102,46 @@ export function useObjectVersions({ source, selected, question, objects, run }: 
       remove(now.find((o) => catalogKey(o) === key) ?? object, choice, says === null ? null : T.deleted(object.name, says.versions, says.unreadable));
     };
     try {
-      const { document } = await source!.current();
+      let { document } = await source!.current();
       if (over()) return;
-      const mark = markOf(document);
+      let mark = markOf(document);
       if (answered?.mark === mark) {
         setState({ ...answered, own: false });
         go(answered.says);
         return;
       }
       setState({ phase: 'reading', key, choice: JSON.stringify(choice ?? null), before: answered });
+      const objectIn = (d: ProjectDocument): CatalogObject | undefined => d.catalog?.find((o) => catalogKey(o) === key);
+      const pressed = JSON.stringify(objectIn(document));
       let files = 0;
-      const says = await versionsStatement(document, async (id, name) => {
-        if (over()) throw new DOMException('aborted', 'AbortError');
-        // A turn for the page now and then, so that Cancel can be pressed.
-        if (++files % 20 === 0) await new Promise((done) => setTimeout(done));
-        return source!.read(id, name);
-      }, object);
-      if (over()) return;
-      const same = answered !== null && JSON.stringify(answered.says) === JSON.stringify(says);
-      // With an answer the panel is asking already. Without one it may ask, or delete at once.
-      // With the object as it is there: an older revision is refused, and would count as asked.
-      const held = document.catalog?.find((o) => catalogKey(o) === key) ?? object;
-      const asked = choice !== undefined || await attemptDelete(document, held).then((a) => a.state !== 'deleted', () => true);
-      if (over()) return;
-      const changed = !same && (answered !== null || (choice !== undefined && says !== null));
-      const own = !asked && !same && (says !== null || answered !== null);
+      let says: VersionsStatement | null;
+      let asked: boolean;
+      let other: boolean;
+      // The file can change on disk and be read again meanwhile: what is said is of the project as it is at the end.
+      for (;;) {
+        says = await versionsStatement(document, async (id, name) => {
+          if (over()) throw new DOMException('aborted', 'AbortError');
+          // A turn for the page now and then, so that Cancel can be pressed.
+          if (++files % 20 === 0) await new Promise((done) => setTimeout(done));
+          return source!.read(id, name);
+        }, object);
+        if (over()) return;
+        // With an answer the panel is asking already. Without one it may ask, or delete at once.
+        // With the object as it is there: an older revision is refused, and would count as asked.
+        asked = choice !== undefined || await attemptDelete(document, objectIn(document) ?? object).then((a) => a.state !== 'deleted', () => true);
+        if (over()) return;
+        const { document: now } = await source!.current();
+        if (over()) return;
+        const held = JSON.stringify(objectIn(now));
+        const still = markOf(now) === mark && held === JSON.stringify(objectIn(document));
+        other = held !== pressed;
+        if (still) break;
+        document = now;
+        mark = markOf(now);
+      }
+      const same = !other && answered !== null && JSON.stringify(answered.says) === JSON.stringify(says);
+      const changed = other || (!same && (answered !== null || (choice !== undefined && says !== null)));
+      const own = !asked && !same && (other || says !== null || answered !== null);
       setState({ phase: 'found', key, says, mark, own, changed });
       // A press with an answer that no longer holds waits. One without can go: it only gets the panel's question.
       if (own || (choice !== undefined && changed)) return;
