@@ -308,7 +308,7 @@ export async function editLilaProcess(file: string, operations: unknown, options
   const dryRun = options.dryRun === true;
   // #1311: a dry run refuses what the write would refuse.
   if (dryRun) assertModelBytesKept(input, next, locale);
-  // The slug the process has in the file once written (#613): a one-process version 2 archive is version 1 after it.
+  // The slug the process has in the file once written (#613): a one-process version 2 archive may be version 1 after it.
   const slug = dryRun ? current.slug : lilaWritten(input, await writeLilaProject(input, next, locale)).slug;
   const count = Array.isArray(operations) ? operations.length : 0;
   const notes = [...edit.notes, ...scenarioRemovals.map((r) => C.editScenarioRemoved(r.scenario, r.id, JSON.stringify(r.removed)))];

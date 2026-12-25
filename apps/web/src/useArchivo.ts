@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { parseBpmn, undrawableIds, type EncodingNote } from '@lila-modeler/engine/bpmn';
-import { attachmentOf, localizedReason, processesOf, serializeMap, updateMap, withMaps, withoutSavedVersionContents, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
+import { attachmentOf, formatVersionOf, localizedReason, processesOf, serializeMap, updateMap, withMaps, withoutSavedVersionContents, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
 import type { OpenPathRequest, Recent, SaveOutcome } from '../../desktop/src/bridge.js';
 import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { Escenarios, ExtrasRepositorio } from './App';
@@ -341,8 +341,9 @@ export function useGuardarYAbrir(de: {
       if (saved === null) return 'cancelled';
       // #940: the browser copies what the file keeps in the background; if that failed, it is said once.
       void adapter.recoveryNotice?.(doc.id).then((aviso) => { if (aviso !== null) setIoError((e) => (e === null ? aviso : `${e} · ${aviso}`)); });
-      // A one-process save writes version 1: its old `processes/<slug>/` is no longer its own (#517).
-      slugsEnDisco.current = new Set(repositorio ? processesOf(doc).map((p) => p.slug) : []);
+      // A version 1 save: its old `processes/<slug>/` is no longer its own (#517). A diagram-only one has none.
+      const enProcesos = formatVersionOf(doc) !== 1 && !(suelto && !saveAs && !repositorio);
+      slugsEnDisco.current = new Set(enProcesos ? processesOf(doc).map((p) => p.slug) : []);
       // «Guardar como» crea el proyecto completo en la carpeta elegida: deja de ser suelto.
       if (saveAs || repositorio) setSuelto(false);
       if (deSuelto) {
