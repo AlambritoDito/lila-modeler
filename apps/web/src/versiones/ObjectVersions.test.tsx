@@ -66,7 +66,7 @@ async function show(initial: ProjectDocument, select: string, reader: ReadVersio
   let now = initial;
   let set!: (next: ProjectDocument) => void;
   let deletes = 0;
-  const source: ObjectVersionsSource = { current: async () => ({ document: now, onCanvas: '' }), read: reader, any: () => anyVersion(now) };
+  const source: ObjectVersionsSource = { current: async () => ({ document: now, onCanvas: '' }), read: reader, any: () => anyVersion(now), opening: () => 0 };
   function App(): React.JSX.Element {
     const [doc, setDoc] = useState(initial);
     set = (next) => { now = next; setDoc(next); };
@@ -132,7 +132,7 @@ describe('deleting a catalog object that versions use', () => {
     act(() => root.render(<CatalogPanel
       catalogo={{ objetos: d.catalog!, conCatalogo: true, crear: async () => null, adoptar: async () => null }}
       indice="unavailable" procesos={[]} actualizar={async () => null} eliminar={eliminar}
-      versiones={{ current: async () => ({ document: edited, onCanvas: '' }), read, any: () => true }}
+      versiones={{ current: async () => ({ document: edited, onCanvas: '' }), read, any: () => true, opening: () => 0 }}
       objeto={`system/${PROPERTY_SYSTEM}`} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={() => {}} />));
     press('Property system');
     await until(() => expect(page()).toContain(APPEARS));
@@ -341,7 +341,7 @@ describe('deleting a catalog object that versions use', () => {
     act(() => root.render(<CatalogPanel
       catalogo={{ objetos: d.catalog!, conCatalogo: true, crear: async () => null, adoptar: async () => null }}
       indice="unavailable" procesos={[]} actualizar={async () => null} eliminar={eliminar}
-      versiones={{ current: async () => { await wait; return { document: d, onCanvas: '' }; }, read, any: () => true }}
+      versiones={{ current: async () => { await wait; return { document: d, onCanvas: '' }; }, read, any: () => true, opening: () => 0 }}
       objeto={`system/${PROPERTY_SYSTEM}`} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={() => {}} />));
     press('Property system');
     const row = (name: string): HTMLButtonElement => [...document.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].find((b) => b.textContent!.includes(name))!;
@@ -349,6 +349,41 @@ describe('deleting a catalog object that versions use', () => {
     click(row('Property system'));
     await act(async () => { release(); });
     await until(() => {});
+    expect(page()).not.toContain('appears in');
+    expect(eliminar).not.toHaveBeenCalled();
+  });
+
+  it('does and says nothing in another project opened under it, a copy with the same ids included', async () => {
+    let opened = 0;
+    let release!: () => void;
+    let wait = new Promise<void>((done) => { release = done; });
+    const { document: d, object: unused } = createCatalogObject(project(), { type: 'system', name: 'Spare' });
+    const eliminar = vi.fn();
+    const render = (): void => act(() => root.render(<CatalogPanel
+      catalogo={{ objetos: d.catalog!, conCatalogo: true, crear: async () => null, adoptar: async () => null }}
+      indice="unavailable" procesos={[]} actualizar={async () => null} eliminar={eliminar}
+      versiones={{ current: async () => ({ document: d, onCanvas: '' }), read: async (id, name) => { await wait; return read(id, name); }, any: () => true, opening: () => opened }}
+      objeto={`system/${PROPERTY_SYSTEM}`} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={() => {}} />));
+    render();
+    const row = [...document.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].find((b) => b.textContent!.includes(unused.name))!;
+    click(row);
+    press(unused.name);
+    await until(() => expect(page()).toContain('Reading the saved versions…'));
+    // The other project is there before it is rendered.
+    opened = 1;
+    release();
+    await act(() => new Promise<void>((done) => { setTimeout(done, 200); }));
+    expect(eliminar).not.toHaveBeenCalled();
+    render();
+    expect(page()).not.toContain('Reading the saved versions…');
+
+    // Nor does a question already asked stay.
+    click([...document.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].find((b) => b.textContent!.includes('Property system'))!);
+    wait = Promise.resolve();
+    press('Property system');
+    await until(() => expect(page()).toContain(APPEARS));
+    opened = 2;
+    render();
     expect(page()).not.toContain('appears in');
     expect(eliminar).not.toHaveBeenCalled();
   });
@@ -391,7 +426,7 @@ describe('deleting a catalog object that versions use', () => {
     act(() => root.render(<CatalogPanel
       catalogo={{ objetos: d.catalog!, conCatalogo: true, crear: async () => null, adoptar: async () => null }}
       indice="unavailable" procesos={[]} actualizar={async () => null} eliminar={eliminar}
-      versiones={{ current, read, any: () => anyVersion(d) }}
+      versiones={{ current, read, any: () => anyVersion(d), opening: () => 0 }}
       objeto={`system/${PROPERTY_SYSTEM}`} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={() => {}} />));
     press('Property system');
     // At once, as before.
@@ -405,7 +440,7 @@ describe('deleting a catalog object that versions use', () => {
     act(() => root.render(<CatalogPanel
       catalogo={{ objetos: project().catalog!, conCatalogo: true, crear: async () => null, adoptar: async () => null }}
       indice="unavailable" procesos={[]} actualizar={async () => null} eliminar={eliminar}
-      versiones={{ current: async () => { throw new Error('The canvas is busy.'); }, read, any: () => true }}
+      versiones={{ current: async () => { throw new Error('The canvas is busy.'); }, read, any: () => true, opening: () => 0 }}
       objeto={`system/${PROPERTY_SYSTEM}`} puedeDeshacer={false} onDeshacer={() => {}} onIr={() => {}} onCerrar={() => {}} />));
     press('Property system');
     await until(() => expect(page()).toContain('It could not be checked which saved versions use it, and nothing was deleted. The canvas is busy.'));

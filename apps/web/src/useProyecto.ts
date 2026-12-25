@@ -11,7 +11,7 @@ import { applyCatalogEdits, createMap, deleteMap, deleteProcessVersions, detachP
 import type { ProcessIR } from '@lila-modeler/engine';
 import { attemptDeleteOrphan, motivoDelModelo, rewrittenProcesses, type OrphanAttempt, type OrphanStatement, type ReferenceChanges } from './catalogDelete';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
-import { editedMapsSince, editedSince, measurementUndo, nextCatalogUndo, undoCatalogChange, undoRefusal, withoutUndoRefusal, type CatalogUndoEntry } from './catalogUndo';
+import { editedMapsSince, editedSince, measurementUndo, nextCatalogUndo, qualityEditedSince, undoCatalogChange, undoRefusal, withoutUndoRefusal, type CatalogUndoEntry } from './catalogUndo';
 import { useBorradorPendiente, hayBorradorDeMapa } from './edicionEnCurso';
 import { getLocale, type Locale } from './i18n';
 import type { VerboPerdida } from './ids';
@@ -19,7 +19,7 @@ import type { Busy } from './kpiWrite';
 import { etiquetasDeUsos } from './mapa/MapNodePanel';
 import type { Modelador } from './Modeler';
 import { conIds } from './procesoIds';
-import { catalogToken, defaultScenarios, mapsToken, measurementsToken, newModelXml, repositoryToken, tokenPart, versionsToken, type ProcessTokenPart, type projectStore } from './project';
+import { catalogToken, defaultScenarios, mapsToken, measurementsToken, newModelXml, qualityToken, repositoryToken, tokenPart, versionsToken, type ProcessTokenPart, type projectStore } from './project';
 import type { ProjectDocument, StoredRun } from './store/ProjectStore';
 import type { Strings } from './strings.types';
 import type { Rastro } from './trail';
@@ -35,9 +35,9 @@ let ultimaSerieDeMapa = 0;
  * stores that very object again, so the document is clean again. #959: the KPI measurement files too
  * (`measurementsToken`), and #1233: the version cards (`versionsToken`).
  */
-export function marcaDeMapas(doc: Pick<ProjectDocument, 'maps' | 'measurements' | 'versions'>): string {
+export function marcaDeMapas(doc: Pick<ProjectDocument, 'maps' | 'measurements' | 'versions' | 'quality' | 'qualityRecords'>): string {
   const serie = (m: MapDocument): number => { let n = serieDeMapas.get(m); if (n === undefined) { n = ++ultimaSerieDeMapa; serieDeMapas.set(m, n); } return n; };
-  return `${mapsToken(doc)}${(doc.maps ?? []).map(serie).join(',')}${measurementsToken(doc)}${versionsToken(doc)}`;
+  return `${mapsToken(doc)}${(doc.maps ?? []).map(serie).join(',')}${measurementsToken(doc)}${versionsToken(doc)}${qualityToken(doc)}`;
 }
 
 /** #92: what a document holds beyond its processes, which the app carries as it is (`extrasDelRepositorio`). */
@@ -162,13 +162,13 @@ export function useSinGuardar(de: {
 export function usePreguntaMejora() {
   /** #93: the version 3 confirmation (`catalogUpgrade.ts`), answered by the dialog below. */
   // #793: `mapa` when the first map asks it: the same question, worded for a map.
-  const [preguntaMejora, setPreguntaMejora] = useState<(UpgradeQuestion & { readonly mapa?: true }) | null>(null);
+  const [preguntaMejora, setPreguntaMejora] = useState<(UpgradeQuestion & { readonly mapa?: true; readonly quality?: true }) | null>(null);
   const respuestaMejora = useRef<((acepta: boolean) => void) | null>(null);
   const mejoraDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (preguntaMejora !== null && !mejoraDialog.current?.open) mejoraDialog.current?.showModal();
   }, [preguntaMejora]);
-  function preguntarMejora(pregunta: UpgradeQuestion & { readonly mapa?: true }): Promise<boolean> {
+  function preguntarMejora(pregunta: UpgradeQuestion & { readonly mapa?: true; readonly quality?: true }): Promise<boolean> {
     respuestaMejora.current?.(false);
     return new Promise<boolean>((resolve) => { respuestaMejora.current = resolve; setPreguntaMejora(pregunta); });
   }
@@ -373,6 +373,9 @@ export function useOperacionesDeProyecto(de: {
     // RM-07 § 10.4: a map the change rewrote and edited since would lose that edit.
     const mapas = editedMapsSince(documentoDelCatalogo(), entrada);
     if (mapas.length > 0) return rechazar(S.catalogo.deshacerMapaEditado(mapas.map((m) => m.name)));
+    // #1300: a quality record written again since would lose that edit.
+    const reescritas = qualityEditedSince(documentoDelCatalogo(), entrada);
+    if (reescritas.length > 0) { avisar(undoRefusal(S.calidad.host.undoEdited(reescritas))); return false; }
     if (entrada.change.processes.length === 0) {
       fijarExtras(extrasDe(undoCatalogChange(documentoDelCatalogo(), entrada)));
       setDeshacerCatalogo(null);

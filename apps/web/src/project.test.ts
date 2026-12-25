@@ -2,9 +2,10 @@ import { expect, it } from 'vitest';
 import { nextScenarioRevisions } from '@lila-modeler/engine/project';
 import { compare, simulate } from '@lila-modeler/engine';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
-import { createMap, deleteMap, detachProcess, encodeLila, ProjectFormatError, updateMap } from '@lila-modeler/engine/project';
+import { createMap, deleteMap, detachProcess, encodeLila, ProjectFormatError, setQualityEnabled, updateMap, updateQualityRecord } from '@lila-modeler/engine/project';
+import { FINDING, qualityHotel } from '../../../packages/engine/test/project/fixtures/quality-hotel.js';
 import { unzipSync, zipSync } from 'fflate';
-import { cargarConservadas, conservadasDe, conservadasListas, conservarEscrito, defaultScenarios, encodeProject, localizado, mapsToken, measurementsToken, newModelXml, readLila, readProject, seedModelXml, versionsToken } from './project';
+import { cargarConservadas, conservadasDe, conservadasListas, conservarEscrito, defaultScenarios, encodeProject, localizado, mapsToken, measurementsToken, newModelXml, qualityToken, readLila, readProject, seedModelXml, versionsToken } from './project';
 import { en } from './strings.en';
 import { es } from './strings.es';
 import { prepareSimulation } from './simulationGate';
@@ -182,4 +183,20 @@ it('#1233: a save without versions leaves what memory keeps as it was', () => {
   conservarEscrito(doc, encodeProject(doc));
   expect(antes).toBeDefined();
   expect(conservadasDe(doc.id)).toBe(antes);
+});
+
+it('the quality token moves with any record or the switch, and comes back with the very objects (#1300)', () => {
+  const hotel = qualityHotel();
+  const token = qualityToken(hotel);
+  expect(qualityToken({})).toBe('');
+  // The same objects in another list, as an undo leaves them.
+  expect(qualityToken({ ...hotel, qualityRecords: [...hotel.qualityRecords!] })).toBe(token);
+  const renamed = updateQualityRecord(hotel, { type: 'quality-finding', id: FINDING }, { name: 'Another' }, { today: '2027-01-05' }).document;
+  expect(qualityToken(renamed)).not.toBe(token);
+  expect(qualityToken(setQualityEnabled(hotel, false))).not.toBe(token);
+  // Off and on again writes what was there: saved.
+  expect(qualityToken(setQualityEnabled(setQualityEnabled(hotel, false), true))).toBe(token);
+  expect(qualityToken({ ...hotel, qualityRecords: hotel.qualityRecords!.slice(1) })).not.toBe(token);
+  const { quality: _quality, qualityRecords: _records, ...without } = hotel;
+  expect(qualityToken(without as ProjectDocument)).toBe('');
 });

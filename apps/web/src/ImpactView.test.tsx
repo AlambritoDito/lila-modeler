@@ -6,7 +6,7 @@
  * shell's side (⌘K, the live canvas, navigation) is `App.test.tsx`.
  */
 import {
-  impactReport, impactReportCsv, impactReportWorkbook, impactWithoutPersons, processesOf, withProcesses,
+  impactReport, impactReportCsv, impactReportWorkbook, impactWithoutPersons, processesOf, readMap, withMaps, withProcesses,
   type CatalogObject, type ImpactReport, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { strFromU8, unzipSync } from 'fflate';
@@ -16,6 +16,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { FRONT_OFFICE } from '../../../packages/engine/test/project/fixtures/hotel.js';
 import { BEN_CARTER, FAX_GATEWAY, PROPERTY_SYSTEM } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
 import { leakyHotelRepository } from '../../../packages/engine/test/project/fixtures/insights-leaky.js';
+import {
+  APPLICATIONS_MAP, APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM as PMS,
+} from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { ARCHIVE_LOST } from '../../../packages/engine/test/project/fixtures/risk-hotel.js';
 import { NIGHT_CLEANING, PERSON_SUPPLIER, sipocHotelRepository } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
 import { CatalogPanel } from './CatalogPanel';
@@ -707,5 +710,68 @@ describe('tree: mouse, browser keys and the last page', () => {
     expect(texto(dialogo())).toContain(F.filasDelArbol(252, 451, 451));
     await pulsar(boton(F.anteriores));
     expect(texto(dialogo())).toContain(F.filasDelArbol(201, 400, 451));
+  });
+});
+
+describe('maps that show an object, and cycles of systems (#1170, RM-07 § 11.3)', () => {
+  const pasarela = { type: 'system', id: PAYMENT_GATEWAY };
+  const [checkin, propiedad, pago] = ['Applications › Check-in', 'Applications › Property system', 'Applications › Payment gateway'];
+  const nodos = (): string[] => items().filter((li) => li.dataset['tipo'] === 'map').map((li) => texto(li.querySelector('button')));
+
+  it('lists the object rows with map, node and object, direct first; a click or Enter asks for that node', async () => {
+    const m = await montar(mapKindsHotel(), pasarela);
+    // The engine's order is by file (3, 2, 1 steps); the list splits it by reach, as every group (RM-06 § 6.4).
+    expect(filas('maps').map((li) => [texto(abre(li)), texto(li.querySelector('.impacto-motivo'))])).toEqual([
+      [pago, F.muestra('Payment gateway')],
+      [checkin, `${F.muestraProceso('Check-in')}${F.pasos(3)}`],
+      [propiedad, `${F.muestra('Property system')}${F.pasos(2)}`],
+    ]);
+    await pulsar(abre(filas('maps')[2]!));
+    expect(m.mapa.mock.calls).toEqual([[APPLICATIONS_MAP_ID, 'node-pms000000001']]);
+    expect(dialogo()).toBeNull();
+    await m.reabrir();
+    await pulsar(boton(F.arbol));
+    expect(nodos()).toEqual([checkin, propiedad, pago]);
+    await act(async () => { items().find((li) => texto(li).startsWith(pago!))!.focus(); });
+    await tecla('Enter');
+    expect(m.mapa.mock.calls[1]).toEqual([APPLICATIONS_MAP_ID, 'node-pay000000001']);
+    expect(dialogo()).toBeNull();
+  });
+
+  it('two systems that depend on each other: both steps by name, in either language', async () => {
+    const d = mapKindsHotel();
+    const ciclo = { ...d, catalog: d.catalog!.map((o) => (o.id === PAYMENT_GATEWAY ? { ...o, dependsOnRefs: [PMS] } : o)) };
+    await montar(ciclo, pasarela);
+    expect(filas('cycles').map(texto)).toEqual([
+      F.cicloObjeto.system('Payment gateway', 'Property system'), F.cicloObjeto.system('Property system', 'Payment gateway'),
+    ]);
+    await pulsar(boton(F.arbol));
+    expect(items().some((li) => texto(li).includes(F.cortado('Payment gateway')))).toBe(true);
+    await act(async () => { setLocale('es'); });
+    await leido();
+    await pulsar(boton(ES.impacto.lista));
+    await vi.waitFor(() => expect(filas('cycles').map(texto)).toContain(ES.impacto.cicloObjeto.system('Property system', 'Payment gateway')));
+  });
+
+  it('exports the object rows with the bytes of the engine', async () => {
+    const d = mapKindsHotel();
+    const m = await montar(d, pasarela);
+    const r = await informeDe(d, pasarela);
+    expect(r.maps.filter((f) => f.object !== undefined)).toHaveLength(2);
+    await pulsar(boton(T.fichaProceso.exportarXlsx));
+    await pulsar(boton(T.sipoc.exportarCsv));
+    expect(m.exportar.mock.calls[0]).toEqual(['xlsx', impactReportWorkbook(r, { locale: 'en' }).bytes, 'Payment gateway']);
+    expect(m.exportar.mock.calls[1]).toEqual(['csv', impactReportCsv(r, { locale: 'en' }).text, 'Payment gateway']);
+  });
+
+  it('a system with the id `constructor` (#762) has its map row', async () => {
+    const d = mapKindsHotel();
+    const mapa = readMap(APPLICATIONS_MAP_ID, APPLICATIONS_MAP.replaceAll(PAYMENT_GATEWAY, 'constructor'));
+    if (!('map' in mapa)) throw new Error(mapa.problem);
+    const raro = withMaps({ ...d, catalog: d.catalog!.map((o) => ({ ...o, ...(o.id === PAYMENT_GATEWAY ? { id: 'constructor' } : {}), ...(o.id === PMS ? { dependsOnRefs: ['constructor'] } : {}) })) }, [mapa.map]);
+    const m = await montar(raro, { type: 'system', id: 'constructor' });
+    expect(filas('maps', 'direct').map((li) => texto(abre(li)))).toEqual([pago]);
+    await pulsar(abre(filas('maps', 'direct')[0]!));
+    expect(m.mapa).toHaveBeenCalledWith(APPLICATIONS_MAP_ID, 'node-pay000000001');
   });
 });

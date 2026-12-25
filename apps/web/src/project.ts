@@ -1,7 +1,7 @@
 import { marcarExportador } from '@lila-modeler/engine/bpmn';
 import type { ProcessIR } from '@lila-modeler/engine';
 import { ARCHIVE_BYTES, compareVersionCards, decodeLilaArchive, deletedVersionFiles, encodeLila, processesOf, ProjectFormatError, readProjectDocument, VERSIONS_DIR } from '@lila-modeler/engine/project';
-import type { LilaPreserved, MeasurementFile, ProcessDocument, VersionCard } from '@lila-modeler/engine/project';
+import type { LilaPreserved, MeasurementFile, ProcessDocument, QualityRecord, VersionCard } from '@lila-modeler/engine/project';
 import type { ProjectErrorCode } from '@lila-modeler/engine/project';
 import type { ProjectDocument, ProjectSessionStore, ProjectStore, ScenarioDocument } from './store/ProjectStore';
 import { strings } from './i18n';
@@ -374,6 +374,29 @@ export function versionsToken(doc: Pick<ProjectDocument, 'versions'>): string {
     versionSerials.set(card, serial);
     return `^${card.id}:${serial}`;
   }).join('');
+}
+
+const qualitySerials = new WeakMap<object, number>();
+let lastQualitySerial = 0;
+function qualitySerial(value: object): number {
+  const serial = qualitySerials.get(value) ?? ++lastQualitySerial;
+  qualitySerials.set(value, serial);
+  return serial;
+}
+/** By list: the token of 5,000 records is built once per change, not on every render. */
+const recordListTokens = new WeakMap<readonly QualityRecord[], string>();
+/**
+ * The quality part of a document's change state (RM-10, #1300): the content of the switch, which is
+ * a few fields, so that off and on again is as saved; and the object of each record. A record has no
+ * revision (§ 2.2), so nothing of it is read: a change stores a new object, and an undo the very
+ * object of before.
+ */
+export function qualityToken(doc: Pick<ProjectDocument, 'quality' | 'qualityRecords'>): string {
+  const { quality, qualityRecords: records } = doc;
+  if (quality === undefined && records === undefined) return '';
+  let list = records === undefined ? '' : recordListTokens.get(records);
+  if (list === undefined) recordListTokens.set(records!, list = records!.map(qualitySerial).join(','));
+  return `q${quality === undefined ? '' : JSON.stringify(quality)}:${list}`;
 }
 
 /** The one model file of a project folder or `.lila`. */
