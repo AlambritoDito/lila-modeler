@@ -4,7 +4,7 @@ import {
   type ProjectDocument, type ReadVersionFile, type RecoverOptions, type VersionCard, type VersionIntegrity, type VersionRead,
 } from '@lila-modeler/engine/project';
 import type { Locale } from '@lila-modeler/engine/messages';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocale, useStrings } from '../i18n';
 import { texto } from '../KpiList';
@@ -201,12 +201,13 @@ function Recover({ host, version, onBusy, onClose }: RecoverVersionProps): React
   }, [host.revision, version, locale, asked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const offered = question !== null && question.integrity !== 'missing';
-  useEffect(() => {
+  // With the commit: a later effect could run once the window was closed and take the focus given back.
+  useLayoutEffect(() => {
     if (!offered || focused.current) return;
     focused.current = true;
     primary.current?.focus();
   }, [offered]);
-  useEffect(() => { if (done !== null) close.current?.focus(); }, [done]);
+  useLayoutEffect(() => { if (done !== null) close.current?.focus(); }, [done]);
 
   async function recover(choice: Choice): Promise<void> {
     if (writing.current || question === null) return;
