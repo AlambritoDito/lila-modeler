@@ -11881,12 +11881,12 @@ it('what leaves a record window from the card over it asks about the typed text 
   expect(ventana().querySelector('.calidad-confirmar')).toBeNull();
   await aLaLista();
   expect(ventana().open).toBe(true);
-  expect(ventanaCalidad()).toBeNull();
+  expect(container.querySelector('input[role="switch"]')).toBeNull();
   await act(async () => { botonEn(ventana(), T.calidad.formulario.seguir).click(); });
   expect(nombre.value).toBe('Typed over');
   await abrirControl();
   await aLaLista();
   await act(async () => { botonEn(ventana(), T.calidad.formulario.descartar).click(); });
-  await hayEspera(() => { expect(ventanaCalidad()).not.toBeNull(); });
+  await hayEspera(() => { expect(container.querySelector('input[role="switch"]')).not.toBeNull(); });
   expect(ventanasDeRegistro()).toEqual([]);
 });
