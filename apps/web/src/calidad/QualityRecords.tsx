@@ -9,6 +9,7 @@ import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useStat
 import { flushSync } from 'react-dom';
 import { useLocale, useStrings } from '../i18n';
 import { Ventana } from '../versiones/Ventana';
+import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import { qualityTexts, reason, recordCount, switchUnreadable } from './comun';
 import type { QualityHost } from './host';
 import { QualityForm, type FormTarget, type QualityFormHandle } from './QualityForm';
@@ -167,6 +168,8 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
   return (
     <div
       className={read.enabled ? 'calidad-vista encendida' : 'calidad-vista'}
+      onClickCapture={ignoreSecondClick}
+      onKeyDownCapture={ignoreHeldKey}
       onKeyDown={(e) => {
         // Escape is the question's while it is asked: the window it may be in stays open.
         if (!asking || e.key !== 'Escape') return;
@@ -189,7 +192,7 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
         {read.enabled && (
           <div className="calidad-nuevos" ref={creating}>
             {NEW.map((type, i) => <button type="button" key={type} className={i === 0 ? 'boton primario' : 'boton'} onClick={() => open({ type })}>{F.nuevos[type]}</button>)}
-            <span role="status" className="calidad-nota">{saved}</span>
+            <span className="calidad-nota calidad-guardado">{saved}</span>
           </div>
         )}
         {read.enabled
@@ -224,6 +227,8 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
         {read.broken && <p className="catalogo-error" role="status">{reason(new RecordError({ reason: 'settings-unreadable' }), locale)}</p>}
         {error !== null && <p className="catalogo-error" role="alert">{error}</p>}
       </div>
+      {/* Never hidden and there before its text, so that what was written is announced. */}
+      <span className="calidad-oculto" role="status">{saved}</span>
     </div>
   );
 }

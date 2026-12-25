@@ -165,7 +165,7 @@ describe('the proposals of a new record', () => {
     await submit();
     expect(records().find((r) => r.name === 'Door left open')).toMatchObject({ state: 'open', kind: 'nonconformity', foundOn: TODAY });
     expect(form()).toBeNull();
-    expect(box.querySelector('.calidad-nuevos [role="status"]')!.textContent).toBe(F.guardado('Door left open'));
+    expect(box.querySelector('.calidad-nuevos .calidad-guardado')!.textContent).toBe(F.guardado('Door left open'));
     // The row of the new record takes the focus once it is listed.
     await until(() => document.activeElement?.textContent === 'Door left open');
   });
@@ -589,7 +589,7 @@ describe('what the review of #1304 found', () => {
     await type(field('name'), 'Lock the desk');
     await submit();
     await until(() => form()?.querySelector('h3')?.textContent === FINDING_NAME);
-    expect(form()!.querySelector('[role="status"]')!.textContent).toBe(F.guardado('Lock the desk'));
+    expect(form()!.querySelector('.calidad-guardado')!.textContent).toBe(F.guardado('Lock the desk'));
   });
 
   it('a save never lands on another project', async () => {
@@ -663,5 +663,34 @@ describe('what the review of #1304 found', () => {
     await mount({ ...project, versions: project.versions!.map((v) => (v.id === SAVED_VERSION ? { ...v, validUntil: '2026-12-31' } : v)) }, {}, read);
     await openRecord(FINDING_NAME);
     expect(box.querySelector<HTMLSelectElement>(`select[aria-label="${F.version('Check-in')}"]`)!.selectedOptions[0]!.textContent).toBe(`${L.numeroDeVersion('1.0')} (${F.caducada})`);
+  });
+
+  it('what was saved is said by a region that was there before its text', async () => {
+    await mount();
+    const region = box.querySelector('.calidad-vista > [role="status"]')!;
+    expect(region.textContent).toBe('');
+    await openRecord(FINDING_NAME);
+    await type(field('name'), 'Renamed');
+    await submit();
+    expect(box.querySelector('.calidad-vista > [role="status"]')).toBe(region);
+    expect(region.textContent).toBe(F.guardado('Renamed'));
+  });
+
+  it('the second click of a double click and a held key press neither Create nor Save', async () => {
+    await mount();
+    const taken = (element: Element, event: Event): boolean => { act(() => { element.dispatchEvent(event); }); return event.defaultPrevented; };
+    const twice = (): Event => new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 });
+    const held = (key: string): Event => new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true });
+    await openNew(F.nuevos['quality-finding']);
+    await type(field('name'), 'Once');
+    for (const event of [twice(), held('Enter'), held(' ')]) expect(taken(button(F.crear)!, event)).toBe(true);
+    expect(taken(field('name'), held(' '))).toBe(false);
+    expect(records().some((r) => r.name === 'Once')).toBe(false);
+    await click(button(F.cancelar));
+    await click(button(F.descartar));
+    await openRecord(FINDING_NAME);
+    await type(field('name'), 'Once');
+    for (const event of [twice(), held('Enter'), held(' ')]) expect(taken(button(F.guardar)!, event)).toBe(true);
+    expect(records().some((r) => r.name === 'Once')).toBe(false);
   });
 });

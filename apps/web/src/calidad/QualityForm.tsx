@@ -17,6 +17,7 @@ import { useLocale, useStrings } from '../i18n';
 import { BotonMas } from '../ProcessCard';
 import { FILAS_POR_TANDA } from '../RiskRegister';
 import { Buscador, type Choice } from './Buscador';
+import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import { qualityTexts, reason } from './comun';
 import type { QualityHost } from './host';
 import { proposedVersion, Sobre, targetKey } from './Sobre';
@@ -532,7 +533,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
 
   return (
     <form
-      ref={form} className="calidad-formulario" noValidate aria-labelledby={`${id}-titulo`}
+      ref={form} className="calidad-formulario" noValidate aria-labelledby={`${id}-titulo`} onClickCapture={ignoreSecondClick} onKeyDownCapture={ignoreHeldKey}
       onSubmit={(e) => { e.preventDefault(); void save(); }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -550,7 +551,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         <h3 ref={heading} tabIndex={-1} id={`${id}-titulo`}>{name}</h3>
         {key !== null && host.showIds && <span className="registro-id">{key.id}</span>}
       </header>
-      {notice != null && <p className="calidad-nota" role="status">{notice}</p>}
+      {notice != null && <p className="calidad-nota calidad-guardado">{notice}</p>}
       {gone && <p className="calidad-atencion" role="alert">{F.borrado}</p>}
       {elsewhere && !gone && <p className="calidad-atencion" role="status">{F.cambiado}</p>}
       {stateFields !== false && key !== null && stateFields}
