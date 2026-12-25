@@ -80,6 +80,10 @@ export interface CompareViewProps {
    * Without it, the index in `scenarioNames`.
    */
   seriesSlots?: readonly number[];
+  /** The first column is not the base of a comparison: nothing calls it so (#1241, a side on its own). */
+  noBase?: boolean;
+  /** Name of the workbook, without `.xlsx`. Without it, the names of the columns. */
+  workbookName?: string;
 }
 
 /* ------------------------------------------------------------------ *
@@ -272,10 +276,10 @@ const significantMarkStyle: CSSProperties = { color: 'var(--accent-secondary)', 
  * "la cabecera de cada columna muestra moneda, semilla, réplicas y unidad cuando existen"). Sin
  * `meta` (no se pasó `runs`) se comporta exactamente como antes: solo "(base)" en la columna 0.
  */
-function columnHeader(name: string, index: number, meta: CompareRunMeta | undefined): string {
+function columnHeader(name: string, index: number, meta: CompareRunMeta | undefined, noBase: boolean): string {
   const S = strings();
   const tags = [
-    index === 0 ? S.comparar.etiquetaBase : null,
+    index === 0 && !noBase ? S.comparar.etiquetaBase : null,
     meta?.currency ?? null,
     meta?.seed === undefined ? null : S.comparar.metaSemilla(meta.seed),
     meta?.replications === undefined ? null : S.comparar.metaReplicas(meta.replications),
@@ -292,6 +296,7 @@ function scenarioColumn(
   meta: CompareRunMeta | undefined,
   costsComparable: boolean,
   significanceAvailable: boolean,
+  noBase: boolean,
 ): ColumnDef<CompareRow> {
   const S = strings();
   return {
@@ -318,7 +323,7 @@ function scenarioColumn(
     },
     title: (row) => cellText(row, index, ctx, costsComparable, true),
     cellStyle: (row): CSSProperties => (cellChanged(row, index, ctx, baseCtx, costsComparable) ? highlightStyle : {}),
-    header: columnHeader(name, index, meta),
+    header: columnHeader(name, index, meta, noBase),
     key: `scenario-${index}`,
     numeric: true,
     sortValue: (row) => row.values[index] ?? Number.NEGATIVE_INFINITY,
@@ -342,6 +347,7 @@ export function compareColumns(
   runs?: readonly CompareRunMeta[],
   costsComparable = true,
   significanceAvailable = true,
+  noBase = false,
 ): ColumnDef<CompareRow>[] {
   const S = strings();
   const idColumns: ColumnDef<CompareRow>[] =
@@ -375,7 +381,7 @@ export function compareColumns(
   const scenarioColumns = scenarioNames
     .map((name, index) =>
       isVisible(index)
-        ? scenarioColumn(index, name, columnContext(index), baseCtx, runs?.[index], costsComparable, significanceAvailable)
+        ? scenarioColumn(index, name, columnContext(index), baseCtx, runs?.[index], costsComparable, significanceAvailable, noBase)
         : null,
     )
     .filter((column): column is ColumnDef<CompareRow> => column !== null);
@@ -400,6 +406,7 @@ export interface CompareChartsInput {
   costsComparable: boolean;
   /** See `CompareViewProps.seriesSlots`. */
   seriesSlots?: readonly number[] | undefined;
+  noBase?: boolean | undefined;
 }
 
 /**
@@ -420,7 +427,7 @@ export function compareCharts(input: CompareChartsInput): { graficas: GraficaBar
     ? propios
     : indices.map((_, k) => k);
   const ctx = (i: number): ColumnContext => ({ currency: runs?.[i]?.currency, unit: runs?.[i]?.baseTimeUnit ?? baseTimeUnit });
-  const series = indices.map((i) => (i === 0 ? S.comparar.base(scenarioNames[i]!) : scenarioNames[i]!));
+  const series = indices.map((i) => (i === 0 && input.noBase !== true ? S.comparar.base(scenarioNames[i]!) : scenarioNames[i]!));
   const grupo = (row: CompareRow, etiqueta: string, valor: (v: number) => number) => ({
     id: row.kpi,
     etiqueta,
@@ -540,6 +547,8 @@ export function CompareView({
   runs,
   entries,
   seriesSlots,
+  noBase = false,
+  workbookName,
 }: CompareViewProps): ReactNode {
   const S = useStrings();
   const resourceNames = nombresDados ?? nombresDeRecursos(entries ?? []);
@@ -577,7 +586,7 @@ export function CompareView({
   return (
     <div style={{ color: 'var(--fg-primary)', font: 'var(--font-size-base) var(--font-ui)' }}>
       <p style={{ color: 'var(--fg-muted)', margin: '0 0 12px' }}>
-        {S.comparar.cabecera(baseTimeUnit)}
+        {noBase ? S.versiones.results.units(baseTimeUnit) : S.comparar.cabecera(baseTimeUnit)}
       </p>
 
       <div style={selectorRowStyle}>
@@ -590,7 +599,7 @@ export function CompareView({
               onChange={() => toggle(index)}
               type="checkbox"
             />
-            {index === 0 ? S.comparar.base(name) : name}
+            {index === 0 && !noBase ? S.comparar.base(name) : name}
           </label>
         ))}
       </div>
@@ -612,7 +621,7 @@ export function CompareView({
             style={exportButtonStyle}
             onClick={() =>
               downloadXlsx(
-                `${scenarioNames.join(' vs ')}.xlsx`,
+                `${workbookName ?? scenarioNames.join(' vs ')}.xlsx`,
                 compareWorkbook(ir, entries, comparison, getLocale()),
               )
             }
@@ -646,7 +655,7 @@ export function CompareView({
             return (
               <details key={index} open={grupos.length <= 10}>
                 <summary style={{ ...h2Style, fontSize: 13, margin: '12px 0 0' }}>
-                  {index === 0 ? S.comparar.base(run.name) : run.name} ({grupos.length})
+                  {index === 0 && !noBase ? S.comparar.base(run.name) : run.name} ({grupos.length})
                 </summary>
                 <ul style={warningListStyle}>
                   {grupos.map((grupo) => (
@@ -669,6 +678,7 @@ export function CompareView({
         runs={runs}
         costsComparable={costsComparable}
         seriesSlots={seriesSlots}
+        noBase={noBase}
       />
 
       {SCOPES.filter((scope) => scope !== 'flows' || showAll).map((scope) => {
@@ -687,6 +697,7 @@ export function CompareView({
               runs,
               costsComparable,
               significanceAvailable,
+              noBase,
             )}
             rowKey={(row) => row.kpi}
             rows={rows}
