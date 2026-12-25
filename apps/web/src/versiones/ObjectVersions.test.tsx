@@ -213,7 +213,7 @@ describe('deleting a catalog object that versions use', () => {
     await until(() => expect(page()).toContain(APPEARS));
     shown.change({ ...shown.document(), versions: hotel.cards.filter((c) => c.id !== ARCHIVED) });
     click(confirmButton());
-    await until(() => expect(page()).toContain('The versions changed while this was open. Nothing was deleted.'));
+    await until(() => expect(page()).toContain('The project changed while this was open. Nothing was deleted.'));
     expect(page()).not.toContain('appears in');
     expect(shown.deletes()).toBe(0);
     click(confirmButton());
@@ -353,6 +353,30 @@ describe('deleting a catalog object that versions use', () => {
     expect(eliminar).not.toHaveBeenCalled();
   });
 
+  it.each(['a version that uses it', 'another name'])('asks when the file read again meanwhile brings %s', async (brought) => {
+    // Used by a version; before the reload the project has only the ones that do not name it.
+    const all = project();
+    const system = objectNamed(all, 'Property system');
+    const without: VersionCard[] = [];
+    for (const card of all.versions!) if (await versionsStatement({ ...all, versions: [card] }, read, system) === null) without.push(card);
+    expect(without.length).toBeGreaterThan(0);
+    let release!: () => void;
+    const wait = new Promise<void>((done) => { release = done; });
+    const shown = await show({ ...all, versions: without }, `system/${PROPERTY_SYSTEM}`, async (id, name) => { await wait; return read(id, name); });
+    press('Property system');
+    await until(() => expect(page()).toContain('Reading the saved versions…'));
+    shown.change(brought === 'another name'
+      ? { ...shown.document(), catalog: all.catalog!.map((o) => (o === system ? { ...o, name: 'Renamed outside', revision: o.revision + 1 } : o)) }
+      : { ...shown.document(), versions: all.versions! });
+    release();
+    await until(() => expect(page()).not.toContain('Reading the saved versions…'));
+    expect(shown.deletes()).toBe(0);
+    expect(page()).toContain(brought === 'another name' ? 'The project changed while this was open. Nothing was deleted.' : APPEARS);
+    click(confirmButton());
+    await until(() => expect(shown.deletes()).toBe(1));
+    expect(exists(shown, PROPERTY_SYSTEM)).toBe(false);
+  });
+
   it('does and says nothing in another project opened under it, a copy with the same ids included', async () => {
     let opened = 0;
     let release!: () => void;
@@ -415,7 +439,7 @@ describe('deleting a catalog object that versions use', () => {
     });
     click(confirmButton());
     await until(() => expect(button(REMOVE)).toBeDefined());
-    expect(page()).toContain('The versions changed while this was open. Nothing was deleted.');
+    expect(page()).toContain('The project changed while this was open. Nothing was deleted.');
     expect(shown.deletes()).toBe(0);
   });
 
