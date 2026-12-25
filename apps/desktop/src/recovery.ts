@@ -50,6 +50,8 @@ export interface RecoverySource {
   readonly source: string | null;
   /** What the session knew about the files of `source` when the copy was taken (`diskState`, #1002). */
   readonly files?: DiskState;
+  /** The measurement files of `source` that the session could not read, so the copy lacks them (#1191). */
+  readonly unreadable?: readonly string[];
 }
 
 /** `recovery-source.json`, beside the copy `file`. */
@@ -84,8 +86,9 @@ export async function readRecoverySource(file: string): Promise<RecoverySource |
     const { version, project, source } = value as Record<string, unknown>;
     if (version !== 1 || typeof project !== 'string' || !/^[0-9a-f]{64}$/.test(project)) return null;
     if (source !== null && (typeof source !== 'string' || !path.isAbsolute(source))) return null;
-    const { files } = value as Record<string, unknown>;
-    return { version, project, source, ...(isDiskState(files) ? { files } : {}) };
+    const { files, unreadable } = value as Record<string, unknown>;
+    const names = Array.isArray(unreadable) && unreadable.every((name) => typeof name === 'string') ? (unreadable as string[]) : [];
+    return { version, project, source, ...(isDiskState(files) ? { files } : {}), ...(names.length > 0 ? { unreadable: names } : {}) };
   } catch {
     return null;
   }

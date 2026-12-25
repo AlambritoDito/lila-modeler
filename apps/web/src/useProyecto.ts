@@ -585,8 +585,9 @@ export function useOperacionesDeProyecto(de: {
     const conId = (p: ProcessDocument): ProcessDocument => (!v3 || p.id !== undefined ? p : { ...p, id: newProcessId() });
     const lista = procesos.length > 0 ? procesos.map((p, i) => (i === activo ? actual : p)) : [actual];
     return {
-      // #1361: down to one process, its slug says which one stayed, so a scenario that is not UTF-8 keeps its own bytes.
-      doc: procesos.length > 1 || v3 ? withProcesses(doc, lista.map(conId))
+      // #1175: an only process with a name of its own keeps it (`withProcesses`).
+      doc: procesos.length > 1 || v3 || (procesos.length === 1 && procesos[0]!.name !== projectName) ? withProcesses(doc, lista.map(conId))
+        // #1361: down to one process, its slug says which one stayed, so a scenario that is not UTF-8 keeps its own bytes.
         : procesos.length === 1 && projectProblems.some((p) => p.encoding !== undefined && p.file.endsWith('.scenario.json')) ? { ...doc, process: { slug: procesos[0]!.slug, name: procesos[0]!.name } }
         : doc,
       revision: actual.model.revision,

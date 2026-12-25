@@ -32,6 +32,10 @@ import {
   CopySourceError,
   copySourceMessage,
   diskErrorMessage,
+  excludedMeasurements,
+  measurementFileState,
+  UnreadableMeasurementsError,
+  MissedMeasurementsError,
   projectHash,
   forgetProject,
   readAndOpen,
@@ -559,9 +563,10 @@ async function restoredCopy(bytes: Uint8Array, record: RecoverySource | null) {
   ].join('\n\n');
   await e2eLog('recoverySource', { ...found, ...(message === '' ? {} : { message }) });
   const project = projectHash(readLilaPreserved(bytes).id);
+  const measurements = found.kind === 'registered' ? found.measurements : undefined;
   const versions = found.kind === 'registered' ? found.versions : undefined;
   const problems = found.kind === 'registered' ? found.problems : [];
-  return { project, message, reply: { bytes, problems, attachments, ...(versions === undefined ? {} : { versions }) } };
+  return { project, message, reply: { bytes, problems, attachments, ...(versions === undefined ? {} : { versions }), ...(measurements === undefined ? {} : { measurements }) } };
 }
 
 /** The temporary copies of the attachments that were opened (#939, `attachmentFiles.ts`). */
@@ -925,7 +930,22 @@ function registerIpcHandlers(win: BrowserWindow): void {
         // Mismas `options` que el escritor de carpeta: un `.lila` se guarda con las mismas
         // guardias (`E-CARPETA-OCUPADA`, `E-CAMBIO-EXTERNO`), no con menos (ADR-027). In place or
         // a copy is decided by the project's registered source, not by `saveAs` (#817).
-        const write = writeProjectKeeping(sources, dir, document, options, staging);
+        const write = writeProjectKeeping(sources, dir, document, options, staging).catch(async (error: unknown) => {
+          // #1191: said before the save. Asked again only by a new save, if more changed meanwhile.
+          if (!(error instanceof MissedMeasurementsError)) throw error;
+          const S = strings();
+          const { response } = await dialog.showMessageBox(win, {
+            type: 'warning',
+            buttons: [S.medicionesSinCargar.guardar, S.cierre.cancelar],
+            defaultId: 1,
+            cancelId: 1,
+            message: S.medicionesSinCargar.mensaje,
+            detail: S.medicionesSinCargar.detalle(listNames(error.entries, S), error.container),
+          });
+          await e2eLog('missedMeasurements', { entries: error.entries, response });
+          if (response !== 0) throw error;
+          return writeProjectKeeping(sources, dir, document, { ...options, withoutMeasurements: error.entries }, staging);
+        });
         projectWrite = write.catch(() => {});
         const reply = await write;
         // A loose diagram's save writes no manifest: the limits of `dir` stay as they were.
@@ -968,6 +988,15 @@ function registerIpcHandlers(win: BrowserWindow): void {
           await e2eLog('writeProject', { dir, ok: false, code: error.code, entry: error.entry });
           throw new Error(`${error.code}: ${copySourceMessage(strings(), error)}`);
         }
+        if (error instanceof UnreadableMeasurementsError) {
+          // #1191: the renderer shows the text after the code as it is.
+          await e2eLog('writeProject', { dir, ok: false, code: 'E-DOCUMENTO', entry: error.entry });
+          throw new Error(`E-DOCUMENTO (measurements): ${strings().medicionesIlegibles(error.entry, error.container)}`);
+        }
+        if (error instanceof MissedMeasurementsError) {
+          await e2eLog('writeProject', { dir, ok: false, code: 'E-DOCUMENTO', entries: error.entries });
+          throw new Error(`E-DOCUMENTO (measurements): ${strings().medicionesSinCargar.cancelado(listNames(error.entries, strings()), error.container)}`);
+        }
         if (error instanceof ProjectIOError) {
           await e2eLog('writeProject', { dir, ok: false, code: error.code });
           throw ioError(error);
@@ -977,6 +1006,9 @@ function registerIpcHandlers(win: BrowserWindow): void {
       }
     },
   );
+
+  // #1191: by the ids of the project and the KPI, never by path.
+  guardedHandle(win, 'lila:measurementFile', (_event, project: unknown, kpi: unknown) => measurementFileState(sources, project, kpi));
 
   // #938: the dialog, the checks and the copy happen here; the reply holds metadata only.
   guardedHandle(win, 'lila:stageAttachment', async (_event, value: unknown): Promise<AttachmentRef | null> => {
@@ -1149,8 +1181,15 @@ function registerIpcHandlers(win: BrowserWindow): void {
     let record: RecoverySource | null = null;
     try {
       const { id } = readLilaPreserved(bytes);
-      const source = sources.get(id)?.path ?? null;
-      record = { version: 1, project: projectHash(id), source, ...(source === null ? {} : { files: diskState(source) }) };
+      const from = sources.get(id);
+      const unreadable = from === undefined ? [] : excludedMeasurements(from);
+      record = {
+        version: 1,
+        project: projectHash(id),
+        source: from?.path ?? null,
+        ...(from === undefined ? {} : { files: diskState(from.path) }),
+        ...(unreadable.length > 0 ? { unreadable } : {}),
+      };
     } catch {
       // Not a readable `.lila`: the copy is written as before, with no record.
     }

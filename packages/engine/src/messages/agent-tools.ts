@@ -783,7 +783,7 @@ const en: AgentToolMessages = {
   bpmnWritten: (file) => `BPMN: ${file}`,
   manageEmptyName: () => 'the new name cannot be empty. Nothing was written.',
   manageSingleProcess: (file) =>
-    `${file} has a single process, and a project with one process is saved under the project's name; a process is renamed only in a project with two or more. Nothing was written.`,
+    `${file} has a single process, and a process is renamed only in a project with two or more. Nothing was written.`,
   manageLastProcess: (slug, file) => `${slug} is the only process of ${file}, and a project keeps at least one. Nothing was written.`,
   manageProcessHoldsUnreadable: (slug, entries) =>
     `${slug} holds entries that could not be read and are kept as they are (${entries}); deleting the process would lose them. Fix or remove them by hand first. Nothing was written.`,
@@ -799,7 +799,7 @@ const en: AgentToolMessages = {
   manageUpdatedRoles: (dryRun, count) =>
     `${count} ${count === 1 ? 'role' : 'roles'} ${dryRun ? 'would lose' : 'lost'} ${count === 1 ? 'its' : 'their'} resource pool links to the process.`,
   manageOneProcessLeft: (name, slug) =>
-    `"${name}" is now the only process: the project is written as a version 1 archive, where its process takes the project's name and the slug ${slug}.`,
+    `"${name}" is now the only process, named as the project: it is written as a version 1 archive, where its process takes the slug ${slug}.`,
   manageLastScenario: (entry, slug) => `${entry} is the only scenario of process ${slug}, and a process keeps at least one. Nothing was written.`,
   manageScenarioExtended: (entry, children) =>
     `other scenarios extend ${entry}: ${children}. Delete them first or change their extends. Nothing was written.`,
@@ -1504,7 +1504,7 @@ const es: AgentToolMessages = {
   bpmnWritten: (file) => `BPMN: ${file}`,
   manageEmptyName: () => 'el nombre nuevo no puede estar vacío. No se escribió nada.',
   manageSingleProcess: (file) =>
-    `${file} tiene un solo proceso, y un proyecto con un proceso se guarda con el nombre del proyecto; un proceso solo se renombra en un proyecto con dos o más. No se escribió nada.`,
+    `${file} tiene un solo proceso, y un proceso solo se renombra en un proyecto con dos o más. No se escribió nada.`,
   manageLastProcess: (slug, file) => `${slug} es el único proceso de ${file}, y un proyecto conserva al menos uno. No se escribió nada.`,
   manageProcessHoldsUnreadable: (slug, entries) =>
     `${slug} tiene entradas que no se pudieron leer y se conservan tal cual (${entries}); borrar el proceso las perdería. Arréglalas o quítalas a mano antes. No se escribió nada.`,
@@ -1520,7 +1520,7 @@ const es: AgentToolMessages = {
   manageUpdatedRoles: (dryRun, count) =>
     `${count} ${count === 1 ? 'rol' : 'roles'} ${dryRun ? (count === 1 ? 'perdería' : 'perderían') : count === 1 ? 'perdió' : 'perdieron'} sus vínculos con pools de recursos del proceso.`,
   manageOneProcessLeft: (name, slug) =>
-    `"${name}" queda como único proceso: el proyecto se escribe como un archivo de versión 1, donde su proceso toma el nombre del proyecto y el slug ${slug}.`,
+    `"${name}" queda como único proceso y se llama como el proyecto: se escribe como un archivo de versión 1, donde su proceso toma el slug ${slug}.`,
   manageLastScenario: (entry, slug) => `${entry} es el único escenario del proceso ${slug}, y un proceso conserva al menos uno. No se escribió nada.`,
   manageScenarioExtended: (entry, children) =>
     `otros escenarios heredan de ${entry}: ${children}. Bórralos antes o cambia su extends. No se escribió nada.`,

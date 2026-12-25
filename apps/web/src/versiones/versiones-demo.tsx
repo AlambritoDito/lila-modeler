@@ -17,16 +17,39 @@ import { temaDeLaDemo } from '../temaDemo';
 import { memoryHost, type MemoryHost } from './fixture';
 import type { VersionsHost } from './host';
 import { Ventana } from './Ventana';
+import { RecoverWindow } from './RecoverVersion';
 import { VersionsWindow } from './VersionsView';
+import { VersionWindow, type VersionExport } from './VersionViewer';
+import { descargar, imprimirSvg } from '../exportarDiagrama';
+
+const save = ({ name, type, data, mime }: VersionExport): void => {
+  if (type === 'pdf') imprimirSvg(data as string, name);
+  else descargar(new Blob([typeof data === 'string' ? data : data.slice()], { type: mime }), `${name}.${type}`);
+};
 
 const query = new URLSearchParams(location.search);
 setLocale(query.get('lang') === 'es' ? 'es' : 'en');
 document.documentElement.dataset.esquema = temaDeLaDemo();
 
+/** The list with the screens it opens on top, as the app mounts them. */
+function Stack({ host, slug, close }: { host: VersionsHost; slug: string; close: () => void }): ReactNode {
+  const [viewed, setViewed] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState<string | null>(null);
+  return <>
+    <VersionsWindow host={host} process={slug} onClose={close} onView={setViewed} onRecover={setRecovering} />
+    {viewed !== null && <VersionWindow host={host} version={viewed} onExport={save} onRecover={setRecovering} onClose={() => setViewed(null)} />}
+    {recovering !== null && <RecoverWindow host={host} version={recovering} onClose={() => setRecovering(null)} />}
+  </>;
+}
+
 /** One entry per screen, in the order of the issues. Each branch adds its own. */
 const SCREENS: Readonly<Record<string, (host: VersionsHost, slug: string, close: () => void) => ReactNode>> = {
-  Versions: (host, slug, close) => <VersionsWindow host={host} process={slug} onClose={close} />,
+  Versions: (host, slug, close) => <Stack host={host} slug={slug} close={close} />,
   Window: (_host, slug, close) => <Ventana title={slug} onClose={close}><p>{slug}</p></Ventana>,
+  // ?version=<id>; without it, the released version of the fixture.
+  Version: (host, _slug, close) => <VersionWindow host={host} version={query.get('version') ?? 'version-4k9w2m7q1z8c'} onExport={save} onClose={close} />,
+  // ?version=<id>, as above.
+  Recover: (host, _slug, close) => <RecoverWindow host={host} version={query.get('version') ?? 'version-4k9w2m7q1z8c'} onClose={close} />,
 };
 
 declare global { interface Window { host?: MemoryHost } }

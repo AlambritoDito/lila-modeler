@@ -9,6 +9,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { decodeLila, encodeLila } from '@lila-modeler/engine/project';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachmentsHotel } from '../../../packages/engine/test/project/fixtures/attachments-hotel.js';
+import { hotelWith, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { cardEntry, RELEASED, versionsHotelLila } from '../../../packages/engine/test/project/fixtures/versions-hotel.js';
 import { createStaging } from './attachments.js';
 import { projectHash } from './keptEntries.js';
@@ -1009,4 +1010,15 @@ it('Restore answers the versions of the source that the copy lacks (#1234)', asy
   const reply = await invoke('lila:takeRecovery');
   expect(reply.versions.map((card: { id: string }) => card.id)).toEqual([RELEASED]);
   expect([...reply.bytes]).toEqual([...bytes]);
+});
+
+it('Restore answers the measurements of a file repaired since the crash (#1191)', async () => {
+  const source = join(state.userData, 'source.lila');
+  await writeFile(source, await hotelWith({ [TIME_ENTRY]: TIME }));
+  const document = decodeLila(await hotelWith({}));
+  await writeRecoveryCopy(file, encodeLila(document), { version: 1, project: projectHash(document.id), source, unreadable: [TIME_ENTRY] });
+  await launch();
+  state.answers = [0];
+  const reply = await invoke('lila:takeRecovery');
+  expect(reply.measurements.map((one: { id: string }) => `${one.id}.json`)).toEqual([TIME_ENTRY.split('/').at(-1)]);
 });
