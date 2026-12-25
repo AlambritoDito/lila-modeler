@@ -1387,7 +1387,12 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       {preguntaMejora !== null && <dialog ref={mejoraDialog} className="confirmar-mejora" aria-labelledby="mejora-titulo" aria-describedby="mejora-texto" onCancel={(event) => { event.preventDefault(); responderMejora(false); }}>
         <h2 id="mejora-titulo">{preguntaMejora.quality ? S.calidad.host.upgradeTitle : preguntaMejora.mapa ? S.mapas.mejoraTitulo : S.catalogo.mejoraTitulo}</h2>
         <p id="mejora-texto">{(preguntaMejora.quality ? S.calidad.host.upgradeText : preguntaMejora.mapa ? S.mapas.mejoraTexto : S.catalogo.mejoraTexto)(preguntaMejora.appVersion)}</p>
-        <div className="acciones">
+        {/* #1302: a switch of quality records asks this one, and its buttons can open under the
+            pointer: the second click of a double click, or a key held down, answers nothing. */}
+        <div className="acciones" {...(preguntaMejora.quality ? {
+          onClickCapture: (event: React.MouseEvent) => { if (event.detail > 1) event.stopPropagation(); },
+          onKeyDownCapture: sinAutorepeticion,
+        } : {})}>
           <button className="boton primario" type="button" onClick={() => responderMejora(true)}>{S.catalogo.mejoraConfirmar}</button>
           <button className="boton" type="button" onClick={() => responderMejora(false)}>{S.app.cancelar}</button>
         </div>

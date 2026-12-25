@@ -11048,6 +11048,52 @@ it('another project opened under the view, a copy with the same id included, dro
   expect([guardado.quality?.enabled, guardado.qualityRecords]).toEqual([true, QUALITY_RECORDS]);
 });
 
+it('the version 3 question of the switch ignores the second click of a double click and a held key (#1302)', async () => {
+  await abrirDocumento(proyecto('p1302d', 'Recepción') as ProjectDocument);
+  await abrirVistaCalidad();
+  await act(async () => { interruptor().click(); });
+  await hayEspera(() => { expect(dialogoMejora()?.open).toBe(true); });
+  const botones = () => [...dialogoMejora()!.querySelectorAll('button')];
+  for (const boton of botones()) {
+    await act(async () => { boton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); });
+    expect(dialogoMejora()?.open).toBe(true);
+    // jsdom does not click a button from a key: what the browser would not do is the default.
+    for (const key of ['Enter', ' ']) {
+      expect(boton.dispatchEvent(new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true }))).toBe(false);
+      expect(boton.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))).toBe(true);
+    }
+  }
+  await act(async () => { botones()[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+  await hayEspera(() => { expect(interruptor().checked).toBe(true); });
+});
+
+it('the notice "hidden" speaks of the document shown: a reload that turns the records on ends it (#1302)', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  lienzoQueRecuerda();
+  const archivos = (enabled: boolean, mas: Record<string, string> = {}) => readLila(hotelArchive({ ...QUALITY_FILES, ...mas, 'records/quality.json': `{"formatVersion":1,"enabled":${enabled}}\n` }));
+  const recargar = async (nuevo: ProjectDocument): Promise<void> => {
+    reload.mockResolvedValue(nuevo);
+    const antes = mocks.abrir.mock.calls.length;
+    await avisar();
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+      expect(mocks.abrir.mock.calls.length).toBeGreaterThan(antes);
+    });
+    await asentarReparse();
+  };
+  await abrirConCambios(archivos(false));
+  await asentarReparse();
+  expect(container.textContent).toContain(qualityTexts('en').qualityHidden(7));
+  // Still off: the count is the one of what was read now.
+  await recargar(archivos(false, { 'records/quality-finding/quality-finding-zz.json': '{' }));
+  expect(container.textContent).toContain(qualityTexts('en').qualityHidden(8));
+  await recargar(archivos(true));
+  expect(container.textContent).not.toContain('quality records that are hidden');
+  // Not a new opening: turned off again from outside, it is not said again.
+  await recargar(archivos(false));
+  expect(container.textContent).not.toContain('quality records that are hidden');
+});
+
 describe('the relations of a map (#1167)', () => {
   const lienzoDeMapa = () => mocks.mapaCanvas as unknown as { mapa: { revision: number }; relaciones?: import('./mapa/useIndiceDeUsos').RelacionesDelMapa; catalogo: import('./SelectorCatalogo').CatalogoPanel };
   async function abrirAplicaciones(lectura?: Promise<string>): Promise<void> {
