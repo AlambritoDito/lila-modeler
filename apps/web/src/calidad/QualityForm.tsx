@@ -44,7 +44,8 @@ export interface QualityFormProps {
   readonly host: QualityHost;
   readonly target: FormTarget;
   /** The form is done with: saved (with the record it wrote), or left. */
-  readonly onClose: (saved?: { readonly key: RecordKey; readonly name: string }) => void;
+  /** The record written, or (`unchanged`) the one a Save had nothing to write to. */
+  readonly onClose: (saved?: { readonly key: RecordKey; readonly name: string; readonly unchanged?: boolean }) => void;
   /** Another record, or a new one linked to this one; the form has already asked about what was typed. */
   readonly onOpen: (target: FormTarget) => void;
   /** Goes to what an entry of `about` names; a target with a `version` is that version, read-only. */
@@ -232,11 +233,14 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     (key === null ? form.current?.querySelector<HTMLElement>('input[name="name"]') : heading.current)?.focus();
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // What the person typed and no value holds: half a date, or a name in a picker that was not chosen.
+  const halfDate = (): HTMLInputElement | null => [...(form.current?.querySelectorAll<HTMLInputElement>('input[type="date"]') ?? [])].find((i) => i.validity.badInput) ?? null;
+  const unchosen = (): HTMLInputElement | null => form.current?.querySelector<HTMLInputElement>('input[data-typed]') ?? null;
   /** Where the focus was when the question was asked: "Keep editing" goes back there. */
   const wasAt = useRef<HTMLElement | null>(null);
   const mayLeave = (then: () => void): boolean => {
     if (running.current) return false;
-    if (!dirty) return true;
+    if (!dirty && unchosen() === null && halfDate() === null) return true;
     if (asking === null) wasAt.current = globalThis.document.activeElement as HTMLElement | null;
     setAsking(() => then);
     return false;
@@ -358,15 +362,23 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     setRefused(null);
     setUnsaved(false);
     // Half a date reads as no date: it must not remove the stored one.
-    const half = [...form.current!.querySelectorAll<HTMLInputElement>('input[type="date"]')].find((i) => i.validity.badInput);
-    if (half !== undefined) { setRefused({ field: half.name, text: F.pistaFechaReal }); half.focus(); return; }
+    const half = halfDate();
+    if (half !== null) { setRefused({ field: half.name, text: F.pistaFechaReal }); half.focus(); return; }
+    const typed = unchosen();
+    if (typed !== null) {
+      setRefused({ field: typed.closest<HTMLElement>('[data-field]')!.dataset['field'], text: F.pistaElegir });
+      setMore(true);
+      typed.focus();
+      return;
+    }
     const today = host.today();
     const sent = key === null
       ? Object.fromEntries(Object.entries(values).filter(([, v]) => !absent(v)))
       : changes(loaded!.base, values, type);
     // An empty name is refused by the engine, by its field.
     if (key === null) sent['name'] = values['name'] ?? '';
-    if (key !== null && Object.keys(sent).length === 0) { onClose({ key: { type, id: key.id }, name: String(values['name']) }); return; }
+    // Nothing to write: nothing is said to be saved.
+    if (key !== null && Object.keys(sent).length === 0) { onClose({ key: { type, id: key.id }, name: String(values['name']), unchanged: true }); return; }
     running.current = true;
     setBusy(true);
     try {
@@ -501,7 +513,8 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         host={host} document={loaded.document} type={type} value={(values['about'] as readonly RecordTarget[] | undefined) ?? []}
         audit={recordOf(loaded.document, 'quality-audit', values['auditRef'])} described={described('about')}
         onChange={(v) => set('about', v)}
-        onOpen={(t) => leave(() => onGoTo(t))} opensVersions={opensVersions}
+        // A card and a saved version open over the form, which stays: only the draft of a process takes its place.
+        onOpen={(t) => { if ('object' in t || t.version !== undefined) onGoTo(t); else leave(() => onGoTo(t)); }} opensVersions={opensVersions}
       />
       {err('about')}
     </div>

@@ -11328,6 +11328,27 @@ it('a target picked in a quality form closes the window and selects the element 
   expect(mocks.seleccionar).toHaveBeenLastCalledWith([]);
 });
 
+it('a saved version opens over the quality form, which keeps what was typed (#1304)', async () => {
+  const hotel = await (await cargarHotel!()).versionsHotel();
+  const released = hotel.cards!.find((card) => card.id === 'version-4k9w2m7q1z8c')!;
+  const about = [{ process: released.process, version: released.id }];
+  lienzoQueRecuerda();
+  await abrirRepositorio({ ...hotel.document, versions: hotel.cards!, quality: { formatVersion: 1, enabled: true }, qualityRecords: [{ formatVersion: 1, type: 'quality-finding', id: 'quality-finding-overtheform', name: 'About 1.0', state: 'open', kind: 'observation', about }] });
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('button.calidad-nombre')).not.toBeNull(); });
+  await act(async () => { ventanaCalidad()!.querySelector<HTMLButtonElement>('button.calidad-nombre')!.click(); });
+  await hayEspera(() => { expect(campoCalidad('name')).not.toBeNull(); });
+  teclear(campoCalidad('name'), 'Typed, not saved');
+  const abrir = () => formularioCalidad()!.querySelector<HTMLButtonElement>('[data-field="about"] button[aria-label^="Open "]');
+  await hayEspera(() => { expect(abrir()).not.toBeNull(); });
+  await act(async () => { abrir()!.click(); });
+  const visor = () => [...container.querySelectorAll<HTMLDialogElement>('dialog.versiones-ventana[open]')].find((d) => d.querySelector('h2')!.textContent === T.versiones.visor.title);
+  await hayEspera(() => { expect(visor()?.textContent).toContain(released.name); });
+  await act(async () => { visor()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  expect(campoCalidad('name').value).toBe('Typed, not saved');
+});
+
 it('the version 3 question of the switch ignores the second click of a double click and a held key (#1302)', async () => {
   await abrirDocumento(proyecto('p1302d', 'Recepción') as ProjectDocument);
   await abrirVistaCalidad();

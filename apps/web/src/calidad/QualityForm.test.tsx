@@ -694,3 +694,68 @@ describe('what the review of #1304 found', () => {
     expect(records().some((r) => r.name === 'Once')).toBe(false);
   });
 });
+
+describe('what the early QA of #1304 found', () => {
+  const owner = (): HTMLInputElement => field('ownerRef', 'input');
+  const asked = (): boolean => box.textContent!.includes(F.pregunta);
+  const keep = async (): Promise<void> => { await click(button(F.seguir)); };
+
+  it('a card or a saved version opens over the form and asks nothing; a process asks', async () => {
+    const onGoTo = vi.fn();
+    const onOpenVersion = vi.fn();
+    const { document: project, read } = withVersions();
+    await mount(project, { onGoTo, onOpenVersion }, read);
+    await openRecord(FINDING_NAME);
+    await type(field('name'), 'Typed, not saved');
+    const version = F.abrirDe(`Check-in · ${L.numeroDeVersion('1.0')} · Verify booking`);
+    await until(() => button(version) !== undefined);
+    await click(button(version));
+    await click(button(F.abrirDe('Daily booking reconciliation')));
+    expect([asked(), onOpenVersion.mock.calls.length, onGoTo.mock.calls.length, field('name').value]).toEqual([false, 1, 1, 'Typed, not saved']);
+    await click(button(F.cancelar));
+    await click(button(F.descartar));
+    await openRecord('Billing, spring round');
+    await type(field('name'), 'Typed, not saved');
+    await click(button(F.abrirDe('Billing')));
+    expect([asked(), onGoTo.mock.calls.length]).toEqual([true, 1]);
+  });
+
+  it('half a date is something typed: leaving asks', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    Object.defineProperty(field('dueOn'), 'validity', { value: { badInput: true } });
+    await press(box.querySelector('h3')!, 'Escape');
+    expect(asked()).toBe(true);
+  });
+
+  it('a name typed in a picker and not chosen stays, is asked about, and nothing is written over it', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const held = owner().value;
+    await act(async () => { owner().focus(); });
+    await type(owner(), 'Night man');
+    await act(async () => { owner().blur(); });
+    expect(owner().value).toBe('Night man');
+    await type(field('name'), 'Renamed');
+    await submit();
+    expect(box.querySelector('[data-field="ownerRef"] .calidad-error')!.textContent).toBe(F.pistaElegir);
+    expect(host.before).toEqual([]);
+    await press(box.querySelector('h3')!, 'Escape');
+    expect(asked()).toBe(true);
+    await keep();
+    // Cleared, or written as what is held, it is no longer typed text.
+    await type(owner(), held);
+    await act(async () => { owner().focus(); owner().blur(); });
+    await submit();
+    expect(host.before).toHaveLength(1);
+  });
+
+  it('a Save with nothing changed does not say that anything was saved', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    await submit();
+    expect(form()).toBeNull();
+    expect(box.textContent).not.toContain(F.guardado(FINDING_NAME));
+    expect(host.before).toEqual([]);
+  });
+});

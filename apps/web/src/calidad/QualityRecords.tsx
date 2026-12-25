@@ -105,11 +105,11 @@ export function QualityRecords({ host, loose, onEnabled, onOpenRecord, onOpenVer
       setForms((all) => [...all, { target, n: ++opened.current, name }]);
     }
   }
-  function closeForm(written?: { readonly key: RecordKey; readonly name: string }): void {
+  function closeForm(written?: { readonly key: RecordKey; readonly name: string; readonly unchanged?: boolean }): void {
     // The row of the record the person opened from the list, or of the one just written.
     const [first] = forms;
     if (forms.length === 1) back.current = written?.key ?? ('id' in first!.target ? first!.target : 'new');
-    if (written !== undefined) setSaved(F.guardado(written.name));
+    if (written !== undefined && written.unchanged !== true) setSaved(F.guardado(written.name));
     // A form under this one is read again: what was just written is in it.
     setForms((all) => all.slice(0, -1));
   }

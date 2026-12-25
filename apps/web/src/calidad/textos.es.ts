@@ -137,6 +137,7 @@ export const calidadEs: Widen<typeof calidadEn> = {
     pistaFecha: (hoy: string): string => `Usa una fecha que no sea posterior a hoy (${hoy}).`,
     pistaOrden: (primero: string, segundo: string): string => `«${primero}» no puede ser posterior a «${segundo}».`,
     pistaFechaReal: 'Escribe una fecha completa.',
+    pistaElegir: 'Elige un nombre de la lista, o borra lo escrito.',
     pistaLista: '50 como máximo.',
     pistaRespuesta: 'Responde sí o no.',
     pistaNecesaria: (estado: string, campo: string): string => `«${estado}» necesita «${campo}».`,
