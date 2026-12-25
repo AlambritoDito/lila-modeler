@@ -10,7 +10,8 @@ import {
   createQualityRecord, QUALITY_KINDS, QUALITY_STATES, qualityList, RecordError, updateQualityRecord,
   type ProjectDocument, type QualityFields, type QualityRecord, type QualityTarget, type RecordKey, type RecordModels, type RecordTarget, type RecordType,
 } from '@lila-modeler/engine/project';
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { flushSync } from 'react-dom';
 import { pickerOptions } from '../catalogPicker';
 import { useFormularioPendiente } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
@@ -223,8 +224,19 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
 
   const values = loaded?.values ?? {};
   const dirty = loaded !== null && Object.keys(changes(loaded.base, values, type)).length > 0;
+  // What the person typed and no value holds: half a date, or a name in a picker that was not chosen.
+  const halfDate = (): HTMLInputElement | null => [...(form.current?.querySelectorAll<HTMLInputElement>('input[type="date"]') ?? [])].find((i) => i.validity.badInput) ?? null;
+  const unchosen = (): HTMLInputElement | null => form.current?.querySelector<HTMLInputElement>('input[data-typed]') ?? null;
+  /** The one meaning of "has typed text", for leaving the form, the window and the project. */
+  const hasTyped = (): boolean => dirty || unchosen() !== null || halfDate() !== null;
+  // Part of it is only in the fields, so it is read again once they are drawn; a half date changes no
+  // value and no event but the key that typed it.
+  const [typedNow, setTypedNow] = useState(false);
+  const [, setLooked] = useState(0);
+  const look = (): void => setLooked((n) => n + 1);
+  useLayoutEffect(() => { if (hasTyped() !== typedNow) setTypedNow(!typedNow); });
   // Counts as unsaved for the whole app: closing the tab or opening another project asks (#970).
-  useFormularioPendiente(dirty, () => setUnsaved(true));
+  useFormularioPendiente(typedNow, () => setUnsaved(true));
 
   // A new record starts at its name, a stored one at its title.
   const ready = loaded !== null;
@@ -233,14 +245,11 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     (key === null ? form.current?.querySelector<HTMLElement>('input[name="name"]') : heading.current)?.focus();
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // What the person typed and no value holds: half a date, or a name in a picker that was not chosen.
-  const halfDate = (): HTMLInputElement | null => [...(form.current?.querySelectorAll<HTMLInputElement>('input[type="date"]') ?? [])].find((i) => i.validity.badInput) ?? null;
-  const unchosen = (): HTMLInputElement | null => form.current?.querySelector<HTMLInputElement>('input[data-typed]') ?? null;
   /** Where the focus was when the question was asked: "Keep editing" goes back there. */
   const wasAt = useRef<HTMLElement | null>(null);
   const mayLeave = (then: () => void): boolean => {
     if (running.current) return false;
-    if (!dirty && unchosen() === null && halfDate() === null) return true;
+    if (!hasTyped()) return true;
     if (asking === null) wasAt.current = globalThis.document.activeElement as HTMLElement | null;
     setAsking(() => then);
     return false;
@@ -362,15 +371,15 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     setRefused(null);
     setUnsaved(false);
     // Half a date reads as no date: it must not remove the stored one.
+    // The field is shown before it takes the focus: a closed "More details" would not give it.
+    const show = (input: HTMLInputElement, field: string, message: string): void => {
+      flushSync(() => { setRefused({ field, text: message }); setMore(true); });
+      input.focus();
+    };
     const half = halfDate();
-    if (half !== null) { setRefused({ field: half.name, text: F.pistaFechaReal }); half.focus(); return; }
+    if (half !== null) { show(half, half.name, F.pistaFechaReal); return; }
     const typed = unchosen();
-    if (typed !== null) {
-      setRefused({ field: typed.closest<HTMLElement>('[data-field]')!.dataset['field'], text: F.pistaElegir });
-      setMore(true);
-      typed.focus();
-      return;
-    }
+    if (typed !== null) { show(typed, typed.closest<HTMLElement>('[data-field]')!.dataset['field']!, F.pistaElegir); return; }
     const today = host.today();
     const sent = key === null
       ? Object.fromEntries(Object.entries(values).filter(([, v]) => !absent(v)))
@@ -548,6 +557,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
     <form
       ref={form} className="calidad-formulario" noValidate aria-labelledby={`${id}-titulo`} onClickCapture={ignoreSecondClick} onKeyDownCapture={ignoreHeldKey}
       onSubmit={(e) => { e.preventDefault(); void save(); }}
+      onInput={look} onKeyUp={look} onBlur={look}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.defaultPrevented) return;
         // Esc leaves the form, not the window around it.
@@ -608,7 +618,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
         {/* Hidden under the question, not gone: the focus can go back to them. */}
         <div className="calidad-botones" hidden={asking !== null}>
           {refused !== null && refused.field === undefined && <p className="catalogo-error" role="alert">{refused.text}</p>}
-          {unsaved && dirty && <p className="calidad-atencion" role="status">{F.sinGuardar}</p>}
+          {unsaved && typedNow && <p className="calidad-atencion" role="status">{F.sinGuardar}</p>}
           <button type="submit" className="boton primario" aria-disabled={busy || gone}>{busy ? F.guardando : key === null ? F.crear : F.guardar}</button>
           <button type="button" className="boton" aria-disabled={busy} onClick={() => leave(() => onClose())}>{F.cancelar}</button>
         </div>
