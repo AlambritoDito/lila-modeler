@@ -86,8 +86,15 @@ function initialPair(document: ProjectDocument, before: string | null, after: st
     const process = processOf(document, [null, null], onCanvas);
     return [process === undefined ? null : (versionsOf(document, process)[0]?.id ?? null), null];
   }
-  if (before === null) return [after, null];
-  if (after === null) return [before, null];
+  if (before === null || after === null) {
+    const chosen = (before ?? after)!;
+    const process = processOf(document, [chosen, null], onCanvas);
+    // A deleted process has no draft: another of its versions, or none to compare with.
+    if (process !== undefined && !processesOf(document).some((p) => p.id === process)) {
+      return initialPair(document, chosen, versionsOf(document, process).find((c) => c.id !== chosen)?.id ?? chosen, onCanvas);
+    }
+    return [chosen, null];
+  }
   // Newest first.
   const order = versionsOf(document).map((c) => c.id);
   return order.indexOf(before) < order.indexOf(after) ? [after, before] : [before, after];
@@ -123,6 +130,8 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
   const base = useId();
   const [pair, setPair] = useState<Pair | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  /** The project of a comparison that has not answered yet: its versions have their names from the start. */
+  const [asked, setAsked] = useState<Pick<Outcome, 'document' | 'onCanvas'> | null>(null);
   const [busy, setBusy] = useState(true);
   /** Asked again by *Try again*. */
   const [attempt, setAttempt] = useState(0);
@@ -140,6 +149,7 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
     void (async () => {
       const { document: project, onCanvas } = await latest.current.host.current();
       if (!live) return;
+      setAsked({ document: project, onCanvas });
       const sides = pair ?? initialPair(project, before, after, onCanvas);
       if (pair === null) {
         setPair(sides);
@@ -175,8 +185,9 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
     hadFocus.current = false;
   }, [outcome]);
 
-  const project = outcome?.document;
-  const process = project === undefined || pair === null ? undefined : processOf(project, pair, outcome!.onCanvas);
+  const known = outcome?.document === undefined ? asked : outcome;
+  const project = known?.document;
+  const process = project === undefined || pair === null ? undefined : processOf(project, pair, known!.onCanvas);
   const cards = project === undefined || process === undefined ? [] : versionsOf(project, process);
   const hasDraft = project !== undefined && processesOf(project).some((p) => p.id === process);
   const current = outcome !== null && (outcome.pair === pair || pair === null) ? outcome : null;
@@ -204,7 +215,7 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
             setPair(side === 0 ? [chosen, pair![1]] : [pair![0], chosen]);
           }}
         >
-          {(hasDraft || value === null) && <option value={DRAFT}>{T.draft}</option>}
+          {(hasDraft || value === null) && <option value={DRAFT}>{pair === null ? '…' : T.draft}</option>}
           {cards.map((c) => <option key={c.id} value={c.id}>{label(c)}</option>)}
           {/* A version that is no longer in the project stays chosen: the refusal below is about it. */}
           {value !== null && !cards.some((c) => c.id === value) && <option value={value}>{outside(value)}</option>}
@@ -225,8 +236,8 @@ function Screen({ host, before, after, compare = compareInWorker, diagram, resul
         </button>
         {selector(1)}
       </div>
-      <p role="status" className="versiones-estado">{busy ? T.comparing : summary(current, T)}</p>
-      {pair !== null && pair[0] === pair[1] && <p>{pair[0] === null && project !== undefined && cards.length === 0 ? T.noVersions : T.sameSide}</p>}
+      <p role="status" className="versiones-dicho">{busy ? T.comparing : summary(current, T)}</p>
+      {pair !== null && pair[0] === pair[1] && <p>{project !== undefined && cards.length === (pair[0] === null ? 0 : 1) && !(pair[0] !== null && hasDraft) ? T.noVersions : T.sameSide}</p>}
       {current?.error !== undefined && (current.error instanceof VersionError ? <p role="alert">{reason(current.error, locale)}</p> : (
         <div role="alert">
           <p>{T.failed}{reason(current.error, locale) !== '' && ` ${reason(current.error, locale)}`}</p>

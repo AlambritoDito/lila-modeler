@@ -161,7 +161,7 @@ export function VersionsView({ host, process: wanted, closing, onView, onRecover
           </>}
           {action(V.rename, card, (button) => show({ kind: 'name', id: card.id }, button))}
           {action(V.state, card, (button) => show({ kind: 'state', id: card.id }, button))}
-          {onDelete !== undefined && !released && action(V.remove, card, () => onDelete(card.id))}
+          {onDelete !== undefined && !released && action(V.remove, card, () => { setStatus(''); onDelete(card.id); })}
         </div>
         {/* § 3.3: the engine's refusal, said before it is asked. */}
         {onDelete !== undefined && released && <p className="versiones-nota versiones-mayuscula">{reason(new VersionError('released'), locale)}</p>}

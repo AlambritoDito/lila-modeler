@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { projectStore } from './project';
 import { processSlug, withProcesses, type CatalogObject, type ProcessDocument } from '@lila-modeler/engine/project';
+import { useQualityHost } from './calidad/appHost';
 import { useIndiceDeUsos } from './mapa/useIndiceDeUsos';
 import type { PestanaDock } from './DockSimular';
 import type { ProjectDocument } from './store/ProjectStore';
@@ -28,7 +29,7 @@ import type { Ajustes } from '../../desktop/src/bridge.js';
 import { AlAparecer, AvisoEstudio, LimiteEstudio } from './LimiteEstudio';
 // Only the type: what it draws comes by `import()`.
 import type { ShellStudio } from './studio/ShellStudio';
-import { useVersiones } from './useVersiones';
+import { ocupada, useVersiones } from './useVersiones';
 import { useAbrirDesdeFuera, useArchivo, useFaltantes, useGuardadoPendiente, useGuardarYAbrir } from './useArchivo';
 import { extrasDe, marcaDeMapas, useOperacionesDeProyecto, usePreguntaMejora, useProyecto, useSinGuardar, type ExtrasRepositorio } from './useProyecto';
 import { accionesDeSimulacion, escenarioResuelto, useAbortarAlSalir, useCorridas, useProblemas, useSembrado, useSimulacion, useSimular, type Escenarios } from './useSimulacion';
@@ -305,6 +306,14 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     snapshotConRevision, aceptaPerdida, preguntarMejora, cargarProceso, volverAlProceso, cancelarCorrida, setProcesos, setRastro,
     setDeshacerCatalogo, fijarExtras,
   });
+  /** #1300: what the screens of quality records take from the app (RM-10). A new `revision` when what they show may have changed. */
+  const qualityHost = useQualityHost({
+    revision: useMemo(() => ({}), [extras, procesos, projectName, revision]),
+    snapshot, showIds: avanzado, loose: suelto, document: documentoDeMediciones, ask: preguntarMejora, read: versiones.read,
+    busy: () => ocupada({ ioLock, respuestaPerdida, respuestaFaltantes, respuestaMejora, pendingAction }),
+    opening: () => aperturaActual.current, extras: () => extrasDelRepositorio.current,
+    apply: (documento, entrada) => { fijarExtras(extrasDe(documento)); setDeshacerCatalogo(entrada); },
+  });
 
   function elegirModo(m: ModoId): void {
     if (!bpmnEnLienzo && m !== 'modelar') return; // #791: Simulate and Results are a process's.
@@ -343,7 +352,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, versionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken, versiones,
+    savedToken, versiones, qualityHost,
   };
 }
 
