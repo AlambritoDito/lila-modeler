@@ -182,8 +182,9 @@ strong.calidad-vencido::before { background: var(--status-warning); content: '';
 .calidad-copia section p { margin: 0; }
 .calidad-copia-casilla { align-items: flex-start; display: flex; gap: 8px; margin-top: 8px; }
 .calidad-copia-casilla input { accent-color: var(--accent-primary); flex: none; margin: 1px 0 0; }
-.calidad-detalle { color: var(--fg-muted); display: block; font-size: 12px; }
+.calidad-copia .calidad-detalle { font-size: 12px; }
 .calidad-id { color: var(--fg-muted); font-family: var(--font-mono); font-size: 12px; margin-left: 8px; }
-.calidad-acciones { display: flex; justify-content: flex-end; margin-top: 16px; }
-.calidad-error { border-left: 3px solid var(--status-error); margin: 12px 0 0; overflow-wrap: anywhere; padding-left: 8px; }
+.calidad-copia .calidad-acciones { justify-content: flex-end; margin-top: 16px; }
+.calidad-copia .calidad-error { border-color: var(--status-error); margin: 12px 0 0; overflow-wrap: anywhere; }
+.calidad-nuevos .calidad-error { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
 .calidad-avisos { flex-basis: 100%; margin: 8px 0 0; overflow-wrap: anywhere; padding-left: 18px; }
