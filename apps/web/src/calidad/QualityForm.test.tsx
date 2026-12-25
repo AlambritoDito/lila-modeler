@@ -1000,8 +1000,8 @@ describe('what the review of #1305 found', () => {
   it('a key held down presses no button, and still writes lines in a text', async () => {
     await mount();
     await openRecord(FINDING_NAME);
-    const repeated = (element: Element): boolean => {
-      const event = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+    const repeated = (element: Element, key = 'Enter'): boolean => {
+      const event = new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true });
       act(() => { element.dispatchEvent(event); });
       return event.defaultPrevented;
     };
@@ -1010,6 +1010,8 @@ describe('what the review of #1305 found', () => {
     expect(repeated(dated('closedOn'))).toBe(true);
     expect(host.before).toEqual([]);
     expect(repeated(form()!.querySelector('textarea')!)).toBe(false);
+    expect(repeated(button(C.borrar)!, ' ')).toBe(true);
+    expect(repeated(form()!.querySelector('input[name="name"]')!, ' ')).toBe(false);
   });
 
   it('the date kept by the state left is shown and stays', async () => {

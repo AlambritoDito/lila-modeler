@@ -19,7 +19,7 @@ import { FILAS_POR_TANDA } from '../RiskRegister';
 import { Buscador, type Choice } from './Buscador';
 import { qualityTexts, reason } from './comun';
 import type { QualityHost } from './host';
-import { ignoreHeldEnter, ignoreSecondClick } from './clics';
+import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import { answered, Borrar, Estado, type Asked } from './QualityState';
 import { FIELDS, LISTS, PAIRS, REQUIRED, STATE_FIELDS, type Values } from './registro';
 import { proposedVersion, Sobre, targetKey } from './Sobre';
@@ -620,7 +620,7 @@ export function QualityForm({ host, target, onClose, onOpen, onGoTo, opensVersio
 
   return (
     <form
-      ref={form} className="calidad-formulario" noValidate aria-labelledby={`${id}-titulo`} onClickCapture={ignoreSecondClick} onKeyDownCapture={ignoreHeldEnter}
+      ref={form} className="calidad-formulario" noValidate aria-labelledby={`${id}-titulo`} onClickCapture={ignoreSecondClick} onKeyDownCapture={ignoreHeldKey}
       onSubmit={(e) => { e.preventDefault(); void save(); }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.defaultPrevented) return;

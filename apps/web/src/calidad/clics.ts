@@ -11,8 +11,10 @@ export function ignoreSecondClick(event: React.MouseEvent): void {
 
 /**
  * A key held down does not take the next button either: a confirmation can leave the focus on what it
- * offers next. In a text area a held Enter still writes its lines.
+ * offers next. A held Enter still writes lines in a text area, and a held Space still writes spaces.
  */
-export function ignoreHeldEnter(event: React.KeyboardEvent): void {
-  if (event.repeat && event.key === 'Enter' && !(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
+export function ignoreHeldKey(event: React.KeyboardEvent): void {
+  if (!event.repeat) return;
+  const target = event.target as Element;
+  if (event.key === 'Enter' ? !(target instanceof HTMLTextAreaElement) : event.key === ' ' && target.closest('button, summary') !== null) event.preventDefault();
 }
