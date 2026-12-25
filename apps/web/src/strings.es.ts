@@ -3429,6 +3429,8 @@ export const es: Strings = {
     borrarConMediciones: 'Borrar con sus mediciones',
     ilegible: (nombre: string, archivo: string): string =>
       `${nombre} no se borró: su archivo de mediciones, ${archivo}, no se puede leer. Primero repáralo o quítalo.`,
+    sinCargar: (nombre: string, archivo: string): string =>
+      `${nombre} no se borró: su archivo de mediciones, ${archivo}, se reparó, pero sus mediciones no están cargadas aquí. Vuelve a abrir el proyecto para cargarlas.`,
     sinMediciones: 'Las mediciones de estos KPI no están incluidas: se trasladan con la hoja de mediciones.',
     /** A field that was not written: why, by its column key. */
     invalido: {

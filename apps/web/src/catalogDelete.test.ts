@@ -13,7 +13,7 @@ import {
   type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
-import { adoptionPlaces, adoptionRewrites, attemptDelete, referenceChanges, rewrittenProcesses, withMeasurementFile } from './catalogDelete';
+import { adoptionPlaces, adoptionRewrites, attemptDelete, referenceChanges, rewrittenProcesses } from './catalogDelete';
 import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { buildIndex, scanProcesses } from './catalogo';
 
@@ -56,7 +56,7 @@ describe('safe delete (#675)', () => {
 
   it('an object in use is refused with every use, in processes and in other objects; nothing changes', async () => {
     const intento = await attemptDelete(DOC, RECEPTIONIST);
-    expect(intento).toEqual({ state: 'asked', changed: false, says: { project: 'hotel', type: 'role', id: 'role-rec', name: 'Receptionist', measurements: 0, unreadable: null, replacement: null, uses: [
+    expect(intento).toEqual({ state: 'asked', changed: false, says: { project: 'hotel', type: 'role', id: 'role-rec', name: 'Receptionist', measurements: 0, unreadable: null, repaired: false, replacement: null, uses: [
       expect.objectContaining({ slug: 'check-in', element: 'Task_Welcome', relation: 'responsibility:R' }),
       expect.objectContaining({ slug: 'billing', element: 'Task_Charge', relation: 'responsibility:A' }),
       expect.objectContaining({ slug: 'check-out', element: 'Task_Farewell', relation: 'responsibility:R' }),
@@ -117,23 +117,24 @@ describe('a KPI whose measurement file changed since it was read (#1191)', () =>
   const broken = { problems: [{ file, message: 'x' }] };
 
   it.each([{}, { replaceWith: OTHER.id }, { removeReferences: true as const }])('damaged now: refused naming the file, whatever the choice (%o)', async (choice) => {
-    const doc = withMeasurementFile(held, KPI.id, 'unreadable');
-    expect(await attemptDelete(doc, KPI, { ...choice, deleteMeasurements: true })).toMatchObject({ state: 'asked', says: { unreadable: file, measurements: 1 } });
+    expect(await attemptDelete(held, KPI, { ...choice, deleteMeasurements: true }, undefined, 'unreadable')).toMatchObject({ state: 'asked', says: { unreadable: file, measurements: 1 } });
     expect(held.problems).toBeUndefined();
   });
 
   it('damaged between the question and the answer: refused, saying it changed', async () => {
     const asked = await attemptDelete(held, KPI);
     if (asked.state !== 'asked') throw new Error(asked.state);
-    expect(await attemptDelete(withMeasurementFile(held, KPI.id, 'unreadable'), KPI, { deleteMeasurements: true }, asked.says)).toMatchObject({ state: 'asked', changed: true, says: { unreadable: file } });
+    expect(await attemptDelete(held, KPI, { deleteMeasurements: true }, asked.says, 'unreadable')).toMatchObject({ state: 'asked', changed: true, says: { unreadable: file } });
   });
 
   it('repaired or removed since it was read: deleted; repaired with measurements the document lacks, or not known: refused', async () => {
-    const attempt = async (doc: ProjectDocument, now: Parameters<typeof withMeasurementFile>[2]) => (await attemptDelete(withMeasurementFile(doc, KPI.id, now), KPI, { deleteMeasurements: true })).state;
+    const attempt = async (doc: ProjectDocument, now: Parameters<typeof attemptDelete>[4]) => (await attemptDelete(doc, KPI, { deleteMeasurements: true }, undefined, now)).state;
     expect(await attempt({ ...held, ...broken }, 'readable')).toBe('deleted');
     expect(await attempt({ ...held, ...broken }, 'absent')).toBe('deleted');
     expect(await attempt({ ...without, ...broken }, 'absent')).toBe('deleted');
     expect(await attempt({ ...without, ...broken }, 'readable')).toBe('asked');
+    expect(await attemptDelete({ ...without, ...broken }, KPI, {}, undefined, 'readable')).toMatchObject({ says: { unreadable: file, repaired: true } });
+    expect(await attemptDelete({ ...without, ...broken }, KPI, {}, undefined, 'unreadable')).toMatchObject({ says: { unreadable: file, repaired: false } });
     expect(await attempt({ ...held, ...broken }, null)).toBe('asked');
     expect(await attempt(held, null)).toBe('deleted');
   });

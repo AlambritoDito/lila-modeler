@@ -23,6 +23,7 @@ import {
   excludedMeasurements,
   measurementFileState,
   UnreadableMeasurementsError,
+  MissedMeasurementsError,
   CopySourceError,
   copySourceMessage,
   forgetProject,
@@ -1716,7 +1717,6 @@ describe('a measurement file that changed between the crash and the restore (#11
     await setTime(source, TIME);
     const document = await restore();
     const edited = { ...document, measurements: document.measurements!.map((file) => ({ ...file, measurements: file.measurements.slice(0, 1) })) };
-    const newer = TIME.replace('5.2', '55.25');
     await setTime(source, newer);
     await expect(writeProjectKeeping(sources, source, edited, { saveAs: true })).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
     expect(await timeIn(source)).toBe(newer);
@@ -1728,17 +1728,117 @@ describe('a measurement file that changed between the crash and the restore (#11
     expect(JSON.parse((await timeIn(source))!).measurements).toHaveLength(1);
   });
 
-  it.each(ALL)('repaired after the restore: «Save as» %s → %s still carries the file, and the next save keeps it', async (from, to) => {
+  /** Writes a copy; the entries it asks about first, or `null` when it is written without a question. */
+  async function askedBy(out: string, document: ProjectDocument): Promise<readonly string[] | null> {
+    try {
+      await writeProjectKeeping(sources, out, document, { saveAs: true });
+      return null;
+    } catch (error) {
+      if (!(error instanceof MissedMeasurementsError)) throw error;
+      return error.entries;
+    }
+  }
+  const newer = TIME.replace('5.2', '55.25');
+
+  it.each(ALL)('repaired after the restore, %s → %s: asked first and nothing written; agreed, the copy goes without and later ones need no question', async (from, to) => {
     const source = await sourceAt(from, BAD);
     await crash(source);
     const document = await restore();
     expect(document.measurements).toBeUndefined();
     await setTime(source, TIME);
     const out = await outAt(to);
-    await writeProjectKeeping(sources, out, document, { saveAs: true });
-    expect(await timeIn(out)).toBe(TIME);
-    await writeProjectKeeping(sources, out, { ...document, name: 'Again' }, {});
-    expect(await timeIn(out)).toBe(TIME);
+    expect(await askedBy(out, document)).toEqual([TIME_ENTRY]);
+    expect(await (to.endsWith('.lila') ? readdir(dir) : readdir(out))).not.toContain(to.endsWith('.lila') ? to : 'lila-project.json');
+    await writeProjectKeeping(sources, out, document, { saveAs: true, withoutMeasurements: [TIME_ENTRY] });
+    expect(await timeIn(out)).toBeUndefined();
+    expect(await askedBy(join(dir, 'second.lila'), document)).toBeNull();
+    expect(await timeIn(source)).toBe(TIME);
+  });
+
+  it('repaired after the restore and saved in place: a copy made later still asks', async () => {
+    const source = await sourceAt('src', TIME);
+    await readProjectKeeping(sources, source);
+    await setTime(source, BAD);
+    const { document } = await readProjectKeeping(sources, source);
+    await setTime(source, TIME);
+    await writeProjectKeeping(sources, source, { ...document, name: 'Edited' }, { overwrite: true });
+    expect(await timeIn(source)).toBe(TIME);
+    for (const to of ['n.lila', 'n2.lila']) expect(await askedBy(join(dir, to), document)).toEqual([TIME_ENTRY]);
+  });
+
+  it.each(['src', 'src.lila'])('damaged at the restore and repaired with other values (%s): asked, for the copy gets the older ones; with the same, not', async (from) => {
+    const source = await sourceAt(from, TIME);
+    await crash(source);
+    await setTime(source, BAD);
+    const document = await restore();
+    await setTime(source, newer);
+    expect(await askedBy(join(dir, 'n.lila'), document)).toEqual([TIME_ENTRY]);
+    await setTime(source, TIME);
+    expect(await askedBy(join(dir, 'n.lila'), document)).toBeNull();
+    expect(await timeIn(join(dir, 'n.lila'))).toBe(TIME);
+  });
+
+  const without = (document: ProjectDocument): ProjectDocument => {
+    const { measurements: _none, ...rest } = document;
+    return { ...rest, catalog: document.catalog!.filter(({ id }) => id !== KPI) };
+  };
+
+  it.each(ALL)('the KPI deleted here once its file was repaired, %s → %s: no copy has the file, nor asks; undone, they all have it', async (from, to) => {
+    const source = await sourceAt(from, TIME);
+    await crash(source);
+    await setTime(source, BAD);
+    const document = await restore();
+    await setTime(source, TIME);
+    const out = await outAt(to);
+    expect(await askedBy(out, without(document))).toBeNull();
+    expect(await timeIn(out)).toBeUndefined();
+    expect(await askedBy(join(dir, 'second.lila'), without(document))).toBeNull();
+    expect(await timeIn(join(dir, 'second.lila'))).toBeUndefined();
+    for (const name of ['third.lila', 'fourth.lila']) {
+      expect(await askedBy(join(dir, name), document)).toBeNull();
+      expect(await timeIn(join(dir, name))).toBe(TIME);
+    }
+  });
+
+  it.each(['src', 'src.lila'])('damaged at open, removed, the KPI deleted, the file put back (%s): no copy has it; with the delete undone, asked', async (from) => {
+    const source = await sourceAt(from, BAD);
+    const { document } = await readProjectKeeping(sources, source);
+    await setTime(source, TIME);
+    expect(await askedBy(join(dir, 'a.lila'), document)).toEqual([TIME_ENTRY]);
+    expect(await askedBy(join(dir, 'a.lila'), without(document))).toBeNull();
+    expect(await timeIn(join(dir, 'a.lila'))).toBeUndefined();
+  });
+
+  it('values edited or taken out here are not asked about: the source is as it was read', async () => {
+    const source = await sourceAt('src', TIME);
+    const { document } = await readProjectKeeping(sources, source);
+    expect(await askedBy(join(dir, 'a.lila'), { ...document, measurements: [] })).toBeNull();
+    expect(await timeIn(join(dir, 'a.lila'))).toBeUndefined();
+  });
+
+  it('a second crash, of a copy that holds the measurements of a damaged file: repaired, they are not there twice', async () => {
+    const source = await sourceAt('src', TIME);
+    await crash(source);
+    await setTime(source, BAD);
+    const document = await restore();
+    const unreadable = excludedMeasurements(sources.get(document.id)!);
+    expect(unreadable).toEqual([TIME_ENTRY]);
+    await writeRecoveryCopy(recovery, encodeLila(document), { version: 1, project: projectHash(document.id), source, files: diskState(source), unreadable });
+    await setTime(source, TIME);
+    sources = new Map();
+    expect((await restore()).measurements!.map(({ id }) => id)).toEqual([KPI]);
+  });
+
+  it.each(['src', 'src.lila'])('another project in the place of the source (%s): the state of the file is not known', async (kind) => {
+    const source = await sourceAt(kind, TIME);
+    const { document } = await readProjectKeeping(sources, source);
+    const other = (text: string): string => JSON.stringify({ ...JSON.parse(text), id: 'another' });
+    if (kind === 'src') await writeFile(join(source, 'lila-project.json'), other(await readFile(join(source, 'lila-project.json'), 'utf8')));
+    else {
+      const entries = unzipSync(new Uint8Array(await readFile(source)));
+      await writeFile(source, zipSync({ ...entries, 'lila-project.json': strToU8(other(new TextDecoder().decode(entries['lila-project.json']))) }));
+    }
+    expect(await measurementFileState(sources, document.id, KPI)).toBeNull();
   });
 
   it('a file added after the crash is not taken for a repaired one, and one still broken is not loaded', async () => {

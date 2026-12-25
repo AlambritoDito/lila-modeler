@@ -26,7 +26,9 @@ import {
   keepUnseenVersions,
   measurementPath,
   MEASUREMENTS_DIR,
+  measurementFileBytes,
   readMeasurementBytes,
+  sameMeasurementBytes,
   ProjectFormatError,
   readLilaPreserved,
   readVersionCardBytes,
@@ -233,48 +235,56 @@ function attachmentsOf(source: Source): readonly AttachmentEntry[] {
   return Object.keys(entries).filter(underAttachments).map((file) => ({ file, size: entries[file]!.length }));
 }
 
+/** A source as it is on disk now; `null` when it cannot be read any more. */
+type SourceNow = { readonly document: ProjectDocument } & ({ readonly kept: FolderKept } | { readonly preserved: LilaPreserved });
+
 /**
- * What the folder `source` keeps now: the listing is re-done at write time (#816), so an entry
- * added or removed since the folder was read is carried as it is now. If the folder cannot be read
- * any more, what was listed when it was read is used, and the engine refuses the copy with
- * `E-CAMBIO-EXTERNO` if one of those entries is gone. A measurement file that could not be read and now
- * can is still one of them, unless `document` has its measurements (#1191).
+ * The listing is re-done at write time (#816), so an entry added to or removed from the source since
+ * it was read is carried as it is now. If a folder cannot be read any more, what was listed when it
+ * was read is used, and the engine refuses the copy with `E-CAMBIO-EXTERNO` if one of those entries is gone.
  */
-async function freshKept(source: Extract<Source, { kind: 'folder' }>, document: ProjectDocument): Promise<FolderKept> {
+async function sourceNow(source: Source): Promise<SourceNow | null> {
   try {
-    const { kept } = await readQuietly(() => readProjectFolder(source.path));
-    const repaired = excludedMeasurements(source).flatMap((file) => {
-      const bytes = kept.objects.get(file);
-      return bytes === undefined || holdsMeasurements(document, file) ? [] : [{ file, size: bytes.length }];
-    });
-    return repaired.length === 0 ? kept : { ...kept, entries: [...kept.entries, ...repaired] };
+    return await readQuietly<SourceNow>(() => (source.kind === 'lila' ? readLilaFile(source.path) : readProjectFolder(source.path)));
   } catch {
-    return source.kept;
+    return null;
   }
 }
 
 /**
- * What the `.lila` `source` keeps, with its measurement files that could not be read as they are now
- * (#1191): one repaired since is carried as it is, or no longer stands in the way of the measurements
- * the document has.
+ * What the `.lila` `source` keeps, with its measurement files that could not be read as they are `now`
+ * (#1191): one that is repaired or gone does not go to the copy as the damaged bytes it was.
  */
-async function freshPreserved(source: Extract<Source, { kind: 'lila' }>, document: ProjectDocument): Promise<LilaPreserved> {
+function freshPreserved(source: Extract<Source, { kind: 'lila' }>, now: SourceNow | null): LilaPreserved {
   const files = excludedMeasurements(source);
-  if (files.length === 0) return source.preserved;
-  try {
-    const now = await readQuietly(() => readLilaFile(source.path));
-    if (now.document.id !== document.id) return source.preserved;
-    // Without a prototype: an entry may be called `__proto__` (#762).
-    const entries: Record<string, Uint8Array> = Object.assign(Object.create(null), source.preserved.entries);
-    for (const file of files) {
-      const bytes = now.preserved.entries[file] ?? (holdsMeasurements(document, file) ? undefined : now.preserved.objects[file]);
-      if (bytes === undefined) delete entries[file];
-      else entries[file] = bytes;
-    }
-    return { ...source.preserved, entries };
-  } catch {
-    return source.preserved;
+  if (files.length === 0 || now === null || !('preserved' in now) || now.document.id !== source.baseline.id) return source.preserved;
+  // Without a prototype: an entry may be called `__proto__` (#762).
+  const entries: Record<string, Uint8Array> = Object.assign(Object.create(null), source.preserved.entries);
+  for (const file of files) {
+    const bytes = now.preserved.entries[file];
+    if (bytes === undefined) delete entries[file];
+    else entries[file] = bytes;
   }
+  return { ...source.preserved, entries };
+}
+
+/**
+ * #1191: the measurement files a copy of `document` would leave behind without a word: `now` holds
+ * something else than when `source` was last read or written (one repaired since, or changed by another
+ * program) and `document` does not have it. The three sides are compared here and nowhere else, so
+ * nothing has to be remembered from one save to the next. Not one whose KPI the person deleted.
+ */
+function missedMeasurements(source: Source, now: SourceNow | null, document: ProjectDocument): string[] {
+  if (now === null || now.document.id !== document.id) return [];
+  const same = (a: MeasurementFile, side: ProjectDocument): boolean => {
+    const b = side.measurements?.find(({ id }) => id === a.id);
+    const bytes = measurementFileBytes(a); // `null` without measurements, which is as no file.
+    return bytes === null ? (b?.measurements.length ?? 0) === 0 : b !== undefined && sameMeasurementBytes(bytes, b);
+  };
+  const hasKpi = (side: ProjectDocument, id: string): boolean => side.catalog?.some((object) => object.type === 'kpi' && object.id === id) === true;
+  return (now.document.measurements ?? [])
+    .filter((file) => !same(file, source.baseline) && !same(file, document) && (hasKpi(document, file.id) || !hasKpi(source.baseline, file.id)))
+    .map(({ id }) => measurementPath(id));
 }
 
 /** The measurement files of `source` that could not be read when it was. */
@@ -360,7 +370,7 @@ export function writeProjectKeeping(
   registry: SourceRegistry,
   dir: string,
   document: ProjectDocument,
-  options: WriteLilaOptions,
+  options: KeepingOptions,
   staging?: Staging,
 ): Promise<SaveReply> {
   // A loose diagram's save has no attachments.
@@ -396,6 +406,9 @@ export function writeProjectKeeping(
   });
 }
 
+/** `withoutMeasurements` (#1191): the files of a `MissedMeasurementsError` the person agreed to leave behind. */
+export type KeepingOptions = WriteLilaOptions & { readonly withoutMeasurements?: readonly string[] };
+
 /** `writeProjectKeeping`'s answer. */
 export type SaveReply = WriteReport & { readonly attachments?: readonly AttachmentEntry[] };
 
@@ -403,12 +416,15 @@ async function writeKeeping(
   registry: SourceRegistry,
   dir: string,
   document: ProjectDocument,
-  options: WriteLilaOptions,
+  { withoutMeasurements = [], ...options }: KeepingOptions,
 ): Promise<SaveReply> {
   const source = registry.get(document.id);
   const copy = source !== undefined && source.path !== dir && options.diagramOnly !== true ? source : undefined;
-  const folderKept = copy?.kind === 'folder' ? await freshKept(copy, document) : undefined;
-  const lilaKept = copy?.kind === 'lila' ? await freshPreserved(copy, document) : undefined;
+  const now = copy === undefined ? null : await sourceNow(copy);
+  const missed = copy === undefined ? [] : missedMeasurements(copy, now, document).filter((file) => !withoutMeasurements.includes(file));
+  if (missed.length > 0) throw new MissedMeasurementsError(missed, copy!.path);
+  const folderKept = copy?.kind === 'folder' && now !== null && 'kept' in now ? now.kept : undefined;
+  const lilaKept = copy?.kind === 'lila' ? freshPreserved(copy, now) : undefined;
   let report: WriteReport;
   try {
     if (isLilaPath(dir)) {
@@ -504,6 +520,20 @@ export class UnreadableMeasurementsError extends Error {
   ) {
     super(`unreadable measurements: "${entry}" in ${container}`, options);
     this.name = 'UnreadableMeasurementsError';
+  }
+}
+
+/**
+ * #1191: a copy not made yet, because `container` holds measurements in `entries` that the document
+ * does not have: the person is asked first. Nothing was written.
+ */
+export class MissedMeasurementsError extends Error {
+  constructor(
+    readonly entries: readonly string[],
+    readonly container: string,
+  ) {
+    super(`measurements not in the project on screen: ${entries.map((entry) => `"${entry}"`).join(', ')} in ${container}`);
+    this.name = 'MissedMeasurementsError';
   }
 }
 

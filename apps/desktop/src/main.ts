@@ -35,6 +35,7 @@ import {
   excludedMeasurements,
   measurementFileState,
   UnreadableMeasurementsError,
+  MissedMeasurementsError,
   projectHash,
   forgetProject,
   readAndOpen,
@@ -823,7 +824,22 @@ function registerIpcHandlers(win: BrowserWindow): void {
         // Mismas `options` que el escritor de carpeta: un `.lila` se guarda con las mismas
         // guardias (`E-CARPETA-OCUPADA`, `E-CAMBIO-EXTERNO`), no con menos (ADR-027). In place or
         // a copy is decided by the project's registered source, not by `saveAs` (#817).
-        const write = writeProjectKeeping(sources, dir, document, options, staging);
+        const write = writeProjectKeeping(sources, dir, document, options, staging).catch(async (error: unknown) => {
+          // #1191: said before the save. Asked again only by a new save, if more changed meanwhile.
+          if (!(error instanceof MissedMeasurementsError)) throw error;
+          const S = strings();
+          const { response } = await dialog.showMessageBox(win, {
+            type: 'warning',
+            buttons: [S.medicionesSinCargar.guardar, S.cierre.cancelar],
+            defaultId: 1,
+            cancelId: 1,
+            message: S.medicionesSinCargar.mensaje,
+            detail: S.medicionesSinCargar.detalle(listNames(error.entries, S), error.container),
+          });
+          await e2eLog('missedMeasurements', { entries: error.entries, response });
+          if (response !== 0) throw error;
+          return writeProjectKeeping(sources, dir, document, { ...options, withoutMeasurements: error.entries }, staging);
+        });
         projectWrite = write.catch(() => {});
         const reply = await write;
         // A loose diagram's save writes no manifest: the limits of `dir` stay as they were.
@@ -870,6 +886,10 @@ function registerIpcHandlers(win: BrowserWindow): void {
           // #1191: the renderer shows the text after the code as it is.
           await e2eLog('writeProject', { dir, ok: false, code: 'E-DOCUMENTO', entry: error.entry });
           throw new Error(`E-DOCUMENTO (measurements): ${strings().medicionesIlegibles(error.entry, error.container)}`);
+        }
+        if (error instanceof MissedMeasurementsError) {
+          await e2eLog('writeProject', { dir, ok: false, code: 'E-DOCUMENTO', entries: error.entries });
+          throw new Error(`E-DOCUMENTO (measurements): ${strings().medicionesSinCargar.cancelado(listNames(error.entries, strings()), error.container)}`);
         }
         if (error instanceof ProjectIOError) {
           await e2eLog('writeProject', { dir, ok: false, code: error.code });

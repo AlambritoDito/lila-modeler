@@ -9891,6 +9891,18 @@ it('after a desktop recovery whose copy holds the measurements, the KPI stays wh
   expect(mocks.catalogo?.objetos).toEqual([]);
 });
 
+it('a KPI whose file was repaired after the restore is not deleted, and the panel says to open the project again (#1191)', async () => {
+  const file = `records/kpi-observation/${KPI_967.id}.json`;
+  const copia = encodeLila(withCatalog(proyecto('p1191', 'Recuperado') as ProjectDocument, [KPI_967]));
+  puenteRecuperacion(copia, { takeRecovery: vi.fn().mockResolvedValue({ bytes: copia, problems: [{ file, message: 'x' }] }) });
+  Object.assign(session, { measurementFile: vi.fn().mockResolvedValue('readable') });
+  await montar();
+  await abrirCatalogo();
+  await borrarEnCatalogo(KPI_967.name);
+  expect(rechazoCatalogo()!.textContent).toContain(T.kpi.sinCargar(KPI_967.name, file));
+  expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
+});
+
 it('a measurement file repaired before the restore is in the restored project, and in what it saves (#1191)', async () => {
   const copia = encodeLila(withCatalog(proyecto('p1191', 'Recuperado') as ProjectDocument, [KPI_967]));
   puenteRecuperacion(copia, { takeRecovery: vi.fn().mockResolvedValue({ bytes: copia, measurements: MEDICIONES_967 }) });
