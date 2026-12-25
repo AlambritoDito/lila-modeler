@@ -14,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps } from '@lila-modeler/engine/project';
+import { asVersion3, catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps, processSipoc, type ProcessSipoc } from '@lila-modeler/engine/project';
 import { lecturasDeProceso, type FuenteKpi } from './KpiList';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
@@ -28,6 +28,7 @@ import { hotelArchive, QUALITY_FILES, QUALITY_RECORDS } from '../../../packages/
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { insightsHotelRepository, SYSTEM_MISSING } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
+import { sipocHotelRepository } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
 import { applyTheme } from './theme/applyTheme';
 // The app boots in English (jsdom's `navigator.language` is `en-US`), so the texts this suite
 // clicks and reads come from the base catalog instead of being written by hand: a literal here
@@ -43,12 +44,14 @@ import { createHash } from 'node:crypto';
 import { storageKey } from './channel';
 import { strFromU8, unzipSync } from 'fflate';
 import { marcarBorrador } from './edicionEnCurso';
-import { setLocale } from './i18n';
+import { getLocale, setLocale } from './i18n';
+import { draftOriginLines } from '@lila-modeler/engine/process-document';
 import { menuTemplate } from '../../desktop/src/menu';
 import { desktopStrings } from '../../desktop/src/strings';
+import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID, hotelWithMaps, hotelWithMapsDocument } from './maps.fixture';
 
-const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
+const mocks = vi.hoisted(() => ({ negativa: null as string | null, gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
   // The panel header's Duplicate (C1): what App wires as the panel's `onDuplicar`.
   duplicarPanel: (_archivo: string, _escenario: Record<string, unknown>) => {},
   // #420: the scenario map the panel last received, to see what the seeding wrote.
@@ -56,6 +59,8 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   // #226: abrir y el overlay son mocks propios para poder fallar una apertura y mirar con qué
   // corrida se pinta o se limpia el lienzo.
   abrir: vi.fn(), cuellos: vi.fn(),
+  // #1235: what the header of the process was told.
+  vencida: undefined as string | null | undefined,
   // LILA-209: el shell lintea el escenario activo con la misma función que el panel; aquí se
   // sustituye por una lista fija para poder mirar los chips sin montar el panel de verdad.
   problemas: [] as { ruta: string; mensaje: string; severidad: 'error' | 'warning' }[], seleccionar: vi.fn(), validacion: vi.fn(),
@@ -150,9 +155,19 @@ vi.mock('@lila-modeler/engine/bpmn', async (real) => {
 const mapasPedidos = vi.hoisted(() => [] as ProjectDocument[]);
 vi.mock('@lila-modeler/engine/project', async (real) => {
   const engine = await real<typeof import('@lila-modeler/engine/project')>();
-  return { ...engine, createMap: (doc: ProjectDocument, request: { name: string }) => { mapasPedidos.push(doc); return engine.createMap(doc, request); } };
+  return { ...engine, createMap: (doc: ProjectDocument, request: { name: string }) => { mapasPedidos.push(doc); return engine.createMap(doc, request); },
+    // #1238: the one way to have a map refuse the delete of a process.
+    detachProcess: (doc: ProjectDocument, id: string) => { if (mocks.negativa !== null) throw new Error(mocks.negativa); return engine.detachProcess(doc, id); } };
 });
 vi.mock('./simulationGate', () => ({ prepareSimulation: mocks.gate }));
+// #1236: `VersionViewer.test.tsx` draws the real canvas; jsdom needs SVG stubs for it.
+vi.mock('./versiones/VersionCanvas', async () => {
+  const { useEffect } = await import('react');
+  return { VersionCanvas: ({ xml, onReady }: { xml: string; onReady: (ready: null) => () => void }) => {
+    useEffect(() => onReady(null), [xml]); // eslint-disable-line react-hooks/exhaustive-deps
+    return <div data-mock="version" />;
+  } };
+});
 vi.mock('./simulationClient', () => ({ runInWorker: mocks.worker }));
 vi.mock('./exportarDiagrama', async (real) => ({ ...(await real<object>()), imprimirSvg: mocks.imprimir, aPng: mocks.aPng, descargar: mocks.descargar }));
 // Mock parcial: `applyTheme` es un espía, pero `tokenToCssVar` sigue siendo el de verdad porque
@@ -177,7 +192,7 @@ vi.mock('./PanelResumen', async (real) => ({ ...(await real<object>()), PanelRes
 vi.mock('./VistaComparar', async (real) => ({ ...(await real<object>()), VistaComparar: ({ nombreRef, nombreOtro, onCerrar }: { nombreRef: string; nombreOtro: string; onCerrar: () => void }) =>
   <div><span data-mock="comparar">{nombreRef} vs {nombreOtro}</span><button type="button" onClick={onCerrar}>{`${T.c5.comparar.cerrar} ✕`}</button></div> }));
 vi.mock('./MapasComparados', () => ({ MapasComparados: ({ nombreRef, nombreOtro }: { nombreRef: string; nombreOtro: string }) => <div data-mock="mapas">{nombreRef} vs {nombreOtro}</div> }));
-vi.mock('./PropertiesPanel', async (real) => ({ ...(await real<object>()), PanelPropiedades: ({ catalogo, kpis }: { catalogo?: typeof mocks.catalogo; kpis?: unknown }) => { mocks.catalogo = catalogo; mocks.kpis = kpis; return null; } }));
+vi.mock('./PropertiesPanel', async (real) => ({ ...(await real<object>()), PanelPropiedades: ({ catalogo, kpis, vencida }: { catalogo?: typeof mocks.catalogo; kpis?: unknown; vencida?: string | null }) => { mocks.catalogo = catalogo; mocks.kpis = kpis; mocks.vencida = vencida; return null; } }));
 // Animate (#419 test) mounts the replay controls, which drive a real bpmn-js; not this suite's business.
 vi.mock('./PestanasProcesos', async (real) => {
   const { PestanasProcesos } = await real<typeof import('./PestanasProcesos')>();
@@ -1686,7 +1701,7 @@ it('un diagrama suelto lo advierte en el pie, y «Guardar como» deja de adverti
   expect(T.app.diagramaSuelto).toContain(T.app.guardarComo);
 
   await act(async () => { puente.menu('guardarComo'); });
-  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: true });
+  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: true, onReport: expect.any(Function) });
   expect(pie.textContent).not.toContain(T.app.diagramaSuelto);
 });
 
@@ -1774,7 +1789,7 @@ it.each([
   else await act(async () => { if (que === 'modelo') mocks.changed(); else mocks.scenarioChange(); });
   expect(container.textContent).toContain(T.app.sinGuardar);
   await act(async () => { puente.menu('guardar'); });
-  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: false });
+  expect(session.saveProject).toHaveBeenCalledWith(expect.anything(), { saveAs: false, onReport: expect.any(Function) });
   expect(container.textContent).toContain(esperado);
   expect(session.setDirty).toHaveBeenLastCalledWith(esperado === T.app.sinGuardar);
 
@@ -3610,6 +3625,19 @@ it('takeRecovery opens the copy dirty, without the welcome screen (#459)', async
   expect(container.textContent).toContain('Recuperado');
   expect(container.textContent).toContain(T.app.sinGuardar);
   expect(container.querySelector('.bienvenida')).toBeNull();
+});
+
+it('#948: a restored copy tells the store which attached files its source holds; one that does not open says nothing', async () => {
+  const attachments = [{ file: `attachments/${'a'.repeat(64)}.pdf`, size: 3 }];
+  const copia = encodeLila(proyecto('p9', 'Recuperado') as ProjectDocument);
+  for (const [bytes, veces] of [[copia, 1], [new Uint8Array([1, 2, 3]), 0]] as const) {
+    const restored = vi.fn();
+    Object.assign(session, { restored });
+    puenteRecuperacion(bytes, { takeRecovery: vi.fn().mockResolvedValue({ bytes, attachments }) });
+    await montar();
+    expect(restored).toHaveBeenCalledTimes(veces);
+    if (veces === 1) expect(restored).toHaveBeenCalledWith(attachments);
+  }
 });
 
 it('saving a restored copy goes through «Save as», never back to a file (#459)', async () => {
@@ -6387,6 +6415,41 @@ it('a change on disk with nothing unsaved reloads, keeping the mode, the process
   expect(vi.mocked(session.setDirty!).mock.calls.at(-1)).toEqual([false]);
 });
 
+it('#948: a reload that does not draw is taken back, and one that does is not', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  const undoOpen = vi.fn();
+  Object.assign(session, { undoOpen });
+  const doc = proyecto('p2', 'Outside') as ProjectDocument;
+  const [setDirty, dibujado] = [vi.mocked(session.setDirty!), mocks.abrir.mock.calls.length];
+  reload.mockResolvedValueOnce({ ...doc, model: { ...doc.model, xml: '<broken' } });
+  await avisar();
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(undoOpen).toHaveBeenCalledOnce(); });
+  expect(container.querySelector('[role="alert"].error')).not.toBeNull();
+  expect(container.textContent).not.toContain('Outside');
+  expect(setDirty.mock.calls.at(-1)).toEqual([false]);
+  reload.mockResolvedValueOnce(doc);
+  await avisar();
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(container.textContent).toContain('Outside'); });
+  expect(mocks.abrir.mock.calls.length).toBeGreaterThan(dibujado);
+  expect(undoOpen).toHaveBeenCalledOnce();
+});
+
+it('#948: a save says once which attached file it could not write, by its name and its document', async () => {
+  const [bytes, entry] = ['a'.repeat(64), `attachments/${'a'.repeat(64)}.pdf`];
+  const doc = { ...hotelTables(), catalog: [{ type: 'document', id: 'constructor', name: 'Check-in form', revision: 1,
+    attachment: { file: entry, name: 'form.pdf', mediaType: 'application/pdf', size: 1, sha256: bytes } }] } as ProjectDocument;
+  const report = { attachmentsWritten: [], attachmentsRemoved: [], attachmentsNotIncluded: [entry], attachmentsDamaged: [] };
+  await abrirRepositorio(doc);
+  await esperarReparse();
+  vi.mocked(session.saveProject).mockImplementation(async (saved, options) => { options?.onReport?.(report); return saved; });
+  const alerta = () => container.querySelector('[role="alert"].error')?.textContent ?? '';
+  await click(T.app.guardar);
+  expect(alerta()).toContain(T.app.adjuntosNoIncluidos('"form.pdf" ("Check-in form")'));
+  expect(container.textContent).toContain(T.app.guardado);
+  await click(T.app.guardar);
+  expect(alerta()).toBe('');
+});
+
 it('#1043: a reload with the tables open reads their rows again', async () => {
   const { avisar, reload } = await montarConVigilancia();
   const lienzo = lienzoQueRecuerda();
@@ -7286,11 +7349,14 @@ describe('a map on the canvas (#791)', () => {
     await abrirConTeclado();
     const filas = opciones();
     expect(filas).toContain(T.mapas.abrir('Back office'));
-    expect(filas).toContain(T.mapas.abrir('Hotel'));
     for (const t of [T.app.modos.simular, T.app.modos.resultados, T.app.exportarDocx, T.atajos.ejecutar,
       T.atajos.zoomMas, T.c5.validarRutas, T.texto.abrir, 'Revisar', 'AS-IS']) expect(filas, t).not.toContain(t);
     // #797: the image exports and Print are the map's.
     for (const t of [T.app.exportarSvg, T.app.exportarPng, T.atajos.imprimir]) expect(filas, t).toContain(t);
+    // The unfiltered list stops at 30 rows, and #1235 added one: the second map is asked for.
+    await escribir(T.mapas.abrir(''));
+    expect(opciones()).toEqual(expect.arrayContaining([T.mapas.abrir('Back office'), T.mapas.abrir('Hotel')]));
+    await escribir('');
     // #808: F2 renames the selected map node in place.
     expect(filas).toContain(T.atajos.renombrar);
     expect(filas).toContain(T.app.modos.modelar);
@@ -9384,7 +9450,7 @@ it('a map row of the summary opens that map at its node; a loose diagram has the
 // ---------- the native menu's views (#994) ----------
 
 describe.each(['en', 'es'] as const)('native menu views (%s, #994)', (idioma) => {
-  it('lists every view of the window File menu, under the same condition, and opens each of the three', async () => {
+  it('lists every view of the window File menu, under the same condition, and opens each of the four', async () => {
     const W = idioma === 'en' ? T : ES;
     lienzoQueRecuerda();
     const setMenuState = vi.fn();
@@ -9407,6 +9473,7 @@ describe.each(['en', 'es'] as const)('native menu views (%s, #994)', (idioma) =>
       ['organigrama', W.organigrama.abrir, 'dialog[open]'],
       ['fichaProceso', W.fichaProceso.abrir, 'dialog.ficha[open]'],
       ['resumenRepositorio', W.resumenRepositorio.abrir, 'dialog.resumen-repositorio[open]'],
+      ['sipoc', W.sipoc.abrir, 'dialog.sipoc[open]'],
     ] as const) {
       expect(botones().map((b) => b.textContent)).toContain(rotulo);
       await act(async () => { menu(accion); });
@@ -10205,3 +10272,886 @@ it('the panel reads the canvas process live, the detail opens over it and over t
   await esperarTexto('3.1 min');
   expect(document.activeElement).toBe(nombre);
 }, 30000);
+
+it('#1233: the texts of new versions go to one save and leave the document with it', async () => {
+  const card = { formatVersion: 1, type: 'process-version', id: 'constructor', process: 'process-a1b2c3d4e5f6', processName: 'Cobro', name: '1.0', createdAt: '2026-12-10T10:00:00.000Z', state: 'draft', files: [{ name: 'model.bpmn', size: 1, sha256: '2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881' }] };
+  const doc = { ...asVersion3(repositorio([{ slug: 'cobro', name: 'Cobro' }])), versions: [card], versionContents: { constructor: { model: 'x', scenarios: {} } } } as unknown as ProjectDocument;
+  await abrirRepositorio(doc);
+  await vi.waitFor(() => expect(container.textContent).toContain('Organización'));
+  await click(T.app.guardar);
+  await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledTimes(1));
+  await click(T.app.guardar);
+  await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledTimes(2));
+  const [primero, segundo] = vi.mocked(session.saveProject).mock.calls.map(([d]) => d);
+  expect(primero!.versionContents).toEqual(doc.versionContents);
+  expect(segundo!.versions).toEqual([card]);
+  expect(segundo).not.toHaveProperty('versionContents');
+});
+
+// ---------- SIPOC view: entry points, the live canvas, rows and the way back (#1015) ----------
+
+const sipoc = () => container.querySelector<HTMLDialogElement>('dialog.sipoc');
+const botonSipoc = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.sipoc.abrir)!;
+const tablaSipoc = (): HTMLElement | null => sipoc()!.querySelector<HTMLElement>('.sipoc-tabla');
+const columnaSipoc = (nombre: string): HTMLElement => tablaSipoc()!.querySelector<HTMLElement>(`[data-seccion="${nombre}"]`)!;
+async function sipocListo(): Promise<void> {
+  await vi.waitFor(() => { expect(tablaSipoc()).not.toBeNull(); });
+  expect(sipoc()!.open).toBe(true);
+  expect(abiertos()).toBe(1);
+}
+async function abrirSipocDe(slug?: string): Promise<void> {
+  await act(async () => { botonSipoc().click(); });
+  await sipocListo();
+  if (slug === undefined) return;
+  const select = sipoc()!.querySelector('select')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, slug);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await sipocListo();
+}
+const nombreDelSipoc = (): string => sipoc()!.querySelector('select')!.selectedOptions[0]!.textContent!;
+
+it('the SIPOC view opens from the File menu and ⌘K on the canvas process; Esc returns the focus; not over a dialog, nor on a loose diagram (#1015)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await sipocHotelRepository());
+  await asentarReparse();
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  menu.open = true;
+  botonSipoc().focus();
+  await abrirSipocDe();
+  expect(menu.open).toBe(false);
+  expect(nombreDelSipoc()).toBe(pestanasProceso()[0]!.textContent);
+  await escapar(sipoc()!);
+  expect(sipoc()).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+
+  await abrirConTeclado();
+  await escribir(T.sipoc.titulo);
+  expect(opciones()).toEqual([T.sipoc.titulo]);
+  await teclaPaleta('Enter');
+  await sipocListo();
+  await escapar(sipoc()!);
+
+  await click(T.catalogo.panel.abrir);
+  await act(async () => { botonSipoc().click(); });
+  expect([sipoc(), abiertos()]).toEqual([null, 1]);
+  await escapar(panelCatalogo()!);
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p1015s', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect([botonSipoc().disabled, botonSipoc().title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await abrirConTeclado();
+  await escribir(T.sipoc.titulo);
+  expect(opciones()).toEqual([]);
+});
+
+it('the SIPOC view reads the canvas unsaved, its rows lead to the canvas and the export downloads what is shown (#1015)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = await sipocHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  const primera = (await processSipoc(doc, processesOf(doc)[0]!.id!)) as Extract<ProcessSipoc, { tables: unknown }>;
+  const tarea = primera.tables[0]!.tasks[0]!;
+  // Renamed on the canvas and not saved.
+  const sinGuardar = doc.model.xml.replace(`name="${tarea.name}"`, 'name="Renamed under it"');
+  expect(sinGuardar).not.toBe(doc.model.xml);
+  mocks.exportXml.mockImplementation(async () => sinGuardar);
+  await abrirSipocDe();
+  expect(columnaSipoc('tasks').textContent).toContain('Renamed under it');
+
+  mocks.descargar.mockClear();
+  await activar(botonDe(sipoc()!, T.sipoc.exportarCsv));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+  expect(mocks.descargar.mock.calls[0]![1]).toBe(`HotelCheck-in SIPOC ${nombreDelSipoc()}.csv`.replace('HotelCheck-in', doc.name));
+  await activar(botonDe(sipoc()!, T.fichaProceso.exportarXlsx));
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledTimes(2));
+  expect(mocks.descargar.mock.calls[1]![1]).toBe(`${doc.name} SIPOC ${nombreDelSipoc()}.xlsx`);
+  mocks.exportXml.mockImplementation(async () => lienzo.xml());
+  await escapar(sipoc()!);
+  await abrirSipocDe();
+
+  mocks.seleccionar.mockClear();
+  await activar(botonDe(columnaSipoc('tasks'), tarea.name));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith(tarea.element, { centrar: true }); });
+  expect([sipoc(), abiertos(), pestanaActual()]).toEqual([null, 0, 0]);
+
+  // A row of another process switches to it.
+  const billing = processesOf(doc).findIndex((p) => p.slug === 'billing');
+  const otra = (await processSipoc(doc, processesOf(doc)[billing]!.id!)) as Extract<ProcessSipoc, { tables: unknown }>;
+  await abrirSipocDe('billing');
+  await activar(botonDe(columnaSipoc('tasks'), otra.tables[0]!.tasks[0]!.name));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith(otra.tables[0]!.tasks[0]!.element, { centrar: true }); });
+  expect([sipoc(), pestanaActual()]).toEqual([null, billing]);
+});
+
+it('an empty column of the SIPOC leads to the process panel of that process, with its pool selected if it has one (#1015)', async () => {
+  lienzoQueRecuerda();
+  const doc = await sipocHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  const billing = processesOf(doc).findIndex((p) => p.slug === 'billing');
+  // Simulate with the right panel hidden: both give way.
+  await click(T.app.modos.simular);
+  await abrirSipocDe('billing');
+  mocks.seleccionar.mockClear();
+  await activar(botonDe(columnaSipoc('suppliers'), T.sipoc.alPanel));
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith([]); });
+  expect([sipoc(), abiertos(), pestanaActual(), modoActivo()]).toEqual([null, 0, billing, T.app.modos.modelar]);
+  expect(container.querySelector('.app')!.classList.contains('sin-panel')).toBe(false);
+  expect(container.querySelector('nav.pestanas .pestana.activa')!.textContent).toBe(T.app.pestanas.documentacion);
+
+  const tablas = (await processSipoc(doc, processesOf(doc)[billing]!.id!)) as Extract<ProcessSipoc, { tables: unknown }>;
+  const piscina = { id: 'Pool_1', type: 'bpmn:Participant', businessObject: { processRef: { id: tablas.tables[0]!.bpmnProcess } } };
+  ELEMENTOS.push(piscina as never);
+  try {
+    await abrirSipocDe('billing');
+    await activar(botonDe(columnaSipoc('suppliers'), T.sipoc.alPanel));
+    await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith('Pool_1', { centrar: true }); });
+  } finally {
+    ELEMENTOS.pop();
+  }
+});
+
+it('the SIPOC view over the process card and under the object card: one dialog, back to the row, and typed text kept (#1015)', async () => {
+  lienzoQueRecuerda();
+  const doc = await sipocHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  await abrirFichaDe('billing');
+  const boton = botonDe(ficha()!, T.sipoc.abrir);
+  await activar(boton);
+  await sipocListo();
+  expect(sipoc()!.querySelector('select')!.value).toBe('billing');
+  await escapar(sipoc()!);
+  expect([sipoc(), ficha()!.open, abiertos()]).toEqual([null, true, 1]);
+  expect(document.activeElement).toBe(boton);
+
+  // An object card over it, the catalog panel over that card, and back to the row.
+  await activar(boton);
+  await sipocListo();
+  const fila = columnaSipoc('customers').querySelector<HTMLButtonElement>('.sipoc-filas button')!;
+  const nombre = fila.textContent!;
+  await activar(fila);
+  await fichaObjetoLista(nombre);
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  expect(abiertos()).toBe(1);
+  await escapar(panelCatalogo()!);
+  await fichaObjetoLista(nombre);
+  await escapar(fichaObjeto()!);
+  expect([sipoc()!.open, abiertos()]).toEqual([true, 1]);
+  expect(document.activeElement).toBe(fila);
+
+  // A row to the canvas takes the card under the view with it.
+  await activar(columnaSipoc('tasks').querySelector<HTMLButtonElement>('.sipoc-filas button')!);
+  await vi.waitFor(() => { expect([ficha(), sipoc(), abiertos()]).toEqual([null, null, 0]); });
+
+  // Text typed in the catalog panel stays while the views open over it.
+  await click(T.catalogo.panel.abrir);
+  const nuevo = panelCatalogo()!.querySelector<HTMLInputElement>(`input[aria-label="${T.catalogo.panel.nuevoNombre}"]`)!;
+  teclear(nuevo, 'Half typed');
+  await act(async () => { [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].find((b) => b.textContent!.startsWith('Receptionist'))!.click(); });
+  await activar(botonDe(panelCatalogo()!, T.fichaObjeto.abrir));
+  await fichaObjetoLista('Receptionist');
+  await escapar(fichaObjeto()!);
+  expect(nuevo.value).toBe('Half typed');
+});
+
+describe('a catalog delete and its undo keep the maps consistent (#1164)', () => {
+  const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const caja = () => guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.nodes.find((n) => !('faulty' in n) && n.id === 'node-pay000000001');
+  const fila = () => [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-uso')].find((b) => b.textContent === 'Applications › Payment gateway')!;
+  async function abrirYBorrar(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    await abrirCatalogo();
+    await borrarEnCatalogo('Payment gateway');
+    await pulsarEnCatalogo(botonEnCatalogo(T.catalogo.panel.quitarYBorrar));
+    await escapeEnCatalogo();
+  }
+  const abrirMapaDesdeElPanel = async (): Promise<void> => {
+    await abrirCatalogo();
+    await elegirEnCatalogo('Property system');
+    await act(async () => { [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-uso')].find((b) => b.textContent === 'Applications › Property system')!.click(); });
+    expect(panelCatalogo()).toBeNull();
+  };
+
+  it('undo restores the node; «On maps» of the panel opens the map', async () => {
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => botonDeshacerCatalogo().click());
+    await click(T.app.guardar);
+    expect(caja()).toMatchObject({ target: { object: 'system-h0pay00000b2' } });
+    expect(caja()).not.toHaveProperty('name');
+    await abrirCatalogo();
+    await elegirEnCatalogo('Payment gateway');
+    expect(fila()).toBeDefined();
+  });
+
+  it('a map edited since refuses the undo, named, and nothing changes', async () => {
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => porEtiqueta(T.mapas.renombrarMapa('Applications')).click());
+    const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+    teclear(dialogo.querySelector('input')!, 'Apps');
+    await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(container.textContent).toContain(T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps'])));
+    await click(T.app.guardar);
+    expect(caja()).not.toHaveProperty('target');
+    expect(guardado().catalog!.map((o) => o.name)).not.toContain('Payment gateway');
+  });
+
+  it('the native menu undo writes the name being typed first, and is refused', async () => {
+    const menu = await remontarConMenu();
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    await act(async () => mocks.mapaCanvas!.onSeleccion!([]));
+    const nombre = () => [...container.querySelectorAll<HTMLLabelElement>('.panel-mapa label.campo')]
+      .find((l) => l.querySelector('span')?.textContent === T.mapas.panel.nombreMapa)!.querySelector('input')!;
+    await act(async () => nombre().focus());
+    teclear(nombre(), 'Apps typed');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).toContain(T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps typed'])));
+    await click(T.app.guardar);
+    expect(guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!.name).toBe('Apps typed');
+    expect(caja()).not.toHaveProperty('target');
+  });
+
+  it('the undo that works takes the refusal back', async () => {
+    const menu = await remontarConMenu();
+    await abrirYBorrar();
+    await abrirMapaDesdeElPanel();
+    const renombrar = async (de: string, a: string): Promise<void> => {
+      await act(async () => porEtiqueta(T.mapas.renombrarMapa(de)).click());
+      const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+      teclear(dialogo.querySelector('input')!, a);
+      await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    };
+    const rechazo = T.catalogo.error(T.catalogo.deshacerMapaEditado(['Apps']));
+    await renombrar('Applications', 'Apps');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).toContain(rechazo);
+    await renombrar('Apps', 'Applications');
+    await act(async () => { menu('deshacerCatalogo'); });
+    expect(container.textContent).not.toContain(rechazo);
+    await click(T.app.guardar);
+    expect(caja()).toHaveProperty('target');
+  });
+});
+
+describe('kinds of map and object boxes (#1165)', () => {
+  const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const mapa = () => guardado().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  const campo = () => [...container.querySelectorAll<HTMLLabelElement>('.panel-mapa label.campo')].find((l) => l.querySelector('span')?.textContent === T.mapas.tipo)!.querySelector('select')!;
+  const elegir = async (select: HTMLSelectElement, valor: string): Promise<void> => {
+    await act(async () => { select.value = valor; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  };
+  async function abrirEl(nombre: string): Promise<void> {
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith(nombre))!.click());
+    await asentarReparse();
+  }
+  async function abrir(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+  }
+
+  it('a new map takes the kind picked; a process map has no field', async () => {
+    await abrir();
+    for (const [nombre, clase] of [['Docs', 'documents'], ['Plain', '']] as const) {
+      await click(T.mapas.boton);
+      await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === T.mapas.nuevo)!.click());
+      const dialogo = container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa')!;
+      teclear(dialogo.querySelector('input')!, nombre);
+      await elegir(dialogo.querySelector('select')!, clase);
+      await act(async () => dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+      await asentarReparse();
+    }
+    await click(T.app.guardar);
+    const nuevos = guardado().maps!.filter((m) => m.name === 'Docs' || m.name === 'Plain');
+    expect(nuevos.map((m) => [m.name, m.kind, Object.hasOwn(m, 'kind')]).sort()).toEqual([['Docs', 'documents', true], ['Plain', undefined, false]]);
+  });
+
+  it('the kind changes from the panel: one revision, the nodes unchanged', async () => {
+    await abrir();
+    await abrirEl('Applications');
+    const antes = mapKindsHotel().maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+    await elegir(campo(), '');
+    await elegir(campo(), 'data');
+    await click(T.app.guardar);
+    expect(mapa().kind).toBe('data');
+    expect(mapa().revision).toBe(antes.revision + 1);
+    expect(mapa().nodes).toEqual(antes.nodes);
+  });
+
+  it('an object box of the outline opens the card of its object', async () => {
+    await abrir();
+    await abrirEl('Applications');
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.mapa-indice-item')].find((b) => b.textContent!.startsWith('Payment gateway'))!.click());
+    await asentarReparse();
+    expect([...container.querySelectorAll('dialog')].some((d) => d.textContent!.includes('Payment gateway'))).toBe(true);
+  });
+});
+
+describe('the object tools of a map (#1166)', () => {
+  it('the canvas is given the catalog, and what it creates is a catalog change with its undo', async () => {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(mapKindsHotel());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await asentarReparse();
+    await click(T.mapas.boton);
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.startsWith('Applications'))!.click());
+    await asentarReparse();
+    const catalogo = () => (mocks.mapaCanvas as unknown as { catalogo: import('./SelectorCatalogo').CatalogoPanel }).catalogo;
+    expect(catalogo().objetos.map((o) => o.name)).toContain('Payment gateway');
+    await act(async () => { await catalogo().crear('system', 'Booking portal'); });
+    expect(catalogo().objetos.map((o) => o.name)).toContain('Booking portal');
+    await act(async () => botonDeshacerCatalogo().click());
+    expect(catalogo().objetos.map((o) => o.name)).not.toContain('Booking portal');
+  });
+});
+
+// ---------- versions of a process: menu, ⌘K, the header and what happens under the window (#1235) ----------
+
+const [cargarHotel] = Object.values(import.meta.glob<{ versionsHotel: () => Promise<{ readonly document: ProjectDocument; readonly cards: ProjectDocument['versions'] }> }>(
+  '../../../packages/engine/test/project/fixtures/versions-hotel.ts',
+));
+const ventanaVersiones = () => container.querySelector<HTMLDialogElement>('dialog.versiones-ventana');
+const botonVersiones = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.versiones.versionsView.abrir)!;
+async function abrirHotel(): Promise<void> {
+  lienzoQueRecuerda();
+  const hotel = await (await cargarHotel!()).versionsHotel();
+  await abrirRepositorio({ ...hotel.document, versions: hotel.cards! });
+  await asentarReparse();
+}
+async function versionesListas(): Promise<void> {
+  await vi.waitFor(() => { expect(ventanaVersiones()?.querySelector('[data-version]')).toBeTruthy(); });
+}
+const cerrarVersiones = () => act(async () => { ventanaVersiones()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+const pulsarEnVersiones = (texto: string) => act(async () => {
+  [...ventanaVersiones()!.querySelectorAll('button')].find((b) => b.textContent === texto)!.click();
+});
+
+it('Versions opens from the File menu and ⌘K for the process on the canvas; a loose diagram has it disabled (#1235)', async () => {
+  await abrirHotel();
+  // jsdom's click does not focus, as a browser's does.
+  await act(async () => { botonVersiones().focus(); botonVersiones().click(); });
+  await versionesListas();
+  expect(ventanaVersiones()!.querySelector('h3')!.textContent).toBe(T.versiones.versionsView.of('Check-in'));
+  await cerrarVersiones();
+  expect(ventanaVersiones()).toBeNull();
+  expect(document.activeElement).toBe(container.querySelector('.menu-archivo > summary'));
+
+  await act(async () => pestanasProceso().find((b) => b.textContent === 'Billing')!.click());
+  await asentarReparse();
+  await abrirConTeclado();
+  await escribir(T.versiones.versionsView.abrir);
+  await teclaPaleta('Enter');
+  await versionesListas();
+  expect(ventanaVersiones()!.querySelector('h3')!.textContent).toBe(T.versiones.versionsView.of('Billing'));
+  await cerrarVersiones();
+
+  // Not over another dialog.
+  await click(T.catalogo.panel.abrir);
+  await act(async () => { botonVersiones().click(); });
+  expect([ventanaVersiones(), abiertos()]).toEqual([null, 1]);
+  await escapar(panelCatalogo()!);
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('s1235', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect([botonVersiones().disabled, botonVersiones().title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await abrirConTeclado();
+  await escribir(T.versiones.versionsView.abrir);
+  expect(opciones()).toEqual([]);
+});
+
+it('the header of a process is told of its expired released version, from the day after (#1235)', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    for (const [ahora, aviso] of [['2026-12-31T12:00:00', null], ['2027-01-01T12:00:00', 'Expired: it was valid until 2026-12-31.']] as const) {
+      vi.setSystemTime(new Date(ahora));
+      await abrirHotel();
+      await act(async () => pestanasProceso().find((b) => b.textContent === 'Billing')!.click());
+      await asentarReparse();
+      await click(T.app.modos.modelar);
+      await click(T.app.pestanas.propiedades);
+      expect(mocks.vencida).toBe(aviso);
+      expect(document.querySelector('dialog[open]')).toBeNull();
+      await act(async () => pestanasProceso().find((b) => b.textContent === 'Check-in')!.click());
+      await asentarReparse();
+      expect(mocks.vencida).toBeNull();
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('under the versions window the native menu and the keys leave the canvas alone; another document closes it (#1235)', async () => {
+  const otro = { ...proyecto('otro', 'Otro'), scenarios: {} };
+  (session as unknown as { openRecent: unknown }).openRecent = vi.fn().mockResolvedValue(otro);
+  const menu = await remontarConMenu();
+  await abrirHotel();
+  await act(async () => { menu('versiones'); });
+  await versionesListas();
+  for (const accion of [{ atajo: 'ejecutar' }, { atajo: 'modo:simular' }, { atajo: 'paleta' }, 'arbolProcesos'] as const) {
+    await act(async () => { menu(accion); });
+  }
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); });
+  expect(document.querySelectorAll('dialog[open]')).toHaveLength(1);
+  expect(container.querySelector('.modo.activo')!.textContent).toBe(T.app.modos.modelar);
+  expect(mocks.worker).not.toHaveBeenCalled();
+
+  await act(async () => { menu({ openRecent: '/otro' }); });
+  await vi.waitFor(() => { expect(ventanaVersiones()).toBeNull(); });
+});
+
+it('a version created from the window is saved with the project, and the canvas is not reloaded (#1235)', async () => {
+  await abrirHotel();
+  const cargas = mocks.abrir.mock.calls.length;
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+  await act(async () => { botonVersiones().click(); });
+  await versionesListas();
+  await pulsarEnVersiones(T.versiones.versionsView.create);
+  await vi.waitFor(() => { expect(ventanaVersiones()!.querySelector<HTMLInputElement>('form input')!.value).toBe('Version 3'); });
+  await pulsarEnVersiones(T.versiones.createVersion.submit);
+  await vi.waitFor(() => { expect(ventanaVersiones()!.querySelector('.versiones-dicho')!.textContent).toContain('Version 3'); });
+  await cerrarVersiones();
+  expect(container.querySelector('.archivo.sucio')).not.toBeNull();
+  expect(mocks.abrir.mock.calls).toHaveLength(cargas);
+  await click(T.app.guardar);
+  await vi.waitFor(() => { expect(session.saveProject).toHaveBeenCalled(); });
+  expect(vi.mocked(session.saveProject).mock.lastCall![0].versions!.map((v) => v.name)).toContain('Version 3');
+});
+
+// ---------- a saved version opened from the list (#1236) ----------
+
+const ventanaVersion = () => container.querySelector<HTMLElement>('.versiones-visor')?.closest('dialog') ?? null;
+const botonVer = () => ventanaVersiones()!.querySelector<HTMLButtonElement>('[data-version="version-4k9w2m7q1z8c"] button')!;
+async function verUnoPuntoCero(): Promise<void> {
+  const hotel = await (await cargarHotel!()).versionsHotel() as unknown as { files: Record<string, string> };
+  Object.assign(session, { readVersionFile: async (_project: string, id: string, name: string) => {
+    const text = hotel.files[`records/process-version/${id}/${name}`];
+    return text === undefined ? null : new TextEncoder().encode(text);
+  } });
+  // jsdom's click does not focus, as a browser's does.
+  await act(async () => { botonVer().focus(); botonVer().click(); });
+  await vi.waitFor(() => { expect(ventanaVersion()?.querySelector('[data-mock="version"]')).toBeTruthy(); });
+}
+
+it('View opens the version over the list; its export and Close leave the draft as it was, the focus on the row (#1236)', async () => {
+  await abrirHotel();
+  const cargas = mocks.abrir.mock.calls.length;
+  await act(async () => { botonVersiones().click(); });
+  await versionesListas();
+  expect(botonVer().textContent).toBe(T.versiones.versionsView.view);
+  await verUnoPuntoCero();
+  expect(ventanaVersion()!.querySelector('h3')!.textContent).toBe('1.0');
+  await act(async () => { [...ventanaVersion()!.querySelectorAll('button')].find((b) => b.textContent === T.versiones.visor.bpmn)!.click(); });
+  await vi.waitFor(() => { expect(mocks.descargar).toHaveBeenCalledOnce(); });
+  expect(mocks.descargar.mock.calls[0]![1]).toMatch(/1\.0\.bpmn$/);
+  await act(async () => { ventanaVersion()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  expect(ventanaVersion()).toBeNull();
+  expect(ventanaVersiones()!.open).toBe(true);
+  expect(document.activeElement).toBe(botonVer());
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+  expect(mocks.abrir.mock.calls).toHaveLength(cargas);
+});
+
+it('under an open version the native menu and the keys leave the draft alone; another document closes it (#1236)', async () => {
+  const otro = { ...proyecto('otro', 'Otro'), scenarios: {} };
+  (session as unknown as { openRecent: unknown }).openRecent = vi.fn().mockResolvedValue(otro);
+  const menu = await remontarConMenu();
+  await abrirHotel();
+  await act(async () => { menu('versiones'); });
+  await versionesListas();
+  await verUnoPuntoCero();
+  for (const accion of [{ atajo: 'ejecutar' }, { atajo: 'modo:simular' }, { atajo: 'paleta' }, { atajo: 'renombrar' }, 'deshacerCatalogo'] as const) {
+    await act(async () => { menu(accion); });
+  }
+  for (const key of ['Delete', 'k', 'v', 'z']) {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: key !== 'Delete', bubbles: true })); });
+  }
+  expect(document.querySelectorAll('dialog[open]')).toHaveLength(1);
+  expect(container.querySelector('.modo.activo')!.textContent).toBe(T.app.modos.modelar);
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+  expect(mocks.worker).not.toHaveBeenCalled();
+
+  await act(async () => { menu({ openRecent: '/otro' }); });
+  await vi.waitFor(() => { expect(ventanaVersion()).toBeNull(); });
+  expect(ventanaVersiones()).toBeNull();
+  // Nor does it come back with the list of the next project.
+  await abrirHotel();
+  await act(async () => { menu('versiones'); });
+  await versionesListas();
+  expect(ventanaVersion()).toBeNull();
+});
+
+it('the document of the draft carries the origin lines, and without versions is the same as before (#1236)', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T12:00:00') });
+  try {
+    lienzoQueRecuerda();
+    mocks.exportarSvg.mockResolvedValue('<svg id="papel"/>');
+    mocks.aPng.mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+    const hotel = await (await cargarHotel!()).versionsHotel();
+    const documento = async (versions: ProjectDocument['versions']): Promise<string> => {
+      await abrirRepositorio({ ...hotel.document, ...(versions === undefined ? {} : { versions }) });
+      await asentarReparse();
+      mocks.descargar.mockClear();
+      await act(async () => ejecutarArchivo(T.app.exportarHtml));
+      await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+      return (mocks.descargar.mock.calls[0]![0] as Blob).text();
+    };
+    const sin = await documento(undefined);
+    const con = await documento(hotel.cards);
+    const origen = draftOriginLines(hotel.cards, processesOf(hotel.document)[0]!.id, '2027-01-01', getLocale());
+    expect(origen).toHaveLength(3); // The working draft, the released 1.0 and its validity.
+    const parrafos = con.split('\n').filter((line) => !sin.split('\n').includes(line));
+    expect(parrafos.map((p) => new DOMParser().parseFromString(p, 'text/html').body.textContent)).toEqual(origen);
+    expect(con.split('\n').filter((line) => !parrafos.includes(line)).join('\n')).toBe(sin);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// ---------- recovering a saved version from the list and from the open version (#1237) ----------
+
+const RECUPERADA = 'version-4k9w2m7q1z8c';
+const ventanaRecuperar = () => container.querySelector<HTMLElement>('.versiones-recuperar')?.closest('dialog') ?? null;
+const botonRecuperar = () => ventanaVersiones()!.querySelector<HTMLButtonElement>(`[data-version="${RECUPERADA}"] button[aria-label="${T.versiones.versionsView.actionOf(T.versiones.versionsView.recover, '1.0')}"]`)!;
+const pulsarAlRecuperar = (texto: string) => act(async () => {
+  [...ventanaRecuperar()!.querySelectorAll('button')].find((b) => b.textContent === texto)!.click();
+});
+/** The hotel open, with the versions window on it and the frozen files readable; returns the model of 1.0. */
+async function versionesParaRecuperar(): Promise<string> {
+  await abrirHotel();
+  return abrirListaParaRecuperar();
+}
+async function abrirListaParaRecuperar(): Promise<string> {
+  const hotel = await (await cargarHotel!()).versionsHotel() as unknown as { files: Record<string, string> };
+  Object.assign(session, { readVersionFile: async (_project: string, id: string, name: string) => {
+    const text = hotel.files[`records/process-version/${id}/${name}`];
+    return text === undefined ? null : new TextEncoder().encode(text);
+  } });
+  await act(async () => { botonVersiones().click(); });
+  await versionesListas();
+  return hotel.files[`records/process-version/${RECUPERADA}/model.bpmn`]!;
+}
+async function preguntarPor(boton: HTMLButtonElement): Promise<void> {
+  // jsdom's click does not focus, as a browser's does.
+  await act(async () => { boton.focus(); boton.click(); });
+  await vi.waitFor(() => { expect(ventanaRecuperar()?.querySelector('form')).toBeTruthy(); });
+}
+async function recuperarGuardando(): Promise<void> {
+  await pulsarAlRecuperar(T.versiones.recoverVersion.saveAndRecover);
+  await recuperado();
+}
+/** The dialog says what was done: the question is gone. */
+const recuperado = () => vi.waitFor(() => { expect(ventanaRecuperar()!.querySelector('form')).toBeNull(); });
+
+it('Recover from the list: Cancel gives the focus back to the row; the first button recovers and leaves the list, with the draft in a version (#1237)', async () => {
+  const congelado = await versionesParaRecuperar();
+  const cargas = mocks.abrir.mock.calls.length;
+  await preguntarPor(botonRecuperar());
+  await pulsarAlRecuperar(T.versiones.recoverVersion.cancel);
+  expect(ventanaRecuperar()).toBeNull();
+  expect(document.activeElement).toBe(botonRecuperar());
+  expect(mocks.abrir.mock.calls).toHaveLength(cargas);
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+
+  await preguntarPor(botonRecuperar());
+  await recuperarGuardando();
+  expect(mocks.abrir.mock.lastCall![0]).toBe(congelado);
+  expect(container.querySelector('.archivo.sucio')).not.toBeNull();
+  await pulsarAlRecuperar(T.versiones.recoverVersion.close);
+  expect(ventanaRecuperar()).toBeNull();
+  expect(ventanaVersiones()!.textContent).toContain('Version 3');
+  expect(document.activeElement).toBe(botonRecuperar());
+});
+
+it('Recover from the open version goes back to it when cancelled, and goes when another project is opened (#1237)', async () => {
+  const otro = { ...proyecto('otro', 'Otro'), scenarios: {} };
+  (session as unknown as { openRecent: unknown }).openRecent = vi.fn().mockResolvedValue(otro);
+  const menu = await remontarConMenu();
+  await versionesParaRecuperar();
+  await act(async () => { botonVer().focus(); botonVer().click(); });
+  await vi.waitFor(() => { expect(ventanaVersion()?.querySelector('[data-mock="version"]')).toBeTruthy(); });
+  const enVersion = () => [...ventanaVersion()!.querySelectorAll('button')].find((b) => b.textContent === T.versiones.versionsView.recover)!;
+  await preguntarPor(enVersion());
+  await pulsarAlRecuperar(T.versiones.recoverVersion.cancel);
+  expect(ventanaRecuperar()).toBeNull();
+  expect(document.activeElement).toBe(enVersion());
+
+  await preguntarPor(enVersion());
+  await act(async () => { menu({ openRecent: '/otro' }); });
+  await vi.waitFor(() => { expect(ventanaRecuperar()).toBeNull(); });
+  expect(ventanaVersiones()).toBeNull();
+  // Nor does it come back with the list of the next project.
+  await abrirHotel();
+  await act(async () => { menu('versiones'); });
+  await versionesListas();
+  expect(ventanaRecuperar()).toBeNull();
+});
+
+it('a canvas that cannot open the recovered model says so in the dialog, with no version made and nothing unsaved (#1237)', async () => {
+  await versionesParaRecuperar();
+  const filas = () => ventanaVersiones()!.querySelectorAll('[data-version]').length;
+  const antes = filas();
+  await preguntarPor(botonRecuperar());
+  mocks.abrir.mockResolvedValueOnce(false);
+  await pulsarAlRecuperar(T.versiones.recoverVersion.saveAndRecover);
+  await vi.waitFor(() => { expect(ventanaRecuperar()!.querySelector('[role="alert"]')).toBeTruthy(); });
+  expect(ventanaRecuperar()!.querySelector('[role="alert"]')!.textContent).toBe(T.app.errorAbrirDiagrama('Check-in'));
+  await pulsarAlRecuperar(T.versiones.recoverVersion.cancel);
+  expect(filas()).toBe(antes);
+  expect(container.querySelector('.archivo.sucio')).toBeNull();
+});
+
+it('recovering cancels a simulation that is running (#1237)', async () => {
+  mocks.worker.mockReturnValue(new Promise(() => {}));
+  await abrirHotel();
+  await click(T.app.ejecutar);
+  const { signal } = mocks.worker.mock.calls[0]![2] as { signal: AbortSignal };
+  await abrirListaParaRecuperar();
+  await preguntarPor(botonRecuperar());
+  expect(signal.aborted).toBe(false);
+  await recuperarGuardando();
+  expect(signal.aborted).toBe(true);
+});
+
+// The panel is mocked here: a name still being typed on the canvas is committed by the same call.
+it('a value still being typed when Recover is pressed is in the version that keeps the draft (#1237)', async () => {
+  await abrirHotel();
+  let enLienzo = lienzoQueRecuerda().xml();
+  let escribiendo = true;
+  mocks.abrir.mockImplementation(async (xml: string) => { enLienzo = xml; return true; });
+  mocks.exportXml.mockImplementation(async () => enLienzo);
+  mocks.edicionActiva.mockImplementation(() => escribiendo);
+  mocks.completarEdicion.mockImplementation(() => {
+    escribiendo = false;
+    enLienzo = enLienzo.replace('name="', 'name="Half typed ');
+    mocks.changed();
+  });
+  await abrirListaParaRecuperar();
+  await preguntarPor(botonRecuperar());
+  await recuperarGuardando();
+  await pulsarAlRecuperar(T.versiones.recoverVersion.close);
+  await cerrarVersiones();
+  await click(T.app.guardar);
+  await vi.waitFor(() => { expect(session.saveProject).toHaveBeenCalled(); });
+  const guardado = vi.mocked(session.saveProject).mock.lastCall![0];
+  const nueva = guardado.versions!.find((v) => v.name === 'Version 3')!;
+  expect(JSON.stringify(guardado.versionContents![nueva.id])).toContain('Half typed ');
+  expect(guardado.model.xml).not.toContain('Half typed ');
+});
+
+it('«Undo last catalog change» does not bring back a draft that a recovery replaced (#1237)', async () => {
+  lienzoConReferencias();
+  await abrirRepositorio({ ...tresProcesos(), catalog: [RECEPCIONISTA, AGENTE] });
+  await asentarReparse();
+  // A version of the draft as it is, with the reference the change will rewrite.
+  await act(async () => { botonVersiones().click(); });
+  await vi.waitFor(() => { expect(ventanaVersiones()?.textContent).toContain(T.versiones.versionsView.create); });
+  await pulsarEnVersiones(T.versiones.versionsView.create);
+  await vi.waitFor(() => { expect(ventanaVersiones()!.querySelector<HTMLInputElement>('form input')!.value).toBe('Version 1'); });
+  await pulsarEnVersiones(T.versiones.createVersion.submit);
+  await vi.waitFor(() => { expect(ventanaVersiones()!.querySelector('[data-version]')).toBeTruthy(); });
+  await cerrarVersiones();
+  await abrirCatalogo();
+  await borrarEnCatalogo('Receptionist');
+  const selector = campoCatalogo(T.catalogo.panel.reemplazarPor);
+  teclear(selector, 'front');
+  await act(async () => { selector.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  await pulsarEnCatalogo(botonEnCatalogo(T.catalogo.panel.reemplazarYBorrar));
+  await vi.waitFor(() => { expect(filasCatalogo()).toEqual([['Front desk agent', T.catalogo.panel.usos(3)]]); });
+  await escapeEnCatalogo();
+  expect(botonDeshacerCatalogo().disabled).toBe(false);
+
+  await act(async () => { botonVersiones().click(); });
+  await versionesListas();
+  await preguntarPor(ventanaVersiones()!.querySelector<HTMLButtonElement>(`[data-version] button[aria-label="${T.versiones.versionsView.actionOf(T.versiones.versionsView.recover, 'Version 1')}"]`)!);
+  await pulsarAlRecuperar(T.versiones.recoverVersion.discard);
+  await recuperado();
+  expect(botonDeshacerCatalogo().disabled).toBe(true);
+});
+
+// ---------- deleting versions, and processes and objects that have them (#1238) ----------
+
+const ventanaBorrar = () => [...container.querySelectorAll('dialog')].find((d) => d.querySelector('.versiones-borrar') !== null) ?? null;
+const filaVersion = (id: string) => ventanaVersiones()!.querySelector<HTMLElement>(`[data-version="${id}"]`);
+const filasVersiones = () => [...ventanaVersiones()!.querySelectorAll<HTMLElement>('[data-version]')].map((f) => f.dataset.version);
+const boton = (dentro: Element, texto: string) => [...dentro.querySelectorAll('button')].find((b) => b.textContent === texto);
+const dialogoProceso = () => container.querySelector<HTMLDialogElement>('dialog.dialogo-proceso');
+const casillaVersiones = () => dialogoProceso()!.querySelector<HTMLInputElement>('input[type="checkbox"]');
+const enviarDialogo = () => act(async () => { dialogoProceso()!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(); });
+/** The versions window of the canvas process, open on the hotel. */
+async function listaDelHotel(): Promise<void> {
+  await abrirHotel();
+  await abrirListaParaRecuperar();
+}
+async function pedirBorrarVersion(desde: Element): Promise<void> {
+  const b = boton(desde, T.versiones.versionsView.remove)!;
+  await act(async () => { b.focus(); b.click(); });
+  await vi.waitFor(() => { expect(ventanaBorrar()?.querySelector('.versiones-borrar h3')).toBeTruthy(); });
+}
+async function confirmarBorrarVersion(): Promise<void> {
+  await act(async () => { boton(ventanaBorrar()!, T.versiones.deleteVersion.remove)!.click(); });
+  await vi.waitFor(() => { expect(ventanaBorrar()).toBeNull(); });
+}
+async function irABilling(): Promise<void> {
+  await act(async () => pestanasProceso().find((b) => b.textContent === 'Billing')!.click());
+  await asentarReparse();
+}
+async function pedirBorrarProceso(nombre: string): Promise<void> {
+  await act(async () => porEtiqueta(T.procesos.borrarProceso(nombre)).click());
+}
+
+it('a version deleted from the list leaves the file with the next save, the focus on the next row and the draft as it was (#1238)', async () => {
+  await listaDelHotel();
+  const cargas = mocks.abrir.mock.calls.length;
+  // A version made now has its texts in memory until the save: they go too.
+  await pulsarEnVersiones(T.versiones.versionsView.create);
+  await vi.waitFor(() => { expect(ventanaVersiones()!.querySelector<HTMLInputElement>('form input')!.value).toBe('Version 3'); });
+  await pulsarEnVersiones(T.versiones.createVersion.submit);
+  await vi.waitFor(() => { expect(filasVersiones()).toHaveLength(4); });
+  const nueva = filasVersiones().find((id) => ventanaVersiones()!.querySelector(`[data-version="${id}"]`)!.textContent!.includes('Version 3'))!;
+  await pedirBorrarVersion(filaVersion(nueva)!);
+  expect(ventanaBorrar()!.textContent).toContain('This cannot be undone.');
+  await confirmarBorrarVersion();
+  const antes = filasVersiones();
+  await pedirBorrarVersion(filaVersion('constructor')!);
+  await confirmarBorrarVersion();
+  expect(filasVersiones()).toEqual(antes.filter((id) => id !== 'constructor'));
+  expect(document.activeElement).toBe(filaVersion(antes[antes.indexOf('constructor') + 1] ?? antes[antes.indexOf('constructor') - 1]!));
+  // Released: not offered, and said why.
+  expect(boton(filaVersion(RECUPERADA)!, T.versiones.versionsView.remove)).toBeUndefined();
+  expect(filaVersion(RECUPERADA)!.textContent).toContain('archive it first');
+  await cerrarVersiones();
+  expect(container.querySelector('.archivo.sucio')).not.toBeNull();
+  expect(botonDeshacerCatalogo().disabled).toBe(true);
+  expect(mocks.abrir.mock.calls).toHaveLength(cargas);
+  const guardado = await guardarYLeer();
+  expect(guardado.versions!.map((v) => v.id)).not.toContain('constructor');
+  expect(guardado.versions!.map((v) => v.id)).not.toContain(nueva);
+  expect(guardado).not.toHaveProperty('versionContents');
+  expect(revisionesDe(guardado)).toEqual([2, 1, 1, 1]);
+});
+
+it('a version deleted from the open version closes it too, with the focus on the next row (#1238)', async () => {
+  await listaDelHotel();
+  await act(async () => { boton(filaVersion('constructor')!, T.versiones.versionsView.view)!.click(); });
+  await vi.waitFor(() => { expect(boton(ventanaVersion()!, T.versiones.versionsView.remove)).toBeTruthy(); });
+  await pedirBorrarVersion(ventanaVersion()!);
+  await confirmarBorrarVersion();
+  expect(ventanaVersion()).toBeNull();
+  expect(filasVersiones()).toEqual([RECUPERADA, expect.any(String)]);
+  expect(document.activeElement).toBe(filaVersion(filasVersiones()[1]!));
+});
+
+it('the question about deleting a version goes when another project is opened, and does not come back (#1238)', async () => {
+  const otro = { ...proyecto('otro', 'Otro'), scenarios: {} };
+  (session as unknown as { openRecent: unknown }).openRecent = vi.fn().mockResolvedValue(otro);
+  const menu = await remontarConMenu();
+  await listaDelHotel();
+  await pedirBorrarVersion(filaVersion('constructor')!);
+  await act(async () => { menu({ openRecent: '/otro' }); });
+  await vi.waitFor(() => { expect(ventanaBorrar()).toBeNull(); });
+  await abrirHotel();
+  await act(async () => { menu('versiones'); });
+  await versionesListas();
+  expect(ventanaBorrar()).toBeNull();
+});
+
+it.each([false, true])('deleting a process says it has 1 version and, with the box %s, keeps or deletes it (#1238)', async (marcada) => {
+  await abrirHotel();
+  await irABilling();
+  await pedirBorrarProceso('Billing');
+  expect(dialogoProceso()!.textContent).toContain('This process has 1 version.');
+  expect(casillaVersiones()!.checked).toBe(false);
+  expect(document.activeElement).toBe(dialogoProceso()!.querySelector('button[type="submit"]'));
+  // Ticked and cancelled: unticked the next time.
+  await act(async () => casillaVersiones()!.click());
+  await act(async () => { boton(dialogoProceso()!, T.app.cancelar)!.click(); });
+  await pedirBorrarProceso('Billing');
+  expect(casillaVersiones()!.checked).toBe(false);
+  if (marcada) await act(async () => casillaVersiones()!.click());
+  await enviarDialogo();
+  await asentarReparse();
+  expect(pestanasProceso().map((b) => b.textContent)).not.toContain('Billing');
+  expect(botonDeshacerCatalogo().disabled).toBe(true);
+  const guardado = await guardarYLeer();
+  expect(guardado.versions!.map((v) => v.name).sort()).toEqual(marcada ? ['1.0', '2025', 'Before the audit'] : ['1.0', '2025', 'Before the audit', 'Billing 2026']);
+  expect(guardado.versions!.filter((v) => v.state === 'released')).toHaveLength(marcada ? 1 : 2);
+});
+
+it('a map that refuses the delete of a process leaves it with every version (#1238)', async () => {
+  await abrirHotel();
+  await irABilling();
+  await pedirBorrarProceso('Billing');
+  await act(async () => casillaVersiones()!.click());
+  mocks.negativa = 'a map says no';
+  try { await enviarDialogo(); } finally { mocks.negativa = null; }
+  expect(container.textContent).toContain(T.mapas.errorCambio('a map says no'));
+  expect(pestanasProceso().map((b) => b.textContent)).toContain('Billing');
+  expect((await guardarYLeer()).versions).toHaveLength(4);
+});
+
+const conObjetos = async (extra: (doc: ProjectDocument) => ProjectDocument = (doc) => doc): Promise<void> => {
+  lienzoQueRecuerda();
+  const hotel = await (await cargarHotel!()).versionsHotel() as unknown as { document: ProjectDocument; cards: NonNullable<ProjectDocument['versions']>; files: Record<string, string> };
+  Object.assign(session, { readVersionFile: async (_project: string, id: string, name: string) => {
+    const text = hotel.files[`records/process-version/${id}/${name}`];
+    return text === undefined ? null : new TextEncoder().encode(text);
+  } });
+  await abrirRepositorio(extra({ ...hotel.document, versions: hotel.cards,
+    catalog: [...hotel.document.catalog!, { type: 'system', id: 'constructor', name: 'Old switchboard', revision: 1 }] }));
+  await asentarReparse();
+  await abrirCatalogo();
+};
+const grupoBorrar = () => panelCatalogo()!.querySelector<HTMLElement>('[role="group"][aria-label]');
+
+it('deleting an object only a version uses says in how many and goes on; its undo leaves the versions alone (#1238)', async () => {
+  await conObjetos();
+  await borrarEnCatalogo('Property system');
+  await vi.waitFor(() => { expect(panelCatalogo()!.textContent).toContain('"Property system" appears in 1 version'); });
+  await pulsarEnCatalogo(boton(grupoBorrar()!, T.catalogo.panel.borrarDe('Property system'))!);
+  await vi.waitFor(() => { expect(filasCatalogo().map(([n]) => n)).not.toContain('Property system'); });
+  // No version uses this one, and its id is `constructor`: deleted at once, as before.
+  await borrarEnCatalogo('Old switchboard');
+  await vi.waitFor(() => { expect(filasCatalogo().map(([n]) => n)).not.toContain('Old switchboard'); });
+  await act(async () => { boton(panelCatalogo()!, T.catalogo.deshacer)!.click(); });
+  await vi.waitFor(() => { expect(filasCatalogo().map(([n]) => n)).toContain('Old switchboard'); });
+  await escapeEnCatalogo();
+  expect((await guardarYLeer()).versions).toHaveLength(4);
+});
+
+it('an object shown on a map and used by a version: the refusal says both (#1238)', async () => {
+  const map = { formatVersion: 1, id: 'map-s1ngle000001', name: 'Systems', kind: 'applications', revision: 1, links: [], nodes: [{ id: 'node-a', kind: 'object' as const, x: 0, y: 0, width: 180, height: 72, target: { type: 'system', object: 'system-h0pms00000a1' } }] };
+  await conObjetos((doc) => ({ ...doc, maps: [map as unknown as NonNullable<ProjectDocument['maps']>[number]] }));
+  await borrarEnCatalogo('Property system');
+  await vi.waitFor(() => { expect(rechazoCatalogo()).not.toBeNull(); });
+  const texto = panelCatalogo()!.textContent!;
+  expect(texto).toContain('"Property system" appears in 1 version');
+  expect(texto).toContain('Systems');
+  expect(rechazoCatalogo()!.querySelectorAll('li')).toHaveLength(1);
+});
+
+
+it('a project whose only version cannot be read still says so before an object is deleted (#1238)', async () => {
+  await conObjetos((doc) => {
+    const { versions: _none, ...rest } = doc;
+    return { ...rest, problems: [{ file: 'records/process-version/version-br0ken000001.json', message: 'broken' }] };
+  });
+  await borrarEnCatalogo('Property system');
+  await vi.waitFor(() => { expect(panelCatalogo()!.textContent).toContain(T.versiones.deleteObject.unreadable(1)); });
+  expect(filasCatalogo().map(([n]) => n)).toContain('Property system');
+});

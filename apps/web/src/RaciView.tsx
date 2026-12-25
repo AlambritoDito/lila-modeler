@@ -16,8 +16,11 @@
 import { buildRoleReport, toDocx, toHtml } from '@lila-modeler/engine/process-document';
 import { formatVersionOf, raciView, roleAssignments, raciViewCsv, raciViewWorkbook, type ProjectDocument, type RaciView as Vista } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
-import { unitRows } from './catalogo';
+import { externalText, unitRows } from './catalogo';
 import { useLocale, useStrings } from './i18n';
+
+/** One array for every render, so its marks are read once. */
+const SIN_CATALOGO: NonNullable<ProjectDocument['catalog']> = [];
 
 export type AlcanceRaci = 'proceso' | 'todos';
 
@@ -89,7 +92,7 @@ export function RaciView({ leer, mostrarIds, onExportar, onInforme, onIr, onCerr
       const todas = await raciView(leido.documento, { locale });
       const hoy = new Date();
       const date = [hoy.getFullYear(), hoy.getMonth() + 1, hoy.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-      const doc = buildRoleReport({ role, assignments: roleAssignments(todas, rolId), date, locale, catalog });
+      const doc = buildRoleReport({ role, assignments: roleAssignments(todas, rolId), date, locale, catalog, versions: leido.documento.versions });
       onInforme(tipo, tipo === 'docx' ? toDocx(doc) : toHtml(doc), role.name.trim() === '' ? role.id : role.name);
       if (menu !== null) menu.open = false;
     } catch (e) {
@@ -104,6 +107,8 @@ export function RaciView({ leer, mostrarIds, onExportar, onInforme, onIr, onCerr
   // In repository order, as `raciView` lists them; a process left without a row (a unit filter) is not an empty group.
   const grupos = vista?.processes.filter((p) => p.matrix.rows.length > 0) ?? [];
   const unidades = leido === null ? [] : unitRows(leido.documento.catalog ?? []);
+  /** #1014: the mark of a unit or a role outside the organization. */
+  const marca = (type: 'unit' | 'role', id: string): string | undefined => externalText(S.externas, leido?.documento.catalog ?? SIN_CATALOGO, type, id);
 
   return (
     <dialog
@@ -125,7 +130,10 @@ export function RaciView({ leer, mostrarIds, onExportar, onInforme, onIr, onCerr
           <select value={unidad} onChange={(e) => setUnidad(e.target.value)}>
             <option value="">{R.todasUnidades}</option>
             {/* Indented as the catalog panel's tree. */}
-            {unidades.map(({ unit, level }) => <option key={unit.id} value={unit.id}>{'\u00a0\u00a0'.repeat(level - 1) + unit.name}</option>)}
+            {unidades.map(({ unit, level }) => {
+              const mark = marca('unit', unit.id);
+              return <option key={unit.id} value={unit.id}>{'\u00a0\u00a0'.repeat(level - 1) + unit.name + (mark === undefined ? '' : ` · ${mark}`)}</option>;
+            })}
           </select>
         </label>}
         <button type="button" className="boton" disabled={vista === null} onClick={() => vista !== null && onExportar('csv', raciViewCsv(vista, locale))}>{R.exportarCsv}</button>
@@ -143,9 +151,12 @@ export function RaciView({ leer, mostrarIds, onExportar, onInforme, onIr, onCerr
             <tr>
               <th scope="col">{R.elemento}</th>
               <th scope="col">{R.carril}</th>
-              {vista.roles.map((rol) => (
+              {vista.roles.map((rol) => {
+                const mark = marca('role', rol.id);
+                return (
                 <th key={rol.id} scope="col" className={rol.name === undefined && conCatalogo ? 'no-resuelto' : undefined}>
                   <span className="raci-rol">{cabecera(rol)}</span>
+                  {mark !== undefined && <>{' '}<span className="marca-externa">{mark}</span></>}
                   {/* #737: only a role of the catalog has a report. */}
                   {rol.name !== undefined && <details className="raci-informe">
                     <summary aria-label={R.informeDe(rol.name)}>{R.informe}</summary>
@@ -155,7 +166,8 @@ export function RaciView({ leer, mostrarIds, onExportar, onInforme, onIr, onCerr
                     ))}
                   </details>}
                 </th>
-              ))}
+                );
+              })}
             </tr>
           </thead>
           {grupos.map((proceso) => (

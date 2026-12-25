@@ -19,7 +19,7 @@
 // clásica de `require`, no con `import`/`export` de ES — ese es justamente el punto de este
 // archivo (ver comentario de arriba).
 import electron = require('electron');
-import type { SaveOutcome, Ajustes, Exportacion, ImportedBpmn, LilaBridge, MenuAction, MenuState, OpenPathRequest, Recent, WriteProjectOptions } from './bridge.js';
+import type { SaveOutcome, Ajustes, AttachmentTarget, Exportacion, ImportedBpmn, LilaBridge, MenuAction, MenuState, OpenPathRequest, Recent, WriteProjectOptions } from './bridge.js';
 
 const { contextBridge, ipcRenderer } = electron;
 
@@ -34,9 +34,13 @@ const lila = {
     ipcRenderer.invoke('lila:chooseSaveFile', defaultPath) as Promise<string | null>,
   readProject: (dir: string) => ipcRenderer.invoke('lila:readProject', dir) as ReturnType<LilaBridge['readProject']>,
   writeProject: (dir: string, document: unknown, options?: WriteProjectOptions) =>
-    ipcRenderer.invoke('lila:writeProject', dir, document, options) as Promise<void>,
+    ipcRenderer.invoke('lila:writeProject', dir, document, options) as ReturnType<LilaBridge['writeProject']>,
   stageAttachment: (request: { project: string; dir: string | null; id: string }) =>
     ipcRenderer.invoke('lila:stageAttachment', request) as ReturnType<NonNullable<LilaBridge['stageAttachment']>>,
+  openAttachment: (target: AttachmentTarget) => ipcRenderer.invoke('lila:openAttachment', target) as Promise<void>,
+  exportAttachment: (target: AttachmentTarget) =>
+    ipcRenderer.invoke('lila:exportAttachment', target) as ReturnType<NonNullable<LilaBridge['exportAttachment']>>,
+  readAttachment: (target: AttachmentTarget) => ipcRenderer.invoke('lila:readAttachment', target) as Promise<Uint8Array>,
   setDirty: (dirty: boolean) => {
     ipcRenderer.send('lila:setDirty', dirty);
   },
@@ -76,7 +80,9 @@ const lila = {
   writeSettings: (ajustes: Ajustes) => ipcRenderer.invoke('lila:writeSettings', ajustes) as Promise<void>,
   exportar: (exportacion: Exportacion) => ipcRenderer.invoke('lila:exportar', exportacion) as Promise<string | null>,
   writeRecovery: (bytes: Uint8Array) => ipcRenderer.invoke('lila:writeRecovery', bytes) as Promise<void>,
-  takeRecovery: () => ipcRenderer.invoke('lila:takeRecovery') as Promise<{ bytes: Uint8Array; problems: { file: string; message: string }[] } | null>,
+  takeRecovery: () => ipcRenderer.invoke('lila:takeRecovery') as ReturnType<NonNullable<LilaBridge['takeRecovery']>>,
+  readVersion: (project: string, version: string) =>
+    ipcRenderer.invoke('lila:readVersion', project, version) as ReturnType<NonNullable<LilaBridge['readVersion']>>,
   onMenu: (cb: (action: MenuAction) => void) => {
     const listener = (_event: unknown, action: MenuAction) => cb(action);
     ipcRenderer.on('lila:menu', listener);

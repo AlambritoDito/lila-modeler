@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { MessageBoxOptions } from 'electron';
+import { attachmentOf, decodeLila, type AttachmentEntry } from '@lila-modeler/engine/project';
 import type { DiskState } from '@lila-modeler/engine/project-fs';
 import type { Strings } from './strings/index.js';
 
@@ -107,6 +108,20 @@ export async function readRecoveryFile(file: string): Promise<{ bytes: Uint8Arra
   } catch (error) {
     if ((error as { code?: unknown }).code === 'ENOENT') return null;
     throw error;
+  }
+}
+
+/**
+ * The names of the attached files the document of the copy `bytes` refers to and `present` does not
+ * hold (RM-04 § 11): neither the source nor the staging folder has them. Never throws.
+ */
+export function missingAttachments(bytes: Uint8Array, present: Iterable<AttachmentEntry>): string[] {
+  try {
+    const held = new Set([...present].map(({ file }) => file));
+    const refs = (decodeLila(bytes).catalog ?? []).flatMap((object) => attachmentOf(object) ?? []);
+    return [...new Set(refs.filter(({ file }) => !held.has(file)).map(({ name }) => name))];
+  } catch {
+    return [];
   }
 }
 

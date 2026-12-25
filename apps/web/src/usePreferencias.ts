@@ -18,6 +18,26 @@ import { esDelUsuario, saneaTemas, temaDe, type TemaGuardado } from './theme/tem
 import { TOKEN_NAMES } from './theme/tokens';
 import { geometriaValida } from './VentanaFlotante';
 
+/** #1099: what `espacio` may weigh, as in the desktop's `sessionState.ts`. */
+const MAX_ESPACIO = 64 * 1024;
+const cabe = (texto: string): boolean => new TextEncoder().encode(texto).length <= MAX_ESPACIO;
+
+/** What going back to Classic writes (#1099). */
+export const VUELTA: Ajustes = { interfaz: 'clasica', estudioArrancando: false };
+
+/**
+ * #1099: what a start draws, from what is stored and the address; `escribir` is stored first. With
+ * anything but `estudio` stored it is Classic and nothing is written.
+ */
+export function arranqueDeInterfaz(guardadas: Ajustes, busqueda: string): { readonly estudio: boolean; readonly escribir?: Ajustes; readonly aviso?: boolean } {
+  if (guardadas.interfaz !== 'estudio') return { estudio: false };
+  // The way in that does not need Studio to work.
+  if (new URLSearchParams(busqueda).get('interfaz') === 'clasica') return { estudio: false, escribir: VUELTA };
+  // The last start did not get to its second frame.
+  if (guardadas.estudioArrancando === true) return { estudio: false, escribir: VUELTA, aviso: true };
+  return { estudio: true, escribir: { estudioArrancando: true } };
+}
+
 /** Temas integrados, servidos como JSON estáticos (`vite.config.ts`): editar y recargar cambia la UI. */
 /** Sus ids son los mismos en todos los idiomas —lo garantiza `Strings`—; su rótulo, no. */
 const temaIds = (): TemaId[] => Object.keys(strings().app.temas) as TemaId[];
@@ -43,6 +63,14 @@ export async function preferencias(): Promise<Ajustes> {
   // `tema` se quedaría en `undefined` para siempre, o sea sin lienzo (QA de #275).
   if (puente !== undefined) { try { return await puente.readSettings(); } catch { return {}; } }
   try {
+    // #1099: only known values; `espacio` has its own `try`, like the other JSON below.
+    const interfaz = localStorage.getItem(storageKey('interfaz'));
+    const estudioArrancando = localStorage.getItem(storageKey('estudioArrancando')) === '1';
+    let espacio: unknown = null;
+    try {
+      const texto = localStorage.getItem(storageKey('espacio'));
+      if (texto !== null && cabe(texto)) espacio = JSON.parse(texto);
+    } catch { /* only this one is lost */ }
     const tema = localStorage.getItem(storageKey('tema'));
     const densidad = localStorage.getItem(storageKey('densidad'));
     const idioma = localStorage.getItem(storageKey('idioma'));
@@ -79,6 +107,9 @@ export async function preferencias(): Promise<Ajustes> {
     let paneles: unknown = null;
     try { paneles = JSON.parse(localStorage.getItem(storageKey('paneles')) ?? 'null'); } catch { /* only this one is lost */ }
     return {
+      ...(interfaz === 'clasica' || interfaz === 'estudio' ? { interfaz } : {}),
+      ...(estudioArrancando ? { estudioArrancando } : {}),
+      ...(espacio !== null && typeof espacio === 'object' && !Array.isArray(espacio) ? { espacio: espacio as NonNullable<Ajustes['espacio']> } : {}),
       ...(tema === null ? {} : { tema }),
       ...(densidad === null ? {} : { densidad }),
       ...(idioma === null ? {} : { idioma }),
@@ -99,16 +130,24 @@ export async function preferencias(): Promise<Ajustes> {
   } catch { return {}; }
 }
 /** Guarda solo lo que cambia; el puente fusiona con lo que ya hubiera (ver `bridge.ts`). */
-export function recordar(ajustes: Ajustes): void {
+export function recordar(ajustes: Ajustes): void | Promise<void> {
   const puente = window.lila;
   if (puente !== undefined) {
     // Que no se pueda escribir la preferencia no puede tumbar la app ni ensuciar la consola del
     // smoke: como mucho, la próxima vez arranca con el tema anterior. El `try` cubre el puente que
     // no trae `writeSettings` —si lanzara, lo haría dentro de un efecto y se llevaría el árbol—.
-    try { void puente.writeSettings(ajustes).catch(() => {}); } catch { /* puente sin el método */ }
+    // #1099: who has to know that it is on disk waits for what comes back.
+    try { return puente.writeSettings(ajustes).catch(() => {}); } catch { /* puente sin el método */ }
     return;
   }
   try {
+    if (ajustes.interfaz !== undefined) localStorage.setItem(storageKey('interfaz'), ajustes.interfaz);
+    if (ajustes.estudioArrancando === true) localStorage.setItem(storageKey('estudioArrancando'), '1');
+    else if (ajustes.estudioArrancando === false) localStorage.removeItem(storageKey('estudioArrancando'));
+    if (ajustes.espacio !== undefined) {
+      const texto = JSON.stringify(ajustes.espacio);
+      if (cabe(texto)) localStorage.setItem(storageKey('espacio'), texto);
+    }
     if (ajustes.tema !== undefined) localStorage.setItem(storageKey('tema'), ajustes.tema);
     if (ajustes.densidad !== undefined) localStorage.setItem(storageKey('densidad'), ajustes.densidad);
     if (ajustes.idioma !== undefined) localStorage.setItem(storageKey('idioma'), ajustes.idioma);

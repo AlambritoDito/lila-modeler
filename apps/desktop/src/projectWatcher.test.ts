@@ -220,6 +220,11 @@ describe('watchProject on a project folder (#539)', () => {
     expect(relevantProjectFile(join('records', 'kpi-observation', '.json'))).toBe(false);
     expect(relevantProjectFile(join('records', 'kpi-observation', 'constructor.json.tmp-1'))).toBe(false);
     expect(relevantProjectFile(join('records', 'kpi-observation', 'old', 'constructor.json'))).toBe(false);
+    // #1234: the version cards; a frozen file under one is not a change of the project.
+    expect(relevantProjectFile(join('records', 'process-version', 'constructor.json'))).toBe(true);
+    expect(relevantProjectFile('records\\process-version\\constructor.json')).toBe(true);
+    expect(relevantProjectFile(join('records', 'process-version', 'constructor', 'model.bpmn'))).toBe(false);
+    expect(relevantProjectFile(join('records', 'process-version', 'constructor', 'as-is.scenario.json'))).toBe(false);
     expect(relevantProjectFile(join('records', 'review', 'constructor.json'))).toBe(false);
     expect(relevantProjectFile(join('records', 'constructor.json'))).toBe(false);
     expect(relevantProjectFile('model.bpmn.tmp-1234')).toBe(false);
@@ -284,6 +289,28 @@ describe('watchProject on a project folder (#539)', () => {
     fake.fire(join('catalog', 'role', '.DS_Store'));
     await settle();
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('watchProject and the saved versions (#1234)', () => {
+  it.each(['linux', 'darwin'] as const)('%s: a card added by another program reloads; a frozen file alone does not', async (platform) => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'lila-watch-')));
+    await writeProjectFolder(dir, documento());
+    await mkdir(join(dir, 'records'));
+    const onChange = vi.fn();
+    const watcher = watchProject({ target: dir, singleFile: false, isOwn: isOwnSnapshot, onChange, platform, debounceMs: 20 });
+    const wait = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 200); });
+    try {
+      await mkdir(join(dir, 'records', 'process-version', 'constructor'), { recursive: true });
+      await wait();
+      await writeFile(join(dir, 'records', 'process-version', 'constructor', 'model.bpmn'), XML);
+      await wait();
+      expect(onChange).not.toHaveBeenCalled();
+      await writeFile(join(dir, 'records', 'process-version', 'constructor.json'), '{}');
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalled());
+    } finally {
+      watcher.close();
+    }
   });
 });
 
