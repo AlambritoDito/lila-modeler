@@ -221,10 +221,37 @@ it('says that both sides are the same, without comparing', async () => {
   expect(groups()).toEqual([]);
 });
 
-it('words the refusal of the engine for a process that is gone', async () => {
-  await mount({ before: GONE });
-  expect(shown.querySelector('[role="alert"]')!.textContent).toBe('there is no process process-h9n1ghtaud1t in the project.');
-  expect([...selects()[1]!.options].map((o) => o.value)).toEqual(['', GONE]);
+it('has no draft for a deleted process: another of its versions, or it says there is none', async () => {
+  const compare = vi.fn(real);
+  await mount({ before: GONE, compare });
+  expect(shown.textContent).toContain('There is no version to compare with.');
+  expect(compare).not.toHaveBeenCalled();
+  expect(shown.querySelector('[role="alert"]')).toBeNull();
+  expect(selects().map((s) => [...s.options].map((o) => o.value))).toEqual([[GONE], [GONE]]);
+
+  const card = lila.document.versions!.find((v) => v.id === GONE)!;
+  const older = { ...card, id: 'version-0lder0000001', name: '2024', createdAt: '2024-01-01T00:00:00.000Z' };
+  await act(async () => root.render(null));
+  await mount({ before: GONE, host: host({ ...lila, document: { ...lila.document, versions: [...lila.document.versions!, older] } }) });
+  expect(selects().map((s) => s.value)).toEqual([older.id, GONE]);
+  expect(selects().map((s) => [...s.options].map((o) => o.value))).toEqual([[GONE, older.id], [GONE, older.id]]);
+});
+
+it('never calls a version deleted while the project is read or compared', async () => {
+  let read!: () => void;
+  let answer!: () => void;
+  const slow = host();
+  const current = slow.current;
+  const wait = new Promise<void>((done) => { read = done; });
+  Object.assign(slow, { current: async () => { await wait; return current.call(slow); } });
+  const compare: Compare = async (...args) => { await new Promise<void>((done) => { answer = done; }); return real(...args); };
+  await act(async () => root.render(<CompareVersions host={slow} before={RELEASED} after={null} compare={compare} />));
+  expect([status(), shown.textContent!.includes('Deleted version')]).toEqual(['Comparing…', false]);
+  read();
+  await vi.waitFor(async () => { await act(async () => {}); expect(answer).toBeDefined(); });
+  expect([status(), selects()[0]!.selectedOptions[0]!.textContent]).toEqual(['Comparing…', '1.0 · Released · 2026-12-02']);
+  answer();
+  await settle();
 });
 
 it('offers only the versions of the process of the sides', async () => {

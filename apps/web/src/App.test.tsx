@@ -11088,10 +11088,11 @@ it('Compare in the list and in the open version puts it against the draft, over 
   await verUnoPuntoCero();
   await act(async () => { ventanaVersion()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
   const cargas = mocks.abrir.mock.calls.length;
-  const enFila = ventanaVersiones()!.querySelector<HTMLButtonElement>(`[data-version="${UNO}"] button[aria-label="${T.versiones.versionsView.actionOf(T.versiones.versionsView.compare, '1.0')}"]`)!;
+  // Not the newest, which is what is offered when none is asked for.
+  const enFila = ventanaVersiones()!.querySelector<HTMLButtonElement>(`[data-version="constructor"] button[aria-label="${T.versiones.versionsView.actionOf(T.versiones.versionsView.compare, 'Before the audit')}"]`)!;
   await act(async () => { enFila.focus(); enFila.click(); });
   await comparado();
-  expect(lados()).toEqual([UNO, '']);
+  expect(lados()).toEqual(['constructor', '']);
   await cerrarComparacion();
   expect(ventanaComparar()).toBeNull();
   expect(document.activeElement).toBe(enFila);
