@@ -135,7 +135,7 @@ function apart(list: readonly Choice[], more: (value: string) => string | undefi
  * What the filters can be set to: what the records name, as the engine resolves it, so that no choice
  * leads to an empty list by itself. No person: an owner is offered when it is a role of the catalog.
  */
-function choices(data: Data, today: string, process: string, showIds: boolean, locale: 'en' | 'es', said: (ref: QualityReference) => string, version: (name: string) => string) {
+function choices(data: Data, today: string, process: string, showIds: boolean, locale: 'en' | 'es', said: (ref: QualityReference) => string, version: (name: string) => string, gone: (id: string) => string) {
   const rows = qualityList(data.document, data.models, { today, locale, persons: true, references: Number.MAX_SAFE_INTEGER }).records;
   /** The day that tells an audit or a finding from another of the same name. */
   const days = new Map<string, string | undefined>();
@@ -159,15 +159,16 @@ function choices(data: Data, today: string, process: string, showIds: boolean, l
       }
       add('process', t.process.id, said(t.process), t.process.resolved === true);
       if (t.process.id !== process) continue;
-      if (t.version !== undefined) add('version', t.version.id, t.version.resolved === true ? version(t.version.name!) : t.version.id, t.version.resolved === true);
+      if (t.version !== undefined) add('version', t.version.id, t.version.resolved === true ? version(t.version.name!) : gone(t.version.id), t.version.resolved === true);
       if (t.element !== undefined) add('element', t.element.id, t.element.name ?? said(t.element), t.element.name !== null);
     }
   }
   const sorted = (name: Name): Choice[] => [...found[name]].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, locale));
-  const objects = (name: 'risk' | 'control' | 'role' | 'document'): Choice[] => sorted(name).map((c) => ({ value: `${name}/${c.value}`, label: c.label }));
-  const told = (name: 'audit' | 'finding'): Choice[] => apart(sorted(name), (value) => (showIds ? value : days.get(value)));
+  // Two of one name are two choices: each is told apart, by the day of an audit or a finding, by the id when ids show.
+  const told = (name: Name): Choice[] => apart(sorted(name), (value) => (showIds ? value : days.get(value)));
+  const objects = (name: 'risk' | 'control' | 'role' | 'document'): Choice[] => told(name).map((c) => ({ value: `${name}/${c.value}`, label: c.label }));
   return {
-    process: sorted('process'), element: sorted('element'), version: sorted('version'), audit: told('audit'), finding: told('finding'),
+    process: told('process'), element: told('element'), version: told('version'), audit: told('audit'), finding: told('finding'),
     risk: objects('risk'), control: objects('control'), role: objects('role'), document: objects('document'),
   };
 }
@@ -222,9 +223,10 @@ export function QualityList({ host, document: project, onOpenRecord, onGoTo, onO
   );
 
   const said = (ref: QualityReference): string => (ref.resolved === true ? ref.name ?? ref.id : ref.resolved === null ? ref.id : `${ref.id} — ${L.noEsta}`);
+  const goneVersion = (version: string): string => `${version} — ${L.noEsta}`;
   const chosen = MORE.filter((name) => filters[name] !== '');
   const options = useMemo(
-    () => (data === null || (!open && chosen.length === 0) ? null : choices(data, today, filters.process, host.showIds, locale, said, L.numeroDeVersion)),
+    () => (data === null || (!open && chosen.length === 0) ? null : choices(data, today, filters.process, host.showIds, locale, said, L.numeroDeVersion, goneVersion)),
     [data, today, filters.process, host.showIds, open, chosen.length === 0, locale], // eslint-disable-line react-hooks/exhaustive-deps
   );
 

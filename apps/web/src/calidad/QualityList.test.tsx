@@ -393,6 +393,18 @@ describe('ways out and focus', () => {
     expect(labels()).toEqual(['a', 'b', 'c', 'd'].map((x) => `Yearly · quality-audit-${x}`));
   });
 
+  it('tells apart two risks of one name, and says of a version that is gone that it is', async () => {
+    const risk = HOTEL.catalog!.find((o) => o.type === 'risk')!;
+    const twin = { ...risk, id: 'risk-twin' };
+    const finding: QualityRecord = { formatVersion: 1, type: 'quality-finding', id: 'quality-finding-twins', name: 'Twins', state: 'open', kind: 'observation',
+      about: [{ process: CHECK_IN, version: 'version-gone' }, { object: { type: 'risk', id: risk.id } }, { object: { type: 'risk', id: twin.id } }] };
+    await mount({}, { ...HOTEL, catalog: [...HOTEL.catalog!, twin], qualityRecords: [finding] });
+    await click(button(L.masFiltros));
+    expect([...select(L.objeto).options].slice(1).map((o) => o.textContent)).toEqual([`${risk.name} (1)`, `${risk.name} (2)`]);
+    await choose(L.proceso, CHECK_IN);
+    expect([...select(L.version).options].slice(1).map((o) => o.textContent)).toEqual([`version-gone — ${L.noEsta}`]);
+  });
+
   it('shows ids when the settings ask for them', async () => {
     await mount({ showIds: true });
     expect(row(F).textContent).toContain(F);
