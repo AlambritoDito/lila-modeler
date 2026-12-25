@@ -1178,7 +1178,9 @@ Lo que estos números dicen y lo que no:
   almacén de bytes de la sesión (para un `.lila`) o las lista (para una carpeta), y trata un Guardar
   a esa misma ruta como en el sitio. `recovery-source.json` se escribe y se quita con
   `recovery.lila`. Nuevo con la preparación (#948): la carpeta de preparación de ese proyecto no se
-  borra al arrancar, y la base se lee del origen (§ 5.2).
+  borra al arrancar, y la base se lee del origen (§ 5.2). El registro nombra además los archivos de
+  mediciones de KPI que la sesión no pudo leer (#1191): uno reparado antes de restaurar se carga en el
+  proyecto restaurado. Uno reparado después no: la copia pregunta antes y va sin sus mediciones.
 - **Si el origen ya no está o ya no es ese proyecto** (movido, borrado, sustituido), la restauración
   **nombra la ruta del origen** que no pudo usar. El registro no tiene la lista de las entradas
   conservadas, así que no puede nombrarlas una a una, y esa es la regla: habría que reescribir la

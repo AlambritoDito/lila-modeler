@@ -40,7 +40,7 @@ import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, Map
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
-  excludedMeasurements,
+  ExcludedMeasurementsError,
   refusedQuality,
   excludedVersion,
   ProjectIOError,
@@ -184,7 +184,9 @@ export function asProjectIOError(error: unknown): never {
     if (error.file !== undefined && isQualityEntry(error.file)) {
       throw new ProjectIOError(code, refusedQuality(error.file, error.reason === 'too-large' ? 'too-large' : 'unreadable'));
     }
-    if (error.file !== undefined) throw new ProjectIOError(code, (error.file.startsWith(`${VERSIONS_DIR}/`) ? excludedVersion : excludedMeasurements)(error.file));
+    if (error.file !== undefined) {
+      throw error.file.startsWith(`${VERSIONS_DIR}/`) ? new ProjectIOError(code, excludedVersion(error.file)) : new ExcludedMeasurementsError(code, error.file);
+    }
     // An entry-path refusal names the entry and the reason (#725), a name clash the two names
     // (RM-04 § 9.1): the fixed text alone would not.
     const named = error.code === 'LILA-ENTRY-PATH' || error.code === 'LILA-NAME-CLASH' || error.code === 'LILA-MAP-LIMIT';

@@ -148,6 +148,12 @@ export interface ProjectSessionStore extends ProjectStore {
    */
   readVersionFile?(id: string, version: string, name: string): Promise<Uint8Array | null>;
 
+  /**
+   * #1191: the measurement file of `kpi` where `project` is stored, as it is now: a KPI whose file
+   * cannot be read is not deleted. `null` when that cannot be known. Only `DesktopStore`.
+   */
+  measurementFile?(project: string, kpi: string): Promise<'absent' | 'readable' | 'unreadable' | null>;
+
   // Attachments (RM-04 § 5, § 14; #938). All optional: a store has only what it can really do.
   // `DesktopStore` has them all (#939). `BrowserStore` has all but `open` (#940): there, opening a file
   // is downloading it, `export` (§ 16), always `marked`: the browser marks what it downloads.

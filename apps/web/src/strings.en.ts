@@ -3565,6 +3565,9 @@ export const en = {
     borrarConMediciones: 'Delete with its measurements',
     ilegible: (nombre: string, archivo: string): string =>
       `${nombre} was not deleted: its measurement file, ${archivo}, cannot be read. Repair or remove the file first.`,
+    /** #1191: the file was repaired after the project was read. */
+    sinCargar: (nombre: string, archivo: string): string =>
+      `${nombre} was not deleted: its measurement file, ${archivo}, was repaired, but its measurements are not loaded here. Open the project again to load them.`,
     sinMediciones: 'The measurements of these KPIs are not included: they are moved with the measurement sheet.',
     /** A field that was not written: why, by its column key. */
     invalido: {

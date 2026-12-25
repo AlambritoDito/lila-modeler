@@ -47,6 +47,7 @@ export const en = {
     registroRiesgos: 'Risk register…',
     mapaRiesgos: 'Risk heatmap…',
     matrizRiesgos: 'Risk–control matrix…',
+    registrosCalidad: 'Quality records…',
     kpis: 'KPIs',
     tablas: 'Tables…',
     texto: 'Read as text…',
@@ -196,6 +197,18 @@ export const en = {
   /** #1056: a save refused because of the version of the `.lila` it would replace. */
   archivoMasNuevo: (archivo: string, version: number) =>
     `Nothing was written: "${archivo}" declares format version ${version}, which this version of Lila Modeler cannot read (a newer one may have written it). Save under another name.`,
+  /** #1191: a save refused over a measurement file (`UnreadableMeasurementsError`). */
+  medicionesIlegibles: (archivo: string, contenedor: string) =>
+    `Nothing was saved: the measurement file ${archivo} in ${contenedor} cannot be read, and saving would lose what is in it or your measurements of that KPI. Repair or remove that file, then use Save As.`,
+  /** #1191: asked before a copy that would leave behind measurements the project on screen does not have. */
+  medicionesSinCargar: {
+    mensaje: 'The copy will not have the latest measurements',
+    detalle: (archivos: string, contenedor: string) =>
+      `Repaired or changed in ${contenedor} after Lila read it: ${archivos}.\n\nThe copy gets only the measurements you have on screen, and ${contenedor} keeps its own. To get those, open that project again: changes you have not saved are lost.`,
+    guardar: 'Save without them',
+    cancelado: (archivos: string, contenedor: string) =>
+      `Nothing was saved: the project on screen does not have the measurements that ${contenedor} has now in ${archivos}. Open that project again to get them, or use Save As to save without them.`,
+  },
   /** #817: a copy refused because of the folder the project was opened from (`keptEntries.ts`, `CopySourceError`). */
   copiaOrigen: {
     noCopiable: (entrada: string, origen: string) =>

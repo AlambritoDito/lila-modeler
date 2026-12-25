@@ -103,6 +103,7 @@ describe.each(IDIOMAS)('menuTemplate (%s)', (locale) => {
       S.registroRiesgos,
       S.mapaRiesgos,
       S.matrizRiesgos,
+      S.registrosCalidad,
       S.kpis,
       S.fichaProceso,
       S.versiones,
@@ -146,19 +147,21 @@ describe.each(IDIOMAS)('menuTemplate (%s)', (locale) => {
     const send = vi.fn();
     const entradas = (estado?: Omit<MenuState, 'map' | 'maps'>) => {
       const archivo = flat(menuTemplate([], 'darwin', send, desktopStrings(locale), estado === undefined ? {} : { estado: { ...estado, map: false, maps: false } }));
-      return [S.catalogo, S.raci, S.tablas, S.texto, S.arbolProcesos, S.registroRiesgos, S.mapaRiesgos, S.matrizRiesgos, S.kpis, S.deshacerCatalogo].map((label) => archivo.find((i) => i.label === label)!);
+      return [S.catalogo, S.raci, S.tablas, S.texto, S.arbolProcesos, S.registroRiesgos, S.mapaRiesgos, S.matrizRiesgos, S.registrosCalidad, S.kpis, S.deshacerCatalogo].map((label) => archivo.find((i) => i.label === label)!);
     };
     const enviado = (item: MenuItemConstructorOptions): unknown => { (item.click as () => void)(); return send.mock.calls.at(-1)?.[0]; };
     expect(entradas({ catalog: true, loose: false, undoCatalog: true }).map(enviado))
-      .toEqual(['catalogo', 'raci', 'tablas', 'texto', 'arbolProcesos', 'registroRiesgos', 'mapaRiesgos', 'matrizRiesgosControles', 'kpis', 'deshacerCatalogo']);
+      .toEqual(['catalogo', 'raci', 'tablas', 'texto', 'arbolProcesos', 'registroRiesgos', 'mapaRiesgos', 'matrizRiesgosControles', 'registrosCalidad', 'kpis', 'deshacerCatalogo']);
     // Off until the renderer reports, like the in-window entries with no canvas yet.
-    expect(entradas().map((i) => [i.enabled, i.toolTip])).toEqual([[false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined]]);
+    expect(entradas().map((i) => [i.enabled, i.toolTip])).toEqual([[false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined]]);
     // A project: all are on, the undo only while there is a change to undo; no accelerator.
     expect(entradas({ catalog: true, loose: false, undoCatalog: false }).map((i) => [i.enabled, i.toolTip, i.accelerator]))
-      .toEqual([[true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [false, undefined, undefined]]);
+      .toEqual([[true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [false, undefined, undefined]]);
     // A loose diagram: off, and the tooltip says a project is needed; the undo carries no hint.
     expect(entradas({ catalog: false, loose: true, undoCatalog: false }).map((i) => [i.enabled, i.toolTip]))
-      .toEqual([[false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, undefined]]);
+      .toEqual([[false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, undefined], [false, S.necesitaProyecto], [false, undefined]]);
+    // #1302: quality records are not merely off on a loose diagram, they are not there.
+    expect(entradas({ catalog: false, loose: true, undoCatalog: false }).filter((i) => i.visible === false).map((i) => i.label)).toEqual([S.registrosCalidad]);
   });
 });
 
@@ -407,7 +410,7 @@ describe.each(IDIOMAS)('menuTemplate · a map on the canvas (#797, %s)', (locale
   it('with a map shown: Word, HTML, Read as text, Simulate, Results and Run off; the exports and Print on', () => {
     const conMapa = estado({ map: true });
     for (const label of [S.exportarDocx, S.exportarHtml, S.texto, S.modoSimular, S.modoResultados, S.ejecutar]) expect(enabled(conMapa, label), label).toBe(false);
-    for (const label of [S.exportarSvg, S.exportarPng, S.exportarPdf, S.imprimir, S.modoModelar, S.catalogo, S.raci, S.tablas, S.arbolProcesos, S.registroRiesgos, S.mapaRiesgos, S.matrizRiesgos, S.kpis, S.abrirElMapa]) {
+    for (const label of [S.exportarSvg, S.exportarPng, S.exportarPdf, S.imprimir, S.modoModelar, S.catalogo, S.raci, S.tablas, S.arbolProcesos, S.registroRiesgos, S.mapaRiesgos, S.matrizRiesgos, S.registrosCalidad, S.kpis, S.abrirElMapa]) {
       expect(enabled(conMapa, label) ?? true, label).toBe(true);
     }
     // Only `enabled` changes: the actions and accelerators stay.

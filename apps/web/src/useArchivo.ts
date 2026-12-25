@@ -8,12 +8,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { parseBpmn, undrawableIds, type EncodingNote } from '@lila-modeler/engine/bpmn';
-import { attachmentOf, formatVersionOf, localizedReason, processesOf, serializeMap, updateMap, withMaps, withoutSavedVersionContents, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
+import { attachmentOf, compareMeasurementFiles, formatVersionOf, localizedReason, processesOf, serializeMap, updateMap, withMaps, withoutSavedVersionContents, type MapDocument, type ProcessDocument } from '@lila-modeler/engine/project';
 import type { OpenPathRequest, Recent, SaveOutcome } from '../../desktop/src/bridge.js';
 import type { WriteReport } from '@lila-modeler/engine/project-fs';
 import type { Escenarios, ExtrasRepositorio } from './App';
 import { createAttachmentNotice } from './avisoAdjuntos';
 import type { CatalogUndoEntry } from './catalogUndo';
+import { hiddenCount } from './calidad/comun';
 import { guardadoRetenido, hayBorradorPendiente, hayFormularioPendiente } from './edicionEnCurso';
 import { proyectoDeEjemplo, type EjemploId } from './ejemplos';
 import { getLocale } from './i18n';
@@ -217,6 +218,7 @@ export function useGuardarYAbrir(de: {
   readonly setActivo: Fijar<number>;
   readonly setRastro: Fijar<Rastro>;
   readonly setAvisoLlamada: Fijar<string | null>;
+  readonly setRegistrosOcultos: Fijar<number>;
   readonly setProjectProblems: Fijar<NonNullable<ProjectDocument['problems']>>;
   readonly setApertura: Fijar<number>;
   readonly setDeshacerCatalogo: Fijar<CatalogUndoEntry | null>;
@@ -255,7 +257,7 @@ export function useGuardarYAbrir(de: {
     origenDuplicado, nodosVistos, conocidos, sembrados, setIoError, ioBusy, ioLock, tomarIoLock,
     pendingAction, setPendingAction, setBienvenida, setCambioExterno, respuestaPerdida, aceptaPerdida,
     respuestaFaltantes, setFaltantes, setSuelto, setArchivo, setEscenarios, setProcesos, setSavedToken,
-    setCatalogoGuardado, setMapasGuardados, setTablasAbierto, setActivo, setRastro, setAvisoLlamada,
+    setCatalogoGuardado, setMapasGuardados, setTablasAbierto, setActivo, setRastro, setAvisoLlamada, setRegistrosOcultos,
     setProjectProblems, setApertura, setDeshacerCatalogo, setProjectId, setProjectName, setProcesoId,
     setComparacion, setFallaComparar, setScenarioRevisions, setRuns, setEscenarioId, setBaseId, setSeleccion,
     setCorrida, setIr, setModo, snapshot, snapshotConRevision, partesDelToken, fijarExtras, extrasDe,
@@ -421,7 +423,8 @@ export function useGuardarYAbrir(de: {
     setProjectProblems(doc.problems ?? []);
     const leidos = extrasDe(doc);
     fijarExtras(leidos);
-    if (!recarga || doc.id !== projectId) { aperturaActual.current += 1; setApertura(aperturaActual.current); }
+    // #1302: the hidden quality records are said once for each project opened; a reload keeps what there is.
+    if (!recarga || doc.id !== projectId) { aperturaActual.current += 1; setApertura(aperturaActual.current); setRegistrosOcultos(hiddenCount(doc)); }
     setCatalogoGuardado(catalogToken(leidos));
     setMapasGuardados(marcaDeMapas(leidos));
     mapasLeidos.current = new Map((leidos.maps ?? []).map((m) => [m.id, m]));
@@ -782,7 +785,11 @@ export function useAbrirDesdeFuera(de: {
     if (soltar === null) { setTimeout(() => restaurarCopiaRef.current(copia), 300); return; }
     // The copy does not say which measurement files its source cannot read (#967): main does.
     void (async () => {
-      if (await activate({ ...readRecovery(copia.bytes, copia.versions), ...(copia.problems?.length ? { problems: copia.problems } : {}) }, false, tokenRef.current)) adapter?.restored?.(copia.attachments ?? []);
+      // Nor hold what the session could not read and was repaired since (#1191).
+      const leida = readRecovery(copia.bytes, copia.versions);
+      const reparadas = copia.measurements ?? [];
+      const measurements = [...(leida.measurements ?? []), ...reparadas].sort(compareMeasurementFiles);
+      if (await activate({ ...leida, ...(reparadas.length > 0 ? { measurements } : {}), ...(copia.problems?.length ? { problems: copia.problems } : {}) }, false, tokenRef.current)) adapter?.restored?.(copia.attachments ?? []);
     })()
       .catch((error: unknown) => {
         setIoError(S.app.errorCopiaRecuperacion(error instanceof Error ? error.message : String(error)));
