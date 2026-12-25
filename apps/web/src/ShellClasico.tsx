@@ -381,6 +381,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const salidaPanel = useRef<(() => Promise<boolean>) | null>(null);
   /** #1304: asks the quality records, when a form there holds typed text, before they are taken away. */
   const salidaCalidad = useRef<((then: () => void) => boolean) | null>(null);
+  /** #1304: shows the window of the quality records again, as it was. */
+  const mostrarCalidad = useRef<(() => void) | null>(null);
   /** #785: the risk heatmap. */
   const [mapaAbierto, setMapaAbierto] = useState(false);
   const [matrizAbierta, setMatrizAbierta] = useState(false);
@@ -479,6 +481,19 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setVersionDeCalidad(null);
     setCalidadAbierta(true);
   }
+  /**
+   * #1304: the one rule of what is under what. A card or a report closes the window it opens over and
+   * shows it again when it closes, but one that is taken away (a row that leads to another card) shows
+   * nothing: whatever went, and by whatever way, the quality records are on screen while they are open
+   * and nothing is over them. After every render, once what was drawn has opened its own dialog.
+   */
+  useEffect(() => {
+    if (calidadAbierta && document.querySelector('dialog[open]') === null) mostrarCalidad.current?.();
+  });
+  // Another project: the cards of the one before do not stay under the window it opens, where they could not be asked for again.
+  useEffect(() => {
+    if (calidadAbierta) cerrarSobreCalidad();
+  }, [apertura]); // eslint-disable-line react-hooks/exhaustive-deps
   /** #1303: what a record is about, from its row: a card opens over the window, which has closed itself for anything else. A version opens its own way. */
   function irACalidad(target: QualityTarget): void {
     if ('object' in target) setFichaObjeto({ type: target.object.type as 'risk' | 'control', id: target.object.id });
@@ -1622,7 +1637,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onAbrirRiesgo={(id) => { if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'risk', id })); }}
         onCerrar={() => setRegistroAbierto(false)}
       />}
-      {calidadAbierta && <QualityRecordsWindow key={`${apertura}:${filtroCalidad.vez}`} host={qualityHost} salir={salidaCalidad} loose={suelto} initialFilter={filtroCalidad.filtros} onGoTo={irACalidad}
+      {calidadAbierta && <QualityRecordsWindow key={`${apertura}:${filtroCalidad.vez}`} host={qualityHost} salir={salidaCalidad} mostrar={mostrarCalidad} loose={suelto} initialFilter={filtroCalidad.filtros} onGoTo={irACalidad}
         onOpenVersion={(target) => { if (!('object' in target) && target.version !== undefined) setVersionDeCalidad({ id: target.version.id, apertura }); }}
         onClose={() => { setVersionDeCalidad(null); setCalidadAbierta(false); }} />}
       {calidadAbierta && versionDeCalidad?.apertura === apertura && <VersionWindow host={versiones} version={versionDeCalidad.id} onExport={exportarDeVersion} onClose={() => setVersionDeCalidad(null)} />}
