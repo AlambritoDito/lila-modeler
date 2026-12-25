@@ -258,7 +258,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   useLlamadas(navegacion, {
     S, procesoId, ir, procesos, activo, cambiarProceso, modelador,
   });
-  const { guardar, saveWithOutcome, activate, projectAction, recargar } = useGuardarYAbrir({
+  const { guardar, saveWithOutcome, activate, projectAction, recargar, mapasAlGuardar } = useGuardarYAbrir({
     S, modelador, adapter, dirty, currentToken, marcaCatalogo, marcaMapas, carga, projectId, suelto, savedToken, archivo, procesos, activo,
     escenarioId, baseId, modo, tokenRef, revisionRef, aperturaActual, extrasDelRepositorio, slugsEnDisco, slugsBorrados, procesoEnLienzo, idSinLista,
     respuestaMejora, origenDuplicado, nodosVistos, conocidos, sembrados, setIoError, ioBusy, ioLock, tomarIoLock, pendingAction, setPendingAction,
@@ -369,7 +369,7 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken, versiones, qualityHost, registrosOcultos: ocultosAhora, setRegistrosOcultos,
+    savedToken, versiones, qualityHost, registrosOcultos: ocultosAhora, setRegistrosOcultos, mapasAlGuardar, aceptaPerdida,
   };
 }
 

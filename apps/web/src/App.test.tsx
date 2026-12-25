@@ -12094,3 +12094,41 @@ it('a file added as evidence is one change that the save writes and the catalog 
   expect(app().document().catalog ?? []).toEqual([]);
   expect(app().document().qualityRecords ?? []).toEqual([]);
 });
+
+it('the copy without records is offered only with one of the four names, on or off, and downloads the project as it is without touching it (#1309)', async () => {
+  const entrada = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.calidad.copia.command);
+  await abrirDocumento(proyecto('p28', 'Recepción') as ProjectDocument);
+  expect(entrada()).toBeUndefined();
+  vi.mocked(session.openProject).mockResolvedValueOnce(readLila(hotelArchive(QUALITY_FILES)));
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  await asentarReparse();
+  await click(T.app.guardar);
+  const host = () => vi.mocked(useQualityHost).mock.results.at(-1)!.value as QualityHost;
+  await act(async () => { await host().change((d) => ({ document: setQualityEnabled(d, false) })); });
+  await (await enCatalogo((c) => c.crear('role', 'Valet'))).resultado;
+  const guardados = vi.mocked(session.saveProject).mock.calls.length;
+  const picker = vi.fn();
+  vi.stubGlobal('showSaveFilePicker', picker);
+  await act(async () => { entrada()!.click(); });
+  const boton = await vi.waitFor(() => {
+    const b = [...container.querySelectorAll<HTMLButtonElement>('.calidad-copia button')].find((x) => x.textContent === T.calidad.copia.save);
+    expect(b?.getAttribute('aria-disabled')).toBe('false');
+    return b!;
+  });
+  await act(async () => { boton.click(); });
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledTimes(1));
+  const [blob, nombre] = mocks.descargar.mock.calls[0]! as [Blob, string];
+  const copia = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  expect(nombre).toMatch(/\(without quality records\)\.lila$/);
+  expect(Object.keys(copia).filter((n) => n.startsWith('records/'))).toEqual([]);
+  expect(Object.values(copia).map((b) => strFromU8(b)).join('')).toContain('Valet');
+  await vi.waitFor(() => expect(container.querySelector('.calidad-copia')).toBeNull());
+  // Nothing of the open project moved: not saved, still unsaved, its records there.
+  expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
+  expect(picker).not.toHaveBeenCalled();
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  await click(T.app.guardar);
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].qualityRecords).toEqual(QUALITY_RECORDS);
+  vi.unstubAllGlobals();
+});

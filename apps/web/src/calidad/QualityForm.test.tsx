@@ -743,7 +743,7 @@ describe('deleting (#1305)', () => {
     await click(button(C.borrar));
     const text = box.querySelector('.calidad-panel')!.textContent!;
     expect(text).toContain(C.nombranHallazgo(2));
-    expect(text).toContain(C.evidenciaQueda(1));
+    expect(text).toContain(C.evidenciaQueda(1, true));
     expect(document.activeElement).toBe(button(C.conservar));
     await press(document.activeElement!, 'Escape');
     expect(box.querySelector('.calidad-panel')).toBeNull();
@@ -1096,7 +1096,7 @@ describe('what the review of #1305 found', () => {
     });
     await openRecord(FINDING_NAME);
     await click(button(C.borrar));
-    expect(panel().textContent).toContain(C.evidenciaQueda(1));
+    expect(panel().textContent).toContain(C.evidenciaQueda(1, true));
     expect(panel().textContent).toContain(C.ilegibles(1));
   });
 });

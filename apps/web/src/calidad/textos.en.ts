@@ -205,9 +205,10 @@ export const calidadEn = {
     conservar: 'Keep it',
     nombranAuditoria: (n: number): string => (n === 1 ? '1 finding names this audit. It stays, without it.' : `${n} findings name this audit. They stay, without it.`),
     nombranHallazgo: (n: number): string => (n === 1 ? '1 action names this finding. It stays, without it.' : `${n} actions name this finding. They stay, without it.`),
-    evidenciaQueda: (n: number): string => (n === 1
-      ? '1 evidence document stays in the catalog.'
-      : `${n} evidence documents stay in the catalog.`),
+    /** `copy`: *Save a copy without quality records…* is offered here (#1309). */
+    evidenciaQueda: (n: number, copy = false): string => (n === 1
+      ? `1 evidence document stays in the catalog.${copy ? ' After this, a copy without records no longer knows it was evidence.' : ''}`
+      : `${n} evidence documents stay in the catalog.${copy ? ' After this, a copy without records no longer knows they were evidence.' : ''}`),
     seDescarta: 'What you changed in this form is discarded too.',
     eliminado: (nombre: string): string => `Deleted: ${nombre}`,
   },

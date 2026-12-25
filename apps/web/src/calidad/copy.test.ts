@@ -24,6 +24,8 @@ import { NIGHT_AUDIT } from '../../../../packages/engine/test/project/fixtures/r
 import { copyWithoutRecords, exportWorkbook, holdsQualityData } from './copy';
 import { BAD, copyFixture, MAP_ENTRY, PHOTO_ENTRY } from './fixture-copy';
 import { TODAY } from './fixture';
+import { accionesPaleta, menuArchivo, type EstadoPaleta } from '../comandos';
+import { en } from '../strings.en';
 
 let dir: string;
 beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), 'lila-web-copy-')); });
@@ -183,5 +185,21 @@ describe('documents and reports are the same with and without records', () => {
       return [toHtml(process), toDocx(process), toHtml(report), toDocx(report), JSON.stringify(risk), JSON.stringify(manual)];
     };
     expect(await outputs(document)).toEqual(await outputs(bare));
+  });
+});
+
+describe('the command of the copy (#1309)', () => {
+  const state: EstadoPaleta = { escritorio: false, ioBusy: false, hayModelador: true, suelto: false, bpmnEnLienzo: true, hayDeshacerCatalogo: false,
+    datosDeCalidad: true, hayListaDeMapas: false, hayMapas: false, bpmnFilesEnabled: true, corriendo: false, comparando: false, enResultados: false, hayReplay: false, puedeAlinear: () => false };
+  const offered = (e: EstadoPaleta) => [
+    menuArchivo(en, e).some((row) => typeof row !== 'string' && row.id === 'copiaSinRegistros'),
+    accionesPaleta(en, e).some((row) => typeof row !== 'string' && 'id' in row && row.id === 'copiaSinRegistros'),
+  ];
+
+  it('is in the File menu and ⌘K of the browser only, for a project that holds records', () => {
+    expect(offered(state)).toEqual([true, true]);
+    expect(offered({ ...state, escritorio: true })).toEqual([false, false]);
+    expect(offered({ ...state, datosDeCalidad: false })).toEqual([false, false]);
+    expect(offered({ ...state, suelto: true })).toEqual([false, false]);
   });
 });

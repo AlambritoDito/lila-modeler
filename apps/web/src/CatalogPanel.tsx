@@ -267,12 +267,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     const { likelihoodLevels: probabilidad, impactLevels: impacto } = objeto;
     return objeto.type === 'risk-scale' && Array.isArray(probabilidad) && Array.isArray(impacto) ? `${probabilidad.length} × ${impacto.length}` : '';
   };
-  // The maps that show an object are uses too: the engine refuses a delete for them.
-  const enMapas = useMemo(() => (documento === undefined ? undefined : mapIndex(documento).objects), [documento]);
-  const mapasDe = (objeto: CatalogObject): readonly MapUse[] => enMapas?.get(catalogKey(objeto)) ?? [];
   const conteo = (objeto: CatalogObject): string => {
     const usos = usesOf(indice, objeto);
-    return usos === 'pending' ? P.pendiente : usos === 'unavailable' ? P.noDisponible : P.usos(usos.length + mapasDe(objeto).length);
+    return usos === 'pending' ? P.pendiente : usos === 'unavailable' ? P.noDisponible : P.usos(usos.length);
   };
 
   function crear(e: React.FormEvent): void {
@@ -437,7 +434,6 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     };
     const url = texto('url') ?? '';
     const usos = usesOf(indice, objeto);
-    const mapas = mapasDe(objeto);
     /** #967: the scenarios of the processes that link the KPI, by entry name. */
     const escenarios = (): string[] => {
       if (typeof usos === 'string' || documento === undefined) return [];
@@ -620,13 +616,11 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
           {usos === 'pending' && <output role="status">{P.pendiente}</output>}
           {usos === 'unavailable' && <output role="status">{P.noDisponibleTexto}</output>}
           {typeof usos !== 'string' && <>
-            <output>{usos.length + mapas.length === 0 ? P.sinUsos : P.usos(usos.length + mapas.length)}</output>
-            {usos.length + mapas.length > 0 && <ul className="catalogo-usos" aria-labelledby={`${base}-usos`}>
+            <output>{usos.length === 0 ? P.sinUsos : P.usos(usos.length)}</output>
+            {usos.length > 0 && <ul className="catalogo-usos" aria-labelledby={`${base}-usos`}>
               {usos.map((uso, i) => (
                 <li key={i}><button type="button" className="catalogo-uso" title={P.irAUso(textoUso(uso))} onClick={() => irA(uso)}>{textoUso(uso)}</button></li>
               ))}
-              {/* As the refusal of a delete names them: the panel does not go to a map. */}
-              {mapas.map((uso) => <li key={`${uso.map}/${uso.node}`}>{P.usoMapa(uso.map, uso.node)}</li>)}
             </ul>}
           </>}
         </div>

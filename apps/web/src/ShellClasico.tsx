@@ -13,7 +13,10 @@ import type { ResolvedScenario } from '@lila-modeler/engine/schema';
 import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
-import { catalogToken } from './project';
+import { catalogToken, conservadasDe } from './project';
+import { guardarArchivo } from './guardarArchivo';
+import { guardadoRetenido } from './edicionEnCurso';
+import { descargar } from './exportarDiagrama';
 import { adoptReference, applyCatalogBatch, CatalogError, catalogKey, createCatalogObject, formatVersionOf, isKnownCatalogType, updateCatalogObject, processesOf, processSlug, resolveMapTarget, withProcesses, type CatalogObject, type KnownCatalogType, type ProcessDocument, type KpiPlace, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { attemptDelete, type DeleteChoice, type DeleteStatement } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
@@ -25,6 +28,9 @@ import { RepositorySummary } from './RepositorySummary';
 import { devolverFoco, ProcessCard, type DestinoFicha } from './ProcessCard';
 import { RiskRegister } from './RiskRegister';
 import { qualityTexts } from './calidad/comun';
+import { holdsQualityData } from './calidad/copy';
+import { CopyWithoutRecords } from './calidad/CopyWithoutRecords';
+import { ExportWorkbook } from './calidad/ExportWorkbook';
 import { QualityRecordsWindow } from './calidad/QualityRecords';
 import type { QualityFilters, QualityTarget } from '@lila-modeler/engine/project';
 import { KpiBoard } from './KpiBoard';
@@ -330,6 +336,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
     savedToken, versiones, qualityHost, registrosOcultos, setRegistrosOcultos,
+    mapasAlGuardar, aceptaPerdida, confirmarEdicion,
   } = nucleo;
   // #1098: a question up, or asked while no shell was drawn, is shown by the shell that comes: the
   // hook that asks shows it only when the question changes, and unshown it would never be answered.
@@ -351,6 +358,9 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #1303: the saved version a row of the quality records opened, over them, and the opening it belongs to. */
   const [versionDeCalidad, setVersionDeCalidad] = useState<{ readonly id: string; readonly apertura: number } | null>(null);
   const [filtroCalidad, setFiltroCalidad] = useState<{ readonly filtros?: QualityFilters; readonly vez: number }>({ vez: 0 });
+  /** #1309: the copy without quality records, the opening it was asked in and what a reload left out. */
+  const [copia, setCopia] = useState<{ readonly apertura: number; readonly faltan: { readonly entries: readonly string[]; readonly objects: number } | undefined } | null>(null);
+  const pidiendoCopia = useRef(false);
   /** #968: the KPI board. */
   const [kpisAbierto, setKpisAbierto] = useState(false);
   /** #969: the KPI shown, over the board or the catalog panel. */
@@ -478,6 +488,24 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setFiltroCalidad(({ vez }) => ({ vez }));
     setVersionDeCalidad(null);
     setCalidadAbierta(true);
+  }
+  /**
+   * #1309: the copy, after what a save does before it writes (#1043, #509, LILA-192). It is not a
+   * save: the question of #819 is in its own dialog, and nothing is accepted for the next Save.
+   */
+  async function abrirCopiaSinRegistros(): Promise<void> {
+    if (pidiendoCopia.current || suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    if (guardadoRetenido(() => {})) return;
+    pidiendoCopia.current = true;
+    try {
+      confirmarEdicion();
+      const de = aperturaActual.current;
+      if (!await aceptaPerdida('guardar')) return;
+      const faltan = await adapter?.missingKeptEntries?.(projectId);
+      if (aperturaActual.current === de) setCopia({ apertura, faltan });
+    } finally {
+      pidiendoCopia.current = false;
+    }
   }
   /** #1303: what a record is about, from its row: a card opens over the window, which has closed itself for anything else. A version opens its own way. */
   function irACalidad(target: QualityTarget): void {
@@ -782,7 +810,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   /** #1097: what the commands of `comandos.ts` call. Built again on every render, like the handlers. */
   const manos: Manos = {
     projectAction, guardar, exportar, exportarImagen, exportarDocumento, abrirCatalogo, abrirRaci, abrirTablas, abrirTexto, abrirArbol,
-    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirCalidad, abrirKpis, abrirFicha, abrirVersiones, abrirSipoc, abrirResumen,
+    abrirOrganigrama, abrirRegistroRiesgos, abrirMapaRiesgos, abrirMatrizRiesgos, abrirCalidad, abrirCopiaSinRegistros, abrirKpis, abrirFicha, abrirVersiones, abrirSipoc, abrirResumen,
     deshacerCambioCatalogo, abrirListaMapas, abrirElMapa, abrirAcerca, abrirReporte, elegirModo, setRutasActivas,
     abrirAjustes: () => { if (!karaoke && !ajustesDialog.current?.open) ajustesDialog.current?.showModal(); },
   };
@@ -842,6 +870,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const hayMapas = (mapas?.length ?? 0) > 0;
   const estadoMenu: EstadoMenu = {
     escritorio: DESKTOP, ioBusy, hayModelador: modelador !== null, suelto, bpmnEnLienzo, hayDeshacerCatalogo,
+    datosDeCalidad: !DESKTOP && !suelto && holdsQualityData(documentoDeMediciones(), conservadasDe(projectId)),
     hayListaDeMapas: mapas !== undefined, hayMapas, bpmnFilesEnabled,
   };
   const catalogoHabilitado = activoEnMenu('catalogo', estadoMenu);
@@ -1623,9 +1652,18 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onCerrar={() => setRegistroAbierto(false)}
       />}
       {calidadAbierta && <QualityRecordsWindow key={`${apertura}:${filtroCalidad.vez}`} host={qualityHost} salir={salidaCalidad} loose={suelto} initialFilter={filtroCalidad.filtros} onGoTo={irACalidad}
+        tools={<ExportWorkbook host={qualityHost} onFile={async (datos, nombre) => (await guardarArchivo(nombre, { tipo: 'xlsx', datos })) !== null || window.lila === undefined} />}
         onOpenVersion={(target) => { if (!('object' in target) && target.version !== undefined) setVersionDeCalidad({ id: target.version.id, apertura }); }}
         onClose={() => { setVersionDeCalidad(null); setCalidadAbierta(false); }} />}
       {calidadAbierta && versionDeCalidad?.apertura === apertura && <VersionWindow host={versiones} version={versionDeCalidad.id} onExport={exportarDeVersion} onClose={() => setVersionDeCalidad(null)} />}
+      {copia !== null && copia.apertura === apertura && <CopyWithoutRecords
+        // The document as a save would write it: the maps the canvas edited with their new revision (#794).
+        host={{ ...qualityHost, current: async () => mapasAlGuardar(await qualityHost.current()) }}
+        kept={(doc) => adapter?.keptForCopy?.(doc) ?? conservadasDe(doc.id) ?? null}
+        missing={copia.faltan}
+        onSave={(bytes, nombre) => descargar(new Blob([bytes], { type: 'application/vnd.lila-modeler+zip' }), nombre)}
+        onClose={() => setCopia(null)}
+      />}
       {kpisAbierto && <KpiBoard
         leer={leerParaRaci}
         revision={revisionDeKpis}

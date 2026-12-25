@@ -390,7 +390,7 @@ export function Borrar({ type, id, document, record, dirty, busy, refused, askin
       <h4 id={`${uid}-titulo`}>{C.borrarPregunta[type]}</h4>
       {used > 0 && <p>{type === 'quality-audit' ? C.nombranAuditoria(used) : C.nombranHallazgo(used)}</p>}
       {unreadable > 0 && <p className="calidad-atencion">{C.ilegibles(unreadable)}</p>}
-      {evidence > 0 && <p>{C.evidenciaQueda(evidence)}</p>}
+      {evidence > 0 && <p>{C.evidenciaQueda(evidence, window.lila === undefined)}</p>}
       {dirty && <p>{C.seDescarta}</p>}
       {refused !== null && <p className="catalogo-error" role="alert">{refused}</p>}
       <div className="calidad-transiciones">

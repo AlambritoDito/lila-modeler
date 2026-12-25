@@ -46,6 +46,8 @@ export interface EstadoMenu {
   /** #791: false while a map is shown. */
   readonly bpmnEnLienzo: boolean;
   readonly hayDeshacerCatalogo: boolean;
+  /** #1309: the repository holds one of the four names of quality records (RM-10 § 8.2). */
+  readonly datosDeCalidad: boolean;
   /** The repository has a list of maps, empty or not. */
   readonly hayListaDeMapas: boolean;
   readonly hayMapas: boolean;
@@ -78,6 +80,7 @@ export interface Manos {
   readonly abrirMapaRiesgos: () => void;
   readonly abrirMatrizRiesgos: () => void;
   readonly abrirCalidad: () => void;
+  readonly abrirCopiaSinRegistros: () => unknown;
   readonly abrirKpis: () => void;
   readonly abrirFicha: () => void;
   readonly abrirVersiones: () => void;
@@ -94,7 +97,7 @@ export interface Manos {
 }
 
 /** The native menu's actions, plus what only the window offers. */
-export type ComandoId = Extract<MenuAction, string> | 'imprimir' | 'exportarBpmn' | 'validarRutas';
+export type ComandoId = Extract<MenuAction, string> | 'imprimir' | 'exportarBpmn' | 'validarRutas' | 'copiaSinRegistros';
 
 interface Definicion {
   /** The words of the File menu, and of ⌘K unless `nombrePaleta` or the shortcut map gives its own. */
@@ -144,6 +147,11 @@ export const COMANDOS: Readonly<Record<ComandoId, Definicion>> = {
   guardarComo: {
     nombre: (S, d) => barra(S, d).guardarComo, titulo: (S, d) => (d ? S.app.menuEscritorio.guardarComo : S.app.tituloGuardarComo),
     atajo: 'guardarComo', activo: libre, hacer: (m) => void m.guardar(true),
+  },
+  // #1309: the browser only until the desktop app can write it (#945), and only for a project that holds records.
+  copiaSinRegistros: {
+    nombre: (S) => S.calidad.copia.command, activo: (e) => libre(e) && !e.suelto && !e.escritorio && e.datosDeCalidad,
+    enMenu: (e) => !e.suelto && !e.escritorio && e.datosDeCalidad, hacer: (m) => void m.abrirCopiaSinRegistros(),
   },
   guardarComoCarpeta: { nombre: (S) => S.app.menuEscritorio.guardarComoCarpeta, activo: libre, hacer: (m) => void m.guardar(true, true) },
   exportarBpmn: { nombre: (S) => S.app.exportarBpmn, activo: (e) => e.bpmnEnLienzo, enMenu: (e) => e.bpmnFilesEnabled, hacer: (m) => void m.exportar() },
@@ -198,7 +206,7 @@ const DEL_REPOSITORIO = [
 /** The File menu of each bar, in order. `---` is a rule; `recientes` is the «Open recent» submenu. */
 const MENU_ARCHIVO: Readonly<Record<'web' | 'escritorio', readonly (ComandoId | '---' | 'recientes')[]>> = {
   web: [
-    'nuevo', 'abrir', 'guardar', 'guardarComo', ...DEL_REPOSITORIO,
+    'nuevo', 'abrir', 'guardar', 'guardarComo', 'copiaSinRegistros', ...DEL_REPOSITORIO,
     'importarBpmn', 'exportarBpmn', 'exportarSvg', 'exportarPng', 'exportarDocx', 'exportarHtml', 'imprimir', 'acerca', 'reportarProblema',
   ],
   escritorio: [
@@ -266,6 +274,7 @@ const PALETA: readonly (ComandoId | AtajoPropio | 'objetos' | 'impacto' | 'mapas
   // Last: with no query ⌘K draws 30 rows, and a new entry must not push out one it showed.
   'sipoc',
   'registrosCalidad',
+  'copiaSinRegistros',
 ];
 
 // Zoom, fit and rename act on the canvas, hidden while comparing (the keys skip it too).

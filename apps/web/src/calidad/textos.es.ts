@@ -198,9 +198,9 @@ export const calidadEs: Widen<typeof calidadEn> = {
     conservar: 'Conservar',
     nombranAuditoria: (n: number): string => (n === 1 ? '1 hallazgo nombra esta auditoría. Se queda, sin ella.' : `${n} hallazgos nombran esta auditoría. Se quedan, sin ella.`),
     nombranHallazgo: (n: number): string => (n === 1 ? '1 acción nombra este hallazgo. Se queda, sin él.' : `${n} acciones nombran este hallazgo. Se quedan, sin él.`),
-    evidenciaQueda: (n: number): string => (n === 1
-      ? '1 documento de evidencia se queda en el catálogo.'
-      : `${n} documentos de evidencia se quedan en el catálogo.`),
+    evidenciaQueda: (n: number, copy = false): string => (n === 1
+      ? `1 documento de evidencia se queda en el catálogo.${copy ? ' Después, una copia sin registros ya no sabrá que era evidencia.' : ''}`
+      : `${n} documentos de evidencia se quedan en el catálogo.${copy ? ' Después, una copia sin registros ya no sabrá que eran evidencia.' : ''}`),
     seDescarta: 'Lo que cambiaste en este formulario también se pierde.',
     eliminado: (nombre: string): string => `Eliminado: ${nombre}`,
   },

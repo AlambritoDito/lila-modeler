@@ -5,11 +5,12 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { LilaPreserved } from '@lila-modeler/engine/project';
+import type { LilaPreserved, ProjectDocument } from '@lila-modeler/engine/project';
 import { nombreArchivo } from '../exportarDiagrama';
 import { getLocale, useStrings } from '../i18n';
 import { FILAS_POR_TANDA } from '../RiskRegister';
 import { Ventana } from '../versiones/Ventana';
+import { ignoreHeldKey, ignoreSecondClick } from './clics';
 import { qualityTexts, reason } from './comun';
 import { copyWithoutRecords, type CopyWithoutRecordsResult } from './copy';
 import type { QualityHost } from './host';
@@ -17,8 +18,10 @@ import './calidad.css';
 
 export interface CopyWithoutRecordsProps {
   readonly host: QualityHost;
-  /** What the file of the open project keeps beside the document, or `null`: what a save writes back. */
-  readonly kept: () => LilaPreserved | null | Promise<LilaPreserved | null>;
+  /** What a save of `document` would keep beside it, or `null` (`keptForCopy` of the store). */
+  readonly kept: (document: ProjectDocument) => LilaPreserved | null | Promise<LilaPreserved | null>;
+  /** #819: what a reload could not bring back of the file, which the copy will lack too. */
+  readonly missing?: { readonly entries: readonly string[]; readonly objects: number } | undefined;
   /**
    * Writes the copy: a download in the browser, never a save picker. Rejecting shows why and keeps
    * the dialog; `false` (the person cancelled where to write it) only keeps it.
@@ -27,7 +30,7 @@ export interface CopyWithoutRecordsProps {
   readonly onClose: () => void;
 }
 
-export function CopyWithoutRecords({ host, kept, onSave, onClose }: CopyWithoutRecordsProps): React.JSX.Element {
+export function CopyWithoutRecords({ host, kept, missing, onSave, onClose }: CopyWithoutRecordsProps): React.JSX.Element {
   const S = useStrings();
   const M = S.calidad.copia;
   const [found, setFound] = useState<CopyWithoutRecordsResult | null>(null);
@@ -45,7 +48,7 @@ export function CopyWithoutRecords({ host, kept, onSave, onClose }: CopyWithoutR
   const failed = (e: unknown): void => { if (open.current) setError(M.failed(reason(e, getLocale()))); };
   const make = async (without: boolean): Promise<{ readonly name: string; readonly copy: CopyWithoutRecordsResult }> => {
     const document = await host.current();
-    const copy = await copyWithoutRecords(document, await kept(), { withoutEvidence: without });
+    const copy = await copyWithoutRecords(document, await kept(document), { withoutEvidence: without });
     return { name: M.fileName(nombreArchivo(document.name)), copy };
   };
 
@@ -107,11 +110,17 @@ export function CopyWithoutRecords({ host, kept, onSave, onClose }: CopyWithoutR
     </>
   );
 
+  const lacks = missing !== undefined && (missing.entries.length > 0 || missing.objects > 0);
+
   return (
     <Ventana title={M.title} size="estrecha" onClose={onClose}>
-      <div className="calidad-copia">
+      <div className="calidad-copia" onClickCapture={ignoreSecondClick} onKeyDownCapture={ignoreHeldKey}>
         <p>{M.intro}</p>
         <p>{M.stays}</p>
+        {lacks && (
+          <p role="status">{M.missing(missing.entries.length === 0 ? String(missing.objects)
+            : `${missing.entries.slice(0, 20).join(', ')}${missing.entries.length > 20 ? ` (+${missing.entries.length - 20})` : ''}`)}</p>
+        )}
         {found === null && error === null && <p role="status">{M.reading}</p>}
         {evidence !== undefined && evidence.only.length > 0 && (
           <section>
@@ -143,7 +152,7 @@ export function CopyWithoutRecords({ host, kept, onSave, onClose }: CopyWithoutR
         )}
         {error !== null && <p className="calidad-error" role="alert">{error}</p>}
         <div className="calidad-acciones">
-          <button ref={button} type="button" className="boton primario" aria-disabled={found === null || busy} onClick={() => void save()}>{M.save}</button>
+          <button ref={button} type="button" className="boton primario" aria-disabled={found === null || busy} onClick={() => void save()}>{lacks ? M.missingConfirm : M.save}</button>
         </div>
       </div>
     </Ventana>
