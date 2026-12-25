@@ -306,11 +306,11 @@ export const en = {
       : tipo === 'mismatch' ? `${archivo} declares the encoding ${declarado}, which does not match its bytes; it was read as ${leido}. Check the accented names.`
       : `${archivo} has bytes that are not valid ${leido}; they were replaced by U+FFFD. Check the names.`,
     /**
-     * #92 (owner decision 4 of #127): a `.lila` opened in the browser kept entries this version does
-     * not interpret. Saving to a file writes them back; the `localStorage` recovery copy cannot.
+     * #92 (owner decision 4 of #127): a `.lila` opened in the browser kept entries beside its
+     * document: attached files (#940), and what this version does not interpret. Saving to a file writes them back; the `localStorage` recovery copy cannot.
      */
     avisoEntradasSinRecuperacion: (archivos: string): string =>
-      `This file holds entries Lila does not interpret (${archivos}). They are kept when you save to a file, but this browser\u2019s automatic recovery will not include them.`,
+      `This browser\u2019s automatic recovery will not include these files: ${archivos}. They are kept when you save to a file.`,
     /** #948: files a save could not write, and files it holds with other bytes. `archivos`: `"name" ("document", …)`, quoted. */
     adjuntosNoIncluidos: (archivos: string): string =>
       `Saved without these attached files, which could not be found: ${archivos}. Attach them again, or remove the attachments.`,
@@ -1783,6 +1783,9 @@ export const en = {
     errorManifiesto: 'The file\u2019s "lila-project.json" is invalid or of an unsupported version.',
     errorSinModelo: 'The file has no "model.bpmn": it is not a .lila project.',
     errorEntrada: 'The .lila file holds an entry whose path is not valid inside a project.',
+    /** RM-04 § 10.1 (#933): refused before unpacking it. The file is intact. */
+    errorLimiteDescomprimido:
+      'This .lila file says it would take 2 GiB or more once unpacked, more than Lila opens. It was not changed and it is not damaged: unzip it with any ZIP tool and open the folder as a project in the desktop app, which has no such limit.',
     /** RM-04 § 10.1 and § 9.1: an archive past the ZIP limits, and two names a folder would merge. */
     errorLimiteArchivo:
       'This project would be too large for a .lila file (2 GiB and 65,535 entries at most); nothing was written. Saving it as a folder has no such limit.',

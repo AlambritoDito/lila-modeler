@@ -619,7 +619,7 @@ process a path the renderer chose, or push the bytes through IPC.
   what the written file will lack, by name, and asks before writing. Exists today (#819).
 - **When IndexedDB is not available** (private mode in some browsers, quota exceeded, storage
   blocked) nothing is refused: the bytes stay in memory, and the existing warning that automatic
-  recovery will not include these files (`avisoEntradasSinRecuperacion`) is shown, as today.
+  recovery will not include these files (`avisoEntradasSinRecuperacion`) is shown: attachments by file and document name, the rest by entry name.
 - **Memory (read, not measured in a tab).** With today's whole-archive codec the tab holds the
   kept bytes once while the repository is open (`unzipSync` copies each stored entry: `slc` in
   fflate 0.8.3), the picked file's buffer once more until it is collected, and a third copy — the
