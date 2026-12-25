@@ -4,11 +4,12 @@
  * `studio/ShellStudio.tsx`, downloaded only when the stored preference asks for it.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { conservadasDe, conservadasListas, projectStore } from './project';
-import { processSlug, versionFileReader, withProcesses, type ProcessDocument } from '@lila-modeler/engine/project';
+import { projectStore } from './project';
+import { processSlug, withProcesses, type ProcessDocument } from '@lila-modeler/engine/project';
 import { useQualityHost } from './calidad/appHost';
 import { useQualityProblems } from './calidad/problems';
-import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
+import type { Problema } from './escenarioModelo';
+import { useIndiceDeUsos } from './mapa/useIndiceDeUsos';
 import type { PestanaDock } from './DockSimular';
 import type { ProjectDocument } from './store/ProjectStore';
 import { useLocale, useStrings } from './i18n';
@@ -30,6 +31,7 @@ import type { Ajustes } from '../../desktop/src/bridge.js';
 import { AlAparecer, AvisoEstudio, LimiteEstudio } from './LimiteEstudio';
 // Only the type: what it draws comes by `import()`.
 import type { ShellStudio } from './studio/ShellStudio';
+import { ocupada, useVersiones } from './useVersiones';
 import { useAbrirDesdeFuera, useArchivo, useFaltantes, useGuardadoPendiente, useGuardarYAbrir } from './useArchivo';
 import { extrasDe, marcaDeMapas, useOperacionesDeProyecto, usePreguntaMejora, useProyecto, useSinGuardar, type ExtrasRepositorio } from './useProyecto';
 import { accionesDeSimulacion, escenarioResuelto, useAbortarAlSalir, useCorridas, useProblemas, useSembrado, useSimulacion, useSimular, type Escenarios } from './useSimulacion';
@@ -116,13 +118,6 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   const [tablasAbierto, setTablasAbierto] = useState(false);
   /** #674: why the panel's last change was refused. Its own: `ioError` is the app's file notices. */
   const [errorCatalogo, setErrorCatalogo] = useState<string | null>(null);
-  /**
-   * #674: the references of every process, read in the background while the panel is open (RM-01
-   * § 4); `'pending'` until the first read finishes, so no count shows as zero before. The cache
-   * keeps a process whose BPMN did not change from being read again.
-   */
-  const [escaneos, setEscaneos] = useState<readonly ProcessScan[] | 'pending' | 'unavailable'>('pending');
-  const cacheEscaneos = useRef<ScanCache>(new Map());
   const {
     ioError, setIoError, ioBusy, ioLock, tomarIoLock, pendingAction, setPendingAction, bienvenida, setBienvenida,
     recientes, setRecientes, recientesMenu, setRecientesMenu, replaceDialog, confirmarPerdida, respuestaPerdida,
@@ -211,15 +206,6 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   });
   /** #1302: the records the opened project hides, for the notice of the status bar (RM-10 § 3.3); 0 says nothing. */
   const [registrosOcultos, setRegistrosOcultos] = useState(0);
-  /** #1300: what the screens of quality records take from the app (RM-10). A new `revision` when what they show may have changed. */
-  const qualityHost = useQualityHost({
-    revision: useMemo(() => ({}), [extras, procesos, projectName, revision]),
-    snapshot, showIds: avanzado, loose: suelto, document: documentoDeMediciones, ask: preguntarMejora,
-    busy: () => ioLock.current !== null, opening: () => aperturaActual.current, extras: () => extrasDelRepositorio.current,
-    apply: (documento, entrada) => { fijarExtras(extrasDe(documento)); setDeshacerCatalogo(entrada); },
-    // The browser only: the desktop keeps the frozen files in main (#1234).
-    read: async (version, name) => { await adapter?.missingKeptEntries?.(projectId); await conservadasListas(projectId); return versionFileReader(conservadasDe(projectId) ?? { entries: {} })(version, name); },
-  });
   useEnfocarBpmn(navegacion, { ioBusy, modelador });
   const hayMapa = mapaEnLienzo !== undefined;
   const { LienzoMapa, conLienzoMapa } = useMapCanvas({ modelador, hayMapa, bpmnEnLienzo, keeper, mapa: mapaEnLienzo?.id });
@@ -247,35 +233,10 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
   /** #674: the slug each process is indexed by; a one-process project has no list, and its slug is the project's. */
   const procesosDelCatalogo = procesos.length > 0 ? procesos : [{ slug: processSlug(projectName), name: projectName }];
   const activoDelCatalogo = procesos.length > 0 ? activo : 0;
-  useEffect(() => {
-    if (!catalogoAbierto || modelador === null) return undefined;
-    let vigente = true;
-    void (async () => {
-      try {
-        // The canvas process is read live, as a save reads it; the others as they were left.
-        const xml = await modelador.exportar({ aceptarPerdida: true });
-        const fuentes = procesosDelCatalogo.map((p, i) => ({
-          slug: p.slug,
-          id: 'id' in p ? p.id : undefined,
-          xml: i === activoDelCatalogo || !('model' in p) ? xml : p.model.xml,
-        }));
-        const leidos = await scanProcesses(fuentes, cacheEscaneos.current);
-        if (vigente) setEscaneos(leidos);
-      } catch {
-        if (vigente) setEscaneos('unavailable');
-      }
-    })();
-    // Closed, the next opening counts again: the canvas may have changed in between.
-    return () => { vigente = false; setEscaneos('pending'); };
-    // `revision` is the canvas process's: an edit re-reads that process only (the cache keeps the rest).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalogoAbierto, modelador, procesos, activo, revision, projectName]);
-  const indiceCatalogo = useMemo(
-    () => (typeof escaneos === 'string' ? escaneos : buildIndex(extras.catalog ?? [], escaneos)),
-    [escaneos, extras.catalog],
-  );
-  // #811: RM-01 § 9.3 is measured up to here: the usage index committed after a change.
-  useEffect(() => { if (typeof indiceCatalogo !== 'string') performance.mark('lila:catalog-index'); }, [indiceCatalogo]);
+  /** #674, #1167: the one usage index, for the catalog panel and for the map shown (`mapa/useIndiceDeUsos.ts`). */
+  const { indiceCatalogo, relaciones: relacionesDelMapa, paraExportar: relacionesParaExportar } = useIndiceDeUsos({
+    catalogoAbierto, documento: documentoDeMapas, mapa: mapaEnLienzo, catalogo: extras.catalog, modelador, procesos, activo, revision, projectName, proyecto: apertura,
+  });
   /** Comparing takes the whole width for the two maps (design 06: no side panel). */
   const comparando = modo === 'resultados' && comparacion !== null;
   const {
@@ -302,7 +263,8 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     serviciosDe,
   });
 
-  const problemasCalidad = useQualityProblems(qualityHost);
+  // #1303: filled below, where the quality host is.
+  const [problemasCalidad, setProblemasCalidad] = useState<readonly Problema[]>([]);
   const { tareasIr, nombresModelo, problemasModelo, validacion } = useProblemas(simulacion, { modo, locale, estado, projectProblems, problemasCalidad });
   useCanvasLayers({
     modelador, modo, locale, corrida, verCuellos, tareasIr, rutasActivas, ir, escenarios, escenarioId, seleccion,
@@ -337,6 +299,25 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     modo, elegirModo, setModo, setPestanaDock, latest, cancelarCorrida,
   });
 
+  /** #1233: what the screens of versions take from the app. */
+  const versiones = useVersiones({
+    S, adapter, modelador, projectId, projectName, suelto, procesos, activo, currentToken, marcaCatalogo, marcaMapas, carga, apertura,
+    avanzado, temaId, pendingAction, aperturaActual, revisionRef, cargaRef, tokenRef, reparseandoRef, ioLock, respuestaPerdida,
+    respuestaFaltantes, respuestaMejora, extrasDelRepositorio, idSinLista, slugsBorrados, tomarIoLock, confirmarEdicion,
+    snapshotConRevision, aceptaPerdida, preguntarMejora, cargarProceso, volverAlProceso, cancelarCorrida, setProcesos, setRastro,
+    setDeshacerCatalogo, fijarExtras,
+  });
+  /** #1300: what the screens of quality records take from the app (RM-10). A new `revision` when what they show may have changed. */
+  const qualityHost = useQualityHost({
+    revision: useMemo(() => ({}), [extras, procesos, projectName, revision]),
+    snapshot, showIds: avanzado, loose: suelto, document: documentoDeMediciones, ask: preguntarMejora, read: versiones.read,
+    busy: () => ocupada({ ioLock, respuestaPerdida, respuestaFaltantes, respuestaMejora, pendingAction }),
+    opening: () => aperturaActual.current, extras: () => extrasDelRepositorio.current,
+    apply: (documento, entrada) => { fijarExtras(extrasDe(documento)); setDeshacerCatalogo(entrada); },
+  });
+  const avisosDeCalidad = useQualityProblems(qualityHost);
+  useEffect(() => setProblemasCalidad(avisosDeCalidad), [avisosDeCalidad]);
+
   function elegirModo(m: ModoId): void {
     if (!bpmnEnLienzo && m !== 'modelar') return; // #791: Simulate and Results are a process's.
     setModo(m);
@@ -344,8 +325,8 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     if (m !== 'resultados') setReproduciendo(false);
   }
   const { exportarRaci, exportarInformeRol, exportarImagen, exportarDocumento, exportar } = accionesDeExportacion({
-    projectName, setIoError, modelador, mapaEnLienzo, confirmarEdicion, extrasDelRepositorio, documentoDeMapas, tema,
-    ioLock, procesos, activo, procesoEnLienzo, S, tomarIoLock, corridaActual, documentoDelCatalogo, escenarios,
+    projectName, setIoError, modelador, mapaEnLienzo, confirmarEdicion, extrasDelRepositorio, documentoDeMapas,
+    relacionesParaExportar, tema, ioLock, procesos, activo, procesoEnLienzo, S, tomarIoLock, corridaActual, documentoDelCatalogo, escenarios,
     escenarioId, modelosDeEscenarios, locale, logs, aceptaPerdida, store, procesoId,
   });
   return {
@@ -369,12 +350,12 @@ function useNucleo({ store, bpmnFilesEnabled = true }: { store: ProjectStore; bp
     documentoDeMediciones, escribirMediciones, aperturaActual, tablasAbierto, extrasDelRepositorio, editarCeldaCatalogo,
     abrirProcesoDelArbol, bienvenida, recientes, dirty, recientesMenu, conLienzoMapa, idioma, cambiarIdioma, setDensidad,
     cambiarAvanzado, guardarTemas, seleccionarTema, seguir, ranuras, cambiarRanura, setKaraoke, verCuellos, setVerCuellos,
-    setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa, setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada,
+    setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa, setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada, relacionesDelMapa,
     seleccionMapa, activarDestino, hayCarriles, setModelador, setEstado, rutasActivas, reproduciendo, pestanaDock,
     setPestanaDock, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
     rolesConEnlaceAlProceso, medicionesDeProceso, avisoLlamada, setDatosPerdidos, recargar, setCambioExterno, adapter,
-    savedToken, qualityHost, registrosOcultos, setRegistrosOcultos,
+    savedToken, versiones, qualityHost, registrosOcultos, setRegistrosOcultos,
   };
 }
 

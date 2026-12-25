@@ -6,13 +6,15 @@
  * put back that write nothing, the problem list and its selection, the unknown colour and category
  * kept, and the ids variant. The real-app check (CDP) is the QA agent's.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, createRef, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Selection from 'diagram-js/lib/features/selection/Selection';
 import {
   withMapKind,
-  isFaultyMapItem, lintMaps, MAP_PALETTE, mapIndex, newProcessId, processesOf, withMaps, withProcesses,
+  isFaultyMapItem, mapRelations, usageIndex, lintMaps, MAP_PALETTE, mapIndex, newProcessId, processesOf, withMaps, withProcesses,
   type MapDocument, type MapLink, type MapNode, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { COLORES } from '../colores';
@@ -567,4 +569,36 @@ describe('kinds and object boxes (#1165)', () => {
     expect(panel().textContent).toContain('person person-ana');
     expect(boton(P.elegirOtro)).toBeUndefined();
   });
+});
+
+describe('the numbers of an object box (#1167)', () => {
+  const doc = mapKindsHotel();
+  const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  const pintar = (seleccion: string[], relaciones: Parameters<typeof MapNodePanel>[0]['relaciones']): Promise<void> => act(async () => root.render(
+    <MapNodePanel documento={doc} mapa={mapa} seleccion={seleccion} relaciones={relaciones} onNodo={() => false} onSeleccionar={() => false} onMapa={() => {}} />));
+
+  it('are said in the panel; while reading, it says so; with unread processes, at least and how many', async () => {
+    const r = mapRelations(doc, mapa.id, await usageIndex(doc));
+    const numeros = (): string | undefined => container.querySelector('.panel-mapa-numeros')?.textContent ?? undefined;
+    await pintar(['node-pms000000001'], { estado: 'leyendo' });
+    expect(numeros()).toBeUndefined();
+    expect(container.textContent).toContain(en.mapas.relaciones.leyendo);
+    await pintar(['node-pms000000001'], { estado: 'listas', relaciones: r, ilegibles: [] });
+    expect(numeros()).toBe('Used by 1 process');
+    await pintar(['node-pay000000001'], { estado: 'listas', relaciones: { ...r, partial: true }, ilegibles: ['Billing'] });
+    expect(numeros()).toBe('Used by at least 0 processes');
+    expect(container.textContent).toContain('1 process cannot be read');
+    // A placeholder says no number.
+    await pintar(['node-l0yalty00001'], { estado: 'listas', relaciones: r, ilegibles: [] });
+    expect(numeros()).toBeUndefined();
+  });
+});
+
+it('the notices of the panel are inset as the rest of it, and not announced (#1167)', async () => {
+  const doc = mapKindsHotel();
+  const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  await act(async () => root.render(<MapNodePanel documento={doc} mapa={mapa} seleccion={[]} relaciones={{ estado: 'leyendo' }} onNodo={() => false} onSeleccionar={() => false} onMapa={() => {}} />));
+  const aviso = container.querySelector('.panel-mapa > .mapa-avisos')!;
+  expect(aviso.getAttribute('role')).toBeNull();
+  expect(readFileSync(resolve(import.meta.dirname, '../app.css'), 'utf8')).toContain('.panel-mapa > .mapa-avisos { margin: 0 12px 12px; }');
 });

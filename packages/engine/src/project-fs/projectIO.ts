@@ -2195,7 +2195,7 @@ function isKeptName(name: string): boolean {
  * when the file or a folder on its way is a symlink (never followed), `null` when there is no
  * regular file there any more.
  */
-async function checkKeptEntry(dir: string, name: string): Promise<CheckedEntry | null> {
+export async function checkKeptEntry(dir: string, name: string): Promise<CheckedEntry | null> {
   if (!isKeptName(name)) throw new ProjectIOError('E-ARGUMENTO', `"${name}" no es el nombre de una entrada conservada de la carpeta.`);
   let path = dir;
   let info;
@@ -2229,7 +2229,7 @@ function changedInSource(name: string): ProjectIOError {
  * on the way swapped for a symlink cannot bring bytes from outside the project either. Gone or
  * unreadable since the check is `E-CAMBIO-EXTERNO` too.
  */
-async function openChecked(entry: CheckedEntry): Promise<{ handle: FileHandle; info: BigIntStats }> {
+export async function openChecked(entry: CheckedEntry): Promise<{ handle: FileHandle; info: BigIntStats }> {
   let handle: FileHandle;
   try {
     handle = await open(entry.path, constants.O_RDONLY | O_NOFOLLOW | O_NONBLOCK);

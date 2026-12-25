@@ -4,7 +4,7 @@
  * PNG, PDF and print — on the Hotel maps of #775, and the time bound at the format's limits.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAP_LINKS, MAP_NODES, MAP_PALETTE, renderMapSvg, withMaps, type MapDocument, type MapLink, type MapNode } from '@lila-modeler/engine/project';
+import { MAP_LINKS, MAP_NODES, MAP_PALETTE, mapRelations, renderMapSvg, usageIndex, withMaps, type MapDocument, type MapLink, type MapNode } from '@lila-modeler/engine/project';
 import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { svgDelMapa } from './exportarMapa';
 import { setLocale } from './i18n';
@@ -55,6 +55,20 @@ describe('svgDelMapa', () => {
     expect([rellenoEn(papel, 86, 246), rellenoEn(papel, 790, 206), rellenoEn(papel, 474, 474)]).toEqual(['#FFFFFF', '#BBDEFB', '#C8E6C9']);
     // The PNG is 2× this size (`aPng`): the size comes from the SVG's own width and height.
     expect(/^<svg[^>]* width="(\d+)" height="(\d+)"/.test(papel)).toBe(true);
+  });
+
+  it('with the relations (#1167), every format has the lines and the numbers, in the language on screen', async () => {
+    const hotel = mapKindsHotel();
+    const r = mapRelations(hotel, APPLICATIONS_MAP_ID, await usageIndex(hotel));
+    for (const tipo of ['svg', 'png', 'pdf', 'imprimir'] as const) {
+      const svg = svgDelMapa(hotel, APPLICATIONS_MAP_ID, tipo, 'light', r);
+      expect(svg.match(/data-map-relation="/g), tipo).toHaveLength(2);
+      expect(svg).toContain('Used by 1 process');
+    }
+    setLocale('es');
+    expect(svgDelMapa(hotel, APPLICATIONS_MAP_ID, 'png', 'light', r)).toContain('Lo usa 1 proceso');
+    setLocale('en');
+    expect(svgDelMapa(hotel, APPLICATIONS_MAP_ID, 'png', 'light')).not.toContain('data-map-relation');
   });
 
   it('a map at the format bounds (2,000 nodes, 4,000 links) exports as SVG and paper in under 5 s', () => {

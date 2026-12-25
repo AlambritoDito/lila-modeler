@@ -216,3 +216,11 @@ export function undoCatalogChange(current: ProjectDocument, entry: CatalogUndoEn
   const lost = (entry.before.measurements ?? []).filter((file) => entry.change.deleted.includes(`kpi/${file.id}`) && !held.has(file.id));
   return lost.length === 0 ? restored : withMeasurements(restored, [...(restored.measurements ?? []), ...lost]);
 }
+
+/**
+ * #1233: `entrada` after the models of the processes in `slugs` were replaced (a recovered version):
+ * an entry that had rewritten one of them is dropped, so it never brings back the replaced draft.
+ */
+export function sinProcesosReemplazados(entrada: CatalogUndoEntry | null, slugs: ReadonlySet<string>): CatalogUndoEntry | null {
+  return entrada?.change.processes.some((p) => slugs.has(p.slug)) ? null : entrada;
+}
