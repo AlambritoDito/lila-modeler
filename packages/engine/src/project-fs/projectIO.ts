@@ -1943,8 +1943,8 @@ export interface WriteProjectOptions {
    * changed is written with the bytes it was read from (`objects`). A write that passes `kept` is a
    * copy: before anything touches the disk it refuses names that would collide in a folder
    * (`LILA-NAME-CLASH`), and the files the writer owns that the copy does not write are removed from
-   * the destination (it is replaced whole); foreign files stay. `keptFromPreserved` builds it from
-   * an archive's `preserved`. A save in place passes none.
+   * a destination that holds a project (it is replaced whole); foreign files stay.
+   * `keptFromPreserved` builds it from an archive's `preserved`. A save in place passes none.
    */
   readonly kept?: KeptEntries;
   /**
@@ -2967,8 +2967,23 @@ async function holds(dest: string, content: NonNullable<PendingWrite['content']>
 }
 
 /**
- * A copy replaces the destination whole (RM-04 § 9.1): a removal for every file the writer owns
- * (`ownedFiles`) that the copy does not write. Never decided by the name alone: a file that is the
+ * #1562: whether the folder `dir` holds a project: a `model.bpmn`, or a manifest with an id. Only then
+ * is a file with a name of the layout one of a project, which a save may move or remove; in any other
+ * folder it is another program's, and it stays.
+ */
+async function holdsProject(dir: string): Promise<boolean> {
+  if (await isRegularFile(join(dir, MODEL_FILE))) return true;
+  try {
+    const parsed = parseProjectJson(await readFile(join(dir, MANIFEST_FILE), 'utf8'));
+    return isPlainObject(parsed) && typeof parsed.id === 'string';
+  } catch {
+    return false; // no manifest that reads
+  }
+}
+
+/**
+ * A copy replaces a destination that holds a project (`holdsProject`, `occupied`) whole (RM-04
+ * § 9.1): a removal for every file the writer owns (`ownedFiles`) that the copy does not write. Never decided by the name alone: a file that is the
  * same file on disk (device and inode) as one the copy writes is kept, so a case-insensitive file
  * system that stores two names as one file never loses what the copy just wrote. Foreign files are
  * never listed. `late` are the process files (at the root and under `processes/`): they go after
@@ -2978,6 +2993,7 @@ async function copyRemovals(
   dir: string,
   plan: CopyPlan,
   already: readonly PendingWrite[],
+  occupied: boolean,
 ): Promise<{ readonly early: PendingWrite[]; readonly late: PendingWrite[] }> {
   const identity = async (path: string): Promise<string | null> => {
     try {
@@ -2994,6 +3010,8 @@ async function copyRemovals(
     const id = await identity(join(dir, ...name.split('/')));
     if (id !== null) written.add(id);
   }
+  // After looking up every name, which refuses one too long for the destination (#1079).
+  if (!occupied) return { early: [], late: [] };
   const removed = new Set(already.map(({ dest }) => dest));
   const early: PendingWrite[] = [];
   const late: PendingWrite[] = [];
@@ -3775,7 +3793,8 @@ async function writeFolder(
           })),
         ]),
   ];
-  const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, []);
+  const occupied = await holdsProject(dir);
+  const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [], occupied);
   const removals = [...early, ...late];
   // #1359. «Save as» and «New» delete no scenario; a loose diagram writes none.
   const dropped = diagramOnly
@@ -3792,8 +3811,9 @@ async function writeFolder(
   if (copy !== null) await assertCopyKnows(dir, [...copy.writes, ...removals], options.overwrite === true);
   await keepReadBytes(dir, [...trackedWrites, ...runWrites], document, options.kept, diagramOnly ? modelFile : undefined);
   await keepMarked(trackedWrites);
-  // #1441. A copy places what the source could not read itself (`placeKeptEntries`).
-  const aside = copy === null && !diagramOnly ? (await keptAside(dir, dir, trackedWrites, false)).writes : [];
+  // #1441. A copy places what the source could not read itself (`placeKeptEntries`), and replaces a
+  // project whole; elsewhere it keeps what it finds too (#1562).
+  const aside = (copy === null || !occupied) && !diagramOnly ? (await keptAside(dir, dir, [...(copy?.writes ?? []), ...trackedWrites], false)).writes : [];
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
   found?.refuse();
 
@@ -3805,7 +3825,7 @@ async function writeFolder(
   const writes: PendingWrite[] =
     copy === null
       ? [...(attachments?.writes ?? []), ...aside, ...left.writes, ...trackedWrites, ...runWrites, ...retired, ...(attachments?.removals ?? [])]
-      : [...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...early, manifestWrite, ...late];
+      : [...aside, ...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...early, manifestWrite, ...late];
   const folders = [...(copy?.folders() ?? []), ...left.folders, ...((attachments?.writes.length ?? 0) > 0 ? [join(dir, 'attachments')] : [])];
   const creatable = new Set([runsDir, ...folders]);
   for (const folder of folders) await assertDirUsable(folder);
@@ -4205,7 +4225,9 @@ async function writeRepositoryFolder(
   }
   // Versión 1 → repositorio: los archivos del primer proceso salen de la raíz (ver arriba). Solo si
   // la carpeta no era ya un repositorio, y solo los que son de ese proceso.
-  if (enDisco === null) {
+  const occupied = await holdsProject(dir);
+  const fromRoot = enDisco === null && occupied; // #1562
+  if (fromRoot) {
     const first = processes[0]!;
     const candidates = [
       join(dir, MODEL_FILE),
@@ -4300,7 +4322,7 @@ async function writeRepositoryFolder(
     removals: [...objects.removals, ...maps.removals, ...measurements.removals, ...versions.removals, ...quality.removals],
     kept: new Set([...objects.kept, ...maps.kept, ...measurements.kept, ...versions.kept, ...quality.kept]),
   };
-  const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [...removals, ...catalog.removals]);
+  const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [...removals, ...catalog.removals], occupied);
   const replaced = [...early, ...late];
   for (const folder of copy?.folders() ?? []) {
     await assertDirUsable(folder);
@@ -4335,7 +4357,7 @@ async function writeRepositoryFolder(
   }
   // The version 1 → repository move also removes the root scenarios: one that appeared at the root
   // holds something else than what moves to the process folder (#1028).
-  const moved = (enDisco === null ? Object.entries(processes[0]!.scenarios) : []).map(
+  const moved = (fromRoot ? Object.entries(processes[0]!.scenarios) : []).map(
     ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` }),
   );
   await keepReadBytes(dir, [manifestWrite, ...trackedWrites, ...moved, ...runWrites], document, options.kept);

@@ -460,8 +460,13 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   patch`. También se rechaza el guardado que escribiría un objeto del catálogo o un mapa sobre un
   archivo que ya no se podía leer al abrir el proyecto (uno que se rompe después se reemplaza si
   eliges sobrescribir) y, en una carpeta que no cambia de forma, el guardado de una corrida con el id
-  de una ilegible (`E-RUN-DUPLICADO`). Una copia en otra carpeta sigue reemplazando esa carpeta
-  entera, incluido lo que no puede leer.
+  de una ilegible (`E-RUN-DUPLICADO`). Una copia en otra carpeta que tiene un proyecto lo
+  sigue reemplazando entero, incluido lo que no puede leer.
+- **«Guardar como» no borra nada de una carpeta que no tiene un proyecto** (#1562): sin `model.bpmn`
+  ni un manifiesto con id. Sus archivos se quedan, se llamen como se llamen, y los que están donde la
+  estructura los lee forman parte del proyecto desde la siguiente apertura. Un escenario sobre el que
+  escribe el guardado se reemplaza, y uno que no se puede leer se conserva como
+  `<nombre>.unreadable.scenario.json`.
 - **Una copia no se lleva por delante nada que no se haya visto en una carpeta que la sesión
   conoce** (#1401). En una carpeta cuyo proyecto esta sesión ha leído, o ha escrito con una copia o
   con «Guardar como», una copia solo borra, o escribe encima de, los archivos que vio allí tal como
@@ -469,7 +474,7 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   uno después, la copia se rechaza (`E-CAMBIO-EXTERNO`, con su nombre) y no se escribe nada, salvo
   que ya tenga lo que la copia escribiría o que el guardado sobrescriba. Vale para los archivos de la
   estructura: los de proceso en la raíz y bajo `processes/`, `catalog/<tipo>/*.json` y las carpetas
-  reservadas. Cualquier otra carpeta se reemplaza entera, también una que la sesión solo conoce por un
+  reservadas. Cualquier otra carpeta con un proyecto se reemplaza entera, también una que la sesión solo conoce por un
   diagrama suelto o por un registro de recuperación de una versión anterior.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
 - Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
@@ -548,7 +553,7 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   que no cambió en la sesión con los bytes de los que se leyó. Al motor se le pasan: `preserved`
   (de `readLilaFile`, o `preservedFromFolder` para una carpeta) a `writeLilaFile`, y `kept` (de
   `keptFromPreserved`, o `keptFromFolder` para una carpeta) a `writeProjectFolder`. Una copia a una
-  carpeta reemplaza el destino entero, y rechaza los nombres que serían el mismo archivo en muchos
+  carpeta reemplaza entero el proyecto que haya allí, y rechaza los nombres que serían el mismo archivo en muchos
   sistemas (`LILA-NAME-CLASH`, mostrado como `E-NOMBRE-DUPLICADO`) antes de escribir nada. Quien
   llama al motor y escribe un destino nuevo sin pasarlas lo escribe sin ellas.
 - **En Windows, se rechazan los nombres que no puede tener.** Una escritura a una carpeta (una
