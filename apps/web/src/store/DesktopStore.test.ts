@@ -564,6 +564,12 @@ describe('DesktopStore — extensiones de OP-14 incremento 2 (recientes, apertur
     expect([...store.occupiedSlugs()].sort()).toEqual(['cobro', 'envio', 'pedido']);
     store.forget();
     expect(store.occupiedSlugs()).toEqual([]);
+    // An only process with a name of its own has a folder too (#1175); one named as the project does not.
+    bridge.queueChooseFolder('/carpeta/otro');
+    await store.saveProject(documentoBase());
+    expect(store.occupiedSlugs()).toEqual([]);
+    await store.saveProject(documentoBase({ process: { slug: 'archivo', name: 'Archivo' } }));
+    expect(store.occupiedSlugs()).toEqual(['archivo']);
   });
 
   it('un diagrama suelto con un segundo proceso (#498) pide destino y se guarda entero', async () => {
