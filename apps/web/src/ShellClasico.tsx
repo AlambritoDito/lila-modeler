@@ -464,7 +464,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setFiltroCalidad(({ vez }) => ({ vez }));
     setCalidadAbierta(true);
   }
-  /** #1303: what a record is about, from its row. The window has closed itself by now; a target in a version is not offered. */
+  /** #1303: what a record is about, from its row: a card opens over the window, which has closed itself for anything else. A target in a version is not offered. */
   function irACalidad(target: QualityTarget): void {
     if ('object' in target) setFichaObjeto({ type: target.object.type as 'risk' | 'control', id: target.object.id });
     else void irAUso({ slug: target.process.slug!, element: target.element?.id ?? '' }, target.element === undefined);
@@ -532,6 +532,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setResumenAbierto(false);
     setSipocDe(null);
     setImpacto(null);
+    setCalidadAbierta(false);
     setFichaTapada(false);
     setResumenTapado(false);
   }

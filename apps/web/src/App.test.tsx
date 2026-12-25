@@ -11063,11 +11063,13 @@ it('the list of quality records goes to what a record is about, and the menu ope
     // No form yet: a name is text.
     expect(ventanaCalidad()!.querySelector('button.calidad-nombre')).toBeNull();
     const goal = [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')].find((b) => b.textContent === 'Billing')!;
-    mocks.seleccionar.mockClear();
+    mocks.seleccionar.mockClear(); mocks.enfocar.mockClear();
     await act(async () => { goal.click(); });
     expect(ventanaCalidad()).toBeNull();
     await hayEspera(() => { expect(pestanasProceso()[1]!.getAttribute('aria-current')).toBe('true'); });
     expect(mocks.seleccionar).toHaveBeenLastCalledWith([]);
+    // The canvas takes the focus, as after a row of the other views.
+    await hayEspera(() => { expect(mocks.enfocar).toHaveBeenCalled(); });
     await abrirVistaCalidad();
     await tabla();
     expect(filas()).toBe(5);
@@ -11086,9 +11088,15 @@ it('a risk or a control in the list of quality records opens its card (#1303)', 
   await hayEspera(() => { expect(ventanaCalidad()!.querySelector('table')).not.toBeNull(); });
   const goal = [...ventanaCalidad()!.querySelectorAll<HTMLButtonElement>('button.calidad-enlace')].find((b) => b.textContent!.startsWith('Control: '))!;
   const name = goal.textContent!.slice('Control: '.length);
+  goal.focus();
   await act(async () => { goal.click(); });
-  expect(ventanaCalidad()).toBeNull();
-  await hayEspera(() => { expect([...container.querySelectorAll('dialog')].some((d) => d.open && d.textContent!.includes(name))).toBe(true); });
+  const ficha = () => [...container.querySelectorAll<HTMLDialogElement>('dialog:not(.versiones-ventana)')].find((d) => d.open && d.textContent!.includes(name));
+  await hayEspera(() => { expect(ficha()).toBeDefined(); });
+  // Escape on the card: the list is there again, with the focus on the row's link.
+  await act(async () => { ficha()!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+  await hayEspera(() => { expect(ficha()).toBeUndefined(); });
+  expect(ventanaCalidad()).not.toBeNull();
+  expect(document.activeElement).toBe(goal);
 });
 
 it('the warnings of the quality records are among the problems of the app only while they are on (#1303)', async () => {

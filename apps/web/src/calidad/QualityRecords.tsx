@@ -144,7 +144,10 @@ export function QualityRecords({ host, loose, onEnabled, ...list }: QualityRecor
   );
 }
 
-/** The view in the window Classic opens it in. It closes before going to what a record is about; a record opens over it. */
+/**
+ * The view in the window Classic opens it in. It closes before going to a process or an element. The card
+ * of a risk or a control opens over it, as a record does, and gives the focus back to the row.
+ */
 export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props }: Omit<QualityRecordsProps, 'onEnabled'> & { readonly onClose: () => void }): React.JSX.Element {
   const S = useStrings();
   const [enabled, setEnabled] = useState(false);
@@ -153,7 +156,7 @@ export function QualityRecordsWindow({ onClose, onGoTo, onOpenVersion, ...props 
       {/* Gone from the page at once, as the other windows close before they navigate: the app may look for an open dialog. */}
       <QualityRecords
         {...props} onEnabled={setEnabled}
-        onGoTo={(target) => { flushSync(onClose); onGoTo(target); }}
+        onGoTo={(target) => { if (!('object' in target)) flushSync(onClose); onGoTo(target); }}
         onOpenVersion={onOpenVersion && ((target) => { flushSync(onClose); onOpenVersion(target); })}
       />
     </Ventana>
