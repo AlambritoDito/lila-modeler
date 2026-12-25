@@ -51,7 +51,7 @@ import { desktopStrings } from '../../desktop/src/strings';
 import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID, hotelWithMaps, hotelWithMapsDocument } from './maps.fixture';
 
-const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
+const mocks = vi.hoisted(() => ({ negativa: null as string | null, gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
   // The panel header's Duplicate (C1): what App wires as the panel's `onDuplicar`.
   duplicarPanel: (_archivo: string, _escenario: Record<string, unknown>) => {},
   // #420: the scenario map the panel last received, to see what the seeding wrote.
@@ -155,7 +155,9 @@ vi.mock('@lila-modeler/engine/bpmn', async (real) => {
 const mapasPedidos = vi.hoisted(() => [] as ProjectDocument[]);
 vi.mock('@lila-modeler/engine/project', async (real) => {
   const engine = await real<typeof import('@lila-modeler/engine/project')>();
-  return { ...engine, createMap: (doc: ProjectDocument, request: { name: string }) => { mapasPedidos.push(doc); return engine.createMap(doc, request); } };
+  return { ...engine, createMap: (doc: ProjectDocument, request: { name: string }) => { mapasPedidos.push(doc); return engine.createMap(doc, request); },
+    // #1238: the one way to have a map refuse the delete of a process.
+    detachProcess: (doc: ProjectDocument, id: string) => { if (mocks.negativa !== null) throw new Error(mocks.negativa); return engine.detachProcess(doc, id); } };
 });
 vi.mock('./simulationGate', () => ({ prepareSimulation: mocks.gate }));
 // #1236: `VersionViewer.test.tsx` draws the real canvas; jsdom needs SVG stubs for it.
@@ -10980,4 +10982,176 @@ it('«Undo last catalog change» does not bring back a draft that a recovery rep
   await pulsarAlRecuperar(T.versiones.recoverVersion.discard);
   await recuperado();
   expect(botonDeshacerCatalogo().disabled).toBe(true);
+});
+
+// ---------- deleting versions, and processes and objects that have them (#1238) ----------
+
+const ventanaBorrar = () => [...container.querySelectorAll('dialog')].find((d) => d.querySelector('.versiones-borrar') !== null) ?? null;
+const filaVersion = (id: string) => ventanaVersiones()!.querySelector<HTMLElement>(`[data-version="${id}"]`);
+const filasVersiones = () => [...ventanaVersiones()!.querySelectorAll<HTMLElement>('[data-version]')].map((f) => f.dataset.version);
+const boton = (dentro: Element, texto: string) => [...dentro.querySelectorAll('button')].find((b) => b.textContent === texto);
+const dialogoProceso = () => container.querySelector<HTMLDialogElement>('dialog.dialogo-proceso');
+const casillaVersiones = () => dialogoProceso()!.querySelector<HTMLInputElement>('input[type="checkbox"]');
+const enviarDialogo = () => act(async () => { dialogoProceso()!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(); });
+/** The versions window of the canvas process, open on the hotel. */
+async function listaDelHotel(): Promise<void> {
+  await abrirHotel();
+  await abrirListaParaRecuperar();
+}
+async function pedirBorrarVersion(desde: Element): Promise<void> {
+  const b = boton(desde, T.versiones.versionsView.remove)!;
+  await act(async () => { b.focus(); b.click(); });
+  await vi.waitFor(() => { expect(ventanaBorrar()?.querySelector('.versiones-borrar h3')).toBeTruthy(); });
+}
+async function confirmarBorrarVersion(): Promise<void> {
+  await act(async () => { boton(ventanaBorrar()!, T.versiones.deleteVersion.remove)!.click(); });
+  await vi.waitFor(() => { expect(ventanaBorrar()).toBeNull(); });
+}
+async function irABilling(): Promise<void> {
+  await act(async () => pestanasProceso().find((b) => b.textContent === 'Billing')!.click());
+  await asentarReparse();
+}
+async function pedirBorrarProceso(nombre: string): Promise<void> {
+  await act(async () => porEtiqueta(T.procesos.borrarProceso(nombre)).click());
+}
+
+it('a version deleted from the list leaves the file with the next save, the focus on the next row and the draft as it was (#1238)', async () => {
+  await listaDelHotel();
+  const cargas = mocks.abrir.mock.calls.length;
+  // A version made now has its texts in memory until the save: they go too.
+  await pulsarEnVersiones(T.versiones.versionsView.create);
+  await vi.waitFor(() => { expect(ventanaVersiones()!.querySelector<HTMLInputElement>('form input')!.value).toBe('Version 3'); });
+  await pulsarEnVersiones(T.versiones.createVersion.submit);
+  await vi.waitFor(() => { expect(filasVersiones()).toHaveLength(4); });
+  const nueva = filasVersiones().find((id) => ventanaVersiones()!.querySelector(`[data-version="${id}"]`)!.textContent!.includes('Version 3'))!;
+  await pedirBorrarVersion(filaVersion(nueva)!);
+  expect(ventanaBorrar()!.textContent).toContain('This cannot be undone.');
+  await confirmarBorrarVersion();
+  const antes = filasVersiones();
+  await pedirBorrarVersion(filaVersion('constructor')!);
+  await confirmarBorrarVersion();
+  expect(filasVersiones()).toEqual(antes.filter((id) => id !== 'constructor'));
+  expect(document.activeElement).toBe(filaVersion(antes[antes.indexOf('constructor') + 1] ?? antes[antes.indexOf('constructor') - 1]!));
+  // Released: not offered, and said why.
+  expect(boton(filaVersion(RECUPERADA)!, T.versiones.versionsView.remove)).toBeUndefined();
+  expect(filaVersion(RECUPERADA)!.textContent).toContain('archive it first');
+  await cerrarVersiones();
+  expect(container.querySelector('.archivo.sucio')).not.toBeNull();
+  expect(botonDeshacerCatalogo().disabled).toBe(true);
+  expect(mocks.abrir.mock.calls).toHaveLength(cargas);
+  const guardado = await guardarYLeer();
+  expect(guardado.versions!.map((v) => v.id)).not.toContain('constructor');
+  expect(guardado.versions!.map((v) => v.id)).not.toContain(nueva);
+  expect(guardado).not.toHaveProperty('versionContents');
+  expect(revisionesDe(guardado)).toEqual([2, 1, 1, 1]);
+});
+
+it('a version deleted from the open version closes it too, with the focus on the next row (#1238)', async () => {
+  await listaDelHotel();
+  await act(async () => { boton(filaVersion('constructor')!, T.versiones.versionsView.view)!.click(); });
+  await vi.waitFor(() => { expect(boton(ventanaVersion()!, T.versiones.versionsView.remove)).toBeTruthy(); });
+  await pedirBorrarVersion(ventanaVersion()!);
+  await confirmarBorrarVersion();
+  expect(ventanaVersion()).toBeNull();
+  expect(filasVersiones()).toEqual([RECUPERADA, expect.any(String)]);
+  expect(document.activeElement).toBe(filaVersion(filasVersiones()[1]!));
+});
+
+it('the question about deleting a version goes when another project is opened, and does not come back (#1238)', async () => {
+  const otro = { ...proyecto('otro', 'Otro'), scenarios: {} };
+  (session as unknown as { openRecent: unknown }).openRecent = vi.fn().mockResolvedValue(otro);
+  const menu = await remontarConMenu();
+  await listaDelHotel();
+  await pedirBorrarVersion(filaVersion('constructor')!);
+  await act(async () => { menu({ openRecent: '/otro' }); });
+  await vi.waitFor(() => { expect(ventanaBorrar()).toBeNull(); });
+  await abrirHotel();
+  await act(async () => { menu('versiones'); });
+  await versionesListas();
+  expect(ventanaBorrar()).toBeNull();
+});
+
+it.each([false, true])('deleting a process says it has 1 version and, with the box %s, keeps or deletes it (#1238)', async (marcada) => {
+  await abrirHotel();
+  await irABilling();
+  await pedirBorrarProceso('Billing');
+  expect(dialogoProceso()!.textContent).toContain('This process has 1 version.');
+  expect(casillaVersiones()!.checked).toBe(false);
+  expect(document.activeElement).toBe(dialogoProceso()!.querySelector('button[type="submit"]'));
+  // Ticked and cancelled: unticked the next time.
+  await act(async () => casillaVersiones()!.click());
+  await act(async () => { boton(dialogoProceso()!, T.app.cancelar)!.click(); });
+  await pedirBorrarProceso('Billing');
+  expect(casillaVersiones()!.checked).toBe(false);
+  if (marcada) await act(async () => casillaVersiones()!.click());
+  await enviarDialogo();
+  await asentarReparse();
+  expect(pestanasProceso().map((b) => b.textContent)).not.toContain('Billing');
+  expect(botonDeshacerCatalogo().disabled).toBe(true);
+  const guardado = await guardarYLeer();
+  expect(guardado.versions!.map((v) => v.name).sort()).toEqual(marcada ? ['1.0', '2025', 'Before the audit'] : ['1.0', '2025', 'Before the audit', 'Billing 2026']);
+  expect(guardado.versions!.filter((v) => v.state === 'released')).toHaveLength(marcada ? 1 : 2);
+});
+
+it('a map that refuses the delete of a process leaves it with every version (#1238)', async () => {
+  await abrirHotel();
+  await irABilling();
+  await pedirBorrarProceso('Billing');
+  await act(async () => casillaVersiones()!.click());
+  mocks.negativa = 'a map says no';
+  try { await enviarDialogo(); } finally { mocks.negativa = null; }
+  expect(container.textContent).toContain(T.mapas.errorCambio('a map says no'));
+  expect(pestanasProceso().map((b) => b.textContent)).toContain('Billing');
+  expect((await guardarYLeer()).versions).toHaveLength(4);
+});
+
+const conObjetos = async (extra: (doc: ProjectDocument) => ProjectDocument = (doc) => doc): Promise<void> => {
+  lienzoQueRecuerda();
+  const hotel = await (await cargarHotel!()).versionsHotel() as unknown as { document: ProjectDocument; cards: NonNullable<ProjectDocument['versions']>; files: Record<string, string> };
+  Object.assign(session, { readVersionFile: async (_project: string, id: string, name: string) => {
+    const text = hotel.files[`records/process-version/${id}/${name}`];
+    return text === undefined ? null : new TextEncoder().encode(text);
+  } });
+  await abrirRepositorio(extra({ ...hotel.document, versions: hotel.cards,
+    catalog: [...hotel.document.catalog!, { type: 'system', id: 'constructor', name: 'Old switchboard', revision: 1 }] }));
+  await asentarReparse();
+  await abrirCatalogo();
+};
+const grupoBorrar = () => panelCatalogo()!.querySelector<HTMLElement>('[role="group"][aria-label]');
+
+it('deleting an object only a version uses says in how many and goes on; its undo leaves the versions alone (#1238)', async () => {
+  await conObjetos();
+  await borrarEnCatalogo('Property system');
+  await vi.waitFor(() => { expect(panelCatalogo()!.textContent).toContain('"Property system" appears in 1 version'); });
+  await pulsarEnCatalogo(boton(grupoBorrar()!, T.catalogo.panel.borrarDe('Property system'))!);
+  await vi.waitFor(() => { expect(filasCatalogo().map(([n]) => n)).not.toContain('Property system'); });
+  // No version uses this one, and its id is `constructor`: deleted at once, as before.
+  await borrarEnCatalogo('Old switchboard');
+  await vi.waitFor(() => { expect(filasCatalogo().map(([n]) => n)).not.toContain('Old switchboard'); });
+  await act(async () => { boton(panelCatalogo()!, T.catalogo.deshacer)!.click(); });
+  await vi.waitFor(() => { expect(filasCatalogo().map(([n]) => n)).toContain('Old switchboard'); });
+  await escapeEnCatalogo();
+  expect((await guardarYLeer()).versions).toHaveLength(4);
+});
+
+it('an object shown on a map and used by a version: the refusal says both (#1238)', async () => {
+  const map = { formatVersion: 1, id: 'map-s1ngle000001', name: 'Systems', kind: 'applications', revision: 1, links: [], nodes: [{ id: 'node-a', kind: 'object' as const, x: 0, y: 0, width: 180, height: 72, target: { type: 'system', object: 'system-h0pms00000a1' } }] };
+  await conObjetos((doc) => ({ ...doc, maps: [map as unknown as NonNullable<ProjectDocument['maps']>[number]] }));
+  await borrarEnCatalogo('Property system');
+  await vi.waitFor(() => { expect(rechazoCatalogo()).not.toBeNull(); });
+  const texto = panelCatalogo()!.textContent!;
+  expect(texto).toContain('"Property system" appears in 1 version');
+  expect(texto).toContain('Systems');
+  expect(rechazoCatalogo()!.querySelectorAll('li')).toHaveLength(1);
+});
+
+
+it('a project whose only version cannot be read still says so before an object is deleted (#1238)', async () => {
+  await conObjetos((doc) => {
+    const { versions: _none, ...rest } = doc;
+    return { ...rest, problems: [{ file: 'records/process-version/version-br0ken000001.json', message: 'broken' }] };
+  });
+  await borrarEnCatalogo('Property system');
+  await vi.waitFor(() => { expect(panelCatalogo()!.textContent).toContain(T.versiones.deleteObject.unreadable(1)); });
+  expect(filasCatalogo().map(([n]) => n)).toContain('Property system');
 });
