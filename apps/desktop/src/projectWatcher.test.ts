@@ -580,4 +580,27 @@ describe('watchProject and the quality records (#1301)', () => {
       watcher.close();
     }
   });
+
+  it.each(['records/quality-finding/constructor.json', 'records/quality-finding', 'records'])('%s moved away, read, and put back as it was, is another program\u2019s', async (moved) => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'lila-watch-')));
+    const project = join(dir, 'project');
+    await mkdir(project);
+    await writeProjectFolder(project, qualityHotel());
+    await readProjectFolder(project);
+    const onChange = vi.fn();
+    const watcher = watchProject({ target: project, singleFile: false, isOwn: isOwnSnapshot, onChange, platform: 'linux', debounceMs: 20 });
+    const wait = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 200); });
+    try {
+      await rename(join(project, moved), join(dir, 'trash'));
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalled());
+      await wait();
+      await readProjectFolder(project); // the app reads it again
+      onChange.mockClear();
+      await rename(join(dir, 'trash'), join(project, moved));
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalled());
+    } finally {
+      watcher.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

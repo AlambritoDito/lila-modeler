@@ -352,6 +352,21 @@ export function seenLilaCards(file: string): ReadonlySet<string> {
  */
 const quiet = new AsyncLocalStorage<true>();
 
+/**
+ * Forgets the files at or under `root` that are not on disk, before a read whose document replaces the
+ * one held: one that comes back, even with its old time and size, is then somebody else's, noticed by
+ * `isOwnSnapshot` and never removed by a save. A refused read is taken back (`rememberState`).
+ */
+async function forgetGone(root: string): Promise<void> {
+  const at = resolve(root);
+  const all = [...lastSeen.keys(), ...catalogObjectFiles, ...ownedScenarios.keys(), ...seenFiles.keys()];
+  for (const path of new Set(all.filter((path) => under(at, resolve(path))))) {
+    // One that cannot be looked at is not known to be gone.
+    if ((await currentSnapshot(path).catch(() => undefined)) !== null) continue;
+    for (const memory of [lastSeen, catalogObjectFiles, ownedScenarios, seenFiles]) memory.delete(path);
+  }
+}
+
 /** `catalogObjectFiles` as the reader updates it, unless the folder is only being listed. */
 function noteCatalogObjectFile(path: string, isObject: boolean): void {
   if (quiet.getStore() === true) return;
@@ -816,7 +831,10 @@ async function readOneSave(dir: string, modelFile: string): Promise<ProjectFolde
     while ((await saving()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
     const before = await manifest();
     loaded = new Map();
-    if (!isQuiet()) present = await snapshotsOf(dir);
+    if (!isQuiet()) {
+      await forgetGone(dir);
+      present = await snapshotsOf(dir);
+    }
     const read = await readFolderOnce(dir, modelFile, loaded).then(
       (value) => ({ value }),
       (error: unknown) => ({ error }),
