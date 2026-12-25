@@ -160,6 +160,18 @@ vi.mock('@lila-modeler/engine/bpmn', async (real) => {
 });
 /** #793: what the app hands `createMap`, the engine's own function run unchanged. */
 const mapasPedidos = vi.hoisted(() => [] as ProjectDocument[]);
+/** #1304: the callbacks the views that lead away from a form last got; the views themselves are the real ones. */
+const vistas = vi.hoisted(() => ({} as Partial<Record<'card' | 'impact' | 'process' | 'sipoc' | 'catalog', Record<string, (...args: unknown[]) => unknown>>>));
+async function vista(nombre: keyof typeof vistas, modulo: Promise<object>, componente: string): Promise<object> {
+  const { createElement } = await import('react');
+  const real = await modulo as Record<string, never>;
+  return { ...real, [componente]: (props: never) => { vistas[nombre] = props; return createElement(real[componente]!, props); } };
+}
+vi.mock('./ObjectCard', (real) => vista('card', real(), 'ObjectCard'));
+vi.mock('./ImpactView', (real) => vista('impact', real(), 'ImpactView'));
+vi.mock('./ProcessCard', (real) => vista('process', real(), 'ProcessCard'));
+vi.mock('./SipocView', (real) => vista('sipoc', real(), 'SipocView'));
+vi.mock('./CatalogPanel', (real) => vista('catalog', real(), 'CatalogPanel'));
 vi.mock('@lila-modeler/engine/project', async (real) => {
   const engine = await real<typeof import('@lila-modeler/engine/project')>();
   return { ...engine, createMap: (doc: ProjectDocument, request: { name: string }) => { mapasPedidos.push(doc); return engine.createMap(doc, request); } };
@@ -11423,6 +11435,58 @@ it('closing and deleting a finding from the window are each one change that the 
   expect(JSON.stringify(borrados)).not.toContain('quality-finding-b7x1n5t9c3ld');
   await act(async () => { botonDeshacerCatalogo().click(); });
   expect(await guardados()).toEqual(antes);
+});
+
+// Every way from a card over the form to somewhere else: each one asks first, and only Discard goes.
+const ELEMENTO = { tipo: 'elemento', slug: 'check-in', element: 'Task_Verify', nombre: 'Verify booking', delProceso: false };
+const PROCESO = { tipo: 'proceso', slug: 'billing' };
+const llamar = (nombre: keyof typeof vistas, prop: string, ...args: unknown[]) => act(async () => { vistas[nombre]![prop]!(...args); });
+const verImpacto = async (): Promise<void> => { await llamar('card', 'onImpacto', { type: 'role', id: 'auditor' }); };
+const fichaDeProcesoEncima = async (): Promise<void> => { await verImpacto(); await llamar('impact', 'onFichaProceso', 'check-in', true); };
+const verSipoc = async (): Promise<void> => { await fichaDeProcesoEncima(); await llamar('process', 'onSipoc', 'check-in'); };
+const panel = async (): Promise<void> => { await verImpacto(); await llamar('impact', 'onCatalogo', { type: 'role', id: 'auditor' }); };
+it.each([
+  ['object card, element', async () => {}, 'card', 'onIr', [ELEMENTO]],
+  ['object card, map', async () => {}, 'card', 'onMapa', ['map-x', 'Node_x']],
+  ['impact report, element', verImpacto, 'impact', 'onIr', [ELEMENTO]],
+  ['impact report, map', verImpacto, 'impact', 'onMapa', ['map-x', 'Node_x']],
+  ['process card', fichaDeProcesoEncima, 'process', 'onIr', [PROCESO]],
+  ['SIPOC, row', verSipoc, 'sipoc', 'onIr', [PROCESO]],
+  ['SIPOC, panel of a process', verSipoc, 'sipoc', 'onPanelProceso', ['check-in', { bpmnProcess: 'Process_1', name: 'Check-in' }, 'suppliers']],
+  ['catalog panel, use', panel, 'catalog', 'onIr', [{ slug: 'check-in', element: 'Task_Verify' }, false]],
+  ['catalog panel, map', panel, 'catalog', 'onMapa', [{ map: 'map-x', node: 'Node_x' }]],
+] as const)('leaving a quality form with typed text from the %s asks first (#1304)', async (_name, abrir, origen, prop, args) => {
+  lienzoQueRecuerda();
+  await abrirConCambios(readLila(hotelArchive(QUALITY_FILES)));
+  await asentarReparse();
+  await abrirVistaCalidad();
+  await hayEspera(() => { expect(ventanaCalidad()!.querySelector('button.calidad-nombre')).not.toBeNull(); });
+  await act(async () => { ventanaCalidad()!.querySelector<HTMLButtonElement>('tr[data-record="quality-finding/quality-finding-b7x1n5t9c3ld"] button.calidad-nombre')!.click(); });
+  await hayEspera(() => { expect(campoCalidad('name')).not.toBeNull(); });
+  teclear(campoCalidad('name'), 'Typed, not saved');
+  const control = () => [...formularioCalidad()!.querySelectorAll<HTMLButtonElement>('[data-field="about"] button[aria-label^="Open "]')].find((b) => b.getAttribute('aria-label') === T.calidad.formulario.abrirDe('Daily booking reconciliation'));
+  await hayEspera(() => { expect(control()).toBeDefined(); });
+  const boton = control()!;
+  await activar(boton);
+  await hayEspera(() => { expect(fichaObjeto()?.open).toBe(true); });
+  await abrir();
+  const vaA = async (): Promise<void> => { await llamar(origen, prop, ...args); await asentarReparse(); };
+  const pregunta = () => formularioCalidad()?.textContent?.includes(T.calidad.formulario.pregunta) === true;
+  mocks.seleccionar.mockClear();
+  const antes = pestanaActual();
+  await vaA();
+  // Asked in the form, with nothing over it and nowhere gone.
+  expect([pregunta(), abiertos(), pestanaActual(), mocks.seleccionar.mock.calls.length]).toEqual([true, 1, antes, 0]);
+  await pulsarEnCalidad(T.calidad.formulario.seguir);
+  await hayEspera(() => { expect(document.activeElement).toBe(boton); });
+  expect([pregunta(), campoCalidad('name').value]).toEqual([false, 'Typed, not saved']);
+  await activar(control()!);
+  await hayEspera(() => { expect(fichaObjeto()?.open).toBe(true); });
+  await abrir();
+  await vaA();
+  await pulsarEnCalidad(T.calidad.formulario.descartar);
+  await asentarReparse();
+  expect([ventanaCalidad(), abiertos()]).toEqual([null, 0]);
 });
 
 it('a saved version opens over the quality form, which keeps what was typed (#1304)', async () => {

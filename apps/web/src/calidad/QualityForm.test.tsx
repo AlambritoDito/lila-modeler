@@ -1310,3 +1310,55 @@ describe('what the early QA of #1305 found', () => {
     expect(document.activeElement!.textContent).toBe(F.borrado);
   });
 });
+
+describe('what the first QA round of #1304 found', () => {
+  const owner = (): HTMLInputElement => field('ownerRef', 'input');
+
+  it('a name not chosen, or half a date, is unsaved for the whole app when it is all there is', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const held = owner().value;
+    await act(async () => { owner().focus(); });
+    await type(owner(), 'Night man');
+    await act(async () => { owner().blur(); });
+    expect(hayFormularioPendiente()).toBe(true);
+    await type(owner(), held);
+    await act(async () => { owner().focus(); owner().blur(); });
+    expect(hayFormularioPendiente()).toBe(false);
+    // A half date changes no value: the key that typed it is all the form hears.
+    let badInput = true;
+    Object.defineProperty(field('dueOn'), 'validity', { get: () => ({ badInput }) });
+    await act(async () => { field('dueOn').dispatchEvent(new KeyboardEvent('keyup', { key: '1', bubbles: true })); });
+    expect(hayFormularioPendiente()).toBe(true);
+    badInput = false;
+    await act(async () => { field('dueOn').dispatchEvent(new KeyboardEvent('keyup', { key: 'Backspace', bubbles: true })); });
+    expect(hayFormularioPendiente()).toBe(false);
+  });
+
+  it('a refused picker under a closed "More details" is shown before it takes the focus', async () => {
+    await mount();
+    await openNew(F.nuevos['quality-finding']);
+    await type(field('name'), 'A name');
+    const details = box.querySelector<HTMLDetailsElement>('.calidad-detalles')!;
+    await click(details.querySelector('summary'));
+    await type(owner(), 'Night man');
+    await act(async () => { details.open = false; details.dispatchEvent(new Event('toggle')); });
+    const openAtFocus: boolean[] = [];
+    owner().addEventListener('focus', () => openAtFocus.push(details.open));
+    await submit();
+    expect([openAtFocus, document.activeElement === owner()]).toEqual([[true], true]);
+  });
+
+  it('a held Enter on the button of a row removes that row and chooses nothing', async () => {
+    await mount();
+    await openRecord(FINDING_NAME);
+    const rows = (): string[] => [...box.querySelectorAll('[data-field="evidenceRefs"] li')].map((li) => li.textContent!);
+    const before = rows();
+    await click(box.querySelector('[data-field="evidenceRefs"] li button[aria-label^="Remove"]'));
+    const picker = combo(F.agregarEvidencia);
+    expect(document.activeElement).toBe(picker);
+    // The key is still down: it repeats on the picker the focus went to.
+    for (let i = 0; i < 4; i++) await act(async () => { picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })); });
+    expect([rows().length, picker.getAttribute('aria-expanded')]).toEqual([before.length - 1, 'false']);
+  });
+});
