@@ -10,7 +10,8 @@
  * - **Label:** the drop opens the name editor in place before anything is created; a committed
  *   text creates the label with it in one command, an empty one or Esc creates nothing.
  * - **Object tools** (#1166, RM-07 § 15): one per type the map's kind offers; each opens the picker
- *   of that type (`SelectorVarios`), and `colocar` puts the chosen objects in a grid.
+ *   of that type (`SelectorVarios`), and `colocar` puts the chosen objects in a grid. `poner` places the
+ *   same way what the node panel asks for (#1168, *Put on the map*), leaving the selection as it is.
  * - **Link:** the connect tool (click a box, then another). With two boxes selected, it joins the
  *   first to the second at once.
  * - **Keyboard:** each entry is a button. Enter or Space on a node entry creates it in the middle
@@ -25,7 +26,7 @@ import type Modeling from 'diagram-js/lib/features/modeling/Modeling';
 import type Palette from 'diagram-js/lib/features/palette/Palette';
 import type Rules from 'diagram-js/lib/features/rules/Rules';
 import type Selection from 'diagram-js/lib/features/selection/Selection';
-import { newMapItemId, MAP_NODES, type MapFaultyItem, type MapNode, type MapNodeKind, type MapPoint, MAP_COORDINATE } from '@lila-modeler/engine/project';
+import { newMapItemId, MAP_NODES, type MapFaultyItem, type MapNode, type MapNodeKind, type MapPoint, type MapTarget, MAP_COORDINATE } from '@lila-modeler/engine/project';
 import type { Strings } from '../strings.types';
 import { idDeNodo, type Rectangulo } from './importMap';
 import { destinoDeSoltar, rectanguloDentro } from './MapRules';
@@ -147,17 +148,24 @@ export class MapPalette {
     this.seleccion.select(creada);
   }
 
-  /**
-   * #1166: an object box for each id of `ids`, in a grid at the top left of the view, or below what
-   * is there; one `elements.create` command. A text, and nothing placed, when it cannot.
-   */
+  /** #1166: an object box for each id of `ids`, placed and selected (`poner`). */
   colocar(type: string, ids: readonly string[]): string | null {
+    return this.poner(ids.map((object) => ({ type, object })), true);
+  }
+
+  /**
+   * A box for each of `destinos` (all objects, or all processes), in a grid at the top left of the
+   * view, or below what is there; one `elements.create` command. A text, and nothing placed, when it
+   * cannot.
+   */
+  poner(destinos: readonly MapTarget[], seleccionar: boolean): string | null {
     const T = this.config.rechazos();
-    if (this.modelo.nodes.length + ids.length > MAP_NODES) return T.varios.sinSitio(MAP_NODES, this.modelo.nodes.length);
-    const { width, height } = TAMANOS.object;
-    const columnas = Math.ceil(Math.sqrt(ids.length));
+    if (this.modelo.nodes.length + destinos.length > MAP_NODES) return T.varios.sinSitio(MAP_NODES, this.modelo.nodes.length);
+    const kind: MapNodeKind = destinos.every((d) => 'object' in d) ? 'object' : 'process';
+    const { width, height } = TAMANOS[kind];
+    const columnas = Math.ceil(Math.sqrt(destinos.length));
     const ancho = columnas * (width + HUECO) - HUECO;
-    const alto = Math.ceil(ids.length / columnas) * (height + HUECO) - HUECO;
+    const alto = Math.ceil(destinos.length / columnas) * (height + HUECO) - HUECO;
 
     const vista = this.canvas.viewbox() as { x: number; y: number; width: number; height: number; scale: number; outer: { width: number; height: number } };
     const carril = this.canvas.getContainer().querySelector<HTMLElement>('.djs-palette');
@@ -202,15 +210,15 @@ export class MapPalette {
     if (sitio === undefined) return T.varios.fuera;
     const { x, y } = sitio;
 
-    const figuras = ids.map((object, i) => {
-      const nodo: MapNode = { ...nodoNuevo('object'), target: { type, object }, x: x + (i % columnas) * (width + HUECO), y: y + Math.floor(i / columnas) * (height + HUECO) };
+    const figuras = destinos.map((target, i) => {
+      const nodo: MapNode = { ...nodoNuevo(kind), target, x: x + (i % columnas) * (width + HUECO), y: y + Math.floor(i / columnas) * (height + HUECO) };
       return this.fabrica.createShape({ id: idDeNodo(nodo.id), nodo, x: nodo.x, y: nodo.y, width, height }) as unknown as FiguraMapa;
     });
     if (!this.config.cabe({ nodes: [...this.modelo.nodes, ...figuras.map((f) => f.nodo)] })) return T.panel.noCabe;
     // diagram-js centres the elements on `position`: the grid's own middle keeps them where they are.
-    const lleno = Math.min(columnas, ids.length) * (width + HUECO) - HUECO;
+    const lleno = Math.min(columnas, destinos.length) * (width + HUECO) - HUECO;
     const creadas = this.modeling.createElements(figuras as never, { x: x + lleno / 2, y: y + alto / 2 }, this.canvas.getRootElement() as never);
-    this.seleccion.select(creadas as never);
+    if (seleccionar) this.seleccion.select(creadas as never);
 
     // Into view, zoomed out as far as the grid needs.
     const { outer } = vista;

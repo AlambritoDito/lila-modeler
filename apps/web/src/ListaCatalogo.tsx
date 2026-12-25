@@ -33,14 +33,28 @@ export function ListaCatalogo({ campo, tipo, ids, propio, catalogo, onCambiar }:
   const anadir = useRef<HTMLButtonElement>(null);
   /** The list an empty row was added to: the row goes away once another list is stored. */
   const [filaNueva, setFilaNueva] = useState<string | null>(null);
-  /** Bumped on a removal: the rows start afresh, so a typed query never moves to another id. */
+  /** Bumped when a row would become another id's: the rows start afresh, so a typed query never moves to it. */
   const [tanda, setTanda] = useState(0);
   const guardada = JSON.stringify(ids);
   const nueva = filaNueva === guardada;
+  /** The list written here until it, or another, is stored: its rows keep their fields and focus. */
+  const [escrita, setEscrita] = useState<string | null>(null);
+  const [vistas, setVistas] = useState(ids);
+  if (JSON.stringify(vistas) !== guardada) {
+    setVistas(ids);
+    setEscrita(null);
+    // Stored by something else (an undo, a reload) with another id in a row on screen, the empty one included.
+    const enPantalla = filaNueva === null ? vistas.length : vistas.length + 1;
+    if (guardada !== escrita && ids.some((id, i) => i < enPantalla && id !== vistas[i])) setTanda((t) => t + 1);
+  }
   // Once another list is stored the empty row is forgotten, so an undo does not bring it back.
   if (filaNueva !== null && !nueva) setFilaNueva(null);
 
-  const escribir = (lista: readonly string[]): void => onCambiar(lista.length > 0 ? [...new Set(lista)] : null);
+  const escribir = (lista: readonly string[]): void => {
+    const unicos = [...new Set(lista)];
+    setEscrita(JSON.stringify(unicos));
+    onCambiar(unicos.length > 0 ? unicos : null);
+  };
   const quitar = (i: number): void => {
     flushSync(() => {
       setTanda((t) => t + 1);

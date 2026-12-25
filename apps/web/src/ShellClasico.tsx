@@ -14,7 +14,7 @@ import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken } from './project';
-import { adoptReference, applyCatalogBatch, CatalogError, catalogKey, createCatalogObject, formatVersionOf, updateCatalogObject, processesOf, processSlug, resolveMapTarget, withProcesses, type CatalogObject, type KnownCatalogType, type ProcessDocument, type KpiPlace, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, CatalogError, catalogKey, createCatalogObject, formatVersionOf, isKnownCatalogType, updateCatalogObject, processesOf, processSlug, resolveMapTarget, withProcesses, type CatalogObject, type KnownCatalogType, type ProcessDocument, type KpiPlace, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { attemptDelete, type DeleteChoice, type DeleteStatement } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
@@ -83,6 +83,7 @@ import { recordar } from './usePreferencias';
 import { extrasDe } from './useProyecto';
 import { etiquetaEscenario, escenarioResuelto, semillaEscenario, type Escenarios } from './useSimulacion';
 import { SipocView } from './SipocView';
+import { ImpactView, type SujetoImpacto } from './ImpactView';
 import { serviciosDe } from './useLienzos';
 import { SIN_RASTRO } from './useNavegacion';
 import { exportarDeVersion, temaClaro } from './useExportaciones';
@@ -320,7 +321,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     editarCeldaCatalogo, abrirProcesoDelArbol, bienvenida, recientes, dirty, recientesMenu, conLienzoMapa, idioma,
     cambiarIdioma, setDensidad, cambiarAvanzado, guardarTemas, seleccionarTema, seguir, ranuras, cambiarRanura, setKaraoke,
     arrastreIzquierda, setPaletaAncho, verCuellos, setVerCuellos, setVerTokens, documentoDeMapas, LienzoMapa, escribirMapa,
-    setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada, seleccionMapa, activarDestino, hayCarriles, setModelador,
+    setSeleccionMapa, activarNodo, pedidoMapa, documentoDelPanel, setAvisoLlamada, relacionesDelMapa, borradorPerdido, setBorradorPerdido, seleccionMapa, activarDestino, hayCarriles, setModelador,
     setEstado, rutasActivas, reproduciendo, arrastreDock, setDockAlto, pestanaDock, setPestanaDock, arrastre,
     setPanelAncho, escribirCamposDelMapa, nombreArriba, volver, volverAlProceso, setRastro, cambiarProceso, nuevoProceso,
     renombrarProceso, borrarProceso, nuevoMapa, renombrarMapa, borrarMapa, usosDeMapa, usosDeProceso,
@@ -365,6 +366,10 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
   const [fichaDeProceso, setFichaDeProceso] = useState<string | undefined>(undefined);
   /** #1015: the SIPOC view, on the process asked for or else the canvas one. */
   const [sipocDe, setSipocDe] = useState<{ readonly inicial?: string } | null>(null);
+  /** #1016: the impact report, on its subject. */
+  const [impacto, setImpacto] = useState<SujetoImpacto | null>(null);
+  /** #1016: how a row that replaces everything asks the catalog panel to leave (#1044). */
+  const salidaPanel = useRef<(() => Promise<boolean>) | null>(null);
   /** #785: the risk heatmap. */
   const [mapaAbierto, setMapaAbierto] = useState(false);
   const [matrizAbierta, setMatrizAbierta] = useState(false);
@@ -477,6 +482,11 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setSipocDe({});
   }
+  /** #1016: the impact report from ⌘K, under the same conditions as the catalog panel. */
+  function abrirImpacto(sujeto: SujetoImpacto): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setImpacto(sujeto);
+  }
   /** #930: the repository summary, under the same conditions as the catalog panel. */
   function abrirResumen(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
@@ -517,6 +527,44 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
     setCatalogoAbierto(false);
     setResumenAbierto(false);
     setSipocDe(null);
+    setImpacto(null);
+    setFichaTapada(false);
+    setResumenTapado(false);
+  }
+  /**
+   * #1016: a row of an impact report that replaces what is under it: the report and every card go,
+   * then the catalog panel, if one is left, through its own way out, so that nothing typed is dropped
+   * in silence (#1044). The row is not followed while the panel stays, nor in another project.
+   */
+  async function seguirDesdeImpacto(seguir: () => void): Promise<void> {
+    const de = aperturaActual.current;
+    // Gone from the page before the row opens anything: a card that was closed is not reused.
+    flushSync(() => {
+      setImpacto(null);
+      setFichaObjeto(null);
+      setFichaAbierta(false);
+      setResumenAbierto(false);
+      setSipocDe(null);
+      setFichaTapada(false);
+      setResumenTapado(false);
+    });
+    if (salidaPanel.current !== null && !(await salidaPanel.current())) return;
+    if (aperturaActual.current !== de) return;
+    flushSync(soltarVistas);
+    seguir();
+  }
+  /** #1016: the process card a report row asks for. */
+  function fichaDeProcesoDesdeImpacto(slug: string): void {
+    setFichaDeProceso(slug);
+    setFichaAbierta(true);
+  }
+  /**
+   * #1016: the report of a process by its BPMN id, which no other process shares; by its slug when it
+   * has none. A slug alone could be read as the id of another process.
+   */
+  function impactoDeProceso(slug: string): SujetoImpacto {
+    const id = procesos.length > 0 ? procesos.find((p) => p.slug === slug)?.id : idSinLista.current;
+    return { type: 'process', id: id ?? slug };
   }
   function irDesdeFichaObjeto(destino: DestinoFicha): void {
     soltarVistas();
@@ -844,6 +892,19 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
           grupo: 'objetos', nombre: S.fichaObjeto.comando(o.name), id: o.id, tipo: S.catalogo.panel.tipo[o.type as keyof typeof S.catalogo.panel.tipo], elegir: () => abrirFichaObjeto(o),
         }));
       }
+      if (fila === 'impacto') {
+        if (suelto || modelador === null) return [];
+        // #1016: of every object something can depend on (not a person or a position), and of every process.
+        return [
+          ...(extras.catalog ?? []).filter((o) => isKnownCatalogType(o.type) && o.type !== 'person' && o.type !== 'position').map((o): Comando => ({
+            grupo: 'objetos', nombre: S.impacto.tituloDe(o.name), id: o.id, tipo: S.catalogo.panel.tipo[o.type as keyof typeof S.catalogo.panel.tipo], elegir: () => abrirImpacto(o),
+          })),
+          ...procesosDelCatalogo.map((p): Comando => {
+            const sujeto = impactoDeProceso(p.slug);
+            return { grupo: 'objetos', nombre: S.impacto.tituloDe(p.name), id: sujeto.id, tipo: S.fichaProceso.proceso, elegir: () => abrirImpacto(sujeto) };
+          }),
+        ];
+      }
       if (fila === 'mapas') return (libre ? mapas ?? [] : []).map((m): Comando => ({ grupo: 'acciones', nombre: S.mapas.abrir(m.name), elegir: () => abrirMapa(m.id) }));
       if ('atajo' in fila) return [{ grupo: 'acciones', nombre: S.atajos[fila.atajo], tecla: teclaDe(fila.atajo), elegir: () => atajosRef.current[fila.atajo]() }];
       return [{ grupo: 'acciones', nombre: fila.nombre, elegir: () => COMANDOS[fila.id].hacer(manos) }];
@@ -926,7 +987,7 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
    * the whole session (QA of #429).
    */
   const hayAlerta = ioError !== null || perdidasAlExportar.length > 0 || estado.error !== null || avisoTema !== null
-    || errorSimOculto !== null || cambioExterno || avisoDatosPerdidos;
+    || errorSimOculto !== null || cambioExterno || avisoDatosPerdidos || borradorPerdido !== null;
   const visible: Record<Region, boolean> = {
     izquierda: hayIzquierda && visibles.izquierda,
     derecha: derechaVisible,
@@ -1390,6 +1451,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         onIr={(uso, proceso) => { soltarVistas(); void irAUso(uso, proceso); }}
         onMapa={(uso) => { soltarVistas(); abrirMapaEnNodo(uso.map, uso.node, true); }}
         onFicha={fichaDesdeCatalogo}
+        onImpacto={({ type, id }) => setImpacto({ type, id })}
+        salir={salidaPanel}
         onValoresKpi={(kpi) => setKpiVisto({ kpi, lugar: null })}
         error={errorCatalogo}
         onCerrar={() => { setCatalogoAbierto(false); setFichaTapada(false); setResumenTapado(false); }}
@@ -1410,7 +1473,8 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         mostrarIds={avanzado}
         onExportar={(datos, proceso) => exportarRaci('xlsx', datos, `${S.fichaProceso.archivo} ${proceso}`)}
         inicial={fichaDeProceso}
-        onIr={(destino) => { setResumenAbierto(false); void irDesdeFicha(destino); }}
+        onIr={(destino) => { setResumenAbierto(false); setImpacto(null); void irDesdeFicha(destino); }}
+        onImpacto={(slug) => setImpacto(impactoDeProceso(slug))}
         onFicha={setFichaObjeto}
         onSipoc={(slug) => setSipocDe({ inicial: slug })}
         onCerrar={() => setFichaAbierta(false)}
@@ -1454,12 +1518,37 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
         }}
         onCerrar={() => { setResumenAbierto(false); setResumenTapado(false); }}
       />}
+      {impacto !== null && <ImpactView
+        leer={leerParaRaci}
+        revision={revisionDelRepositorio}
+        apertura={apertura}
+        sujeto={impacto}
+        mostrarIds={avanzado}
+        onExportar={async (tipo, datos, nombre) => {
+          let cancelado = false;
+          const fallo = await exportarRaci(tipo, datos, `${S.impacto.titulo} ${nombre}`, () => { cancelado = true; });
+          return cancelado ? false : fallo;
+        }}
+        onIr={(destino) => void seguirDesdeImpacto(() => void irDesdeFicha(destino))}
+        onMapa={(mapa, nodo) => void seguirDesdeImpacto(() => abrirMapaEnNodo(mapa, nodo, true))}
+        onFicha={(objeto, encima) => { if (encima) setFichaObjeto(objeto); else void seguirDesdeImpacto(() => setFichaObjeto(objeto)); }}
+        onFichaProceso={(slug, encima) => { if (encima) fichaDeProcesoDesdeImpacto(slug); else void seguirDesdeImpacto(() => fichaDeProcesoDesdeImpacto(slug)); }}
+        // Set here: `abrirCatalogo` refuses while a dialog is open.
+        onCatalogo={(objeto) => void seguirDesdeImpacto(() => {
+          setErrorCatalogo(null);
+          setAdopcionPedida(null);
+          setObjetoPedido(catalogKey(objeto));
+          setCatalogoAbierto(true);
+        })}
+        onCerrar={() => setImpacto(null)}
+      />}
       {fichaObjeto !== null && <ObjectCard
         leer={leerParaRaci}
         revision={revisionDelRepositorio}
         pedido={fichaObjeto}
         mostrarIds={avanzado}
         tapada={fichaTapada}
+        onImpacto={setImpacto}
         onExportar={(datos, nombre) => exportarRaci('xlsx', datos, `${S.fichaObjeto.archivo} ${nombre}`)}
         onIr={irDesdeFichaObjeto}
         onMapa={(mapa, nodo) => { soltarVistas(); abrirMapaEnNodo(mapa, nodo, true); }}
@@ -1926,13 +2015,13 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
       {/* #791: a map hides everything else here (`app.css`); the BPMN canvas stays mounted behind it. */}
       {mapaEnLienzo !== undefined && documentoDeMapas !== undefined && (LienzoMapa !== null
         ? <LienzoMapa key={mapaEnLienzo.id} keeper={keeper} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa}
-          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)} onObjeto={activarObjeto} catalogo={catalogoPanel}
+          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)} onObjeto={activarObjeto} catalogo={catalogoPanel} relaciones={relacionesDelMapa}
           pedido={pedidoMapa?.mapa === mapaEnLienzo.id ? pedidoMapa : undefined} />
-        : <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} />
+        : <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} relaciones={relacionesDelMapa} />
       )}
       {/* #796: the map as a list (RM-02 § 11), after the canvas in Tab order, also beside the read-only fallback. */}
       {mapaEnLienzo !== undefined && documentoDelPanel !== undefined && (
-        <MapOutline documento={documentoDelPanel} mapa={mapaEnLienzo.id} seleccion={seleccionMapa.mapa === mapaEnLienzo.id ? seleccionMapa.ids : []}
+        <MapOutline documento={documentoDelPanel} mapa={mapaEnLienzo.id} relaciones={relacionesDelMapa} seleccion={seleccionMapa.mapa === mapaEnLienzo.id ? seleccionMapa.ids : []}
           // The read-only fallback has no canvas selection: the list marks the entry itself.
           onSeleccionar={(id) => { if (lienzoMapa.current?.seleccionar(id) !== true) setSeleccionMapa({ mapa: mapaEnLienzo.id, ids: [id] }); }} onActivar={(destino) => activarDestino(mapaEnLienzo.id, destino)} onObjeto={activarObjeto} />
       )}
@@ -2102,6 +2191,16 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
             onMapa={escribirCamposDelMapa}
             onTipo={escribirCamposDelMapa}
             onObjeto={activarObjeto}
+            relaciones={relacionesDelMapa}
+            // #1168: the lists and the dependency editor of an object box. An edit is a change of the catalog.
+            catalogo={catalogoPanel}
+            actualizar={(objeto, campos) => cambiarCatalogo((doc) => updateCatalogObject(doc, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }))}
+            onPonerEnMapa={(destino) => lienzoMapa.current?.ponerEnMapa(destino) ?? null}
+            onAbrir={(destino) => {
+              if ('object' in destino) activarObjeto(destino);
+              else if ('process' in destino) activarDestino(mapaEnLienzo.id, { kind: 'process', id: destino.process, resolved: true });
+            }}
+            onDescartado={(campos, nombre, seAnadio) => setBorradorPerdido({ aviso: S.tabla.descartada(campos, nombre), seAnadio })}
           />
         )}
         {/* In Results the panel is the run's summary (design 05): the six KPIs, the engine's
@@ -2249,6 +2348,17 @@ export function ShellClasico(nucleo: Nucleo): React.JSX.Element {
           <span className="aviso">{S.app.diagramaSuelto}</span>
         )}
         {avisoLlamada !== null && <span role="status" className="aviso">{avisoLlamada}</span>}
+        {borradorPerdido !== null && (
+          <span role="alert" className="aviso">
+            {borradorPerdido.aviso}{' '}
+            {/* The button goes with its notice: the focus goes to the canvas on screen. */}
+            <button type="button" className="enlace" onClick={() => {
+              setBorradorPerdido(null);
+              if (lienzoMapa.current !== null) lienzoMapa.current.enfocar();
+              else modelador?.enfocar?.();
+            }}>{S.app.cerrar}</button>
+          </span>
+        )}
         {avisoDatosPerdidos && (
           <span role="alert" className="aviso">
             {S.app.datosDelPoolPerdidos}{' '}
